@@ -294,6 +294,20 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 	// A switch katy has in flight that brij didn't start (katy's session ran katy:effort, or brij restarted mid-switch),
 	// from katy:efforts: the page shows it as preparing too.
 	let katySwitching: { to: string; thread?: string; since?: string } | null = null;
+	let effortsTimer: NodeJS.Timeout | null = null;
+	const effortsSoon = () => {
+		if (effortsTimer) return;
+		effortsTimer = setTimeout(() => {
+			effortsTimer = null;
+			void loadEfforts();
+		}, 1_000);
+		effortsTimer.unref();
+	};
+	// While katy has a switch of its own in flight, look again every few seconds: a switch that dies says nothing.
+	const katyPoll = setInterval(() => {
+		if (katySwitching && !stopped) void loadEfforts();
+	}, 5_000);
+	katyPoll.unref();
 	const loadEfforts = async () => {
 		try {
 			const r = await katy.call("efforts", {});
@@ -350,8 +364,9 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 		launch: opts.katy,
 		err,
 		onChange: () => {
-			// A switch katy runs without brij ends with katy's notes in its thread: read the efforts again then.
-			if (katySwitching) void loadEfforts();
+			// A switch katy runs without brij (katy's session's katy:effort) opens its thread and ends with katy's notes
+			// there: every change in the conversation reads the efforts again (at most once a second), so it shows.
+			effortsSoon();
 			feed.refresh();
 		},
 		onEffort: () => {
@@ -599,6 +614,9 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 		stopped = true;
 		err(`brij: stopping (${why})`);
 		for (const t of timers) clearInterval(t);
+		clearInterval(katyPoll);
+		if (effortsTimer) clearTimeout(effortsTimer);
+		if (switchTimer) clearTimeout(switchTimer);
 		if (timer) clearTimeout(timer);
 		feed.stop();
 		if (saveTimer) clearTimeout(saveTimer);

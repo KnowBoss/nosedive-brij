@@ -139,7 +139,7 @@ test("Switch asks katy: a Switching thread with katy's stand-by, then ready, and
  * A stand-in katy:rpc at katy-rpc `version`: it answers effort-switch with a thread and a preparing event, and then, per
  * `after`, says nothing more ("silent") or exits ("exit"), as a katy:rpc that crashed mid-switch would.
  */
-function standIn(version: string, after: "silent" | "exit", opts: { log?: string; mode?: "effort" | "main" | "none"; switching?: { to: string; thread: string } } = {}) {
+function standIn(version: string, after: "silent" | "exit", opts: { log?: string; mode?: "effort" | "main" | "none"; switching?: { to: string; thread: string }; switchingLater?: boolean } = {}) {
 	const dir = mkdtempSync(join(tmpdir(), "brij-standin-"));
 	const file = join(dir, "katy-standin.mjs");
 	writeFileSync(file, `
@@ -148,10 +148,13 @@ import { appendFileSync } from "node:fs";
 const out = (m) => process.stdout.write(JSON.stringify(m) + "\\n");
 out({ event: "ready", protocol: "1", version: ${JSON.stringify(version)}, katy: null, hero: null });
 let n = 0;
+// The switch katy's session starts later on (switchingLater): then a change in the conversation, as its thread opens.
+let later = !${JSON.stringify(!!opts.switchingLater)};
+if (!later) setTimeout(() => { later = true; out({ event: "changed", katy: null }); }, 700);
 createInterface({ input: process.stdin }).on("line", (line) => {
 	const m = JSON.parse(line);
 	const mode = ${JSON.stringify(opts.mode ?? "effort")};
-	if (m.method === "efforts") return out({ id: m.id, ok: true, result: { mode, effort: mode === "effort" ? "brij-ui" : null, branch: mode === "effort" ? "effort/brij-ui" : mode === "main" ? "main" : "feat/x", efforts: [{ name: "brij-ui", stage: "implement" }, { name: "katy-core", stage: "design" }], switching: ${JSON.stringify(opts.switching ?? null)} } });
+	if (m.method === "efforts") return out({ id: m.id, ok: true, result: { mode, effort: mode === "effort" ? "brij-ui" : null, branch: mode === "effort" ? "effort/brij-ui" : mode === "main" ? "main" : "feat/x", efforts: [{ name: "brij-ui", stage: "implement" }, { name: "katy-core", stage: "design" }], switching: later ? ${JSON.stringify(opts.switching ?? null)} : null } });
 	if (m.method === "effort-switch" && ${JSON.stringify(opts.log ?? "")}) appendFileSync(${JSON.stringify(opts.log ?? "")}, JSON.stringify(m.params) + "\\n");
 	if (m.method === "thread") return out({ id: m.id, ok: true, result: { threads: [], items: [] } });
 	if (m.method !== "effort-switch") return out({ id: m.id, ok: true, result: {} });
@@ -252,12 +255,23 @@ test("with no katy:rpc, Switch answers 503 no-katy, saying what to run", async (
 	);
 });
 
-test("a switch katy runs without brij (katy:effort from katy's session) shows as Switching from katy:efforts", async () => {
+test("a switch katy had in flight when brij started shows as Switching, from katy:efforts", async () => {
 	await withServer(
 		async (s) => {
 			const st = await until(() => state(s), (v) => Boolean(v.brij.efforts), 8000, "the efforts");
 			assert.deepEqual([st.brij.switching?.state, st.brij.switching?.to, st.brij.switching?.thread], ["preparing", "katy-core", "tk"]);
 		},
 		{ katy: standIn("1.9.0", "silent", { switching: { to: "katy-core", thread: "tk" } }) },
+	);
+});
+
+test("a switch katy's session starts while brij runs shows as Switching once the conversation changes", async () => {
+	await withServer(
+		async (s) => {
+			await until(() => state(s), (v) => Boolean(v.brij.efforts), 8000, "the efforts");
+			const st = await until(() => state(s), (v) => v.brij.switching?.state === "preparing", 6000, "katy's own switch");
+			assert.deepEqual([st.brij.switching.to, st.brij.switching.thread], ["katy-core", "tk2"]);
+		},
+		{ katy: standIn("1.9.0", "silent", { switching: { to: "katy-core", thread: "tk2" }, switchingLater: true }) },
 	);
 });
