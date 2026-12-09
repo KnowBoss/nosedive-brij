@@ -78,8 +78,71 @@ function readLinks(text: string, hero = "/home/dev/hero"): string[] {
 	return all(render(text)).filter((n) => n.className === "readlink").map((n) => `[${label(n)}](${n.href})`);
 }
 
+test("page: a hero .md in the chat links to the reader, /read/<path>, bare, quoted, as a markdown link or under the hero's path", () => {
+	assert.deepEqual(readLinks("see kb/01a24214-83bf-7339-a6c1-1f5480329875.md and ORCHESTRATION.md."), ["[kb/01a24214-83bf-7339-a6c1-1f5480329875.md](/read/kb/01a24214-83bf-7339-a6c1-1f5480329875.md)", "[ORCHESTRATION.md](/read/ORCHESTRATION.md)"]);
+	assert.deepEqual(readLinks("in `efforts/team-bridge/x.md` now"), ["[efforts/team-bridge/x.md](/read/efforts/team-bridge/x.md)"], "inline code that is a path links, its code kept");
+	assert.deepEqual(readLinks("[the chat goal](kb/a.md) and [docs](https://example.com/a.md)"), ["[the chat goal](/read/kb/a.md)"], "an http(s) link stays external");
+	assert.deepEqual(readLinks("/home/dev/hero/capes/brij/README.md and /etc/x.md"), ["[/home/dev/hero/capes/brij/README.md](/read/capes/brij/README.md)"], "an absolute path only under the hero");
+	assert.deepEqual(readLinks("./AGENTS.md ../up.md a/../b.md"), ["[./AGENTS.md](/read/AGENTS.md)"], "no climbing out");
+	assert.deepEqual(readLinks("https://dev.azure.com/x/README.md"), [], "a URL ending in .md stays a plain external link");
+	assert.deepEqual(readLinks("```\nkb/a.md\n```"), [], "fenced code stays text");
+	const html = page("n", "", { hero: "/h</script>" });
+	assert.ok(html.includes('var HERO = "/h\\u003c/script>"'), "the hero path is escaped into the script");
+	assert.ok(html.includes("window.brijOpenRead = function (u) { setLeft(u); };") && html.includes("window.brijLeftAt = function (u)"), "a reader link opens in the left frame, and the frame reports where it moved");
+	assert.ok(html.includes("if (!/^[a-z][a-z0-9+.-]*:/i.test(u) && u.charAt(0) !== \"/\" && heroMd(u)) u = heroMd(u);"), "the URL bar takes /read/… and bare hero paths");
+});
+
 // Dan Stace, 2026-12-08: "i need the difit links you give me (which i love and you should add to every thread when you
 // believe it is done and ready for me to review) to open in the iframe be default".
+test("page: a link to a local difit (another localhost port) opens in the left frame; others, and brij's own port, stay new tabs", () => {
+	type Node = { tag?: string; text?: string; className?: string; href?: string; textContent?: string; onclick?: (ev: object) => void; children: Node[]; appendChild: (c: Node) => Node };
+	const node = (tag?: string, t?: string): Node => ({ tag, text: t, children: [], appendChild(c) { this.children.push(c); return c; } });
+	const document = { createElement: (tag: string) => node(tag), createTextNode: (t: string) => node(undefined, t) };
+	const opened: string[] = [];
+	const render = new Function("document", "HERO", "location", "brijOpenRead", `${RICH}; return rich;`)(document, "/h", { port: "47862" }, (u: string) => opened.push(u)) as (t: string) => Node;
+	const all = (n: Node): Node[] => [n, ...n.children.flatMap(all)];
+	const frames = (text: string) => all(render(text)).filter((n) => n.className === "framelink").map((n) => n.href);
+	assert.deepEqual(frames("review: http://localhost:4966 and [the diff](http://127.0.0.1:4967/#x)"), ["http://localhost:4966", "http://127.0.0.1:4967/#x"]);
+	assert.deepEqual(frames("http://localhost:47862/katy http://localhost/x https://example.com:4966 http://localhost.evil.com:4966"), [], "brij's own port, no port, another host");
+	const a = all(render("http://localhost:4966")).find((n) => n.className === "framelink")!;
+	let prevented = false;
+	a.onclick!({ button: 0, preventDefault: () => (prevented = true) });
+	assert.deepEqual([opened, prevented], [["http://localhost:4966"], true], "a plain click opens it in the frame");
+	a.onclick!({ button: 0, ctrlKey: true, preventDefault: () => assert.fail("Ctrl+click keeps the new tab") });
+	assert.deepEqual(opened, ["http://localhost:4966"]);
+});
+
+// Dan Stace, 2026-12-08: "can we add a back button to the iframe browser?"
+test("page's left frame has a Back button: a page-kept stack of what the frame showed, disabled when empty", () => {
+	const html = page("n");
+	assert.ok(html.includes('id="leftback" data-testid="left-back"') && html.includes('aria-label="Back" disabled>\u2190</button>'), "a disabled \u2190 first in the bar");
+	// The stack itself, against a fake frame: Go, a reader link and a redirect, then Back to the start.
+	const start = html.indexOf("var leftBack = [];");
+	const end = html.indexOf("$(\"leftback\").onclick", start);
+	const els: Record<string, { disabled?: boolean; src?: string; value?: string; href?: string; on?: Record<string, () => void>; addEventListener?: (e: string, f: () => void) => void }> = {};
+	const $ = (id: string) => (els[id] ??= { on: {}, addEventListener(e, f) { this.on![e] = f; } });
+	const win: Record<string, (u: string) => void> = {};
+	const f = new Function("$", "window", "heroMd", "keepLeft", `${html.slice(start, end)}; $("leftback").onclick = function () { if (leftBack.length) showLeft(leftBack.pop()); }; return { setLeft: setLeft, back: $("leftback").onclick };`)($, win, () => null, (u: string) => ($("lefturl").value = u)) as { setLeft: (u: string) => void; back: () => void };
+	const load = () => $("left").on!.load!();
+	f.setLeft("/katy");
+	load();
+	assert.equal($("leftback").disabled, true, "nothing to go back to");
+	f.setLeft("/read/01a2");
+	win.brijLeftAt!("/read/kb/01a2.md");
+	load();
+	assert.deepEqual([$("leftback").disabled, $("lefturl").value], [false, "/read/kb/01a2.md"], "a redirect replaces, not pushes");
+	win.brijOpenRead = (u: string) => f.setLeft(u);
+	win.brijOpenRead("/read/kb/other.md");
+	win.brijLeftAt!("/read/kb/other.md");
+	load();
+	f.back();
+	assert.equal($("left").src, "/read/kb/01a2.md");
+	win.brijLeftAt!("/read/kb/01a2.md");
+	load();
+	f.back();
+	assert.deepEqual([$("left").src, $("leftback").disabled], ["/katy", true], "back to the start, then disabled");
+});
+
 test("page cools a send down: the box locks with a countdown, Enter halves it, Esc unlocks, then it sends", () => {
 	const html = page("n");
 	assert.ok(html.includes("var COOL_MS = 10000;"));
@@ -106,19 +169,24 @@ test("page makes typing pleasant: Esc or Undo cancels a pending send back into i
 	assert.ok(!html.includes("alert("), "no popups: notes are toasts");
 });
 
-test("page keeps the chat in a resizable right panel, with a frame on the left showing /katy (Dan Stace, 2026-12-07)", () => {
+test("page keeps the chat in a resizable right panel, with a URL-driven frame on the left defaulting to /katy (Dan Stace, 2026-12-07)", () => {
 	const html = page("n");
-	assert.ok(/<main id="main"[^>]*>[\s\S]*<iframe id="left" data-testid="left-frame"[\s\S]*<\/main>\s*<div id="grip"[^>]*><\/div>\s*<aside id="panel"[^>]*>[\s\S]*id="views"[\s\S]*id="feed"[\s\S]*id="composer"[\s\S]*<\/aside>/.test(html));
-	assert.ok(html.includes('$("left").src = "/katy";'), "/katy by default");
+	assert.ok(/<main id="main"[^>]*>[\s\S]*id="leftbar"[\s\S]*<iframe id="left" data-testid="left-frame"[\s\S]*<\/main>\s*<div id="grip"[^>]*><\/div>\s*<aside id="panel"[^>]*>[\s\S]*id="views"[\s\S]*id="feed"[\s\S]*id="composer"[\s\S]*<\/aside>/.test(html));
+	assert.ok(html.includes('return localStorage.getItem(LEFT_KEY) || "/katy"'), "/katy by default, the choice kept");
 	assert.ok(html.includes('var WIDTH_KEY = "brij-panel-w-"') && html.includes('addEventListener("pointerdown"'), "the grip resizes, kept");
 	assert.ok(html.includes("Math.max(340, Math.min(window.innerWidth * 0.75, window.innerWidth - e.clientX))"), "between 340 px and 75%");
 	assert.ok(html.includes('grip.addEventListener("dblclick"'), "a double-click resets it");
 	assert.ok(html.includes("#panel{width:var(--panel-w,560px);min-width:340px;max-width:75vw;"), "560 px by default");
 	assert.ok(html.includes("@media (max-width:900px){#main,#grip,#leftkaty{display:none}#panel{width:100%;max-width:none}}"), "below 900 px only the chat");
-	// Dan Stace, 2026-12-07: "lets move the Agents button to the top bar and make it an icon": the people icon, now Katy.
+	// Dan Stace, 2026-12-07: "lets move the Agents button to the top bar and make it an icon. and the open button should be an icon as well".
 	const header = html.match(/<header id="bar">[\s\S]*?<\/header>/)![0];
 	assert.match(header, /<button type="button" class="glyph" id="leftkaty" data-testid="left-katy" title="Katy" aria-label="Katy"><svg [^>]*aria-hidden="true"[^>]*>[\s\S]*?<\/svg><\/button>/, "Katy is a people icon in the header");
-	assert.ok(html.includes('$("leftkaty").onclick = function () { $("left").src = "/katy"; };'), "it loads /katy on the left");
+	const bar = html.match(/<form id="leftbar"[\s\S]*?<\/form>/)![0];
+	assert.ok(!bar.includes("leftkaty") && !/>Katy</.test(bar), "no Katy in the URL bar");
+	assert.match(bar, /<button type="submit" data-testid="left-go">Go<\/button>/);
+	assert.match(bar, /<a id="leftopen" class="glyph" data-testid="left-open" target="_blank" rel="noopener noreferrer" title="Open in a new tab" aria-label="Open in a new tab"><svg [^>]*>[\s\S]*?<\/svg><\/a>/, "Open is the external-link icon");
+	assert.ok(html.includes('$("leftkaty").onclick = function () { setLeft("/katy"); };'), "Katy loads /katy on the left");
+	assert.ok(!html.includes("This space is kept"), "no placeholder");
 	assert.ok(html.includes(".threadbar{display:flex;gap:6px;align-items:center;justify-content:flex-end"), "thread buttons sit with their cards");
 	assert.ok(!html.includes('"/agents"'), "no /agents: its roster is /katy, its worktrees /overview");
 });

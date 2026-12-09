@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { pidAlive } from "./hero.ts";
-import { bridgeTokenFile, capeSources, capeVersion, checkHold, defaultPort, holderFile, readHolder, serve, tokenFile } from "./server.ts";
-import { call, makeHero, opts, ROOT, withServer } from "./test-hero.ts";
+import { findDoc, findVendor, readFile, resolveRead, worktreeDoc } from "./read.ts";
+import { bridgeTokenFile, CAPE_DIR, capeSources, capeVersion, checkHold, defaultPort, holderFile, readHolder, serve, tokenFile, vendorDirs } from "./server.ts";
+import { call, makeHero, opts, ROOT, SHAPED, withServer } from "./test-hero.ts";
 
 // Ported from team-nosedive's bridge cape (capes/bridge/src/i92dab55a…test.ts, frozen 2026-12-09): its serve, token,
 // origin, CSP and single-holder tests, with brij's names. The claim and session-lifetime tests stay behind: brij runs on
@@ -328,5 +329,261 @@ test("brij's events stream sends the state first, then says bye when it stops", 
 		s.stop();
 		await s.done;
 		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("reader: /read/<path> shows hero and .nosedive/local .md files only: no traversal, absolute paths, symlinks out, dot folders or non-.md", () => {
+	const dir = makeHero();
+	const outside = mkdtempSync(join(tmpdir(), "brij-outside-"));
+	try {
+		writeFileSync(join(outside, "secret.md"), "# secret\n");
+		writeFileSync(join(dir, "ORCHESTRATION.md"), "# O\n");
+		writeFileSync(join(dir, "kb", "notes.txt"), "no\n");
+		writeFileSync(join(dir, ".nosedive", "local", "x.md"), "# local\n");
+		mkdirSync(join(dir, "workspace", "repo"), { recursive: true });
+		writeFileSync(join(dir, "workspace", "repo", "README.md"), "# subject\n");
+		mkdirSync(join(dir, "capes", "brij", "kb"), { recursive: true });
+		writeFileSync(join(dir, "capes", "brij", "README.md"), "# cape\n");
+		symlinkSync(join(outside, "secret.md"), join(dir, "kb", "out.md"));
+		symlinkSync(join(dir, ".nosedive", "local", "x.md"), join(dir, "kb", "local.md"));
+		symlinkSync(join(dir, "ORCHESTRATION.md"), join(dir, "kb", "in.md"));
+		mkdirSync(join(dir, "kb", "dir.md"));
+		assert.ok(readFile(dir, `kb/${SHAPED}.md`), "a kb doc");
+		assert.ok(readFile(dir, "ORCHESTRATION.md"), "a root doc");
+		assert.ok(readFile(dir, "capes/brij/README.md"), "a cape's doc");
+		assert.ok(readFile(dir, "kb/in.md"), "a symlink that stays in the hero's readable docs");
+		assert.ok(readFile(dir, ".nosedive/local/x.md"), "a local doc");
+		assert.ok(readFile(dir, "kb/local.md"), "a symlink into .nosedive/local");
+		mkdirSync(join(dir, ".nosedive", "local", "feats", "f", "node_modules", "p"), { recursive: true });
+		writeFileSync(join(dir, ".nosedive", "local", "feats", "f", "node_modules", "p", "README.md"), "# dep\n");
+		writeFileSync(join(dir, ".nosedive", "local", "notes.txt"), "no\n");
+		symlinkSync(join(outside, "secret.md"), join(dir, ".nosedive", "local", "out.md"));
+		for (const bad of [".nosedive/local/../config.yaml", ".nosedive/local/../../ORCHESTRATION.md", ".nosedive/local/feats/f/node_modules/p/README.md", ".nosedive/local/notes.txt", ".nosedive/local/out.md", ".nosedive/local", ".nosedive/local/.git/x.md"])
+			assert.equal(readFile(dir, bad), null, `refused: ${JSON.stringify(bad)}`);
+		for (const bad of ["../x.md", "../config.yaml", "../../ORCHESTRATION.md", "/etc/x.md", "out.md", "feats/f/node_modules/p/README.md", "x.md\0"])
+			assert.equal(resolveRead(dir, bad), null, `refused, looked up in .nosedive/local too: ${JSON.stringify(bad)}`);
+		for (const bad of ["../x.md", `kb/../kb/${SHAPED}.md`, "kb/./a.md", `/kb/${SHAPED}.md`, join(outside, "secret.md"), "kb//a.md", "kb\\a.md", "kb/notes.txt", "kb/out.md", "workspace/repo/README.md", "kb/dir.md", "kb/missing.md", "kb/a.md\0", "", ".hidden.md", "capes/brij/node_modules/x/README.md"])
+			assert.equal(readFile(dir, bad), null, `refused: ${JSON.stringify(bad)}`);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+		rmSync(outside, { recursive: true, force: true });
+	}
+});
+
+test("reader: kb/<id>.md missing from the hero's kb is found in another root's kb, then in .nosedive/repos", () => {
+	const dir = makeHero();
+	try {
+		const cape = "01a241e3-0ba1-7992-81ab-65e0eead6499";
+		mkdirSync(join(dir, "capes", "brij", "kb"), { recursive: true });
+		writeFileSync(join(dir, "capes", "brij", "kb", `${cape}.md`), "---\nkind: cape\n---\n");
+		writeFileSync(join(dir, ".nosedive", "config.yaml"), `id: ${ROOT}\nroots:\n  - kb/${ROOT}.md\n  - capes/brij/kb/${cape}.md\n`);
+		mkdirSync(join(dir, ".nosedive", "repos"));
+		const repo = "01a1b128-2c08-790f-80f4-e2c40a98bfcc";
+		writeFileSync(join(dir, ".nosedive", "repos", `${repo}.md`), "---\nkind: repo\n---\n");
+		assert.equal(findDoc(dir, SHAPED), `kb/${SHAPED}.md`);
+		assert.equal(findDoc(dir, cape), `capes/brij/kb/${cape}.md`);
+		assert.equal(findDoc(dir, repo), `.nosedive/repos/${repo}.md`);
+		assert.equal(findDoc(dir, "01a00000-0000-7000-8000-000000000000"), null);
+		assert.equal(findDoc(dir, "../x"), null);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("reader: /read/<path> looks in .nosedive/local first (local wins over the hero for the same path), then the hero, labelling the source", () => {
+	const dir = makeHero();
+	try {
+		writeFileSync(join(dir, "README.md"), "# hero readme\n");
+		writeFileSync(join(dir, ".nosedive", "local", "CONTEXT.md"), "# State\n");
+		assert.deepEqual(resolveRead(dir, "README.md"), { file: join(realpathSync(dir), "README.md"), source: null }, "the hero's own: no label");
+		writeFileSync(join(dir, ".nosedive", "local", "README.md"), "# local readme\n");
+		assert.deepEqual(resolveRead(dir, "README.md"), { file: join(realpathSync(dir), ".nosedive", "local", "README.md"), source: "local" }, "local wins");
+		assert.deepEqual(resolveRead(dir, "CONTEXT.md"), { file: join(realpathSync(dir), ".nosedive", "local", "CONTEXT.md"), source: "local" });
+		assert.deepEqual(resolveRead(dir, ".nosedive/local/CONTEXT.md"), { file: join(realpathSync(dir), ".nosedive", "local", "CONTEXT.md"), source: "local" }, "the full path too");
+		mkdirSync(join(dir, ".nosedive", "local", "feats", "f", "kb"), { recursive: true });
+		writeFileSync(join(dir, ".nosedive", "local", "feats", "f", "kb", "a.md"), "# a\n");
+		assert.equal((resolveRead(dir, "feats/f/kb/a.md") as { source: string }).source, "local");
+		assert.deepEqual(resolveRead(dir, SHAPED.toUpperCase()), { redirect: `kb/${SHAPED}.md` }, "a bare id is its kb doc");
+		assert.equal(resolveRead(dir, "kb/nope.md"), null);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("reader: kb/<id>.md in another root's kb (and a bare id) redirects there, labelled with the root; one only in a worktree is shown from it", () => {
+	const dir = makeHero();
+	const wts = mkdtempSync(join(tmpdir(), "brij-wts-"));
+	const git = (...a: string[]) => spawnSync("git", ["-C", dir, "-c", "user.email=t@t", "-c", "user.name=t", ...a], { encoding: "utf8" });
+	try {
+		const cape = "01a241e3-0ba1-7992-81ab-65e0eead6499";
+		mkdirSync(join(dir, "capes", "brij", "kb"), { recursive: true });
+		writeFileSync(join(dir, "capes", "brij", "kb", `${cape}.md`), "---\nkind: cape\n---\n");
+		writeFileSync(join(dir, ".nosedive", "config.yaml"), `id: ${ROOT}\nroots:\n  - kb/${ROOT}.md\n  - capes/brij/kb/${cape}.md\n`);
+		assert.deepEqual(resolveRead(dir, `kb/${cape}.md`), { redirect: `capes/brij/kb/${cape}.md` });
+		assert.deepEqual(resolveRead(dir, cape), { redirect: `kb/${cape}.md` }, "a bare id goes through kb/<id>.md");
+		assert.equal((resolveRead(dir, `capes/brij/kb/${cape}.md`) as { source: string }).source, "capes/brij", "the card names the root");
+		assert.equal((resolveRead(dir, `kb/${SHAPED}.md`) as { source: string | null }).source, null, "the hero's kb: no label");
+		// A dive doc only in feat worktrees: the newest copy wins.
+		assert.equal(git("add", "-A").status, 0);
+		assert.equal(git("commit", "-qm", "init").status, 0);
+		const dive = "01a25745-7000-70b3-b008-9c2af93a4f63";
+		for (const name of ["old.feat", "new.feat"]) {
+			assert.equal(git("worktree", "add", "-q", "-b", name, join(wts, name)).status, 0);
+			writeFileSync(join(wts, name, "kb", `${dive}.md`), `---\nkind: dive\nname: ${name}\n---\n`);
+		}
+		utimesSync(join(wts, "old.feat", "kb", `${dive}.md`), new Date(2026, 0, 1), new Date(2026, 0, 1));
+		assert.deepEqual(worktreeDoc(dir, dive), { file: join(realpathSync(wts), "new.feat", "kb", `${dive}.md`), name: "new.feat" });
+		assert.deepEqual(resolveRead(dir, `kb/${dive}.md`), { file: join(realpathSync(wts), "new.feat", "kb", `${dive}.md`), source: "worktree new.feat" });
+		symlinkSync("/etc/hostname", join(wts, "new.feat", "kb", "01a25745-7000-70b3-b008-000000000000.md"));
+		assert.equal(resolveRead(dir, "kb/01a25745-7000-70b3-b008-000000000000.md"), null, "a worktree's symlink out is refused");
+		writeFileSync(join(dir, "kb", `${dive}.md`), "---\nkind: dive\n---\n");
+		assert.equal((resolveRead(dir, `kb/${dive}.md`) as { source: string | null }).source, null, "the main kb's own copy wins over a worktree's");
+		assert.equal(worktreeDoc(dir, "../x"), null);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+		rmSync(wts, { recursive: true, force: true });
+	}
+});
+
+/** A fake install of the reader's three packages under `dir/node_modules`. */
+function fakeVendor(dir: string) {
+	for (const [pkg, file, version] of [["marked", "lib/marked.umd.js", "18.4.0"], ["dompurify", "dist/purify.min.js", "3.5.1"], ["mermaid", "dist/mermaid.min.js", "12.4.1"]] as const) {
+		mkdirSync(join(dir, "node_modules", pkg, dirname(file)), { recursive: true });
+		writeFileSync(join(dir, "node_modules", pkg, "package.json"), JSON.stringify({ name: pkg, version }));
+		writeFileSync(join(dir, "node_modules", pkg, file), `/* ${pkg} */`);
+	}
+}
+
+test("reader: the vendor scripts come from the cape's node_modules: the manifest's newest brij build, then this checkout", () => {
+	const dir = makeHero();
+	try {
+		mkdirSync(join(dir, ".nosedive", "capes"), { recursive: true });
+		writeFileSync(join(dir, ".nosedive", "capes", "manifest.json"), JSON.stringify([
+			{ shortName: "brij", source: "/old", builtAt: "2026-12-01T00:00:00Z" },
+			{ shortName: "other", source: "/other", builtAt: "2026-12-09T00:00:00Z" },
+			{ shortName: "brij", repo: "r1", builtAt: "2026-12-08T00:00:00Z" },
+		]));
+		assert.deepEqual(vendorDirs(dir), [join(dir, ".nosedive", "capes", "src", "r1"), "/old", CAPE_DIR]);
+		const dirs = [join(dir, "capes", "brij"), join(dir, "elsewhere")];
+		assert.deepEqual(findVendor(dirs), {}, "none installed");
+		fakeVendor(join(dir, "capes", "brij"));
+		const found = findVendor(dirs);
+		assert.deepEqual(Object.keys(found).sort(), ["marked.js", "mermaid.js", "purify.js"]);
+		assert.equal(found["mermaid.js"]!.version, "12.4.1");
+		assert.equal(found["marked.js"]!.path, join(dir, "capes", "brij", "node_modules", "marked", "lib", "marked.umd.js"));
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("reader: GET /read/<path> behind the token: the doc's page, framable by brij only, its scripts nonce'd, no unsafe-eval; 404 outside the hero", async () => {
+	const vendor = mkdtempSync(join(tmpdir(), "brij-vendor-"));
+	fakeVendor(vendor);
+	try {
+		await withServer(
+			async (s, _t, dir) => {
+				writeFileSync(join(dir, "kb", "flow.md"), "---\nkind: memo\nname: flow\n---\n\n```mermaid\nflowchart LR\n  a --> b\n```\n");
+				const path = `/read/kb/${SHAPED}.md`;
+				assert.equal((await call(s.port, "GET", path)).status, 401, "no token");
+				const first = await call(s.port, "GET", `${path}?t=${s.token}`);
+				assert.equal(first.status, 302, "the URL token is traded for the cookie");
+				assert.equal(first.headers.location, path);
+				const cookie = String(first.headers["set-cookie"]).split(";")[0]!;
+				const res = await call(s.port, "GET", path, { cookie });
+				assert.equal(res.status, 200);
+				const csp = String(res.headers["content-security-policy"]);
+				const nonce = csp.match(/'nonce-([^']+)'/)?.[1];
+				assert.ok(nonce);
+				assert.ok(!csp.includes("unsafe-eval"), "no unsafe-eval");
+				assert.match(csp, /script-src 'nonce-[^']+';/, "scripts: the nonce only");
+				assert.match(csp, /frame-ancestors 'self'/);
+				assert.equal(res.headers["x-frame-options"], "SAMEORIGIN");
+				const scripts = [...res.body.matchAll(/<script([^>]*)>/g)].map((m) => m[1]!);
+				assert.ok(scripts.every((a) => a.includes(`nonce="${nonce}"`) || a.includes('type="application/json"')), "every script carries the nonce");
+				assert.ok(res.body.includes('src="/vendor/marked.js?v=18.4.0"') && res.body.includes('src="/vendor/purify.js?v=3.5.1"'));
+				assert.ok(!res.body.includes("/vendor/mermaid.js"), "no mermaid block, no mermaid");
+				assert.ok(res.body.includes('"name":"ui.bridge"'), "the frontmatter rides along as data");
+				const flow = await call(s.port, "GET", "/read/kb/flow.md", { cookie });
+				assert.ok(flow.body.includes('src="/vendor/mermaid.js?v=12.4.1"'), "a mermaid block loads mermaid");
+				const js = await call(s.port, "GET", "/vendor/mermaid.js?v=12.4.1", { cookie });
+				assert.equal(js.status, 200);
+				assert.equal(js.body, "/* mermaid */");
+				assert.match(String(js.headers["content-type"]), /javascript/);
+				assert.equal((await call(s.port, "GET", "/vendor/mermaid.js")).status, 401, "vendor scripts need the token too");
+				assert.equal((await call(s.port, "GET", "/vendor/evil.js", { cookie })).status, 404);
+				for (const bad of ["/read/../../etc/passwd.md", "/read/%2e%2e/%2e%2e/etc/x.md", "/read/kb/%2e%2e/%2e%2e/x.md", "/read/.nosedive/config.md", "/read/kb/notes.txt", "/read//etc/x.md", "/read/%2Fetc%2Fx.md"]) {
+					const r = await call(s.port, "GET", bad, { cookie });
+					assert.equal(r.status, 404, bad);
+					// URL parsing resolves "..", "%2e%2e" included, before routing: those leave /read/ and find no route.
+					if (new URL(bad, "http://x").pathname.startsWith("/read/")) assert.ok(r.body.includes('data-testid="read-missing"'), bad);
+				}
+			},
+			{ vendorDir: vendor },
+		);
+	} finally {
+		rmSync(vendor, { recursive: true, force: true });
+	}
+});
+
+test("reader: /read/kb/<id>.md of a doc in another root's kb redirects to it", async () => {
+	await withServer(async (s, _t, dir) => {
+		const cape = "01a241e3-0ba1-7992-81ab-65e0eead6499";
+		mkdirSync(join(dir, "capes", "brij", "kb"), { recursive: true });
+		writeFileSync(join(dir, "capes", "brij", "kb", `${cape}.md`), "---\nkind: cape\n---\n");
+		writeFileSync(join(dir, ".nosedive", "config.yaml"), `id: ${ROOT}\nroots:\n  - kb/${ROOT}.md\n  - capes/brij/kb/${cape}.md\n`);
+		const r = await call(s.port, "GET", `/read/kb/${cape}.md`, { "x-brij-token": s.token });
+		assert.equal(r.status, 302);
+		assert.equal(r.headers.location, `/read/capes/brij/kb/${cape}.md`);
+		const bare = await call(s.port, "GET", `/read/${cape}`, { "x-brij-token": s.token });
+		assert.equal(bare.status, 302, "a bare id");
+		assert.equal(bare.headers.location, `/read/kb/${cape}.md`);
+		const doc = await call(s.port, "GET", `/read/capes/brij/kb/${cape}.md`, { "x-brij-token": s.token });
+		assert.ok(doc.body.includes('"source":"capes/brij"'), "the card names the root");
+	});
+});
+
+test("reader: GET /read/CONTEXT.md shows .nosedive/local's, labelled local; local wins over the hero; .nosedive/local/.. stays refused", async () => {
+	await withServer(async (s, _t, dir) => {
+		writeFileSync(join(dir, ".nosedive", "local", "CONTEXT.md"), "# State\n");
+		const h = { "x-brij-token": s.token };
+		const ctx = await call(s.port, "GET", "/read/CONTEXT.md", h);
+		assert.equal(ctx.status, 200);
+		assert.ok(ctx.body.includes('"path":"CONTEXT.md","source":"local"'), "from .nosedive/local, labelled");
+		writeFileSync(join(dir, "README.md"), "# hero\n");
+		writeFileSync(join(dir, ".nosedive", "local", "README.md"), "# mine\n");
+		const readme = await call(s.port, "GET", "/read/README.md", h);
+		assert.ok(readme.body.includes("# mine") && !readme.body.includes("# hero"), "local wins");
+		for (const bad of ["/read/.nosedive/local/%2e%2e/config.yaml", "/read/.nosedive/local/..%2Fconfig.md", "/read/.nosedive/local/%2E%2E%2F%2E%2E%2FREADME.md", "/read/..%2Fconfig.md", "/read/.nosedive/local/x%00.md"]) {
+			const r = await call(s.port, "GET", bad, h);
+			assert.equal(r.status, 404, bad);
+		}
+	});
+});
+
+test("/api/doc/<id> serves, as plain text behind the token, only a doc a view registered: one only in a hero worktree, or on an origin branch", async () => {
+	const wts = mkdtempSync(join(tmpdir(), "brij-wts-"));
+	try {
+		await withServer(async (s, _t, dir) => {
+			const git = (...a: string[]) => spawnSync("git", ["-C", dir, "-c", "user.email=t@t", "-c", "user.name=t", ...a], { encoding: "utf8" });
+			git("add", "-A");
+			git("commit", "-qm", "init");
+			const dive = "01a25745-7000-70b3-b008-9c2af93a4f63";
+			git("worktree", "add", "-q", "-b", "f", join(wts, "f"));
+			writeFileSync(join(wts, "f", "kb", `${dive}.md`), "---\nkind: dive\nname: on.deck\n---\n");
+			const h = { "x-brij-token": s.token };
+			assert.equal((await call(s.port, "GET", `/api/doc/${dive}`, h)).status, 404, "not registered: not served");
+			assert.equal(s.linkDoc(SHAPED, {}), `/read/kb/${SHAPED}.md`, "one the main checkout holds goes to the reader");
+			assert.equal(s.linkDoc(dive, { source: "worktree", worktree: "/elsewhere" }), null, "not a hero worktree");
+			assert.equal(s.linkDoc(dive, { source: "worktree", worktree: realpathSync(join(wts, "f")) }), `/api/doc/${dive}`);
+			const r = await call(s.port, "GET", `/api/doc/${dive}`, h);
+			assert.equal(r.status, 200);
+			assert.match(String(r.headers["content-type"]), /^text\/plain/);
+			assert.equal(r.headers["content-security-policy"], "default-src 'none'");
+			assert.ok(r.body.includes("name: on.deck"));
+			assert.equal((await call(s.port, "GET", `/api/doc/${dive}`)).status, 401, "behind the token");
+			assert.equal(s.linkDoc(dive, { source: "branch", rev: "refs/remotes/origin/../x" }), null, "a branch rev is checked");
+		});
+	} finally {
+		rmSync(wts, { recursive: true, force: true });
 	}
 });
