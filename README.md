@@ -45,7 +45,8 @@ katy heard it (`withdraw`), Close as a close request ("katy is checking…", `cl
 Close anyway after its 10 s Keep countdown (`close`), Reopen, Delete (closed only), an option's button (`answer`, hints
 and the recommended one shown), New cleared when the page opens the thread (`seen`), a find-work proposal's Approve or
 Decline. The page keeps the bridge's send cooldown (Enter, Esc, Send now), collapse (Collapse all while any thread is
-open), katy's close counted down, toasts and banners. The pilot's own word (an option, seen, a close request, a
+open), katy's close counted down (from when its finding is on screen and the page visible; a declined close says
+katy kept it open), toasts and banners. The pilot's own word (an option, seen, a close request, a
 proposal's verdict) comes only from brij's page (a same-origin fetch with its approver key).
 
 The conversation crosses machines through katy: brij asks katy to restore it from the pilot's state ref when it starts

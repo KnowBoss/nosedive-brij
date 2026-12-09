@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { pidAlive } from "./hero.ts";
 import { findDoc, findVendor, readFile, resolveRead, worktreeDoc } from "./read.ts";
 import { bridgeTokenFile, CAPE_DIR, capeSources, capeVersion, checkHold, defaultPort, holderFile, readHolder, serve, tokenFile, vendorDirs } from "./server.ts";
-import { call, makeHero, opts, ROOT, SHAPED, until, withServer } from "./test-hero.ts";
+import { call, katyClient, makeHero, opts, ROOT, SHAPED, until, withServer } from "./test-hero.ts";
 
 // Ported from team-nosedive's bridge cape (capes/bridge/src/i92dab55a…test.ts, frozen 2026-12-09): its serve, token,
 // origin, CSP and single-holder tests, with brij's names. The claim and session-lifetime tests stay behind: brij runs on
@@ -71,6 +71,49 @@ test("brij serves /katy behind the token, framable by its own origin only, and o
 		assert.match(String(a.headers["content-security-policy"]), /frame-ancestors 'self'/);
 		assert.ok(a.body.includes('data-testid="katy-pool"'));
 	});
+});
+
+test("/katy shows katy's agent pool as katy:agents reads it: a busy name with its worktree, branch, feat by name, and the idle ones", async () => {
+	const FEAT = "01a25ba0-0000-7000-8000-0000000000f1";
+	let wt = "";
+	await withServer(
+		async (s, _t, dir) => {
+			const session = katyClient(dir);
+			try {
+				await session.call("agent", { name: "milo-hart", worktree: wt, feat: FEAT });
+			} finally {
+				await session.close();
+			}
+			const cookie = `brij_t_${s.port}=${s.token}`;
+			const a = await until(() => call(s.port, "GET", "/katy", { cookie }), (r) => r.body.includes('data-agent="milo-hart"'), 10_000, "the pool");
+			assert.equal(a.status, 200);
+			assert.ok(a.body.includes("1 of 2 busy."), a.body);
+			assert.ok(a.body.indexOf('data-agent="milo-hart" data-busy="true"') < a.body.indexOf('data-agent="ada-voss" data-busy="false"'), "busy first");
+			assert.ok(a.body.includes(`<code>${wt}</code>`) && a.body.includes("<code>work/feat-a</code>"), "its worktree and branch");
+			assert.ok(a.body.includes(`<a href="/read/kb/${FEAT}.md" title="${FEAT}">chat.brij`), "its feat, by name, opening in the reader");
+		},
+		{},
+		(dir) => {
+			spawnSync("git", ["-C", dir, "config", "extensions.worktreeConfig", "true"]);
+			spawnSync("git", ["-C", dir, "-c", "user.email=t@example.test", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "init"]);
+			wt = `${dir}-wt`;
+			spawnSync("git", ["-C", dir, "worktree", "add", "-q", "-b", "work/feat-a", wt]);
+			writeFileSync(join(dir, ".nosedive", "local", "config.yaml"), "orchestrator:\n  subagents: [ada-voss, milo-hart]\n");
+			writeFileSync(join(dir, "kb", `${FEAT}.md`), `---\nkind: goal\nid: ${FEAT}\nname: chat.brij\ngist: chat\n---\n\n# chat\n`);
+		},
+	);
+	rmSync(wt, { recursive: true, force: true });
+});
+
+test("/katy says why when brij can't read katy's pool: a hero without the katy cape", async () => {
+	await withServer(
+		async (s) => {
+			const cookie = `brij_t_${s.port}=${s.token}`;
+			const a = await until(() => call(s.port, "GET", "/katy", { cookie }), (r) => r.body.includes("katy-pool-why") && r.body.includes("katy cape"), 10_000, "the why");
+			assert.equal(a.status, 200);
+		},
+		{ katy: { command: process.execPath, args: ["-e", "console.error('nosedive: no cape katy in this hero'); process.exit(1)", "--"] } },
+	);
 });
 
 test("brij's state says the conversation is katy's, and who serves: its boot, version and update", async () => {

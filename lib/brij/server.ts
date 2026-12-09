@@ -9,6 +9,7 @@ import { body, chatFeed, chatRoute, imageRoute, katyView, pruneImages } from "./
 import { BrijError, brijDir, mainCheckout, pidAlive, readText } from "./hero.ts";
 import { type KatyLaunch, startKaty } from "./katy.ts";
 import { katyPage, page } from "./page.ts";
+import { type Pool, poolView } from "./agents.ts";
 import { docRegistry, findVendor, resolveRead, VENDOR } from "./read.ts";
 import { readMissing, readPage, type ReadVendor } from "./reader.ts";
 import { migrateBridgeChat } from "./migrate.ts";
@@ -345,6 +346,18 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 		return res.end(readPage(nonce, rel, text, vendor, hit.source));
 	};
 
+	// Katy's agent pool for `/katy`: katy:agents over the rpc, read each time the frame loads (it reloads itself every 10 s).
+	const readPool = async (): Promise<Pool> => {
+		const link = katy.link();
+		if (link.state === "missing" || link.state === "refused") return { agents: null, why: link.why ?? "brij can't reach katy" };
+		try {
+			const raw = await Promise.race([katy.call("agents", {}), new Promise<never>((_, no) => setTimeout(() => no(new Error("katy didn't answer in 5 s")), 5000).unref())]);
+			return { agents: poolView(main, raw, docs.link), why: null };
+		} catch (e) {
+			return { agents: null, why: `brij couldn't read it from katy (${(e as Error).message})` };
+		}
+	};
+
 	const handle = async (req: IncomingMessage, res: ServerResponse) => {
 		const url = new URL(req.url ?? "/", "http://localhost");
 		const reading = url.pathname.startsWith("/read/");
@@ -364,7 +377,7 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 			if (url.pathname === "/katy") {
 				// The left frame's default: framable by this origin only (brij's page), and standalone too.
 				res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-frame-options": "SAMEORIGIN", "referrer-policy": "no-referrer", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'" });
-				return res.end(katyPage());
+				return res.end(katyPage(await readPool()));
 			}
 			const nonce = randomBytes(16).toString("base64");
 			if (reading) return readRoute(res, url, nonce);

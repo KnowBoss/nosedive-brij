@@ -53,9 +53,9 @@ test("Close asks katy to close the thread if it's done: page-only, one request, 
 			await katy.call("say", { session: "s1", text: "Not yet: CI is running.", thread: t });
 			await until(() => state(s), (v) => !thread(v, t).checking, 5000, "katy's reply clears checking");
 			await page("/api/close-request", { thread: t });
-			const asked = await katy.wait();
-			// katy since #41 closes a thread it was asked to close only after saying its finding there.
-			await katy.call("say", { session: "s1", text: "Done: the land went through.", "reply-to": asked.find((i) => i.kind === "request")!.id });
+			await katy.wait();
+			// katy's finding before its close (katy#41, merged: a close after a close request needs one).
+			await katy.call("say", { session: "s1", text: "Done: CI is green.", thread: t });
 			await katy.call("close", { session: "s1", thread: t });
 			const st = await until(() => state(s), (v) => thread(v, t).state === "resolved", 5000, "closed by katy");
 			assert.equal(thread(st, t).closedBy, "session", "katy closed it: a watching page counts it down");
@@ -240,8 +240,6 @@ test("a find-work proposal: Approve or Decline, page-only; katy hears the verdic
 		const page = await pageOf(s);
 		// The thread a find-work pick starts (brij's /katy view sends it; here another app does, as katy's find-work).
 		const app = katyClient(dir);
-		// katy's find-work takes an agent on its roster (katy since #27): hire it first.
-		await app.call("hire", { name: "ada-ash", pilot: "dan", via: "test" });
 		const asked = await app.call("find-work", { agent: "ada-ash", category: "tidy", pilot: "dan", via: "test" });
 		await app.close();
 		const sent = { body: { thread: asked.thread } };
@@ -262,7 +260,10 @@ test("a find-work proposal: Approve or Decline, page-only; katy hears the verdic
 		} finally {
 			await katy.close();
 		}
-	});
+	},
+	{},
+	// katy's find-work takes only a name on its roster (katy#25).
+	(dir) => writeFileSync(join(dir, ".nosedive", "local", "config.yaml"), "orchestrator:\n  subagents: [ada-ash]\n"));
 });
 
 test("presence: the page's switch sets Here, Away or Stop through katy (page-only); state carries it; katy hears it and refuses to publish while stopped", async () => {
