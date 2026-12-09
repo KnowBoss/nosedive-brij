@@ -1,0 +1,435 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { katyPage, page, RICH, TOAST, TOAST_MS } from "./page.ts";
+
+// Ported from team-nosedive's bridge cape (capes/bridge/src/i01a242fb…test.ts, frozen 2026-12-09) with brij's names.
+
+test("page carries its nonce on its one script, and the script compiles", () => {
+	const html = page("abc123");
+	const scripts = [...html.matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/g)];
+	assert.equal(scripts.length, 1);
+	assert.equal(scripts[0]![1], ' nonce="abc123"');
+	assert.doesNotThrow(() => new Function(scripts[0]![2]!));
+});
+
+test("page is a header, the left frame and the chat: the session chip, the feed and the composer, and nothing else", () => {
+	const html = page("n");
+	for (const id of ["session", "feed", "composer", "text", "send"]) assert.ok(html.includes(`id="${id}"`), id);
+	for (const gone of ["v-today", "v-feats", "v-tree", "pushdlg", "<nav", "Take back", "autonomy"]) assert.ok(!html.includes(gone), `no ${gone}`);
+	assert.ok(html.includes("disconnected: commands won't be heard"));
+	assert.ok(html.includes("prefers-color-scheme:dark"), "dark and light");
+	assert.ok(!/\bsrc="https?:/.test(html), "no external scripts");
+});
+
+test("page sends on Enter, keeps Shift+Enter for a newline, and offers Undo and Retract", () => {
+	const html = page("n");
+	assert.ok(html.includes('ev.key === "Enter" && !ev.shiftKey'));
+	assert.ok(html.includes('"/api/message"') && html.includes('"/api/undo"') && html.includes('"/api/retract"'));
+	// The old UI's endpoints, exactly (the Push button's /api/push-plan and /api/push-request are new).
+	for (const gone of ['"/api/prompt"', '"/api/push"', '"/api/mode"', '"/api/pick"']) assert.ok(!html.includes(gone), gone);
+});
+
+test("page shows its connection plainly, reconnects with backoff, and queues messages while disconnected", () => {
+	const html = page("n");
+	for (const id of ["bar", "conn"]) assert.ok(html.includes(`id="${id}"`), id);
+	for (const text of ["connected: listening", "reconnecting in ", "Retry now", "queued: sends when brij is back", "localStorage", "this link's token no longer works: open the link brij:status prints"]) assert.ok(html.includes(text), text);
+	assert.ok(html.includes("Math.min(15000, 1000 * Math.pow(2"), "backoff up to 15 s");
+	assert.ok(!/disabled = [^;]*connected\(\)/.test(html), "the composer stays usable while disconnected (only katy's conversation not served yet disables it)");
+});
+
+test("page groups the chat into Open and Closed threads: reply within one, close it, reopen or delete it there", () => {
+	const html = page("n");
+	assert.ok(html.includes('id="views"'));
+	for (const text of ['"/api/resolve"', '"/api/reopen"', '"/api/delete"', '"Reply"', '"Close"', '"Reopen"', '"Delete"', "Open (", "Closed (", '"No closed threads."', "thread: thread", "confirm("]) assert.ok(html.includes(text), text);
+	for (const gone of ['"Resolve"', "Resolved (", '"No resolved threads."', '"resolved " +']) assert.ok(!html.includes(gone), `the page says closed, not resolved: ${gone}`);
+});
+
+/** Runs the page's rich-text renderer against a tiny fake DOM, and prints what it built as a compact tree. */
+function rich(text: string): string {
+	type Node = { tag?: string; text?: string; className?: string; href?: string; target?: string; rel?: string; textContent?: string; children: Node[]; appendChild: (c: Node) => Node };
+	const node = (tag?: string, text?: string): Node => ({ tag, text, children: [], appendChild(c) { this.children.push(c); return c; } });
+	const document = { createElement: (tag: string) => node(tag), createTextNode: (t: string) => node(undefined, t) };
+	const render = new Function("document", `${RICH}; return rich;`)(document) as (t: string) => Node;
+	const show = (n: Node): string =>
+		n.tag === undefined ? JSON.stringify(n.text) : `<${n.tag}${n.className ? `.${n.className}` : ""}${n.href ? ` href=${n.href} ${n.target} ${n.rel}` : ""}>${n.textContent !== undefined ? JSON.stringify(n.textContent) : n.children.map(show).join("")}`;
+	return show(render(text));
+}
+
+test("page renders a safe subset of markdown, as text nodes and elements, never HTML", () => {
+	assert.equal(rich("hello\nworld"), '<div.text><div.p>"hello""\\n""world"');
+	assert.equal(rich("run `npx -y nosedive@dev land` now, **carefully**"), '<div.text><div.p>"run "<code>"npx -y nosedive@dev land"" now, "<strong>"carefully"');
+	assert.equal(rich("see https://dev.azure.com/x/pullrequest/1."), '<div.text><div.p>"see "<a href=https://dev.azure.com/x/pullrequest/1 _blank noopener noreferrer>"https://dev.azure.com/x/pullrequest/1""."');
+	assert.equal(rich("Plan:\n- one\n* two\n\nafter"), '<div.text><div.p>"Plan:"<ul><li>"one"<li>"two"<div.p>"after"');
+	assert.equal(rich("```\n<b>x</b>\n```"), '<div.text><pre><code>"<b>x</b>"', "code is text, never markup");
+	assert.equal(rich("## Done"), '<div.text><div.h>"Done"');
+	assert.equal(rich('put "PR <num>" up & a > b'), '<div.text><div.p>"put \\"PR <num>\\" up & a > b"', "<, > and & show as typed, as text");
+	assert.equal(rich("<img src=x onerror=alert(1)>"), '<div.text><div.p>"<img src=x onerror=alert(1)>"', "HTML stays text");
+	assert.equal(rich("javascript:alert(1)"), '<div.text><div.p>"javascript:alert(1)"', "only http(s) links");
+});
+
+/** The rich renderer's reader links: each `a.readlink` as `[text](href)`, in order, with `HERO` set as the page sets it. */
+function readLinks(text: string, hero = "/home/dev/hero"): string[] {
+	type Node = { tag?: string; text?: string; className?: string; href?: string; textContent?: string; children: Node[]; appendChild: (c: Node) => Node };
+	const node = (tag?: string, t?: string): Node => ({ tag, text: t, children: [], appendChild(c) { this.children.push(c); return c; } });
+	const document = { createElement: (tag: string) => node(tag), createTextNode: (t: string) => node(undefined, t) };
+	const render = new Function("document", "HERO", `${RICH}; return rich;`)(document, hero) as (t: string) => Node;
+	const all = (n: Node): Node[] => [n, ...n.children.flatMap(all)];
+	const label = (n: Node): string => n.textContent ?? n.children.map(label).join("");
+	return all(render(text)).filter((n) => n.className === "readlink").map((n) => `[${label(n)}](${n.href})`);
+}
+
+// Dan Stace, 2026-12-08: "i need the difit links you give me (which i love and you should add to every thread when you
+// believe it is done and ready for me to review) to open in the iframe be default".
+test("page cools a send down: the box locks with a countdown, Enter halves it, Esc unlocks, then it sends", () => {
+	const html = page("n");
+	assert.ok(html.includes("var COOL_MS = 10000;"));
+	assert.ok(html.includes('id="cool"') && html.includes('var replyCool = el("div", "cool");'), "a countdown under the composer and the reply box");
+	assert.ok(html.includes("b[1].readOnly = Boolean(c);"), "the box locks, its text kept");
+	assert.ok(html.includes("if (c) { if (now) { c.endsAt = 0; tickCool(); } else hurry(key); return; }") && html.includes("var left = (c.endsAt - Date.now()) / 2;"), "Enter while locked halves the time left; Send sends it now");
+	assert.ok(html.includes('endsAt: now ? 0 : Date.now() + COOL_MS'), "the Send button skips the countdown (Dan Stace, 2026-12-07)");
+	assert.ok(html.includes('$("composer").addEventListener("submit", function (ev) { ev.preventDefault(); sendText($("text"), null, true); });'), "the composer's Send sends at once");
+	assert.ok(html.includes('if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); sendText($("text"), null); }'), "the composer's Enter counts down");
+	assert.ok(html.includes("replyForm.addEventListener(\"submit\", function (ev) { ev.preventDefault(); sendText(replyText, S.replyTo, true); });"), "a reply's Send sends at once");
+	assert.ok(html.includes('id="send" type="submit" title="Send now, no countdown"') && html.includes('replySend.title = "Send now, no countdown";'));
+	assert.ok(html.includes('if (ev.key === "Escape" && S.cool.main) { ev.preventDefault(); cancelCool("main"); }'), "Esc in the composer cancels");
+	assert.ok(html.includes("if (S.cool[boxKey(S.replyTo)]) cancelCool(boxKey(S.replyTo));"), "Esc in a reply box cancels");
+	assert.ok(html.includes("deliver(c.text, c.pics, c.thread);"), "the countdown's end sends, images included");
+	assert.ok(html.includes("it's about to send: Esc to edit it first"), "no attaching to a locked box");
+});
+
+test("page makes typing pleasant: Esc or Undo cancels a pending send back into its box, drafts persist, boxes grow", () => {
+	const html = page("n");
+	assert.ok(html.includes('ev.key === "Escape" && escUndo(null)'), "Esc in the composer undoes a held send");
+	assert.ok(html.includes("else if (!escUndo(S.replyTo)) { S.replyTo = null;"), "Esc in a reply box undoes, else closes");
+	assert.ok(html.includes("u.onclick = function () { undoInto(m); };"), "the card's Undo puts the text back too");
+	for (const text of ["putBack(", "S.inflight[key]", "brij-draft-", "function grow(", '"/" anywhere']) assert.ok(html.includes(text), text);
+	assert.ok(!html.includes("alert("), "no popups: notes are toasts");
+});
+
+test("page keeps the chat in a resizable right panel, with a frame on the left showing /katy (Dan Stace, 2026-12-07)", () => {
+	const html = page("n");
+	assert.ok(/<main id="main"[^>]*>[\s\S]*<iframe id="left" data-testid="left-frame"[\s\S]*<\/main>\s*<div id="grip"[^>]*><\/div>\s*<aside id="panel"[^>]*>[\s\S]*id="views"[\s\S]*id="feed"[\s\S]*id="composer"[\s\S]*<\/aside>/.test(html));
+	assert.ok(html.includes('$("left").src = "/katy";'), "/katy by default");
+	assert.ok(html.includes('var WIDTH_KEY = "brij-panel-w-"') && html.includes('addEventListener("pointerdown"'), "the grip resizes, kept");
+	assert.ok(html.includes("Math.max(340, Math.min(window.innerWidth * 0.75, window.innerWidth - e.clientX))"), "between 340 px and 75%");
+	assert.ok(html.includes('grip.addEventListener("dblclick"'), "a double-click resets it");
+	assert.ok(html.includes("#panel{width:var(--panel-w,560px);min-width:340px;max-width:75vw;"), "560 px by default");
+	assert.ok(html.includes("@media (max-width:900px){#main,#grip,#leftkaty{display:none}#panel{width:100%;max-width:none}}"), "below 900 px only the chat");
+	// Dan Stace, 2026-12-07: "lets move the Agents button to the top bar and make it an icon": the people icon, now Katy.
+	const header = html.match(/<header id="bar">[\s\S]*?<\/header>/)![0];
+	assert.match(header, /<button type="button" class="glyph" id="leftkaty" data-testid="left-katy" title="Katy" aria-label="Katy"><svg [^>]*aria-hidden="true"[^>]*>[\s\S]*?<\/svg><\/button>/, "Katy is a people icon in the header");
+	assert.ok(html.includes('$("leftkaty").onclick = function () { $("left").src = "/katy"; };'), "it loads /katy on the left");
+	assert.ok(html.includes(".threadbar{display:flex;gap:6px;align-items:center;justify-content:flex-end"), "thread buttons sit with their cards");
+	assert.ok(!html.includes('"/agents"'), "no /agents: its roster is /katy, its worktrees /overview");
+});
+
+test("page collapses threads to one line each, all at once or one by one, kept in this browser (Dan Stace, 2026-12-07)", () => {
+	const html = page("n");
+	for (const text of ['"Collapse all"', '"Expand all"', 'data-testid", "fold-all"', 'data-testid", "thread-line"', '"brij-fold-all-"', '"brij-fold-"', "Fold.set(t.id, false)", "Fold.set(t.id, true)"]) assert.ok(html.includes(text), text);
+	assert.ok(html.includes('S.view !== "approvals" && Fold.folded(t.id)'), "approval records and pinned cards are left alone");
+});
+
+test("page: the fold-all toggle reads Collapse all while any thread in the tab is expanded, Expand all once none is (Dan Stace, 2026-12-08)", () => {
+	const html = page("n");
+	assert.ok(html.includes('var open = anyExpanded(list.filter(function (t) { return inView(t, S.view); }));'), "counted in the current tab only");
+	assert.ok(html.includes('var f = el("button", "fold", open ? "Collapse all" : "Expand all");'));
+	assert.ok(!html.includes('Fold.all ? "Expand all" : "Collapse all"'), "no longer the global setting alone");
+	const start = html.indexOf("function anyExpanded(");
+	const anyExpanded = (folded: Record<string, boolean>) => new Function("Fold", `${html.slice(start, html.indexOf("\n", start))}; return anyExpanded;`)({ folded: (id: string) => folded[id] ?? true }) as (ts: { id: string }[]) => boolean;
+	const ts = [{ id: "a" }, { id: "b" }];
+	assert.equal(anyExpanded({})(ts), false, "every thread collapsed: Expand all");
+	assert.equal(anyExpanded({ b: false })(ts), true, "one expanded (after Collapse all): Collapse all");
+	assert.equal(anyExpanded({ a: false, b: false })(ts), true);
+	assert.equal(anyExpanded({ a: false })([{ id: "b" }]), false, "an expanded thread in the other tab doesn't count");
+});
+
+test("page: the pilot's collapse always wins: an open reply box, menu or close countdown never holds a thread open; a reply meanwhile marks it new (Dan Stace, 2026-12-08)", () => {
+	const html = page("n");
+	// The bug: a thread whose reply box was open stayed open through Collapse all and its own Collapse.
+	assert.ok(html.includes('if (S.view !== "approvals" && Fold.folded(t.id)) {'), "folded means folded");
+	assert.ok(!html.includes("S.replyTo !== t.id && !S.closing[t.id]"), "no rule overrides the pilot's collapse");
+	assert.ok(html.includes("fo.onclick = function () { stowThread(t.id); Fold.set(t.id, true); renderFeed(); };"), "Collapse puts the reply box and menu away");
+	assert.ok(html.includes("f.onclick = function () { if (open) stowThread(null); Fold.setAll(open); renderFeed(); };"), "so does Collapse all");
+	assert.ok(html.includes("saveDraft(boxKey(S.replyTo), replyText.value); S.replyTo = null;"), "the reply's draft is kept");
+	assert.ok(html.includes("if (Fold.folded(thread)) Fold.set(thread, false);"), "an undo into a collapsed thread's box expands it");
+	// Fold itself, against a fake localStorage: when a thread was collapsed is kept, so a later reply reads as new.
+	const start = html.indexOf("var Fold = (function () {");
+	const end = html.indexOf("})();", start) + 5;
+	const store: Record<string, string> = {};
+	const localStorage = { getItem: (k: string) => store[k] ?? null, setItem: (k: string, v: string) => (store[k] = v) };
+	const Fold = new Function("localStorage", "location", `${html.slice(start, end)}; return Fold;`)(localStorage, { port: "1" }) as { set: (id: string, v: boolean) => void; setAll: (v: boolean) => void; folded: (id: string) => boolean; since: (id: string) => string };
+	assert.equal(Fold.since("a"), "");
+	Fold.set("a", true);
+	assert.ok(Fold.folded("a") && Fold.since("a") > "2026", "collapsing one records when");
+	Fold.set("a", false);
+	assert.equal(Fold.since("a"), "");
+	Fold.setAll(true);
+	assert.ok(Fold.folded("b") && Fold.since("b") > "2026", "Collapse all records when, for every thread");
+	Fold.setAll(false);
+	assert.ok(!Fold.folded("b") && Fold.since("b") === "");
+	assert.ok(html.includes('nw.setAttribute("data-testid", "thread-new");') && html.includes("if (since && lastAt && lastAt > since) {"), "a reply after the collapse shows new on the line, never reopens it");
+});
+
+test("page's approval card puts who asks first, then what, with the hook's one-line hint (Dan Stace, 2026-12-07: \"i acnt tell what's happening\")", () => {
+	const html = page("n");
+	for (const text of ['" wants to " + (a.summary || a.label)', 'var what = whatLine(a)', 'var text = wantsText(a);', 'data-testid", "approval-hint"', ".approval .hint{"]) assert.ok(html.includes(text), text);
+	assert.ok(!html.includes('"Approve " + (a.summary'), "no bare 'Approve <summary>?' line");
+});
+
+test("page shows Approve and Decline on a pending find-work proposal, page-only, and the outcome after", () => {
+	const html = page("abc", "k3y");
+	assert.ok(html.includes('api("/api/proposal", { id: p.id, decision: decision, key: APPROVER })'));
+	for (const id of ["proposal", "proposal-approve", "proposal-decline"]) assert.ok(html.includes(`"data-testid", "${id}"`), id);
+	assert.ok(html.includes("if (rp.proposal) r.appendChild(proposalStatus(rp.proposal));"));
+	assert.ok(html.includes('"Reload to decide"'), "a stale page can't decide");
+});
+
+test("page's header says Brij, and shows katy as a status dot with a tooltip: listening is the dot alone, anything else is spelled out", () => {
+	const html = page("n");
+	assert.ok(html.includes('<span class="brand">Brij</span>') && html.includes("<title>Brij</title>"));
+	assert.ok(!/>Bridge</.test(html), "never Bridge (the word is overloaded)");
+	assert.ok(html.includes('chip.title = status') && html.includes('dot.setAttribute("aria-label", status)'));
+	assert.ok(html.includes("if (!listening()) conn.appendChild(el(\"span\", \"\", katyText()));"), "no 'connected: listening' text when listening");
+	const start = html.indexOf("function katy() {");
+	const end = html.indexOf("function renderHeader() {", start);
+	const S = { brij: { katy: null as null | Record<string, string> } };
+	const f = new Function("S", "connected", `${html.slice(start, end)}; return { listening: listening, text: katyText, name: katyName };`)(S, () => true) as { listening: () => boolean; text: () => string; name: () => string };
+	assert.deepEqual([f.listening(), f.text(), f.name()], [false, "no katy: messages wait for the next katy", "katy"], "with no katy, brij works and says so");
+	S.brij.katy = { state: "listening", name: "KATY", session: "s1" };
+	assert.deepEqual([f.listening(), f.text(), f.name()], [true, "connected: listening", "KATY"]);
+	S.brij.katy = { state: "busy", name: "KATY" };
+	assert.deepEqual([f.listening(), f.text()], [false, "KATY is busy: messages wait for its next wait"]);
+	S.brij.katy = { state: "stale", name: "KATY" };
+	assert.equal(f.text(), "KATY has gone quiet (stale)");
+});
+
+test("page: until katy serves the conversation, the feed says where it comes from and the composer waits, disabled", () => {
+	const html = page("n");
+	assert.ok(html.includes("if (!conversationReady()) {") && html.includes('w.setAttribute("data-testid", "conversation-katy");'));
+	assert.ok(html.includes('$("text").disabled = !ready;') && html.includes('$("send").disabled = !ready;'));
+	assert.ok(html.includes('"The conversation comes from katy"'));
+	assert.ok(html.includes("var COMPOSER_HINT = $(\"text\").placeholder;"), "the composer's own hint comes back once it's ready");
+});
+
+test("page carries its brij's boot and version, and shows New version, a restart reload, and Brij update banners", () => {
+	const html = page("n", "key", { boot: "B00T", version: "abc1234" });
+	assert.ok(html.includes('var BOOT = "B00T";var VERSION = "abc1234";'));
+	for (const text of ['"New version"', '"Brij restarted"', '"Reload"', '"Brij update"', ": restart brij to get it", "brij:stop, then brij:serve", '"Reload to decide"']) assert.ok(html.includes(text), text);
+	assert.ok(html.includes("S.brij.boot !== BOOT"), "a stale approver key is caught by the boot id");
+});
+
+// Dan Stace, 2026-12-07: "clicking close should just issue a request for you to close the thing, but in terms of "close
+// this if it's done"".
+test("page's Close asks the session to close it if done (page-only, with the key), shows '<name> is checking…' and disables Close meanwhile", () => {
+	const html = page("n", "KEY");
+	assert.ok(html.includes("if (S.closing[t.id]) keepThread(t.id); else requestClose(t.id);"));
+	assert.ok(html.includes('api("/api/close-request", { thread: id, key: APPROVER })'));
+	assert.ok(html.includes('" is checking\\u2026"'));
+	assert.ok(html.includes("if (checking && !S.closing[t.id]) rs.disabled = true;"));
+	assert.ok(html.includes("S.threads[t.id].checking"), "checking comes from the thread's stored state");
+});
+
+test("page's thread menu (⋯) has Close anyway: the old 10 s countdown as Keep (n); clicking Keep or Esc keeps it, and only the end posts /api/resolve", () => {
+	const html = page("n");
+	assert.ok(html.includes('"Close anyway"') && html.includes('"thread-more"'));
+	assert.ok(/ca\.onclick = function \(ev\) \{ ev\.stopPropagation\(\); S\.threadMenu = null; startClose\(id\); \}/.test(html));
+	assert.ok(html.includes('ev.key !== "Escape" || ev.defaultPrevented || S.threadMenu === null'), "Esc closes the menu");
+	assert.ok(html.includes("var CLOSE_MS = 10000;"));
+	assert.ok(html.includes('"Keep (" + Math.max(1, Math.ceil((c.endsAt - Date.now()) / 1000)) + ")"'));
+	assert.ok(html.includes('ev.key !== "Escape" || ev.defaultPrevented || !closeOrder.length'), "Esc keeps the most recent");
+	assert.equal(html.match(/act\("\/api\/resolve"/g)?.length, 1, "resolve is posted in one place: when a countdown ends");
+	assert.ok(/function tickClose\(\)[\s\S]*act\("\/api\/resolve"/.test(html));
+});
+
+// Dan Stace, 2026-12-08: "when you decide to close a thread, can we make it so that it closes after a countdown, so i can
+// see your closing notes?"
+test("page counts the session's close down: seen live, the thread stays open and expanded with Keep (n); Keep or Esc reopens it, 0 collapses it", () => {
+	const html = page("n");
+	assert.ok(html.includes("var before = {}; threadList().forEach(function (t) { before[t.id] = t.state; });") && html.includes("sessionClosed(before); up(); render(); showClosed();"), "on each messages event, against the threads before it");
+	assert.ok(html.includes('if (S.closed[t.id]) return view === "open";'), "it stays in Open meanwhile");
+	assert.ok(html.includes("var c = S.closing[id] || S.closed[id];"), "the same Keep (n) button");
+	assert.ok(/if \(S\.closed\[id\]\) \{[\s\S]*?act\("\/api\/reopen", \{ thread: id \}\);/.test(html), "Keep (a click or Esc) reopens it on brij");
+	assert.ok(html.includes('bar.scrollIntoView({ block: "end", behavior: "smooth" })'), "scrolled to its latest reply");
+	assert.equal(html.match(/act\("\/api\/resolve"/g)?.length, 1, "the page never resolves it again");
+	// sessionClosed itself: only a live open-to-closed change by the session starts a countdown.
+	const start = html.indexOf("function sessionClosed(before) {");
+	const end = html.indexOf("\n}\n", start) + 3;
+	const folds: [string, boolean][] = [];
+	const S = { threads: {} as Record<string, { state: string; closedBy?: string }>, closed: {} as Record<string, { endsAt: number }>, view: "approvals" };
+	const run = new Function("S", "Fold", "CLOSE_MS", `var closeOrder = []; ${html.slice(start, end)}; return function (b) { sessionClosed(b); return closeOrder; };`)(S, { set: (id: string, v: boolean) => folds.push([id, v]) }, 10000) as (b: Record<string, string>) => string[];
+	S.threads = { a: { state: "resolved", closedBy: "session" }, b: { state: "resolved", closedBy: "pilot" }, c: { state: "resolved", closedBy: "session" }, d: { state: "resolved", closedBy: "session" } };
+	const order = run({ a: "open", b: "open", c: "resolved" });
+	assert.deepEqual(Object.keys(S.closed), ["a"], "the session's live close only: not the pilot's, not one already closed, not one first seen closed (a page loaded later)");
+	assert.deepEqual(order, ["a"]);
+	assert.deepEqual(folds, [["a", false]], "expanded");
+	assert.equal(S.view, "open", "shown in Open");
+	S.threads = { a: { state: "open" } };
+	run({ a: "resolved" });
+	assert.deepEqual(Object.keys(S.closed), [], "reopened elsewhere: the countdown goes");
+});
+
+// Dan Stace, 2026-12-08: "can we add a back button to the iframe browser?"
+// Dan Stace, 2026-12-08: "when you have specific options for me, give me buttons i can click instead of using the word".
+test("page shows a reply's options as buttons, the recommended first and marked; a click posts /api/choose with the key; then disabled, the pick marked", () => {
+	const html = page("n", "KEY");
+	assert.ok(html.includes("if (rp.options) r.appendChild(optionsBox(rp.options));"));
+	assert.ok(html.includes('api("/api/choose", { options: o.id, choice: it.key, key: APPROVER })'), "page-only, with the approver key");
+	assert.ok(html.includes('(rec ? " (Recommended)" : "")') && html.includes('el("button", (rec ? "primary" : "")'), "the recommended one is primary and says so");
+	assert.ok(html.includes("items.sort(function (a, b) { return (b.key === o.recommended) - (a.key === o.recommended); });"), "recommended first");
+	assert.ok(html.includes('var live = o.state === "pending" && !stale();') && html.includes("b.disabled = !live;"), "only pending ones can be clicked");
+	assert.ok(html.includes('"Replaced by newer options"') && html.includes('"Picked at "'));
+});
+
+// Dan Stace, 2026-12-09: "when you have a question for me, put it in a thraed. either a new one, or the most relevant one,
+// and mark it new".
+test("page marks a thread the session asked in New, first in Open with the tab counting them; opening it posts /api/seen", () => {
+	const html = page("n", "KEY");
+	assert.ok(html.includes('function isNew(t) { return Boolean(S.threads[t.id] && S.threads[t.id].new) && t.state !== "resolved"; }'));
+	assert.ok(html.includes("if (S.view === \"open\") shown = shown.filter(isNew).concat(shown.filter(function (t) { return !isNew(t); }));"), "first in Open");
+	assert.ok(html.includes('(fresh ? ", " + fresh + " new" : "")'), "the tab counts them");
+	assert.ok(html.includes("if (isNew(t)) line.insertBefore(askedBadge(), line.firstChild);") && html.includes('box.appendChild(askedBadge());'), "the badge, collapsed or expanded");
+	assert.ok(html.includes("line.onclick = function () { Fold.set(t.id, false); seen(t.id); renderFeed(); };"), "expanding it marks it seen");
+	assert.ok(html.includes('box.addEventListener("click", function () { seen(t.id); });'), "so does a click in it");
+	assert.ok(html.includes('api("/api/seen", { thread: id, key: APPROVER })'), "page-only, with the key");
+});
+
+// Dan Stace, 2026-12-09: "my quick actions should by exposed in the chat box via /katy:sleep"; "lets call it katy.commands".
+test("page: typing / in the composer lists the pilot's /katy:<name> commands with their instructions; an unknown one is refused inline", () => {
+	const html = page("n");
+	assert.ok(html.includes('id="cmds" role="listbox" aria-label="Commands" data-testid="commands" hidden'));
+	const start = html.indexOf("function commands() {");
+	const end = html.indexOf("function renderCmds() {", start);
+	const S = { brij: { commands: [{ name: "sleep", instruction: "Pack up. Then, sleep my CDE" }, { name: "standup", instruction: "Write my standup" }] } as { commands?: unknown[] } | null };
+	const f = new Function("S", `${html.slice(start, end)}; return { m: cmdMatches, k: cmdKnown };`)(S) as { m: (v: string) => { name: string }[] | null; k: (t: string) => boolean };
+	const names = (v: string) => f.m(v)?.map((c) => c.name) ?? null;
+	assert.deepEqual(names("/"), ["sleep", "standup"], "/ lists them all");
+	assert.deepEqual(names("/kat"), ["sleep", "standup"]);
+	assert.deepEqual(names("/katy:s"), ["sleep", "standup"]);
+	assert.deepEqual(names("/katy:sl"), ["sleep"]);
+	assert.deepEqual(names("/katy:x"), [], "none match: says so");
+	assert.equal(names("/read"), null, "other slashes aren't commands");
+	assert.equal(names("hi /katy:"), null);
+	assert.equal(names("/katy:sleep now"), null);
+	assert.ok(f.k("/katy:sleep") && !f.k("/katy:nap") && f.k("hello") && f.k("/katy:sleep now"), "only an unknown /katy:<name> alone is refused");
+	S.brij = {};
+	assert.deepEqual(names("/"), [], "no commands, nothing listed");
+	assert.ok(html.includes("if (!cmdKnown(text)) {"), "refused before any countdown");
+});
+
+test("page attaches pasted or dropped images, with thumbnails and a remove button, and sends their names", () => {
+	const html = page("n");
+	for (const text of ['addEventListener("paste"', 'addEventListener("drop"', '"/api/image"', 'id="attach"', '"Remove this image"', "images: images", "an image (not on this machine)", '"image/png", "image/jpeg", "image/gif", "image/webp"']) assert.ok(html.includes(text), text);
+});
+
+test("the composer's placeholder is short enough not to be cut off; the full help is its tooltip", () => {
+	const html = page("n");
+	const box = html.match(/<textarea id="text"[^>]*>/)![0];
+	const ph = box.match(/placeholder="([^"]*)"/)![1]!;
+	assert.ok(ph.length <= 55, `${ph.length} chars: ${ph}`);
+	assert.match(box, /title="Enter sends after a 10 s countdown[^"]*Paste or drop a screenshot/);
+	const reply = html.match(/replyText\.placeholder = "([^"]*)"/)![1]!;
+	assert.ok(reply.length <= 55, reply);
+});
+
+/** Runs the client's toast code against a tiny fake DOM, a parent window optional, with mocked timers. */
+function toasts(parentToast?: (text: string, kind?: string) => unknown) {
+	type El = { tag: string; className: string; id?: string; title?: string; type?: string; textContent?: string; attrs: Record<string, string>; children: El[]; parentNode: El | null; on: Record<string, () => void>; close?: () => void; arm?: () => void; classList: { add: (c: string) => void; contains: (c: string) => boolean }; setAttribute: (k: string, v: string) => void; getAttribute: (k: string) => string | null; appendChild: (c: El) => El; removeChild: (c: El) => void; addEventListener: (e: string, f: () => void) => void };
+	const make = (tag: string): El => {
+		const e: El = {
+			tag, className: "", attrs: {}, children: [], parentNode: null, on: {},
+			classList: { add: (c) => { e.className = `${e.className} ${c}`.trim(); }, contains: (c) => e.className.split(" ").includes(c) },
+			setAttribute: (k, v) => { e.attrs[k] = v; }, getAttribute: (k) => e.attrs[k] ?? null,
+			appendChild: (c) => { e.children.push(c); c.parentNode = e; return c; },
+			removeChild: (c) => { e.children.splice(e.children.indexOf(c), 1); c.parentNode = null; },
+			addEventListener: (ev, f) => { e.on[ev] = f; },
+		};
+		return e;
+	};
+	const body = make("body");
+	const document = { body, createElement: make, getElementById: (id: string) => body.children.find((c) => c.id === id) ?? null };
+	const win: Record<string, unknown> = {};
+	win.parent = parentToast ? { brijToast: parentToast } : win;
+	const api = new Function("document", "window", `${TOAST}; return { toast: toast, brijToast: brijToast };`)(document, win) as { toast: (t: string, k?: string) => El | null };
+	const box = () => body.children.find((c) => c.id === "toasts")!;
+	return { toast: api.toast, live: () => (box()?.children ?? []).filter((c) => !c.classList.contains("out")), box, win };
+}
+
+test("toasts: bottom-left, stacking upward; info fades after about 5 s or on a click, polite; errors stay until dismissed, assertive (Dan Stace, 2026-12-07)", (t) => {
+	t.mock.timers.enable({ apis: ["setTimeout"] });
+	const { toast, live, box, win } = toasts();
+	assert.equal(typeof win.brijToast, "function", "the page offers its stack to its frame");
+	assert.equal(TOAST_MS, 5000);
+	const info = toast("Asked KATY to find work for vera-quinn: Your pick (see the chat)")!;
+	assert.equal(info.attrs["data-kind"], "info");
+	assert.equal(info.attrs.role, "status");
+	assert.equal(info.attrs["aria-live"], "polite");
+	const err = toast("brij isn't answering", "error")!;
+	assert.equal(err.attrs.role, "alert");
+	assert.equal(err.attrs["aria-live"], "assertive");
+	assert.ok(err.children.some((c) => c.attrs["data-testid"] === "toast-dismiss"), "an error has a dismiss button");
+	assert.deepEqual(live(), [info, err], "newest last, at the bottom: the stack grows upward");
+	t.mock.timers.tick(TOAST_MS - 1);
+	assert.equal(live().length, 2);
+	t.mock.timers.tick(1);
+	assert.deepEqual(live(), [err], "info fades after 5 s");
+	t.mock.timers.tick(300);
+	assert.ok(!box().children.includes(info), "and leaves the DOM");
+	t.mock.timers.tick(60_000);
+	assert.deepEqual(live(), [err], "an error stays");
+	err.on.click!();
+	assert.deepEqual(live(), [], "until clicked");
+	const again = toast("Hired ada-voss")!;
+	again.on.click!();
+	assert.deepEqual(live(), [], "a click closes info at once");
+	const a = toast("Fired milo-hart")!;
+	t.mock.timers.tick(4000);
+	assert.equal(toast("Fired milo-hart"), a, "the same note again restarts its timer, no copy");
+	t.mock.timers.tick(4000);
+	assert.deepEqual(live(), [a]);
+	a.on.mouseenter!();
+	t.mock.timers.tick(60_000);
+	assert.deepEqual(live(), [a], "hovering holds it");
+	a.on.mouseleave!();
+	t.mock.timers.tick(TOAST_MS);
+	assert.deepEqual(live(), []);
+	for (let i = 0; i < 7; i++) toast(`note ${i}`);
+	assert.equal(live().length, 5, "at most five at once, the oldest going first");
+	assert.equal(live()[0]!.attrs["data-text"], "note 2");
+});
+
+test("toasts: a view in the brij page's frame shows its toasts on the brij page's stack", () => {
+	const seen: [string, string | undefined][] = [];
+	const { toast, box } = toasts((text, kind) => { seen.push([text, kind]); return null; });
+	toast("Hired ada-voss");
+	toast("no such name", "error");
+	assert.deepEqual(seen, [["Hired ada-voss", undefined], ["no such name", "error"]]);
+	assert.equal(box(), undefined, "none of its own");
+});
+
+test("the page carries the toast corner and routes every transient note through it; banners stay", () => {
+	const html = page("n");
+	assert.ok(html.includes('<div id="toasts" data-testid="toasts"></div>'));
+	assert.ok(html.includes("#toasts{position:fixed;left:16px;bottom:16px;") && html.includes("flex-direction:column"), "bottom-left, a column");
+	assert.doesNotThrow(() => new Function(html.match(/<script[^>]*>([\s\S]*?)<\/script>/)![1]!));
+	assert.ok(!html.includes('id="notice"') && !html.includes("noticeTimer"), "no note under the composer");
+	assert.ok(html.includes('function notify(text, kind) { toast(text, kind || "error"); }'));
+	assert.ok(html.includes('notify(decision === "approve" ? "Approved: the session assigns it"'), "a proposal decision toasts");
+	assert.ok(html.includes('notify((decision === "approve" ? "Approved: " : "Denied: ")'), "an approval decision toasts");
+	for (const text of ['id="banner"', '"New version"', "disconnected: commands won't be heard"]) assert.ok(html.includes(text), `banner stays: ${text}`);
+});
+
+test("/katy, the left frame's default, says katy's pool shows there once brij reads it; no script", () => {
+	const html = katyPage();
+	assert.ok(html.includes('data-testid="katy-pool"') && html.includes("<title>katy - Brij</title>"));
+	assert.ok(!html.includes("<script"));
+});
+
+test("page's approval card links the asker's feat, and a land's dive by its doc's name (short id on hover when unresolved)", () => {
+	const html = page("n");
+	assert.ok(html.includes('if (a.feat && a.feat.url) {'));
+	assert.ok(html.includes('el("a", "", "feat " + (a.feat.name || a.feat.id))'));
+	assert.ok(html.includes('data-testid", "approval-feat"'));
+	assert.ok(html.includes('var what = whatLine(a);'));
+	assert.ok(html.includes('var sp = el("span", "", d.short || d.ref);') && html.includes("sp.title = d.id || d.ref;"));
+	assert.ok(html.includes('data-testid", "approval-dive"'));
+});
