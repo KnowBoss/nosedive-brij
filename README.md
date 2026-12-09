@@ -40,8 +40,7 @@ the next katy in hook mode (`katy:connect <session> --mode hook`, then `katy:wai
 from "no katy" (no session).
 
 brij starts katy:rpc through the nosedive it runs in (else `nosedive` on the PATH, or `BRIJ_KATY_RPC`, a JSON list of
-the command and its args). Its tests run katy from the `nosedive-katy` dev dependency, pinned to katy's
-`work/katy-owns-the-conversation` until KnowBoss/nosedive-katy#21 merges.
+the command and its args). Its tests run katy from the `nosedive-katy` dev dependency (katy's main, katy-rpc 1.x).
 
 Brij keeps its token, `serve.json` and UI state in the hero's `.nosedive/local/brij/` (gitignored). The port is fixed
 per hero: `--port`, else `brij.port` in `.nosedive/local/config.yaml` or `.nosedive/config.yaml`, else one derived from
