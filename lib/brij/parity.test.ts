@@ -54,6 +54,8 @@ test("Close asks katy to close the thread if it's done: page-only, one request, 
 			await until(() => state(s), (v) => !thread(v, t).checking, 5000, "katy's reply clears checking");
 			await page("/api/close-request", { thread: t });
 			await katy.wait();
+			// katy's finding before its close (katy#41, merged: a close after a close request needs one).
+			await katy.call("say", { session: "s1", text: "Done: CI is green.", thread: t });
 			await katy.call("close", { session: "s1", thread: t });
 			const st = await until(() => state(s), (v) => thread(v, t).state === "resolved", 5000, "closed by katy");
 			assert.equal(thread(st, t).closedBy, "session", "katy closed it: a watching page counts it down");
@@ -258,5 +260,8 @@ test("a find-work proposal: Approve or Decline, page-only; katy hears the verdic
 		} finally {
 			await katy.close();
 		}
-	});
+	},
+	{},
+	// katy's find-work takes only a name on its roster (katy#25).
+	(dir) => writeFileSync(join(dir, ".nosedive", "local", "config.yaml"), "orchestrator:\n  subagents: [ada-ash]\n"));
 });
