@@ -11,7 +11,7 @@
  ],
  "push": {
   "refused": "stopped",
-  "error": "Refused: the pilot's presence is stop (since 2026-12-09T23:14:13.452Z, by pilot@example.test), so katy:push publishes or starts nothing: no pushes, merges, land"
+  "error": "Refused: the pilot's presence is stop (since 2026-12-09T23:20:16.402Z, by pilot@example.test), so katy:push publishes or starts nothing: no pushes, merges, land"
  },
  "statusPresence": "stop"
 }
