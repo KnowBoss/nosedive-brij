@@ -1088,7 +1088,7 @@ function renderFeed() {
 			};
 			bar.appendChild(del);
 		} else {
-			if (kept[t.id]) {
+			if (keptShown(t.id)) {
 				var kn = el("span", "state kept", katyName() + " kept it open: why is above");
 				kn.setAttribute("data-testid", "close-kept");
 				kn.title = "You asked to close it; " + katyName() + " found it isn't done";
@@ -1430,7 +1430,7 @@ function katyFinding(t) {
 }
 var kept = {};
 var wasChecking = {};
-function findingIn(id) { var c = S.closed[id]; return (c && c.finding) || (kept[id] && kept[id].finding) || ""; }
+function findingIn(id) { var c = S.closed[id]; return (c && c.finding) || (keptShown(id) && kept[id].finding) || ""; }
 // Time to read it: 10 s, more for a long finding (40 ms a character), at most 30 s.
 function readMs(text) { return Math.min(30000, Math.max(CLOSE_MS, 4000 + String(text || "").length * 40)); }
 // Starts katy's close countdowns whose finding is on screen, the page visible; with no finding 30 s on, it starts anyway.
@@ -1448,20 +1448,29 @@ function armClosed() {
 	});
 	if (armed) renderFeed();
 }
-// A close request katy declined: checking ended and the thread is still open. Its line opens, the reply marked as why.
-function sessionKept() {
+// A close request katy declined: katy has no decline signal, and its finding before a close clears checking too, so a
+// thread whose checking ended counts as kept open only once KEPT_MS pass with it still open (katy closes right after
+// its finding). A close, or a reopen after one, forgets it.
+var KEPT_MS = 60000;
+function sessionKept(now) {
+	now = now || Date.now();
 	Object.keys(S.threads).forEach(function (id) {
 		var th = S.threads[id];
-		var now = Boolean(th.checking);
+		var checking = Boolean(th.checking);
 		var was = wasChecking[id];
-		wasChecking[id] = now;
-		if (!was || now || th.state !== "open") return;
+		wasChecking[id] = checking;
+		if (th.state !== "open" || checking) { delete kept[id]; return; }
+		if (was) kept[id] = { since: now, finding: "", shown: false };
+		var k = kept[id];
+		if (!k || k.shown || now - k.since < KEPT_MS) return;
 		var t = threadList().filter(function (x) { return x.id === id; })[0];
 		var f = t && katyFinding(t);
-		kept[id] = { finding: f ? f.id : "" };
+		k.shown = true;
+		k.finding = f ? f.id : "";
 		if (Fold.folded(id)) Fold.set(id, false);
 	});
 }
+function keptShown(id) { return Boolean(kept[id] && kept[id].shown); }
 var lastTick = 0;
 function tickClose() {
 	var now = Date.now();
@@ -1808,6 +1817,7 @@ setInterval(function () {
 	if (!connected()) renderHeader();
 	if (S.approvals.length) renderApprovals();
 	if (S.messages.some(function (m) { return m.state === "held" || m.state === "sent" || m.state === "queued"; })) renderFeed();
+	else if (Object.keys(kept).some(function (id) { return !kept[id].shown && Date.now() - kept[id].since >= KEPT_MS; })) renderFeed();
 }, 1000);
 window.addEventListener("online", retryNow);
 render();

@@ -54,7 +54,7 @@ test("Close asks katy to close the thread if it's done: page-only, one request, 
 			await until(() => state(s), (v) => !thread(v, t).checking, 5000, "katy's reply clears checking");
 			await page("/api/close-request", { thread: t });
 			await katy.wait();
-			// katy's finding before its close (katy#41 refuses a close after a close request without one).
+			// katy's finding before its close (katy#41, merged: a close after a close request needs one).
 			await katy.call("say", { session: "s1", text: "Done: CI is green.", thread: t });
 			await katy.call("close", { session: "s1", thread: t });
 			const st = await until(() => state(s), (v) => thread(v, t).state === "resolved", 5000, "closed by katy");

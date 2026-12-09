@@ -366,6 +366,23 @@ test("page starts katy's close countdown only once its finding is on screen and 
 	assert.equal(katyFinding({ messages: [{ from: "pilot", id: "p1", replies: [{ id: "r1" }] }, { from: "pilot", id: "p2", replies: [] }] }), null, "the pilot spoke last: no finding");
 	assert.equal(katyFinding({ messages: [{ from: "session", id: "s1", text: "note" }] })?.id, "s1", "katy's own message");
 	assert.deepEqual([readMs("short"), readMs("x".repeat(400)), readMs("x".repeat(5000))], [10000, 20000, 30000], "10 s, more for a long one, at most 30 s");
+	// A declined close: checking ended and the thread still open KEPT_MS later. katy's finding before its close clears
+	// checking too, so the close that follows (and a reopen after it) shows no kept note.
+	const kept: Record<string, { shown: boolean }> = {};
+	const S = { threads: {} as Record<string, { state: string; checking?: boolean }> };
+	const keptRun = new Function("S", "kept", "Fold", "threadList", "katyFinding", `var wasChecking = {}; var KEPT_MS = 60000; ${fn("sessionKept")}; return sessionKept;`)(S, kept, { folded: () => false, set: () => undefined }, () => [], () => null) as (now: number) => void;
+	S.threads = { a: { state: "open", checking: true }, b: { state: "open", checking: true } };
+	keptRun(0);
+	S.threads = { a: { state: "open" }, b: { state: "open" } };
+	keptRun(1000);
+	assert.deepEqual([kept.a?.shown, kept.b?.shown], [false, false], "katy's reply cleared checking: nothing shown yet");
+	S.threads = { a: { state: "resolved" }, b: { state: "open" } };
+	keptRun(2000);
+	assert.equal(kept.a, undefined, "katy's close after its finding: no kept note");
+	S.threads = { a: { state: "open" }, b: { state: "open" } };
+	keptRun(70000);
+	assert.equal(kept.a, undefined, "reopened: still none");
+	assert.equal(kept.b?.shown, true, "still open 60 s after checking ended: katy kept it open");
 });
 
 // Dan Stace, 2026-12-08: "when you have specific options for me, give me buttons i can click instead of using the word".
