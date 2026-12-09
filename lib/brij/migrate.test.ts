@@ -84,7 +84,7 @@ test("mergeChats: by message, the further-along copy; a thread's latest state; a
 /** A hero (two clones of it, a and b) with a bare remote, the pilot named for katy (`KATY_STATE_PILOT`). */
 function machines() {
 	const remote = mkdtempSync(join(tmpdir(), "brij-remote-"));
-	sh(remote, "init", "-q", "--bare");
+	sh(remote, "init", "-q", "--bare", "-b", "main");
 	const a = makeHero();
 	sh(a, "add", "-A");
 	sh(a, "commit", "-qm", "seed");
@@ -93,6 +93,11 @@ function machines() {
 	const b = mkdtempSync(join(tmpdir(), "brij-hero-b-"));
 	assert.equal(spawnSync("git", ["clone", "-q", remote, b]).status, 0);
 	mkdirSync(join(b, ".nosedive", "local"), { recursive: true });
+	// Each machine has a git identity (a CI runner has none): katy's state commits are made as it.
+	for (const dir of [a, b]) {
+		sh(dir, "config", "user.email", "pilot@example.com");
+		sh(dir, "config", "user.name", "Pilot");
+	}
 	return { remote, a, b, done: () => [remote, a, b].forEach((d) => rmSync(d, { recursive: true, force: true })) };
 }
 const stateRef = "refs/nosedive/pilot/dan/state";
