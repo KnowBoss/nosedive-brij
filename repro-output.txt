@@ -1,0 +1,13 @@
+PASS the feed opens at the bottom (newest)
+PASS New thread at index 32 of 36 (not pinned first: true)
+PASS New is not pinned to the top
+PASS opening it reorders nothing
+PASS it stays where it was on screen (436.796875 -> 436.796875)
+PASS New cleared (seen)
+PASS the open thread's gist line says aria-expanded=true
+PASS a second click collapses it (aria-expanded=false)
+PASS collapsing doesn't move it
+PASS nor reorders anything
+PASS Enter on the focused line expands it
+PASS Space on the focused head collapses it
+PASS still in place
