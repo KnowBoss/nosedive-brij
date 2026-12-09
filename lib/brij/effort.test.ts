@@ -139,17 +139,20 @@ test("Switch asks katy: a Switching thread with katy's stand-by, then ready, and
  * A stand-in katy:rpc at katy-rpc `version`: it answers effort-switch with a thread and a preparing event, and then, per
  * `after`, says nothing more ("silent") or exits ("exit"), as a katy:rpc that crashed mid-switch would.
  */
-function standIn(version: string, after: "silent" | "exit") {
+function standIn(version: string, after: "silent" | "exit", opts: { log?: string; mode?: "effort" | "main" | "none" } = {}) {
 	const dir = mkdtempSync(join(tmpdir(), "brij-standin-"));
 	const file = join(dir, "katy-standin.mjs");
 	writeFileSync(file, `
 import { createInterface } from "node:readline";
+import { appendFileSync } from "node:fs";
 const out = (m) => process.stdout.write(JSON.stringify(m) + "\\n");
 out({ event: "ready", protocol: "1", version: ${JSON.stringify(version)}, katy: null, hero: null });
 let n = 0;
 createInterface({ input: process.stdin }).on("line", (line) => {
 	const m = JSON.parse(line);
-	if (m.method === "efforts") return out({ id: m.id, ok: true, result: { mode: "effort", effort: "brij-ui", branch: "effort/brij-ui", efforts: [{ name: "brij-ui", stage: "implement" }, { name: "katy-core", stage: "design" }] } });
+	const mode = ${JSON.stringify(opts.mode ?? "effort")};
+	if (m.method === "efforts") return out({ id: m.id, ok: true, result: { mode, effort: mode === "effort" ? "brij-ui" : null, branch: mode === "effort" ? "effort/brij-ui" : mode === "main" ? "main" : "feat/x", efforts: [{ name: "brij-ui", stage: "implement" }, { name: "katy-core", stage: "design" }] } });
+	if (m.method === "effort-switch" && ${JSON.stringify(opts.log ?? "")}) appendFileSync(${JSON.stringify(opts.log ?? "")}, JSON.stringify(m.params) + "\\n");
 	if (m.method === "thread") return out({ id: m.id, ok: true, result: { threads: [], items: [] } });
 	if (m.method !== "effort-switch") return out({ id: m.id, ok: true, result: {} });
 	const thread = "t-" + ++n;
@@ -218,5 +221,33 @@ test("katy:rpc stopping mid-switch fails the switch: no Switching forever, no 40
 			assert.notEqual(again.status, 409, JSON.stringify(again.body));
 		},
 		{ katy: standIn("1.9.0", "exit") },
+	);
+});
+
+test("Switch forwards the pilot, from (the effort, main, or nothing on a branch no effort records to) and via brij", async () => {
+	for (const [mode, from] of [["effort", "brij-ui"], ["main", "main"], ["none", undefined]] as const) {
+		const log = join(mkdtempSync(join(tmpdir(), "brij-log-")), "switch.jsonl");
+		await withServer(
+			async (s) => {
+				await until(() => state(s), (v) => v.brij.efforts?.mode === mode, 8000, "the efforts");
+				const r = await (await pageOf(s))("/api/effort-switch", { to: "katy-core", idem: `f-${mode}` });
+				assert.equal(r.status, 200, JSON.stringify(r.body));
+				const sent = JSON.parse(readFileSync(log, "utf8").trim().split("\n")[0]!);
+				assert.deepEqual([sent.to, sent.from, sent.pilot, sent.via, typeof sent.key], ["katy-core", from, (await state(s)).brij.pilot, "brij", "string"], mode);
+			},
+			{ katy: standIn("1.9.0", "silent", { log, mode }) },
+		);
+	}
+});
+
+test("with no katy:rpc, Switch answers 503 no-katy, saying what to run", async () => {
+	await withServer(
+		async (s) => {
+			await until(() => state(s), (v) => v.brij.conversation && v.brij.conversation.ready === false && /katy/.test(String(v.brij.conversation.why ?? "")), 8000, "katy missing");
+			const r = await (await pageOf(s))("/api/effort-switch", { to: "katy-core", idem: "n1" });
+			assert.deepEqual([r.status, r.body.code], [503, "no-katy"], JSON.stringify(r.body));
+			assert.match(r.body.error, /run nosedive katy:effort-switch katy-core --pilot \S+/);
+		},
+		{ katy: { command: "/nonexistent/katy-rpc", args: [] } },
 	);
 });

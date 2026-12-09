@@ -503,6 +503,9 @@ function threadList() {
 // the chat; it follows katy's current effort until the pilot picks another, and again whenever katy switches.
 function effortsInfo() { return (S.brij && S.brij.efforts) || null; }
 function katyEffort() { var e = effortsInfo(); return (e && e.current) || "main"; }
+// Where katy has the checkout for the ● and Switch: an effort, "main", or null on a branch no effort records to (a feat
+// branch, a detached HEAD), where "Switch to main" is offered too.
+function katyAt() { var e = effortsInfo(); return e && e.mode === "none" ? null : katyEffort(); }
 function selectedEffort() { return S.effort || katyEffort(); }
 function threadEffort(id) { return (S.threads[id] && S.threads[id].effort) || "main"; }
 function inEffort(t) { return isApproval(t) || threadEffort(t.id) === selectedEffort(); }
@@ -527,7 +530,7 @@ function renderEfforts() {
 		b.setAttribute("data-testid", "effort-" + it.key);
 		b.setAttribute("aria-pressed", sel === it.key ? "true" : "false");
 		b.appendChild(el("span", "name", it.label + (it.stage ? " \u00b7 " + it.stage : "")));
-		if (it.key === katyEffort()) { var d = el("span", "cur", "\u25cf"); d.title = "katy's current effort"; b.appendChild(d); }
+		if (it.key === katyAt()) { var d = el("span", "cur", "\u25cf"); d.title = "katy's current effort"; b.appendChild(d); }
 		var n = (S.newByEffort || {})[it.key] || 0;
 		if (n && it.key !== sel) { var c = el("span", "badge", n + " new"); c.setAttribute("data-testid", "effort-new-" + it.key); b.appendChild(c); }
 		b.title = (it.key === "main" ? "Threads in no effort" : "Threads in the " + it.label + " effort") + (n ? ": " + n + " new" : "");
@@ -543,21 +546,23 @@ function switching() { return (S.brij && S.brij.switching) || null; }
 function renderSwitch(box, info, sel) {
 	var sw = switching();
 	var busy = sw && sw.state === "preparing";
-	if (sel !== katyEffort() || busy) {
+	if (sel !== katyAt() || busy) {
 		var to = busy ? sw.to : sel;
 		var b = el("button", "switch", busy ? "Switching to " + to + "\u2026" : "Switch to " + to);
 		b.type = "button";
 		b.setAttribute("data-testid", "effort-switch");
 		b.disabled = !!busy;
-		b.title = busy ? "katy is preparing your environment for " + to + ": see its thread" : "Ask katy to switch your checkout to " + (to === "main" ? "main (no effort, no PR)" : "the " + to + " effort") + "; katy prepares your git environment in a thread of its own";
+		b.title = busy ? "katy is preparing your environment for " + to + ": see its thread" : !conversationReady() ? "katy isn't serving brij: run nosedive katy:effort-switch " + to + " --pilot " + ((S.brij && S.brij.pilot) || "<you>") : "Ask katy to switch your checkout to " + (to === "main" ? "main (no effort, no PR)" : "the " + to + " effort") + "; katy prepares your git environment in a thread of its own";
 		b.onclick = function () { switchTo(to); };
 		box.appendChild(b);
 	}
-	var cur = katyEffort();
+	var cur = katyAt();
 	var e = info.efforts.filter(function (x) { return x.name === cur; })[0];
 	var bar = el("span", "where", "");
 	bar.setAttribute("data-testid", "effort-where");
-	bar.textContent = "\u25cf " + (cur === "main" ? "main" : cur) + (info.branch ? " \u00b7 " + info.branch : "") + (cur === "main" ? " \u00b7 no PR" : e && e.heroPr ? " \u00b7 PR #" + e.heroPr : " \u00b7 no PR yet");
+	bar.textContent = cur === null
+		? "\u25cf no effort \u00b7 " + (info.branch || "detached HEAD") + " \u00b7 no PR (a branch no effort records to)"
+		: "\u25cf " + cur + (info.branch ? " \u00b7 " + info.branch : "") + (cur === "main" ? " \u00b7 no PR" : e && e.heroPr ? " \u00b7 PR #" + e.heroPr : " \u00b7 no PR yet");
 	bar.title = "Where katy has your checkout: its effort, the branch it is on, and the effort's PR";
 	box.appendChild(bar);
 }

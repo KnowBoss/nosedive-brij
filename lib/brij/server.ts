@@ -517,10 +517,12 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 			if (!switchEvents(katy.link().version)) return json(res, 409, { error: `katy-rpc ${katy.link().version ?? "(unknown)"} can't run the switchover brij follows (it needs ${SWITCH_EVENTS}): update katy, or ask katy in a thread`, code: "katy-version" });
 			try {
 				const key = typeof b.idem === "string" && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$/.test(b.idem) ? `brij-${b.idem}` : undefined;
-				const r = await katy.call("effort-switch", { to, from: efforts?.current ?? "main", pilot: pilot.user, ...(pilot.device ? { device: pilot.device } : {}), via: "brij", ...(key ? { key } : {}) });
+				// `from` as it really is: the effort, main, or (on a branch no effort records to) left to katy, which says none.
+				const from = efforts?.mode === "effort" && efforts.current ? efforts.current : efforts?.mode === "main" ? "main" : null;
+				const r = await katy.call("effort-switch", { to, ...(from ? { from } : {}), pilot: pilot.user, ...(pilot.device ? { device: pilot.device } : {}), via: "brij", ...(key ? { key } : {}) });
 				const thread = typeof r.thread === "string" ? r.thread : null;
 				// katy's own events may come first (a quick switch): those win.
-				if (thread && !r.duplicate && switching?.thread !== thread) setSwitching({ thread, to, from: efforts?.current ?? "main", state: "preparing", at: now() });
+				if (thread && !r.duplicate && switching?.thread !== thread) setSwitching({ thread, to, from, state: "preparing", at: now() });
 				feed.refresh();
 				wrote();
 				refresh();

@@ -537,7 +537,7 @@ test("page's effort picker filters the threads by the selected effort (main: unt
 // The switchover (goal brij-effort-switchover): Switch asks katy; brij never switches.
 test("page's Switch shows off katy's current effort, asks katy, waits on its effort-switch events, and the bar shows effort, branch and PR", () => {
 	const html = page("n");
-	assert.ok(html.includes("if (sel !== katyEffort() || busy) {"), "Switch only off katy's current effort (or while one runs)");
+	assert.ok(html.includes("if (sel !== katyAt() || busy) {"), "Switch only off where katy has the checkout (or while one runs)");
 	assert.ok(html.includes('busy ? "Switching to " + to + "\\u2026" : "Switch to " + to') && html.includes("b.disabled = !!busy;"), "disabled while katy prepares");
 	assert.ok(html.includes('api("/api/effort-switch", { to: to, idem: idem, key: APPROVER })'), "a request to katy through brij's server, page-only");
 	assert.ok(html.includes("var t = r.body.thread;") && html.includes("n.scrollIntoView({ block: \"start\", behavior: \"smooth\" })"), "opens katy's Switching thread");
@@ -582,4 +582,15 @@ test("page says how the first switch after a load ended, and never again an endi
 	late.S.brij = {};
 	late.note({ thread: "t3", to: "brij-ui", state: "ready" });
 	assert.deepEqual(said, []);
+});
+
+// HEAD on a branch no effort records to (katy:efforts mode none): the ● is on no effort, the bar names the real branch,
+// and Switch to main is offered.
+test("page shows a checkout on no effort as it is, and offers Switch to main there", () => {
+	const html = page("n");
+	assert.ok(html.includes('function katyAt() { var e = effortsInfo(); return e && e.mode === "none" ? null : katyEffort(); }'));
+	assert.ok(html.includes("if (sel !== katyAt() || busy) {"), "Switch to main is offered off an effort");
+	assert.ok(html.includes("if (it.key === katyAt()) {"), "no ● on main when HEAD is on no effort");
+	assert.ok(html.includes('"\\u25cf no effort \\u00b7 " + (info.branch || "detached HEAD")'), "the bar names the real branch");
+	assert.ok(html.includes("katy isn't serving brij: run nosedive katy:effort-switch "), "with no katy, the button says what to run");
 });

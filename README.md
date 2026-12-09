@@ -68,7 +68,8 @@ run (`nosedive katy:effort-switch <effort> --pilot <you>`). Only brij's page may
 choosing and deciding are). A katy before katy-rpc 1.9.0 sends no `effort-switch` events, so brij refuses at once
 (`katy-version`) rather than wait forever. brij frees the picker itself when katy can't say how a switch ended: katy:rpc
 stopping mid-switch (`katy-gone`), or no word within 3 minutes (`timeout`, `switchTimeoutMs`); katy's thread says how far
-it got.
+it got. On a branch no effort records to (a feat branch, a detached HEAD), the bar says "no effort" with the real branch,
+no effort has the ●, and Switch to main is offered; `from` is sent only when it is an effort or main.
 
 The conversation crosses machines through katy: brij asks katy to restore it from the pilot's state ref when it starts
 (`katy:restore-state`) and to save it after brij's writes (`katy:save-state`); brij has no state-ref code of its own.
