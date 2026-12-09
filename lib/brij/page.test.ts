@@ -565,9 +565,11 @@ test("page says how the first switch after a load ended, and never again an endi
 		S.brij = {};
 		note(first);
 		note({ thread: "t1", to: "katy-core", state: "preparing" });
+		S.effort = "katy-core"; // Switch selected the target
 		note({ thread: "t1", to: "katy-core", state: "failed", error: "uncommitted changes" });
 		note({ thread: "t1", to: "katy-core", state: "failed", error: "uncommitted changes" });
 		assert.deepEqual(said, ["notify:katy couldn't switch to katy-core: uncommitted changes"], JSON.stringify(first));
+		assert.equal(S.effort, null, "a failed switch puts the picker back on katy's effort");
 	}
 	// A ready one, the first thing a page sees after a load with no switch.
 	said.length = 0;

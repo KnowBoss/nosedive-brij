@@ -576,6 +576,8 @@ function noteSwitch(sw) {
 	var first = S.switchSeen === undefined;
 	S.switchSeen = seen;
 	if (first || !sw || sw.state === "preparing") return;
+	// A failed switch puts the picker back on katy's effort (Switch had selected the target).
+	if (sw.state === "failed" && S.effort === sw.to) S.effort = null;
 	if (sw.state === "ready") toast("Switched to " + sw.to + (sw.branch ? " (" + sw.branch + ")" : ""), "info");
 	else notify("katy couldn't switch to " + sw.to + ": " + (sw.error || "see its thread"));
 }
