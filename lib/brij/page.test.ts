@@ -349,6 +349,25 @@ test("page counts the session's close down: seen live, the thread stays open and
 });
 
 // Dan Stace, 2026-12-08: "can we add a back button to the iframe browser?"
+// Dan Stace, 2026-12-09: "the timer should only start after you render your finding so i have time to read it".
+test("page starts katy's close countdown only once its finding is on screen and the page visible, marks the finding, and says when katy kept a thread open", () => {
+	const html = page("n");
+	assert.ok(html.includes("S.closed[id] = { endsAt: 0, seenAt: Date.now(), show: true };"), "no clock when the close arrives");
+	assert.ok(html.includes(`if (f && document.querySelector('[data-thread="' + id + '"] [data-word="' + f.id + '"]')) { c.finding = f.id; c.endsAt = now + readMs(f.text); armed = true; }`), "the clock starts once the finding is drawn");
+	assert.ok(html.includes("else if (now - c.seenAt > 30000) { c.none = true; c.endsAt = now + CLOSE_MS; armed = true; }"), "no finding 30 s on: it counts down anyway, saying so");
+	assert.ok(html.includes('if (document.visibilityState === "hidden") {') && html.includes("S.closed[id].endsAt += paused;"), "paused while the page is hidden");
+	assert.ok(html.includes("if (!S.closed[id].endsAt || S.closed[id].endsAt > now) return;"), "an unarmed countdown never ends");
+	assert.ok(html.includes('" closed it: waiting for its finding"') && html.includes('" closed it: its finding is above; it collapses when this reaches 0"'));
+	assert.ok(html.includes('data-testid", "close-kept"') && html.includes('" kept it open: why is above"'), "a declined close says so");
+	const fn = (name: string) => { const s = html.indexOf(`function ${name}(`); return html.slice(s, html.indexOf("\n}\n", s) + 3); };
+	const katyFinding = new Function(`${fn("katyFinding")}; return katyFinding;`)() as (t: unknown) => { id: string } | null;
+	const readMs = new Function("CLOSE_MS", `${fn("readMs")}; return readMs;`)(10000) as (s: string) => number;
+	assert.equal(katyFinding({ messages: [{ from: "pilot", id: "p1", replies: [{ id: "r1", text: "Done." }] }] })?.id, "r1", "katy's reply under the pilot's message");
+	assert.equal(katyFinding({ messages: [{ from: "pilot", id: "p1", replies: [{ id: "r1" }] }, { from: "pilot", id: "p2", replies: [] }] }), null, "the pilot spoke last: no finding");
+	assert.equal(katyFinding({ messages: [{ from: "session", id: "s1", text: "note" }] })?.id, "s1", "katy's own message");
+	assert.deepEqual([readMs("short"), readMs("x".repeat(400)), readMs("x".repeat(5000))], [10000, 20000, 30000], "10 s, more for a long one, at most 30 s");
+});
+
 // Dan Stace, 2026-12-08: "when you have specific options for me, give me buttons i can click instead of using the word".
 test("page shows a reply's options as buttons, the recommended first and marked; a click posts /api/choose with the key; then disabled, the pick marked", () => {
 	const html = page("n", "KEY");

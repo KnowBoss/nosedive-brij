@@ -112,6 +112,7 @@ button.approve{background:var(--ok);color:#fff;border-color:var(--ok)}button.den
 .apstat.pending{border:1px solid var(--warn)}.apstat.approved{color:var(--ok)}.apstat.denied{color:var(--bad)}.apstat.expired{color:var(--mute)}
 #feed{overflow-x:hidden}.thread,.msg{min-width:0}
 .reply.proposal{border-left-color:var(--warn)}
+.finding{box-shadow:0 0 0 2px var(--accent)}.state.kept{color:var(--warn)}
 .options{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px;font-size:12.5px}.options button.picked{border-color:var(--ok);color:var(--ok);opacity:1}.options button.primary.picked{background:var(--ok);color:#fff}.options.superseded button{text-decoration:line-through}
 .propstat{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px;font-size:12.5px}
 .propstat.approved{color:var(--ok)}.propstat.declined{color:var(--bad)}.propstat.superseded{color:var(--mute)}
@@ -721,7 +722,11 @@ function messageCard(m) {
 	var card = el("div", "msg " + m.from + " " + m.state);
 	var name = m.approval ? "brij approvals" : katyName();
 	if (m.approval) card.className += " approvalnote";
-	if (m.from === "session") card.appendChild(el("div", "who", name));
+	if (m.from === "session") {
+		card.appendChild(el("div", "who", name));
+		card.setAttribute("data-word", m.id);
+		if (findingIn(threadOf(m)) === m.id) card.className += " finding";
+	}
 	// katy's own thread (katy:say --title): its title heads it.
 	if (m.title) card.appendChild(el("div", "title", m.title));
 	if (m.text) card.appendChild(rich(m.text));
@@ -748,7 +753,8 @@ function messageCard(m) {
 	meta.appendChild(when(m.at));
 	card.appendChild(meta);
 	(m.replies || []).forEach(function (rp) {
-		var r = el("div", "reply" + (rp.proposal ? " proposal" : ""));
+		var r = el("div", "reply" + (rp.proposal ? " proposal" : "") + (findingIn(threadOf(m)) === rp.id ? " finding" : ""));
+		r.setAttribute("data-word", rp.id);
 		var who = el("div", "who", name + (rp.proposal ? " proposes " : " "));
 		who.appendChild(when(rp.at));
 		r.appendChild(who);
@@ -1011,6 +1017,7 @@ function renderFeed() {
 	var stick = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 80;
 	var typing = document.activeElement === replyText;
 	var caret = [replyText.selectionStart, replyText.selectionEnd];
+	sessionKept();
 	var list = threadList();
 	renderViews(list);
 	feed.textContent = "";
@@ -1061,7 +1068,8 @@ function renderFeed() {
 			}
 		} else if (t.state === "resolved" && S.closed[t.id]) {
 			// The session just closed it: open until the countdown ends, so its closing reply can be read.
-			var cn = el("span", "state resolved", katyName() + " closed it: it collapses when this reaches 0");
+			var cw = S.closed[t.id];
+			var cn = el("span", "state resolved", katyName() + (!cw.endsAt ? " closed it: waiting for its finding" : cw.none ? " closed it, with no finding: it collapses when this reaches 0" : " closed it: its finding is above; it collapses when this reaches 0"));
 			cn.setAttribute("data-testid", "closed-countdown");
 			bar.appendChild(cn);
 			var kp = el("button", "", "Keep");
@@ -1080,8 +1088,15 @@ function renderFeed() {
 			};
 			bar.appendChild(del);
 		} else {
+			if (kept[t.id]) {
+				var kn = el("span", "state kept", katyName() + " kept it open: why is above");
+				kn.setAttribute("data-testid", "close-kept");
+				kn.title = "You asked to close it; " + katyName() + " found it isn't done";
+				bar.appendChild(kn);
+			}
 			var rp = el("button", "", "Reply");
 			rp.onclick = function () {
+				delete kept[t.id];
 				S.replyTo = t.id;
 				replyText.value = S.cool[t.id] ? S.cool[t.id].text : loadDraft(t.id);
 				renderFeed();
@@ -1129,6 +1144,7 @@ function renderFeed() {
 		try { replyText.setSelectionRange(caret[0], caret[1]); } catch (err) {}
 	}
 	if (stick) feed.scrollTop = feed.scrollHeight;
+	armClosed();
 }
 function queuedCard(q) {
 	var card = el("div", "msg pilot queued");
@@ -1290,7 +1306,7 @@ var closeOrder = [];
 function closeButton(b, id) {
 	var c = S.closing[id] || S.closed[id];
 	if (c) {
-		b.textContent = "Keep (" + Math.max(1, Math.ceil((c.endsAt - Date.now()) / 1000)) + ")";
+		b.textContent = c.endsAt ? "Keep (" + Math.max(1, Math.ceil((c.endsAt - Date.now()) / 1000)) + ")" : "Keep";
 		b.className = "keep";
 		b.title = "Keep it open (Esc does the same): it closes when this reaches 0";
 	} else {
@@ -1304,6 +1320,7 @@ function closeButton(b, id) {
 // "close this if it's done""): a page-only request; the session answers in the thread and closes it only if it's done.
 function requestClose(id) {
 	if (S.requesting[id]) return;
+	delete kept[id];
 	if (S.replyTo === id) S.replyTo = null;
 	S.requesting[id] = true;
 	renderFeed();
@@ -1385,7 +1402,8 @@ function sessionClosed(before) {
 		var t = S.threads[id];
 		if (t.state !== "resolved") { if (S.closed[id]) { delete S.closed[id]; closeOrder = closeOrder.filter(function (x) { return x !== id; }); } return; }
 		if (t.closedBy !== "session" || S.closed[id] || before[id] !== "open") return;
-		S.closed[id] = { endsAt: Date.now() + CLOSE_MS, show: true };
+		// No clock yet: armClosed starts it once katy's finding is on screen.
+		S.closed[id] = { endsAt: 0, seenAt: Date.now(), show: true };
 		closeOrder.push(id);
 		Fold.set(id, false);
 		if (S.view === "approvals") S.view = "open";
@@ -1400,8 +1418,61 @@ function showClosed() {
 		if (bar) bar.scrollIntoView({ block: "end", behavior: "smooth" });
 	});
 }
+// Katy's finding (Dan Stace, 2026-12-09: "the timer should only start after you render your finding so i have time to
+// read it"): the thread's last word, when it is katy's (katy says it before it closes a thread the pilot asked it to).
+function katyFinding(t) {
+	var last = null;
+	t.messages.forEach(function (m) {
+		last = m.from === "session" ? { id: m.id, text: m.text || "" } : null;
+		(m.replies || []).forEach(function (r) { last = { id: r.id, text: r.text || "" }; });
+	});
+	return last;
+}
+var kept = {};
+var wasChecking = {};
+function findingIn(id) { var c = S.closed[id]; return (c && c.finding) || (kept[id] && kept[id].finding) || ""; }
+// Time to read it: 10 s, more for a long finding (40 ms a character), at most 30 s.
+function readMs(text) { return Math.min(30000, Math.max(CLOSE_MS, 4000 + String(text || "").length * 40)); }
+// Starts katy's close countdowns whose finding is on screen, the page visible; with no finding 30 s on, it starts anyway.
+function armClosed() {
+	if (document.visibilityState === "hidden") return;
+	var now = Date.now();
+	var armed = false;
+	Object.keys(S.closed).forEach(function (id) {
+		var c = S.closed[id];
+		if (c.endsAt) return;
+		var t = threadList().filter(function (x) { return x.id === id; })[0];
+		var f = t && katyFinding(t);
+		if (f && document.querySelector('[data-thread="' + id + '"] [data-word="' + f.id + '"]')) { c.finding = f.id; c.endsAt = now + readMs(f.text); armed = true; }
+		else if (now - c.seenAt > 30000) { c.none = true; c.endsAt = now + CLOSE_MS; armed = true; }
+	});
+	if (armed) renderFeed();
+}
+// A close request katy declined: checking ended and the thread is still open. Its line opens, the reply marked as why.
+function sessionKept() {
+	Object.keys(S.threads).forEach(function (id) {
+		var th = S.threads[id];
+		var now = Boolean(th.checking);
+		var was = wasChecking[id];
+		wasChecking[id] = now;
+		if (!was || now || th.state !== "open") return;
+		var t = threadList().filter(function (x) { return x.id === id; })[0];
+		var f = t && katyFinding(t);
+		kept[id] = { finding: f ? f.id : "" };
+		if (Fold.folded(id)) Fold.set(id, false);
+	});
+}
+var lastTick = 0;
 function tickClose() {
 	var now = Date.now();
+	// The pilot can't read a hidden page: katy's countdowns wait while it is.
+	var paused = now - (lastTick || now);
+	lastTick = now;
+	if (document.visibilityState === "hidden") {
+		Object.keys(S.closed).forEach(function (id) { if (S.closed[id].endsAt) S.closed[id].endsAt += paused; });
+		return;
+	}
+	armClosed();
 	Object.keys(S.closing).forEach(function (id) {
 		if (S.closing[id].endsAt > now) return;
 		delete S.closing[id];
@@ -1410,7 +1481,7 @@ function tickClose() {
 		renderFeed();
 	});
 	Object.keys(S.closed).forEach(function (id) {
-		if (S.closed[id].endsAt > now) return;
+		if (!S.closed[id].endsAt || S.closed[id].endsAt > now) return;
 		delete S.closed[id];
 		closeOrder = closeOrder.filter(function (x) { return x !== id; });
 		Fold.set(id, true);
