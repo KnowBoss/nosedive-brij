@@ -67,8 +67,8 @@ Decide, Look or FYI chips; the **Decide** view lists threads with an open Decide
 message of kind decide with no answer of the pilot's after it), from the state's `decisions`.
 
 brij starts katy:rpc through the nosedive it runs in (else `nosedive` on the PATH, or `BRIJ_KATY_RPC`, a JSON list of
-the command and its args). Its tests run katy from the `nosedive-katy` dev dependency (katy's `work/katy-presence` branch, katy-rpc 1.9.0, until
-it merges; then katy's main again).
+the command and its args). Its tests run katy from the `nosedive-katy` dev dependency (katy's main, katy-rpc 1.9.0 with the pilot's
+presence since KnowBoss/nosedive-katy#44).
 
 Brij keeps its token, `serve.json`, `migrated.json` and its UI state (`ui.json`: per device, the layout, drafts and
 when threads were last seen; the browser keeps a copy) in the hero's `.nosedive/local/brij/` (gitignored), never in the
