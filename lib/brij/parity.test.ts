@@ -258,5 +258,8 @@ test("a find-work proposal: Approve or Decline, page-only; katy hears the verdic
 		} finally {
 			await katy.close();
 		}
-	});
+	},
+	{},
+	// katy's find-work takes only a name on its roster (katy#25).
+	(dir) => writeFileSync(join(dir, ".nosedive", "local", "config.yaml"), "orchestrator:\n  subagents: [ada-ash]\n"));
 });

@@ -2,6 +2,8 @@
 // CSS and JS, no build step and no dependencies: a header, a left frame and the chat in a right-hand panel. The client builds its DOM with createElement (text, never HTML).
 // Kept as String.raw so the client's regexes stay as written; the client avoids backticks and "${".
 
+import type { Pool, PoolAgent, PoolDoc } from "./agents.ts";
+
 const CSS = String.raw`
 :root{--bg:#f7f7f5;--panel:#fff;--ink:#1d1f23;--mute:#666b75;--line:#e3e3df;--accent:#2f6fde;--ok:#1f8f4e;--warn:#b7791f;--bad:#c53030;--chip:#eef0f3;--mine:#e6f0ff;color-scheme:light}
 @media (prefers-color-scheme:dark){:root{--bg:#111316;--panel:#191c21;--ink:#e4e6ea;--mute:#9aa1ad;--line:#2a2e35;--accent:#6ea0ff;--ok:#3fbf73;--warn:#e0a640;--bad:#f06a6a;--chip:#252a31;--mine:#1f2b44;color-scheme:dark}}
@@ -82,6 +84,7 @@ form.drop{outline:2px dashed var(--accent);outline-offset:-4px}
 .text pre{margin:0 0 6px;padding:8px 10px;background:var(--chip);border-radius:6px;overflow-x:hidden;overflow-y:auto;max-height:40vh}.text pre code{background:none;padding:0;white-space:pre-wrap;overflow-wrap:anywhere}
 .text a{color:var(--accent)}
 .who{font-size:12px;color:var(--mute);margin-bottom:2px}
+.msg>.title{font-weight:600;margin-bottom:2px}
 .meta{display:flex;gap:8px;align-items:center;margin-top:4px;font-size:12px;color:var(--mute)}
 .state{padding:0 8px;border-radius:999px;background:var(--chip)}
 .state.heard{color:var(--accent)}.state.answered{color:var(--ok)}.state.late{background:var(--warn);color:#fff}
@@ -719,6 +722,8 @@ function messageCard(m) {
 	var name = m.approval ? "brij approvals" : katyName();
 	if (m.approval) card.className += " approvalnote";
 	if (m.from === "session") card.appendChild(el("div", "who", name));
+	// katy's own thread (katy:say --title): its title heads it.
+	if (m.title) card.appendChild(el("div", "title", m.title));
 	if (m.text) card.appendChild(rich(m.text));
 	if (m.images && m.images.length) card.appendChild(imageStrip(m.images));
 	if (m.approval) card.appendChild(approvalStatus(m.approval));
@@ -878,20 +883,33 @@ function stowThread(id) {
 	if (S.replyTo !== null && (id === null || S.replyTo === id)) { saveDraft(boxKey(S.replyTo), replyText.value); S.replyTo = null; }
 	if (id === null || S.threadMenu === id) S.threadMenu = null;
 }
+// A thread's last word: its newest message or reply. Open and Closed list threads by it, the newest last (by the composer,
+// where the feed opens), as each line's time shows it; New ones still come first.
+function activeAt(t) {
+	var at = "";
+	t.messages.forEach(function (m) {
+		if (m.at > at) at = m.at;
+		(m.replies || []).forEach(function (r) { if (r.at > at) at = r.at; });
+	});
+	return at;
+}
+function byActivity(a, b) { var x = activeAt(a), y = activeAt(b); return x < y ? -1 : x > y ? 1 : 0; }
 function firstLine(text) { return String(text || "").split("\n").map(function (l) { return l.replace(/^[#*\-\s]+|\*\*/g, "").trim(); }).filter(Boolean)[0] || "(an image)"; }
 function foldedLine(t) {
 	var first = t.messages[0];
 	var lead = t.messages.filter(function (m) { return m.from === "pilot"; })[0] || first;
 	var replies = t.messages.reduce(function (n, m) { return n + (m.replies || []).length; }, 0) + t.messages.length - 1;
-	var last = t.messages[t.messages.length - 1];
 	var line = el("button", "line");
 	line.type = "button";
 	line.setAttribute("data-testid", "thread-line");
 	line.title = "Expand this thread";
-	line.appendChild(el("span", "gist", firstLine(first.text)));
+	// A thread katy started with a title (katy:say --title) reads as its title, not its first line.
+	line.appendChild(el("span", "gist", first.title || firstLine(first.text)));
 	if (lead.from === "pilot") line.appendChild(stateChip(lead));
-	line.appendChild(el("span", "n", replies + (replies === 1 ? " reply" : " replies")));
-	var lastAt = last.replies && last.replies.length ? last.replies[last.replies.length - 1].at : last.at;
+	// katy's note with nothing after it says it's katy's, not "0 replies".
+	if (first.from === "session" && !replies) line.appendChild(el("span", "n from", "from " + katyName()));
+	else line.appendChild(el("span", "n", replies + (replies === 1 ? " reply" : " replies")));
+	var lastAt = activeAt(t);
 	var since = Fold.since(t.id);
 	if (since && lastAt && lastAt > since) {
 		var nw = el("span", "new", "new");
@@ -997,6 +1015,7 @@ function renderFeed() {
 	renderViews(list);
 	feed.textContent = "";
 	var shown = list.filter(function (t) { return inView(t, S.view); });
+	if (S.view !== "approvals") shown.sort(byActivity);
 	// Threads the session asked in come first, in their order.
 	if (S.view === "open") shown = shown.filter(isNew).concat(shown.filter(function (t) { return !isNew(t); }));
 	if (S.view === "approvals") shown.reverse();
@@ -1771,29 +1790,68 @@ export function page(nonce: string, approverKey = "", meta: { boot?: string; ver
 }
 
 const KATY_CSS = String.raw`
-:root{--bg:#f7f7f5;--panel:#fff;--ink:#1d1f23;--mute:#666b75;--line:#e3e3df;color-scheme:light}
-@media (prefers-color-scheme:dark){:root{--bg:#111316;--panel:#191c21;--ink:#e4e6ea;--mute:#9aa1ad;--line:#2a2e35;color-scheme:dark}}
+:root{--bg:#f7f7f5;--panel:#fff;--ink:#1d1f23;--mute:#666b75;--line:#e3e3df;--busy:#1f7a3d;--accent:#2563eb;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#111316;--panel:#191c21;--ink:#e4e6ea;--mute:#9aa1ad;--line:#2a2e35;--busy:#4cc07a;--accent:#7aa7ff;color-scheme:dark}}
 body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,Segoe UI,sans-serif}
 #top{padding:10px 16px;border-bottom:1px solid var(--line);background:var(--panel)}#top h1{font-size:15px;margin:0}
-section{padding:10px 16px}.mute{color:var(--mute)}
+section{padding:10px 16px}.mute{color:var(--mute)}a{color:var(--accent)}
+.agents{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.agent{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 12px}
+.agent .head{display:flex;gap:8px;align-items:baseline}.agent .name{font-weight:600}
+.agent .st{font-size:12px;border-radius:9px;padding:0 7px;border:1px solid var(--line);color:var(--mute)}
+.agent.busy .st{color:#fff;background:var(--busy);border-color:var(--busy)}
+.agent .when{margin-left:auto;font-size:12px;color:var(--mute)}
+.agent dl{display:grid;grid-template-columns:max-content 1fr;gap:2px 10px;margin:6px 0 0;font-size:13px}
+.agent dt{color:var(--mute)}.agent dd{margin:0;overflow-wrap:anywhere}.agent code{font-size:12px}
 `;
 
+const esc = (v: string) => v.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+/** How long ago `iso` was, from `now`: "just now", "12 min ago", "3 h ago", "2 d ago" (the frame's clock may be elsewhere). */
+export function ago(iso: string | null, now: number): string {
+	const t = iso ? Date.parse(iso) : NaN;
+	if (!Number.isFinite(t)) return "";
+	const m = Math.max(0, Math.round((now - t) / 60_000));
+	return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 48 * 60 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`;
+}
+function poolDoc(d: PoolDoc): string {
+	const label = d.name ? `${esc(d.name)} <code class="mute">${esc(d.id.slice(-6))}</code>` : `<code>${esc(d.id)}</code>`;
+	return d.href ? `<a href="${esc(d.href)}" title="${esc(d.id)}">${label}</a>` : `<span title="${esc(d.id)}">${label}</span>`;
+}
+function poolAgent(a: PoolAgent, now: number): string {
+	const rows: string[] = [];
+	if (a.worktree) rows.push(`<dt>worktree</dt><dd><code>${esc(a.worktree)}</code></dd>`);
+	if (a.branch) rows.push(`<dt>branch</dt><dd><code>${esc(a.branch)}</code></dd>`);
+	if (a.feat) rows.push(`<dt>feat</dt><dd>${poolDoc(a.feat)}</dd>`);
+	if (a.dive) rows.push(`<dt>dive</dt><dd>${poolDoc(a.dive)}</dd>`);
+	const when = a.busy ? [a.since ? `since ${ago(a.since, now)}` : "", a.activeAt ? `active ${ago(a.activeAt, now)}` : ""].filter(Boolean).join(", ") : "";
+	return `<li class="agent ${a.busy ? "busy" : "idle"}" data-testid="katy-agent" data-agent="${esc(a.name)}" data-busy="${a.busy}"><div class="head"><span class="name">${esc(a.name)}</span><span class="st">${a.busy ? "busy" : "idle"}</span>${when ? `<span class="when">${esc(when)}</span>` : ""}</div>${rows.length ? `<dl>${rows.join("")}</dl>` : ""}</li>`;
+}
+
 /**
- * `/katy`, the left frame's default: katy's agent pool (the bridge's `/agents` roster). Until brij reads katy
- * (brij-katy-and-overview-views) it says so; framable by brij's own page only, standalone too.
+ * `/katy`, the left frame's default: katy's agent pool, as brij read it from `katy:agents` (brij-katy-and-overview-views):
+ * each roster name busy (its worktree, branch, feat and dive, since when, last activity) or idle, busy first. It reloads
+ * itself every 10 s. Framable by brij's own page only, standalone too; no script.
  */
-export function katyPage(): string {
+export function katyPage(pool: Pool = { agents: null, why: "brij hasn't read katy's agents yet" }, now = Date.now()): string {
+	let body: string;
+	if (!pool.agents) body = `<p class="mute" data-testid="katy-pool-why">Katy's agent pool: ${esc(pool.why)}.</p>`;
+	else if (!pool.agents.length) body = `<p class="mute">Katy's roster is empty: the pilot hires an agent (katy:hire).</p>`;
+	else {
+		const busy = pool.agents.filter((a) => a.busy).length;
+		body = `<p class="mute">${busy} of ${pool.agents.length} busy.</p><ul class="agents">${pool.agents.map((a) => poolAgent(a, now)).join("")}</ul>`;
+	}
 	return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="refresh" content="10">
 <title>katy - Brij</title>
 <style>${KATY_CSS}</style>
 </head>
 <body>
-<div id="top"><h1>Katy</h1></div>
-<section data-testid="katy-pool"><p class="mute">Katy's agent pool shows here once brij reads it from katy.</p></section>
+<div id="top"><h1>Katy's agents</h1></div>
+<section data-testid="katy-pool">${body}</section>
 </body>
 </html>
 `;

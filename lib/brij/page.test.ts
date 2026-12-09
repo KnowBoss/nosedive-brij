@@ -505,10 +505,42 @@ test("the page carries the toast corner and routes every transient note through 
 	for (const text of ['id="banner"', '"New version"', "disconnected: commands won't be heard"]) assert.ok(html.includes(text), `banner stays: ${text}`);
 });
 
-test("/katy, the left frame's default, says katy's pool shows there once brij reads it; no script", () => {
-	const html = katyPage();
+test("/katy, the left frame's default, shows katy's agent pool: busy first with worktree, branch, feat and dive; idle after; no script", () => {
+	const now = Date.parse("2026-12-09T22:30:00Z");
+	const html = katyPage({
+		why: null,
+		agents: [
+			{ name: "milo-hart", busy: true, worktree: "/w/feat-a", branch: "work/<a>", since: "2026-12-09T22:00:00Z", activeAt: "2026-12-09T22:25:00Z", feat: { id: "01a25ba0-0000-7000-8000-0000000000f1", name: "chat.brij", href: "/read/kb/01a25ba0-0000-7000-8000-0000000000f1.md" }, dive: { id: "01a25ba0-0000-7000-8000-0000000000d1", name: null, href: null } },
+			{ name: "ada-voss", busy: false, worktree: null, branch: null, since: null, activeAt: null, feat: null, dive: null },
+		],
+	}, now);
 	assert.ok(html.includes('data-testid="katy-pool"') && html.includes("<title>katy - Brij</title>"));
-	assert.ok(!html.includes("<script"));
+	assert.ok(!html.includes("<script"), "no script");
+	assert.ok(html.includes('<meta http-equiv="refresh" content="10">'), "it reloads itself");
+	assert.ok(html.includes("1 of 2 busy."));
+	assert.ok(html.indexOf('data-agent="milo-hart" data-busy="true"') < html.indexOf('data-agent="ada-voss" data-busy="false"'), "katy's order kept");
+	assert.ok(html.includes("<code>/w/feat-a</code>") && html.includes("<code>work/&lt;a&gt;</code>"), "worktree and branch, escaped");
+	assert.ok(html.includes('<a href="/read/kb/01a25ba0-0000-7000-8000-0000000000f1.md" title="01a25ba0-0000-7000-8000-0000000000f1">chat.brij <code class="mute">0000f1</code></a>'), "the feat by name, linked");
+	assert.ok(html.includes("<code>01a25ba0-0000-7000-8000-0000000000d1</code>"), "an unresolved dive by its id");
+	assert.ok(html.includes("since 30 min ago, active 5 min ago"));
+	const why = katyPage({ agents: null, why: "this hero doesn't wear the <katy> cape" });
+	assert.ok(why.includes('data-testid="katy-pool-why"') && why.includes("the &lt;katy&gt; cape"), "why it can't, escaped");
+	assert.ok(katyPage({ agents: [], why: null }).includes("roster is empty"));
+});
+
+test("page: katy's titled thread reads as its title, collapsed and expanded; katy's lone note says it's katy's, not 0 replies", () => {
+	const html = page("n");
+	assert.ok(html.includes('line.appendChild(el("span", "gist", first.title || firstLine(first.text)));'), "collapsed: the title");
+	assert.ok(html.includes('if (m.title) card.appendChild(el("div", "title", m.title));'), "expanded: the title heads it");
+	assert.ok(html.includes('if (first.from === "session" && !replies) line.appendChild(el("span", "n from", "from " + katyName()));'));
+});
+
+test("page lists Open and Closed threads by their last word, the newest last, as each line's time shows; New ones still first", () => {
+	const html = page("n");
+	assert.ok(html.includes('if (S.view !== "approvals") shown.sort(byActivity);'));
+	assert.ok(html.indexOf("shown.sort(byActivity)") < html.indexOf("shown = shown.filter(isNew).concat("), "sorted, then New first");
+	assert.ok(html.includes("var lastAt = activeAt(t);"), "the line's time is the same last word");
+	assert.ok(html.includes("(m.replies || []).forEach(function (r) { if (r.at > at) at = r.at; });"), "replies count");
 });
 
 test("page's approval card links the asker's feat, and a land's dive by its doc's name (short id on hover when unresolved)", () => {
