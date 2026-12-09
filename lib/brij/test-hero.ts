@@ -1,11 +1,13 @@
-import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import type { Args, Ctx } from "nosedive-core";
 import { pidAlive } from "./hero.ts";
+import type { KatyLaunch } from "./katy.ts";
 import { serve, type ServeOpts } from "./server.ts";
 
 // Not team-nosedive's id (its derived port is 47862, which a test must never take).
@@ -25,10 +27,77 @@ export function makeHero(): string {
 	return dir;
 }
 
+/**
+ * katy, from brij's pinned dependency (`nosedive-katy`, katy-rpc 1.0.0), copied out of node_modules once per test process:
+ * node strips TypeScript types only outside node_modules.
+ */
+let katyCopy: string | null = null;
+export function katyDir(): string {
+	if (katyCopy && existsSync(katyCopy)) return katyCopy;
+	const from = fileURLToPath(new URL("../../node_modules/nosedive-katy/", import.meta.url));
+	if (!existsSync(join(from, "lib", "katy", "rpc-main.ts"))) throw new Error("brij's tests need katy: npm ci (nosedive-katy, pinned in package.json)");
+	const dir = mkdtempSync(join(tmpdir(), "brij-katy-"));
+	cpSync(join(from, "lib"), join(dir, "lib"), { recursive: true });
+	cpSync(join(from, "package.json"), join(dir, "package.json"));
+	process.once("exit", () => rmSync(dir, { recursive: true, force: true }));
+	return (katyCopy = dir);
+}
+/** brij's katy:rpc in tests: katy's `rpc-main.ts` from the pinned dependency (brij appends `--app brij --protocol 1`). */
+export const katyLaunch = (): KatyLaunch => ({ command: process.execPath, args: [join(katyDir(), "lib", "katy", "rpc-main.ts")] });
+
+/** A katy:rpc that isn't brij's: an agent session's side (connect, wait, say, ask), or another app. */
+export function katyClient(dir: string, args: string[] = []) {
+	const proc: ChildProcess = spawn(process.execPath, [join(katyDir(), "lib", "katy", "rpc-main.ts"), ...args], { cwd: dir, stdio: ["pipe", "pipe", "pipe"] });
+	const waiting = new Map<number, (m: Record<string, any>) => void>();
+	const events: Record<string, any>[] = [];
+	let next = 0;
+	let readyOk!: () => void;
+	const ready = new Promise<void>((ok) => (readyOk = ok));
+	createInterface({ input: proc.stdout! }).on("line", (line) => {
+		const m = JSON.parse(line);
+		if (m.event) {
+			events.push(m);
+			if (m.event === "ready") readyOk();
+		} else waiting.get(m.id)?.(m);
+	});
+	/** One katy command; resolves with its result, rejects with katy's error (its code on `.code`). */
+	const call = async (method: string, params: Record<string, unknown> = {}): Promise<Record<string, any>> => {
+		await ready;
+		return new Promise((ok, fail) => {
+			const id = ++next;
+			waiting.set(id, (m) => {
+				waiting.delete(id);
+				if (m.ok) ok(m.result);
+				else fail(Object.assign(new Error(m.error), { code: m.code }));
+			});
+			proc.stdin!.write(`${JSON.stringify({ id, method, params })}\n`);
+		});
+	};
+	const close = () =>
+		new Promise<void>((ok) => {
+			if (proc.exitCode !== null) return ok();
+			proc.once("close", () => ok());
+			proc.stdin!.end();
+		});
+	return { call, close, events, proc };
+}
+
+/** Polls `get` until `ok` holds for what it returns (default 5 s), answering the last value; throws past the deadline. */
+export async function until<T>(get: () => Promise<T> | T, ok: (v: T) => boolean, ms = 5000, what = "a condition"): Promise<T> {
+	const end = Date.now() + ms;
+	let v = await get();
+	while (!ok(v)) {
+		if (Date.now() > end) throw new Error(`timed out waiting for ${what}: ${JSON.stringify(v)?.slice(0, 800)}`);
+		await new Promise((r) => setTimeout(r, 50));
+		v = await get();
+	}
+	return v;
+}
+
 export function opts(dir: string, extra: Partial<ServeOpts> = {}) {
 	const out: string[] = [];
 	const err: string[] = [];
-	return { out, err, opts: { cwd: dir, port: 0, out: (l: string) => out.push(l), err: (l: string) => err.push(l), ...extra } as ServeOpts };
+	return { out, err, opts: { cwd: dir, port: 0, out: (l: string) => out.push(l), err: (l: string) => err.push(l), katy: katyLaunch(), ...extra } as ServeOpts };
 }
 
 export type Res = { status: number; headers: Record<string, string | string[] | undefined>; body: string };

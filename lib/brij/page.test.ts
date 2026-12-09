@@ -260,9 +260,15 @@ test("page's header says Brij, and shows katy as a status dot with a tooltip: li
 	assert.ok(html.includes("if (!listening()) conn.appendChild(el(\"span\", \"\", katyText()));"), "no 'connected: listening' text when listening");
 	const start = html.indexOf("function katy() {");
 	const end = html.indexOf("function renderHeader() {", start);
-	const S = { brij: { katy: null as null | Record<string, string> } };
+	const S = { brij: { katy: null as null | Record<string, string>, conversation: { state: "starting" } } };
 	const f = new Function("S", "connected", `${html.slice(start, end)}; return { listening: listening, text: katyText, name: katyName };`)(S, () => true) as { listening: () => boolean; text: () => string; name: () => string };
+	assert.equal(f.text(), "starting katy...");
+	S.brij.conversation.state = "missing";
+	assert.equal(f.text(), "no katy cape: no chat until this hero wears it", "a missing katy cape is not a missing katy session");
+	S.brij.conversation.state = "ready";
 	assert.deepEqual([f.listening(), f.text(), f.name()], [false, "no katy: messages wait for the next katy", "katy"], "with no katy, brij works and says so");
+	S.brij.katy = { state: "disconnected", name: "katy" };
+	assert.equal(f.text(), "no katy: messages wait for the next katy");
 	S.brij.katy = { state: "listening", name: "KATY", session: "s1" };
 	assert.deepEqual([f.listening(), f.text(), f.name()], [true, "connected: listening", "KATY"]);
 	S.brij.katy = { state: "busy", name: "KATY" };
@@ -273,6 +279,9 @@ test("page's header says Brij, and shows katy as a status dot with a tooltip: li
 
 test("page: until katy serves the conversation, the feed says where it comes from and the composer waits, disabled", () => {
 	const html = page("n");
+	assert.ok(html.includes('"waiting for katy"') && html.includes("No katy is connected: it waits in katy's queue and reaches the next katy, in order"), "a message no katy has yet shows as waiting for katy");
+	assert.ok(html.includes('m.state === "sent" || m.state === "queued"') && html.includes('Retract'), "retract until katy heard it, queued or sent");
+	assert.ok(html.includes("idem: q.id") && html.includes("queue(text, thread, images, body.idem)"), "a resend keeps its key");
 	assert.ok(html.includes("if (!conversationReady()) {") && html.includes('w.setAttribute("data-testid", "conversation-katy");'));
 	assert.ok(html.includes('$("text").disabled = !ready;') && html.includes('$("send").disabled = !ready;'));
 	assert.ok(html.includes('"The conversation comes from katy"'));

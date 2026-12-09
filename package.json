@@ -11,6 +11,7 @@
 	},
 	"devDependencies": {
 		"@types/node": "^24.0.0",
+		"nosedive-katy": "github:KnowBoss/nosedive-katy#work/katy-owns-the-conversation",
 		"typescript": "^5.9.0"
 	},
 	"dependencies": {
