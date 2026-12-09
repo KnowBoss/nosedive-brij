@@ -51,7 +51,8 @@ export type ServeOpts = {
 	syncMs?: number | false;
 	/**
 	 * How long a switchover may go without katy's word before brij calls it failed and frees the picker, in ms (default
-	 * 10 minutes, past a katy switch's worst case under its 60 s git deadlines, and under katy's 20-minute stale record):
+	 * 15 minutes, past a katy switch's worst case under its 60 s network deadlines (about 13), and under katy's 30-minute
+	 * stale record):
 	 * katy's ready or failed event, if it comes later, still wins.
 	 */
 	switchTimeoutMs?: number;
@@ -290,9 +291,15 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 	};
 	// The efforts the chat's picker offers (katy:efforts), read once katy serves and again on katy's `effort` event.
 	let efforts: EffortsView | null = null;
+	// A switch katy has in flight that brij didn't start (katy's session ran katy:effort, or brij restarted mid-switch),
+	// from katy:efforts: the page shows it as preparing too.
+	let katySwitching: { to: string; thread?: string; since?: string } | null = null;
 	const loadEfforts = async () => {
 		try {
-			efforts = effortsView(await katy.call("efforts", {}));
+			const r = await katy.call("efforts", {});
+			efforts = effortsView(r);
+			const sw = r?.switching;
+			katySwitching = sw && typeof sw.to === "string" ? { to: sw.to, ...(typeof sw.thread === "string" ? { thread: sw.thread } : {}), ...(typeof sw.since === "string" ? { since: sw.since } : {}) } : null;
 		} catch (e) {
 			err(`brij: couldn't read katy's efforts: ${(e as Error).message}`);
 		}
@@ -305,7 +312,7 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 	// or no word for switchTimeoutMs. Either way katy's thread says how far it got.
 	let switching: (SwitchEvent & { at: string }) | null = null;
 	let switchTimer: NodeJS.Timeout | null = null;
-	const switchTimeout = opts.switchTimeoutMs ?? 600_000;
+	const switchTimeout = opts.switchTimeoutMs ?? 900_000;
 	const setSwitching = (next: (SwitchEvent & { at: string }) | null) => {
 		switching = next;
 		if (switchTimer) clearTimeout(switchTimer);
@@ -326,15 +333,27 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 		refresh();
 	};
 	const onSwitch = (e: SwitchEvent) => {
+		// Ready: the efforts are read first, so the page never shows ready with the old effort (and Switch offered again).
+		if (e.state === "ready") {
+			void loadEfforts().finally(() => {
+				setSwitching({ ...e, at: now() });
+				feed.refresh();
+				refresh();
+			});
+			return;
+		}
 		setSwitching({ ...e, at: now() });
-		if (e.state === "ready") void loadEfforts();
 		feed.refresh();
 		refresh();
 	};
 	const katy = startKaty(main, {
 		launch: opts.katy,
 		err,
-		onChange: () => feed.refresh(),
+		onChange: () => {
+			// A switch katy runs without brij ends with katy's notes in its thread: read the efforts again then.
+			if (katySwitching) void loadEfforts();
+			feed.refresh();
+		},
 		onEffort: () => {
 			void loadEfforts();
 			feed.refresh();
@@ -350,7 +369,9 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 		},
 	});
 	const feed = chatFeed({ katy, pilot, send: (event, data) => send(event, data), err });
-	const build = () => ({ brij: { pid: process.pid, port, since, boot, version, update, ...katyView(katy.link()), pilot: pilot.user, commands: pilotCommands(pilot), efforts, switching } });
+	// brij's own switch while it prepares; else one katy runs without brij; else brij's last (ended) one.
+	const shownSwitching = () => (switching?.state === "preparing" || !katySwitching || katySwitching.thread === switching?.thread ? switching : { thread: katySwitching.thread ?? "", to: katySwitching.to, from: null, state: "preparing" as const, at: katySwitching.since ?? now(), byKaty: true });
+	const build = () => ({ brij: { pid: process.pid, port, since, boot, version, update, ...katyView(katy.link()), pilot: pilot.user, commands: pilotCommands(pilot), efforts, switching: shownSwitching() } });
 	const refresh = () => {
 		const j = JSON.stringify(build());
 		if (j === stateJson) return;
