@@ -15,7 +15,7 @@ header .brand{font-weight:700;letter-spacing:.02em}
 #presence button{border:0;border-radius:0;padding:3px 10px;background:none;font-size:12px;color:var(--mute)}#presence button+button{border-left:1px solid var(--line)}
 #presence button.on.here{background:var(--ok);color:#fff}#presence button.on.away{background:var(--warn);color:#fff}#presence button.on.stop{background:var(--bad);color:#fff;font-weight:700}
 .bannerline.stopped{background:var(--bad);color:#fff;margin:-8px -16px;padding:10px 16px;font-size:15px}.bannerline.away{color:var(--warn)}
-.kind{display:inline-block;font-size:11px;font-weight:700;border-radius:999px;padding:0 7px;margin-left:6px;vertical-align:1px;color:#fff}.kind.decide{background:var(--bad)}.kind.look{background:var(--accent)}.kind.fyi{background:var(--mute)}
+.kind{display:inline-block;flex:none;font-size:11px;font-weight:700;border-radius:999px;padding:0 7px;margin-left:6px;vertical-align:1px;color:#fff}button.line .kind{margin-left:0}.kind.decide{background:var(--bad)}.kind.look{background:var(--accent)}.kind.fyi{background:var(--mute)}
 #session{cursor:default;min-width:0;max-width:100%;overflow:hidden}#session .dot{flex:none}#session .mute{overflow:hidden;text-overflow:ellipsis;min-width:0}.conn:empty{display:none}
 #banner:empty{display:none}#banner{display:flex;flex-direction:column;gap:4px;padding:8px 16px;background:var(--panel);border-bottom:1px solid var(--line)}
 .bannerline{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.bannerline.new{color:var(--accent)}.bannerline.update{color:var(--warn)}
@@ -483,14 +483,14 @@ function renderBanner() {
 		var sl = el("div", "bannerline stopped");
 		sl.setAttribute("data-testid", "stop-banner");
 		sl.setAttribute("role", "alert");
-		sl.appendChild(el("b", "", "Stopped"));
-		sl.appendChild(el("span", "", ": katy starts no subagents and makes no pushes, merges, lands or PRs; running subagents stop at a safe point. Reads go on. Choose Here or Away to resume."));
+		sl.appendChild(el("b", "", "Stopped."));
+		sl.appendChild(el("span", "", "katy starts no subagents and makes no pushes, merges, lands or PRs; running subagents stop at a safe point. Reads go on. Choose Here or Away to resume."));
 		box.appendChild(sl);
 	} else if (presence() === "away") {
 		var al = el("div", "bannerline away");
 		al.setAttribute("data-testid", "away-banner");
-		al.appendChild(el("b", "", "Away"));
-		al.appendChild(el("span", "", ": katy keeps working and queues its Decides" + (S.decisions.length ? " (" + S.decisions.length + " waiting)" : "") + "; back to Here, it posts a digest."));
+		al.appendChild(el("b", "", "Away."));
+		al.appendChild(el("span", "", "katy keeps working and queues its Decides" + (S.decisions.length ? " (" + S.decisions.length + " waiting)" : "") + "; back to Here, it posts a digest."));
 		box.appendChild(al);
 	}
 	if (stale()) {
@@ -939,6 +939,11 @@ function foldedLine(t) {
 	line.type = "button";
 	line.setAttribute("data-testid", "thread-line");
 	line.title = "Expand this thread";
+	// The kind of katy's latest message that asks something of the pilot: Decide first, then Look.
+	var kinds = [];
+	t.messages.forEach(function (m) { if (m.kind) kinds.push(m.kind); (m.replies || []).forEach(function (r) { if (r.kind) kinds.push(r.kind); }); });
+	var kind = kinds.indexOf("decide") >= 0 && (S.decisions || []).some(function (d) { return d.thread === t.id; }) ? "decide" : kinds.length ? kinds[kinds.length - 1] : null;
+	if (kind) line.appendChild(kindChip(kind));
 	line.appendChild(el("span", "gist", firstLine(first.text)));
 	if (lead.from === "pilot") line.appendChild(stateChip(lead));
 	line.appendChild(el("span", "n", replies + (replies === 1 ? " reply" : " replies")));
