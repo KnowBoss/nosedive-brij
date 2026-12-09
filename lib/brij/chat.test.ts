@@ -1,0 +1,198 @@
+import assert from "node:assert/strict";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { pidAlive } from "./hero.ts";
+import { defaultLaunch, whyNoReady } from "./katy.ts";
+import { call, gone, katyClient, until, withServer } from "./test-hero.ts";
+
+// brij's chat over katy:rpc (katy-owns-the-conversation): the team bridge's chat tests (capes/bridge/src/i92dab55a…test.ts,
+// frozen 2026-12-09), carried over to a conversation katy keeps. Where the bridge printed a `bridge-message` line for the
+// session that held it, a hooked katy now gets the item from `katy:wait`; where the session curled /api/reply, katy runs
+// `katy:say --reply-to`.
+
+type Served = { port: number; token: string };
+const auth = (s: Served) => ({ "x-brij-token": s.token });
+const state = async (s: Served) => JSON.parse((await call(s.port, "GET", "/api/state", auth(s))).body);
+const ready = (s: Served) => until(() => state(s), (v) => v.brij.conversation.ready, 8000, "katy:rpc's ready");
+const post = async (s: Served, path: string, body: unknown) => {
+	const r = await call(s.port, "POST", path, auth(s), body);
+	return { status: r.status, body: JSON.parse(r.body || "{}") };
+};
+/** The page's view of one message, once `ok` holds for it. */
+const message = (s: Served, id: string, ok: (m: any) => boolean, what = `message ${id}`) =>
+	until(async () => (await state(s)).messages.find((m: any) => m.id === id), (m) => Boolean(m) && ok(m), 5000, what);
+
+test("a message sent with no katy waits in katy's queue, shown as waiting; a hooked katy's wait gets it, and its say --reply-to shows under it", async () => {
+	await withServer(async (s, _t, dir) => {
+		const st = await ready(s);
+		assert.deepEqual(st.brij.katy, { state: "disconnected", name: "katy" });
+		const sent = await post(s, "/api/message", { text: "start my day" });
+		assert.equal(sent.status, 200);
+		assert.match(sent.body.id, /^[0-9a-f-]{36}$/);
+		assert.equal(sent.body.thread, sent.body.id, "a message with no thread starts one");
+		const queued = await message(s, sent.body.id, (m) => m.state === "queued");
+		assert.equal(queued.from, "pilot");
+		assert.equal(queued.text, "start my day");
+		const session = katyClient(dir);
+		try {
+			await session.call("connect", { session: "s1", harness: "test", mode: "hook" });
+			await until(() => state(s), (v) => v.brij.katy?.state !== "disconnected", 5000, "katy's presence");
+			const { inbound } = await session.call("wait", { session: "s1", timeout: 5 });
+			assert.deepEqual(inbound.map((i: any) => [i.kind, i.id, i.text, i.thread ?? null]), [["message", sent.body.id, "start my day", null]]);
+			await message(s, sent.body.id, (m) => m.state === "sent", "delivered: sent");
+			await session.call("say", { session: "s1", text: "Morning: three feats in flight.", replyTo: sent.body.id });
+			const answered = await message(s, sent.body.id, (m) => m.state === "answered", "answered");
+			assert.deepEqual(answered.replies.map((r: any) => r.text), ["Morning: three feats in flight."]);
+			// The next message in the thread continues it.
+			const more = await post(s, "/api/message", { text: "and the PRs?", thread: sent.body.id });
+			assert.equal(more.body.thread, sent.body.id);
+			const { inbound: next } = await session.call("wait", { session: "s1", timeout: 5 });
+			assert.deepEqual(next.map((i: any) => [i.text, i.thread]), [["and the PRs?", sent.body.id]]);
+		} finally {
+			await session.close();
+		}
+	});
+});
+
+test("katy's note starts a thread of its own; a reply in a thread hangs under the pilot's latest message there", async () => {
+	await withServer(async (s, _t, dir) => {
+		await ready(s);
+		const session = katyClient(dir);
+		try {
+			await session.call("connect", { session: "s1", harness: "test", mode: "hook" });
+			const note = await session.call("say", { session: "s1", text: "Landed **0fd611**.", title: "Landed" });
+			const shown = await message(s, note.id, () => true, "katy's note");
+			assert.equal(shown.from, "session");
+			assert.equal(shown.title, "Landed");
+			const sent = await post(s, "/api/message", { text: "thanks", thread: note.id });
+			await session.call("wait", { session: "s1", timeout: 5 });
+			await session.call("say", { session: "s1", text: "Welcome.", thread: note.id });
+			const v = await until(() => state(s), (x) => x.messages.some((m: any) => m.id === sent.body.id && m.replies.length === 1), 5000, "the reply under the pilot's message");
+			assert.deepEqual(v.messages.filter((m: any) => m.thread === note.id).map((m: any) => [m.from, m.text, m.replies.map((r: any) => r.text)]), [
+				["session", "Landed **0fd611**.", []],
+				["pilot", "thanks", ["Welcome."]],
+			]);
+		} finally {
+			await session.close();
+		}
+	});
+});
+
+test("a message carries <, > and & to katy unchanged", async () => {
+	await withServer(async (s, _t, dir) => {
+		await ready(s);
+		const text = "is <num> < 5 && a > b? `x<y>`";
+		const sent = await post(s, "/api/message", { text });
+		const session = katyClient(dir);
+		try {
+			await session.call("connect", { session: "s1", harness: "test", mode: "hook" });
+			const { inbound } = await session.call("wait", { session: "s1", timeout: 5 });
+			assert.equal(inbound[0].text, text);
+			assert.equal((await message(s, sent.body.id, () => true)).text, text);
+		} finally {
+			await session.close();
+		}
+	});
+});
+
+test("retract until katy heard it: queued, it never reaches katy; handed over, katy's next wait gets a retract; heard, it's too late", async () => {
+	await withServer(async (s, _t, dir) => {
+		await ready(s);
+		const first = await post(s, "/api/message", { text: "never mind" });
+		assert.deepEqual((await post(s, "/api/retract", { id: first.body.id })).body, { id: first.body.id, state: "retracted", retracted: false });
+		await message(s, first.body.id, (m) => m.state === "retracted");
+		const second = await post(s, "/api/message", { text: "push it" });
+		const session = katyClient(dir);
+		try {
+			await session.call("connect", { session: "s1", harness: "test", mode: "hook" });
+			const { inbound } = await session.call("wait", { session: "s1", timeout: 5 });
+			assert.deepEqual(inbound.map((i: any) => i.text), ["push it"], "the withdrawn message never reached katy");
+			assert.equal((await post(s, "/api/retract", { id: second.body.id })).body.retracted, true);
+			const { inbound: again } = await session.call("wait", { session: "s1", timeout: 5 });
+			assert.deepEqual(again.map((i: any) => [i.kind, i.message]), [["retract", second.body.id]]);
+			const third = await post(s, "/api/message", { text: "land it" });
+			const { inbound: last } = await session.call("wait", { session: "s1", timeout: 5 });
+			await session.call("ack", { session: "s1", ids: last.map((i: any) => i.id) });
+			await message(s, third.body.id, (m) => m.state === "heard");
+			const late = await post(s, "/api/retract", { id: third.body.id });
+			assert.equal(late.status, 409);
+			assert.match(late.body.error, /already heard it/);
+		} finally {
+			await session.close();
+		}
+	});
+});
+
+test("every write carries a key: the page's resend of one message (its idem) is stored once", async () => {
+	await withServer(async (s, _t, dir) => {
+		await ready(s);
+		const a = await post(s, "/api/message", { text: "once", idem: "q-abc123" });
+		const b = await post(s, "/api/message", { text: "once", idem: "q-abc123" });
+		assert.equal(b.body.id, a.body.id);
+		assert.equal(b.body.duplicate, true);
+		const log = readFileSync(join(dir, ".nosedive", "local", "katy", "log.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+		const told = log.filter((e) => e.kind === "message");
+		assert.equal(told.length, 1);
+		assert.equal(told[0].key, "brij-q-abc123");
+		const c = await post(s, "/api/message", { text: "twice" });
+		const keyed = readFileSync(join(dir, ".nosedive", "local", "katy", "log.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l)).find((e) => e.id === c.body.id);
+		assert.match(keyed.key, /^brij-[0-9a-f-]{36}$/, "a key of its own when the page gave none");
+		assert.equal(keyed.via, "brij");
+		assert.ok(keyed.user, "the pilot who spoke");
+	});
+});
+
+test("brij runs one katy:rpc, as app brij, and it ends when brij stops", async () => {
+	let pid = 0;
+	await withServer(async (s, _t, dir) => {
+		await ready(s);
+		const lock = join(dir, ".nosedive", "local", "katy", "rpc", "brij.json");
+		const held = JSON.parse(readFileSync(lock, "utf8"));
+		assert.equal(held.app, "brij");
+		assert.equal(held.version.split(".")[0], "1");
+		pid = held.pid;
+		assert.ok(pidAlive(pid));
+		const other = katyClient(dir, ["--app", "brij", "--protocol", "1"]);
+		const code = await new Promise((ok) => other.proc.once("close", ok));
+		assert.equal(code, 1);
+		assert.equal(other.events[0]?.code, "rpc-running", "a second rpc for brij is refused: one per app");
+	});
+	assert.ok(await gone(pid, 5000), "brij's katy:rpc ended with brij");
+});
+
+test("a missing katy cape is told apart from no katy session: no chat, and why, and how to wear katy", async () => {
+	const fake = mkdtempSync(join(tmpdir(), "brij-nocape-"));
+	const script = join(fake, "nosedive.mjs");
+	// What nosedive prints in a hero that doesn't wear katy (nosedive 2026.12.8), then exit 1, no `ready`.
+	writeFileSync(script, "process.stderr.write(\"nosedive: no cape katy in this hero's config `capes`\\n\"); process.exit(1);\n");
+	try {
+		await withServer(
+			async (s) => {
+				const st = await until(() => state(s), (v) => v.brij.conversation.state === "missing", 5000, "the missing cape");
+				assert.equal(st.brij.conversation.ready, false);
+				assert.match(st.brij.conversation.why, /doesn't wear the katy cape/);
+				assert.match(st.brij.conversation.why, /nosedive pass --attach-cape katy/);
+				assert.equal(st.brij.katy, null, "no presence to show: not 'no katy session'");
+				const sent = await post(s, "/api/message", { text: "hello?" });
+				assert.equal(sent.status, 503);
+				assert.match(sent.body.error, /katy cape/);
+			},
+			{ katy: { command: process.execPath, args: [script] } },
+		);
+	} finally {
+		rmSync(fake, { recursive: true, force: true });
+	}
+	assert.equal(whyNoReady("", 1, "spawn nosedive ENOENT").state, "missing");
+	assert.match(whyNoReady("", 1, "spawn nosedive ENOENT").why, /needs nosedive and the katy cape/);
+	assert.match(whyNoReady("boom\n", 2).why, /ended \(code 2\) before it served: boom/);
+});
+
+test("brij starts katy:rpc through the nosedive it runs in, else BRIJ_KATY_RPC, else nosedive on the PATH", () => {
+	assert.deepEqual(defaultLaunch({ BRIJ_KATY_RPC: '["node","/k/rpc-main.ts"]' }, []), { command: "node", args: ["/k/rpc-main.ts"] });
+	assert.deepEqual(defaultLaunch({}, [process.execPath, "/usr/lib/node_modules/nosedive/dist/cli.js"]).args.slice(-2), ["/usr/lib/node_modules/nosedive/dist/cli.js", "katy:rpc"]);
+	assert.equal(defaultLaunch({}, [process.execPath, new URL("./serve-main.ts", import.meta.url).pathname]).command, "nosedive", "run from this checkout: nosedive on the PATH");
+	assert.throws(() => defaultLaunch({ BRIJ_KATY_RPC: "{}" }, []), /JSON list/);
+	assert.ok(!existsSync("/nonexistent-brij"));
+});

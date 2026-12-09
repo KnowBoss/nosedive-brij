@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { pidAlive } from "./hero.ts";
 import { findDoc, findVendor, readFile, resolveRead, worktreeDoc } from "./read.ts";
 import { bridgeTokenFile, CAPE_DIR, capeSources, capeVersion, checkHold, defaultPort, holderFile, readHolder, serve, tokenFile, vendorDirs } from "./server.ts";
-import { call, makeHero, opts, ROOT, SHAPED, withServer } from "./test-hero.ts";
+import { call, makeHero, opts, ROOT, SHAPED, until, withServer } from "./test-hero.ts";
 
 // Ported from team-nosedive's bridge cape (capes/bridge/src/i92dab55a…test.ts, frozen 2026-12-09): its serve, token,
 // origin, CSP and single-holder tests, with brij's names. The claim and session-lifetime tests stay behind: brij runs on
@@ -75,19 +75,20 @@ test("brij serves /katy behind the token, framable by its own origin only, and o
 
 test("brij's state says the conversation is katy's, and who serves: its boot, version and update", async () => {
 	await withServer(async (s) => {
-		const st = JSON.parse((await call(s.port, "GET", "/api/state", { "x-brij-token": s.token })).body);
-		assert.deepEqual(Object.keys(st), ["brij"]);
-		assert.deepEqual(st.brij.conversation, { from: "katy", ready: false, why: "the conversation comes from katy: brij shows it here once katy:rpc serves it" });
-		assert.equal(st.brij.katy, null, "no katy read yet: the header says no katy");
+		const get = async () => JSON.parse((await call(s.port, "GET", "/api/state", { "x-brij-token": s.token })).body);
+		const st = await until(get, (v) => v.brij.conversation.ready, 5000, "katy:rpc's ready");
+		assert.deepEqual(Object.keys(st), ["brij", "messages", "threads", "lastAck"], "brij's own state, then katy's conversation as the page shows it");
+		assert.deepEqual(st.brij.conversation, { from: "katy", ready: true, state: "ready", why: null });
+		assert.deepEqual(st.brij.katy, { state: "disconnected", name: "katy" }, "no katy session: the header says no katy");
 		assert.equal(st.brij.pid, process.pid);
 		assert.equal(st.brij.port, s.port);
 	});
 });
 
-test("brij answers none of the bridge's chat endpoints until katy serves the conversation, even with the token", async () => {
+test("brij answers none of the bridge's session-side endpoints, even with the token: katy's commands replace them", async () => {
 	await withServer(async (s) => {
 		const auth = { "x-brij-token": s.token };
-		for (const path of ["/api/message", "/api/reply", "/api/undo", "/api/retract", "/api/resolve", "/api/agents", "/api/pr", "/api/approval", "/api/decide", "/api/prompt", "/api/push"]) {
+		for (const path of ["/api/reply", "/api/agents", "/api/pr", "/api/approval", "/api/decide", "/api/prompt", "/api/push", "/api/note"]) {
 			assert.equal((await call(s.port, "POST", path, auth, { text: "x" })).status, 404, `POST ${path}`);
 			assert.equal((await call(s.port, "GET", path, auth)).status, 404, `GET ${path}`);
 		}
@@ -582,6 +583,15 @@ test("/api/doc/<id> serves, as plain text behind the token, only a doc a view re
 			assert.ok(r.body.includes("name: on.deck"));
 			assert.equal((await call(s.port, "GET", `/api/doc/${dive}`)).status, 401, "behind the token");
 			assert.equal(s.linkDoc(dive, { source: "branch", rev: "refs/remotes/origin/../x" }), null, "a branch rev is checked");
+			// A symlink in the worktree's kb/ that resolves outside it is never registered, nor served once it moves out.
+			const secret = join(wts, "secret.md");
+			writeFileSync(secret, "---\nkind: note\n---\nsecret\n");
+			const out = "01a25745-7000-70b3-b008-9c2af93a4f64";
+			symlinkSync(secret, join(wts, "f", "kb", `${out}.md`));
+			assert.equal(s.linkDoc(out, { source: "worktree", worktree: realpathSync(join(wts, "f")) }), null, "a symlink out of kb/");
+			rmSync(join(wts, "f", "kb", `${dive}.md`));
+			symlinkSync(secret, join(wts, "f", "kb", `${dive}.md`));
+			assert.equal((await call(s.port, "GET", `/api/doc/${dive}`, h)).status, 404, "a registered doc swapped for a symlink out isn't served");
 		});
 	} finally {
 		rmSync(wts, { recursive: true, force: true });

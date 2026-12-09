@@ -395,8 +395,13 @@ function connected() { return S.conn === "connected"; }
 function katy() { return (S.brij && S.brij.katy) || null; }
 function katyName() { var k = katy(); return (k && k.name) || "katy"; }
 function listening() { return connected() && Boolean(katy()) && katy().state === "listening"; }
+// The conversation's source: katy:rpc ready, starting, or missing (the hero doesn't wear the katy cape, which is not the
+// same as no katy session: then there is no chat at all).
+function convState() { return (S.brij && S.brij.conversation && S.brij.conversation.state) || "starting"; }
 function katyText() {
 	var k = katy();
+	if (convState() === "missing" || convState() === "refused") return "no katy cape: no chat until this hero wears it";
+	if (convState() === "starting") return "starting katy...";
 	if (!k || k.state === "disconnected") return "no katy: messages wait for the next katy";
 	if (k.state === "busy") return katyName() + " is busy: messages wait for its next wait";
 	if (k.state === "stale") return katyName() + " has gone quiet (stale)";
@@ -470,10 +475,15 @@ function renderBanner() {
 		box.appendChild(u);
 	}
 }
+// A pilot message's state, from katy's queue: queued (no katy has it yet: "waiting for katy" while none is connected),
+// sent (a katy wait has it), heard, answered, retracted; flagged once a connected katy hasn't heard it for 60 s.
+function katyHere() { var k = katy(); return Boolean(k) && k.state !== "disconnected"; }
 function stateChip(m) {
-	var late = m.state === "sent" && Date.now() - Date.parse(m.at) > 60000;
-	var label = m.state === "held" ? "sending in " + Math.max(0, Math.ceil((Date.parse(m.sendAt) - Date.now()) / 1000)) + "..." : late ? "sent, not heard yet" : m.state;
-	return el("span", "state " + (late ? "late" : m.state), label);
+	var late = (m.state === "sent" || m.state === "queued") && katyHere() && Date.now() - Date.parse(m.at) > 60000;
+	var label = m.state === "held" ? "sending in " + Math.max(0, Math.ceil((Date.parse(m.sendAt) - Date.now()) / 1000)) + "..." : late ? "sent, not heard yet" : m.state === "queued" ? (katyHere() ? "sent" : "waiting for katy") : m.state;
+	var c = el("span", "state " + (late ? "late" : m.state), label);
+	if (m.state === "queued" && !katyHere()) c.title = "No katy is connected: it waits in katy's queue and reaches the next katy, in order";
+	return c;
 }
 function threadOf(m) { return m.thread || m.id; }
 function threadState(id) { return (S.threads[id] && S.threads[id].state) || "open"; }
@@ -689,8 +699,9 @@ function messageCard(m) {
 			u.title = "Cancel it and put it back to edit (Esc in its box does the same)";
 			u.onclick = function () { undoInto(m); };
 			meta.appendChild(u);
-		} else if (m.state === "sent") {
+		} else if (m.state === "sent" || m.state === "queued") {
 			var r = el("button", "", "Retract");
+			r.title = "Take it back: until " + katyName() + " has heard it";
 			r.onclick = function () { api("/api/retract", { id: m.id }); };
 			meta.appendChild(r);
 		}
@@ -1421,8 +1432,8 @@ setLeft(leftUrl());
 	grip.addEventListener("dblclick", function () { document.body.style.removeProperty("--panel-w"); try { localStorage.removeItem(WIDTH_KEY); } catch (e) {} });
 })();
 function render() { renderHeader(); renderApprovals(); renderFeed(); }
-function queue(text, thread, images) {
-	S.outbox.push({ id: "q" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), text: text, thread: thread || null, images: images || [], at: new Date().toISOString() });
+function queue(text, thread, images, id) {
+	S.outbox.push({ id: id || "q" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), text: text, thread: thread || null, images: images || [], at: new Date().toISOString() });
 	saveOutbox();
 	render();
 }
@@ -1431,7 +1442,8 @@ function flush() {
 	if (S.flushing || !S.outbox.length || !connected()) return;
 	S.flushing = true;
 	var q = S.outbox[0];
-	var body = { text: q.text, images: q.images || [] };
+	// Its outbox id is its key: a resend after a lost answer is stored once (katy's idempotency key).
+	var body = { text: q.text, images: q.images || [], idem: q.id };
 	if (q.thread) body.thread = q.thread;
 	api("/api/message", body).then(function (r) {
 		S.flushing = false;
@@ -1522,12 +1534,12 @@ function deliver(text, pics, thread) {
 	var key = boxKey(thread);
 	var images = pics.map(function (a) { return a.name; });
 	if (!connected() || S.outbox.length) { queue(text, thread, images); flush(); return; }
-	var body = { text: text, images: images };
+	var body = { text: text, images: images, idem: "d" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8) };
 	if (thread) body.thread = thread;
 	var p = api("/api/message", body).then(function (r) {
 		if (r.ok) S.lastSent[key] = r.body.id;
 		else { putBack(text, thread, images); notify((r.body && r.body.error) || "not sent"); }
-	}).catch(function () { queue(text, thread, images); lost("the message didn't reach brij"); });
+	}).catch(function () { queue(text, thread, images, body.idem); lost("the message didn't reach brij"); });
 	S.inflight[key] = p;
 	p.then(function () { if (S.inflight[key] === p) delete S.inflight[key]; });
 }
@@ -1655,7 +1667,7 @@ setInterval(function () {
 	if (connected() && Date.now() - S.lastPing > 12000) lost("no word from brij for 12 s");
 	if (!connected()) renderHeader();
 	if (S.approvals.length) renderApprovals();
-	if (S.messages.some(function (m) { return m.state === "held" || m.state === "sent"; })) renderFeed();
+	if (S.messages.some(function (m) { return m.state === "held" || m.state === "sent" || m.state === "queued"; })) renderFeed();
 }, 1000);
 window.addEventListener("online", retryNow);
 render();

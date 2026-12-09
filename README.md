@@ -29,6 +29,20 @@ The reader (`/read/<path>`) renders a hero `.md` with marked, DOMPurify and merm
 packages (marked 18.4.0, MIT; DOMPurify 3.5.1, used under Apache-2.0; mermaid 12.4.1, MIT), installed when the cape is
 built and served by brij at `/vendor/…`, never from a CDN.
 
+## The chat is katy's
+
+Brij needs the [katy](https://github.com/KnowBoss/nosedive-katy) cape worn, not a katy session. The conversation is
+katy's: brij runs one `katy:rpc --app brij --protocol 1` (katy-rpc 1.0.0) for as long as it runs, shows the
+conversation katy's `thread` returns, and adds to it with katy's app-side commands (`tell`, `withdraw`, ...), each with
+an idempotency `key`. A message sent with no katy session waits in katy's queue, shown as "waiting for katy", and reaches
+the next katy in hook mode (`katy:connect <session> --mode hook`, then `katy:wait`); katy answers with `katy:say`
+(`--reply-to`, `--thread`, `--title`) and `katy:ask`. A hero that doesn't wear katy gets no chat, and brij says so, apart
+from "no katy" (no session).
+
+brij starts katy:rpc through the nosedive it runs in (else `nosedive` on the PATH, or `BRIJ_KATY_RPC`, a JSON list of
+the command and its args). Its tests run katy from the `nosedive-katy` dev dependency, pinned to katy's
+`work/katy-owns-the-conversation` until KnowBoss/nosedive-katy#21 merges.
+
 Brij keeps its token, `serve.json` and UI state in the hero's `.nosedive/local/brij/` (gitignored). The port is fixed
 per hero: `--port`, else `brij.port` in `.nosedive/local/config.yaml` or `.nosedive/config.yaml`, else one derived from
 the hero's id.
