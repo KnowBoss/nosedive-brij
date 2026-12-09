@@ -57,8 +57,8 @@ the bridge's ids turned into uuids that are the same on every machine, its image
 the old paths from the ref. `.nosedive/local/brij/migrated.json` records it.
 
 brij starts katy:rpc through the nosedive it runs in (else `nosedive` on the PATH, or `BRIJ_KATY_RPC`, a JSON list of
-the command and its args). Its tests run katy from the `nosedive-katy` dev dependency, pinned to katy's
-`work/katy-imports-an-app-conversation` (`katy:import`, `katy:state-file`) until KnowBoss/nosedive-katy#24 merges.
+the command and its args). Its tests run katy from the `nosedive-katy` dev dependency (katy's main: katy-rpc 1.1, with `katy:import` and
+`katy:state-file`).
 
 Brij keeps its token, `serve.json`, `migrated.json` and its UI state (`ui.json`: per device, the layout, drafts and
 when threads were last seen; the browser keeps a copy) in the hero's `.nosedive/local/brij/` (gitignored), never in the
