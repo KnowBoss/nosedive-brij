@@ -53,7 +53,9 @@ test("Close asks katy to close the thread if it's done: page-only, one request, 
 			await katy.call("say", { session: "s1", text: "Not yet: CI is running.", thread: t });
 			await until(() => state(s), (v) => !thread(v, t).checking, 5000, "katy's reply clears checking");
 			await page("/api/close-request", { thread: t });
-			await katy.wait();
+			const asked = await katy.wait();
+			// katy since #41 closes a thread it was asked to close only after saying its finding there.
+			await katy.call("say", { session: "s1", text: "Done: the land went through.", "reply-to": asked.find((i) => i.kind === "request")!.id });
 			await katy.call("close", { session: "s1", thread: t });
 			const st = await until(() => state(s), (v) => thread(v, t).state === "resolved", 5000, "closed by katy");
 			assert.equal(thread(st, t).closedBy, "session", "katy closed it: a watching page counts it down");
