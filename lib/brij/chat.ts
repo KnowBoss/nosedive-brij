@@ -64,7 +64,7 @@ export type ChatDeps = {
 
 /** The conversation as brij last read it from katy, kept current on katy's `changed` events. */
 export function chatFeed(deps: ChatDeps) {
-	let view: ChatView = { messages: [], threads: {}, lastAck: null };
+	let view: ChatView = { messages: [], threads: {}, lastAck: null, decisions: [] };
 	let json = "";
 	let running = false;
 	let again = false;
@@ -126,6 +126,8 @@ export function katyView(link: KatyLink) {
 	const presence = !p ? null : p.state === "disconnected" ? { state: "disconnected" as const, name: "katy" } : { state: p.state, name: "katy", session: p.session, harness: p.harness, host: p.host, since: p.connectedAt, mode: p.mode };
 	return {
 		katy: link.state === "ready" ? presence : null,
+		// The pilot's presence (katy-rpc 1.9.0): here, away or stop; null before katy is ready or when katy predates it.
+		presence: link.state === "ready" && link.pilot ? link.pilot : null,
 		conversation: {
 			from: "katy",
 			ready: link.state === "ready",
@@ -199,6 +201,21 @@ export async function chatRoute(deps: ChatDeps & { feed: ChatFeed; json: Json; p
 	}
 	// The pilot's own word (an option, seen, a close request, a proposal's verdict) comes only from brij's page: a same-origin
 	// fetch carrying the approver key, so the token alone (a session's curl) can't speak as the pilot.
+	if (path === "/api/presence") {
+		const presence = str(b.presence, 10);
+		if (!["here", "away", "stop"].includes(presence)) return (json(res, 400, { error: 'presence is "here", "away" or "stop"' }), true);
+		if (!deps.pageOnly) return (json(res, 403, { error: "only brij's page can set your presence: reload it", reload: true }), true);
+		try {
+			const r = await katy.call("presence", { presence, ...who });
+			const p = r.presence as { presence: string; since: string | null; by: string | null; from?: string | null } | undefined;
+			if (p) katy.setPilot?.({ presence: p.presence as "here" | "away" | "stop", since: p.since, by: p.by, from: p.from ?? null });
+			deps.wrote?.();
+			json(res, 200, { presence: p?.presence ?? presence, changed: Boolean(r.changed) });
+		} catch (e) {
+			refused(res, json, e);
+		}
+		return true;
+	}
 	const PAGE_ONLY: Record<string, string> = { "/api/close-request": "ask to close a thread", "/api/seen": "mark a thread seen", "/api/choose": "pick an option", "/api/proposal": "approve a proposal" };
 	if (PAGE_ONLY[path] && !deps.pageOnly) return (json(res, 403, { error: `only brij's page can ${PAGE_ONLY[path]}: reload it`, reload: true }), true);
 	let view = feed.view();
