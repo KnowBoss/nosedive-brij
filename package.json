@@ -5,6 +5,7 @@
 	"description": "Brij: the pilot's local web app for a nosedive hero, served on localhost behind a token.",
 	"type": "module",
 	"scripts": {
+		"core-types": "test -d ../nosedive-core || (git clone -q --depth 1 https://github.com/KnowBoss/nosedive-core.git ../nosedive-core && cd ../nosedive-core && npm ci --no-audit --no-fund && npm run build)",
 		"typecheck": "tsc",
 		"test": "node --test src/*.test.ts lib/brij/*.test.ts"
 	},

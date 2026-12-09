@@ -38,6 +38,7 @@ the hero's id.
 ```sh
 npm install
 npm test
-npm run typecheck   # needs nosedive-core's types beside this checkout (../nosedive-core or ../core)
+npm run core-types  # a plain clone only: clones KnowBoss/nosedive-core into ../nosedive-core and builds it
+npm run typecheck   # needs a built nosedive-core beside this checkout (../nosedive-core or ../core)
 node lib/brij/serve-main.ts --port 0   # brij:serve --foreground from this checkout, run in a hero
 ```
