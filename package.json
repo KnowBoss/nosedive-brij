@@ -11,7 +11,7 @@
 	},
 	"devDependencies": {
 		"@types/node": "^24.0.0",
-		"nosedive-katy": "github:KnowBoss/nosedive-katy#work/katy-imports-an-app-conversation",
+		"nosedive-katy": "github:KnowBoss/nosedive-katy#main",
 		"typescript": "^5.9.0"
 	},
 	"dependencies": {
