@@ -1,0 +1,15 @@
+{
+	"name": "nosedive-brij",
+	"version": "0.0.0",
+	"private": true,
+	"description": "Brij: the pilot's local web app for a nosedive hero, served on localhost behind a token.",
+	"type": "module",
+	"scripts": {
+		"typecheck": "tsc",
+		"test": "node --test src/*.test.ts lib/brij/*.test.ts"
+	},
+	"devDependencies": {
+		"@types/node": "^24.0.0",
+		"typescript": "^5.9.0"
+	}
+}
