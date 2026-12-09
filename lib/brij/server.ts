@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net";
 import { dirname, join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { body, chatFeed, chatRoute, katyView } from "./chat.ts";
+import { body, chatFeed, chatRoute, imageRoute, katyView, pruneImages } from "./chat.ts";
 import { BrijError, brijDir, mainCheckout, pidAlive, readText } from "./hero.ts";
 import { type KatyLaunch, startKaty } from "./katy.ts";
 import { katyPage, page } from "./page.ts";
@@ -421,6 +421,7 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 				return json(res, 400, { error: (e as Error).message });
 			}
 		}
+		if (await imageRoute(main, req, res, url, json)) return;
 		if (req.method !== "POST" || !url.pathname.startsWith("/api/")) return deny(res, 404, "no such endpoint");
 		let b: Record<string, unknown>;
 		try {
@@ -436,7 +437,8 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 				return json(res, 400, { error: (e as Error).message });
 			}
 		}
-		if (await chatRoute({ katy, pilot, feed, json, send, err, wrote }, url.pathname, b, res)) return;
+		const pageOnly = fromPage(req) && eq(typeof b.key === "string" ? b.key.slice(0, 200) : "", approverKey);
+		if (await chatRoute({ katy, pilot, feed, json, send, err, wrote, pageOnly }, url.pathname, b, res)) return;
 		return deny(res, 404, "no such endpoint");
 	};
 
@@ -501,6 +503,12 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 	timers.push(setInterval(refresh, opts.pollMs ?? 5000));
 	timers.push(setInterval(() => send("ping", { at: now() }), 5000));
 	timers.push(setInterval(checkUpdate, opts.version?.checkMs ?? 60_000));
+	// Unsent attachments go after a day: images no message names.
+	const prune = () => {
+		if (katy.link().state !== "ready" || !feed.json()) return;
+		pruneImages(main, new Set(feed.view().messages.flatMap((m) => m.images ?? [])));
+	};
+	timers.push(setInterval(prune, 3600_000));
 	refresh();
 
 	const url = `http://localhost:${port}/?t=${token}`;

@@ -722,6 +722,9 @@ function messageCard(m) {
 	if (m.text) card.appendChild(rich(m.text));
 	if (m.images && m.images.length) card.appendChild(imageStrip(m.images));
 	if (m.approval) card.appendChild(approvalStatus(m.approval));
+	// katy's question or proposal that started its own thread: its buttons under it.
+	if (m.options) card.appendChild(optionsBox(m.options));
+	if (m.proposal) card.appendChild(proposalStatus(m.proposal));
 	var meta = el("div", "meta");
 	if (m.from === "pilot") {
 		meta.appendChild(stateChip(m));

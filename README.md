@@ -39,6 +39,15 @@ the next katy in hook mode (`katy:connect <session> --mode hook`, then `katy:wai
 (`--reply-to`, `--thread`, `--title`) and `katy:ask`. A hero that doesn't wear katy gets no chat, and brij says so, apart
 from "no katy" (no session).
 
+Every chat feature of team-nosedive's bridge is one of katy's commands: a message (`tell`, with images pasted or
+dropped into katy's `images/` and `/katy:<name>` commands from the pilot doc's `meta.katy.commands`), Retract until
+katy heard it (`withdraw`), Close as a close request ("katy is checking…", `close-request`, redelivered to the next katy),
+Close anyway after its 10 s Keep countdown (`close`), Reopen, Delete (closed only), an option's button (`answer`, hints
+and the recommended one shown), New cleared when the page opens the thread (`seen`), a find-work proposal's Approve or
+Decline. The page keeps the bridge's send cooldown (Enter, Esc, Send now), collapse (Collapse all while any thread is
+open), katy's close counted down, toasts and banners. The pilot's own word (an option, seen, a close request, a
+proposal's verdict) comes only from brij's page (a same-origin fetch with its approver key).
+
 The conversation crosses machines through katy: brij asks katy to restore it from the pilot's state ref when it starts
 (`katy:restore-state`) and to save it after brij's writes (`katy:save-state`); brij has no state-ref code of its own.
 Its first start moves team-nosedive's bridge chat into katy's conversation, once: `.nosedive/local/bridge-chat.json` and

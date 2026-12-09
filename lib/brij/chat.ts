@@ -1,4 +1,7 @@
+import { randomBytes } from "node:crypto";
+import { mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { join } from "node:path";
 import { BrijError } from "./hero.ts";
 import { type Katy, type KatyLink } from "./katy.ts";
 import { type Pilot, pilotCommands } from "./pilot.ts";
@@ -101,7 +104,19 @@ export function chatFeed(deps: ChatDeps) {
 			void read();
 		}, 30);
 	};
-	return { view: () => view, json: () => json, refresh, read, stop: () => timer && clearTimeout(timer) };
+	/** The conversation as katy has it now (one `thread` call), for an endpoint deciding on it; pushed to pages if it moved. */
+	const fresh = async (): Promise<ChatView> => {
+		if (deps.katy.link().state !== "ready") return view;
+		const next = chatView((await deps.katy.call("thread", { limit: 5000 })) as never);
+		const text = JSON.stringify(next);
+		if (text !== json) {
+			json = text;
+			view = next;
+			deps.send("messages", view);
+		}
+		return view;
+	};
+	return { view: () => view, json: () => json, refresh, read, fresh, stop: () => timer && clearTimeout(timer) };
 }
 export type ChatFeed = ReturnType<typeof chatFeed>;
 
@@ -132,7 +147,7 @@ function refused(res: ServerResponse, json: Json, e: unknown) {
  * The chat's endpoints; answers whether it handled the request. `b` is its JSON body. Each write goes to katy with the
  * pilot (`--pilot`, `--device`, `--via brij`) and a key.
  */
-export async function chatRoute(deps: ChatDeps & { feed: ChatFeed; json: Json }, path: string, b: Record<string, unknown>, res: ServerResponse): Promise<boolean> {
+export async function chatRoute(deps: ChatDeps & { feed: ChatFeed; json: Json; pageOnly?: boolean }, path: string, b: Record<string, unknown>, res: ServerResponse): Promise<boolean> {
 	const { katy, pilot, feed, json } = deps;
 	const who = { pilot: pilot.user, device: pilot.device, via: "brij" };
 	const run = async (method: string, params: Record<string, unknown>, answer: (r: Record<string, any>) => unknown) => {
@@ -151,6 +166,7 @@ export async function chatRoute(deps: ChatDeps & { feed: ChatFeed; json: Json },
 		// it waits in katy's queue for the next katy.
 		const text = str(b.text).trim();
 		const images = Array.isArray(b.images) ? [...new Set(b.images.map((x) => String(x)))] : [];
+		if (images.length > 8) return (json(res, 400, { error: "at most 8 images a message" }), true);
 		if (!text && !images.length) return (json(res, 400, { error: "a message needs text or an image" }), true);
 		// A command, `/katy:<name>` alone: the pilot invoking it; its instruction goes with it.
 		const qa = /^\/katy:(\S*)$/.exec(text);
@@ -181,5 +197,145 @@ export async function chatRoute(deps: ChatDeps & { feed: ChatFeed; json: Json },
 			return (refused(res, json, e), true);
 		}
 	}
+	// The pilot's own word (an option, seen, a close request, a proposal's verdict) comes only from brij's page: a same-origin
+	// fetch carrying the approver key, so the token alone (a session's curl) can't speak as the pilot.
+	const PAGE_ONLY: Record<string, string> = { "/api/close-request": "ask to close a thread", "/api/seen": "mark a thread seen", "/api/choose": "pick an option", "/api/proposal": "approve a proposal" };
+	if (PAGE_ONLY[path] && !deps.pageOnly) return (json(res, 403, { error: `only brij's page can ${PAGE_ONLY[path]}: reload it`, reload: true }), true);
+	let view = feed.view();
+	const thread = str(b.thread, 80);
+	try {
+		view = await feed.fresh();
+	} catch (e) {
+		return (refused(res, json, e), true);
+	}
+	const known = (t: string) => Boolean(view.threads[t]) || view.messages.some((m) => m.thread === t);
+	if (path === "/api/close-request") {
+		// Close (Dan Stace, 2026-12-07: "clicking close should just issue a request for you to close the thing, but in terms
+		// of "close this if it's done""): katy hears a close request; the thread is checking until katy replies there or
+		// closes it. A second click while checking asks nothing more (katy's rule).
+		if (!known(thread)) return (json(res, 404, { error: `no thread ${thread}` }), true);
+		if (view.threads[thread]?.state === "resolved") return (json(res, 409, { error: "that thread is already closed", state: "resolved" }), true);
+		return run("close-request", { thread, ...who }, (r) => ({ thread, checking: view.threads[thread]?.checking ?? r.at ?? new Date().toISOString(), ...(r.already ? { already: true } : {}) }));
+	}
+	if (path === "/api/seen") {
+		if (!known(thread)) return (json(res, 404, { error: `no thread ${thread}` }), true);
+		if (!view.threads[thread]?.new) return (json(res, 200, { thread, new: null }), true);
+		return run("seen", { thread, ...who }, () => ({ thread, new: null }));
+	}
+	if (path === "/api/choose") {
+		// An option's button (Dan Stace, 2026-12-08: "give me buttons i can click instead of using the word"): katy's answer,
+		// which katy hears with its label; the pick is recorded on the question.
+		const question = str(b.options, 80);
+		const option = str(b.choice, 80);
+		const o = view.messages.flatMap((m) => [...(m.options ? [m.options] : []), ...m.replies.flatMap((r) => (r.options ? [r.options] : []))]).find((x) => x.id === question);
+		if (!o) return (json(res, 404, { error: `no options ${question}` }), true);
+		if (o.state !== "pending") return (json(res, 409, { error: o.state === "chosen" ? "already picked" : "replaced by newer options", state: o.state }), true);
+		if (!o.items.some((x) => x.key === option)) return (json(res, 400, { error: `no option ${option}` }), true);
+		return run("answer", { question, option, ...who }, (r) => ({ id: r.id, thread: r.thread ?? null, state: "queued", choice: { reply: question, key: option }, label: r.label }));
+	}
+	if (path === "/api/proposal") {
+		const id = str(b.id, 80);
+		const decision = str(b.decision, 20);
+		if (decision !== "approve" && decision !== "decline") return (json(res, 400, { error: 'decision is "approve" or "decline"' }), true);
+		const m = view.messages.find((x) => x.proposal?.id === id || x.replies.some((r) => r.proposal?.id === id));
+		const p = m?.proposal?.id === id ? m.proposal : m?.replies.find((r) => r.proposal?.id === id)?.proposal;
+		if (!m || !p) return (json(res, 404, { error: `no proposal ${id}` }), true);
+		if (p.state !== "pending") return (json(res, 409, { error: `already ${p.state}`, state: p.state }), true);
+		return run(decision === "approve" ? "proposal-approve" : "proposal-decline", { thread: m.thread, ...who }, () => ({ id, state: decision === "approve" ? "approved" : "declined" }));
+	}
+	if (path === "/api/resolve" || path === "/api/reopen" || path === "/api/delete") {
+		// Close anyway (after the page's 10 s Keep countdown), Reopen, and Delete (closed only: a tombstone; katy deletes the
+		// thread's images).
+		if (!known(thread)) return (json(res, 404, { error: `no thread ${thread}` }), true);
+		const st = view.threads[thread]?.state ?? "open";
+		if (path === "/api/resolve") {
+			if (st === "resolved") return (json(res, 200, { thread, state: st }), true);
+			return run("close", { thread, ...who }, () => ({ thread, state: "resolved" }));
+		}
+		if (path === "/api/reopen") {
+			if (st !== "resolved") return (json(res, 200, { thread, state: st }), true);
+			return run("reopen", { thread, ...who }, () => ({ thread, state: "open" }));
+		}
+		if (st !== "resolved") return (json(res, 409, { error: "close the thread before deleting it", state: st }), true);
+		return run("delete", { thread, ...who }, (r) => ({ thread, state: "deleted", images: r.images ?? 0 }));
+	}
 	return false;
+}
+
+// ---- images: pasted or dropped into a box, kept machine-local in katy's images folder, which `katy:tell --images` names
+
+/** katy's images folder in the hero (`.nosedive/local/katy/images/`): an app puts a message's images there first. */
+export const imagesDir = (main: string) => join(main, ".nosedive", "local", "katy", "images");
+export const IMAGE_TYPES: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp" };
+export const IMAGE_MAX = 10 * 1024 * 1024;
+const IMAGE_NAME = /^[a-z0-9]{8,40}\.(png|jpg|gif|webp)$/;
+const CONTENT_TYPES: Record<string, string> = { png: "image/png", jpg: "image/jpeg", gif: "image/gif", webp: "image/webp" };
+
+/** Whether a file starts like the image type its name says (so an upload can't pass off anything else as one). */
+export function looksLike(ext: string, data: Buffer): boolean {
+	if (ext === "png") return data.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+	if (ext === "jpg") return data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff;
+	if (ext === "gif") return data.subarray(0, 4).toString("latin1") === "GIF8";
+	if (ext === "webp") return data.subarray(0, 4).toString("latin1") === "RIFF" && data.subarray(8, 12).toString("latin1") === "WEBP";
+	return false;
+}
+
+/** Removes images brij took that no message names and are older than `ageMs` (unsent attachments), returning how many. */
+export function pruneImages(main: string, keep: Set<string>, ageMs = 24 * 3600_000): number {
+	let n = 0;
+	let names: string[] = [];
+	try {
+		names = readdirSync(imagesDir(main));
+	} catch {
+		return 0;
+	}
+	for (const name of names) {
+		if (!IMAGE_NAME.test(name) || keep.has(name)) continue;
+		try {
+			if (Date.now() - statSync(join(imagesDir(main), name)).mtimeMs < ageMs) continue;
+			unlinkSync(join(imagesDir(main), name));
+			n++;
+		} catch {}
+	}
+	return n;
+}
+
+/** `POST /api/image` (the raw bytes, with their type) and `GET /api/image/<name>`, behind the token; answers whether it handled it. */
+export async function imageRoute(main: string, req: IncomingMessage, res: ServerResponse, url: URL, json: Json): Promise<boolean> {
+	const get = req.method === "GET" ? url.pathname.match(/^\/api\/image\/([^/]+)$/) : null;
+	if (get) {
+		let name = "";
+		try {
+			name = decodeURIComponent(get[1]!);
+		} catch {}
+		let data: Buffer | null = null;
+		if (IMAGE_NAME.test(name) || /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}\.(png|jpe?g|gif|webp)$/i.test(name)) {
+			try {
+				data = readFileSync(join(imagesDir(main), name));
+			} catch {}
+		}
+		if (!data) {
+			res.writeHead(404, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" });
+			res.end("brij: that image isn't on this machine\n");
+			return true;
+		}
+		const ext = name.split(".").pop()!.toLowerCase().replace("jpeg", "jpg");
+		res.writeHead(200, { "content-type": CONTENT_TYPES[ext] ?? "application/octet-stream", "cache-control": "private, max-age=86400", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'" });
+		res.end(data);
+		return true;
+	}
+	if (req.method !== "POST" || url.pathname !== "/api/image") return false;
+	const ext = IMAGE_TYPES[String(req.headers["content-type"] ?? "").split(";")[0]!.trim().toLowerCase()];
+	if (!ext) return (json(res, 415, { error: "attach a PNG, JPEG, GIF or WebP image" }), true);
+	let data: Buffer;
+	try {
+		data = await raw(req, IMAGE_MAX);
+	} catch {
+		return (json(res, 413, { error: `images are capped at ${IMAGE_MAX / 1024 / 1024} MB` }), true);
+	}
+	if (!looksLike(ext, data)) return (json(res, 400, { error: `that isn't a ${ext} image` }), true);
+	const name = `${Date.now().toString(36)}${randomBytes(6).toString("hex")}.${ext}`;
+	mkdirSync(imagesDir(main), { recursive: true });
+	writeFileSync(join(imagesDir(main), name), data, { mode: 0o600 });
+	return (json(res, 200, { name, url: `/api/image/${name}`, bytes: data.length }), true);
 }

@@ -1,0 +1,262 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+import { imagesDir, pruneImages } from "./chat.ts";
+import { call, katyClient, until, withServer } from "./test-hero.ts";
+
+// brij-chat-parity: the team bridge's chat tests (capes/bridge/src/i92dab55a…test.ts, frozen 2026-12-09) carried over to
+// brij over katy's commands. Where the bridge printed `bridge-request`, `bridge-resolve`, `bridge-message` with `choice` or
+// `command` for its session, a hooked katy's `katy:wait` now gets the item; where the session curled /api/reply or
+// /api/resolve, katy runs `katy:say` or `katy:close`.
+
+type Served = { port: number; token: string };
+const auth = (s: Served) => ({ "x-brij-token": s.token });
+const state = async (s: Served) => JSON.parse((await call(s.port, "GET", "/api/state", auth(s))).body);
+const ready = (s: Served) => until(() => state(s), (v) => v.brij.conversation.ready, 8000, "katy:rpc's ready");
+const post = async (s: Served, path: string, body: unknown, headers: Record<string, string> = {}) => {
+	const r = await call(s.port, "POST", path, { ...auth(s), ...headers }, body);
+	return { status: r.status, body: JSON.parse(r.body || "{}") };
+};
+/** What brij's page sends: a same-origin fetch, with the approver key from its HTML. */
+async function pageOf(s: Served) {
+	const html = (await call(s.port, "GET", "/", auth(s))).body;
+	const key = JSON.parse(html.match(/var APPROVER = ("[^"]*");/)![1]!) as string;
+	const headers = { origin: `http://localhost:${s.port}`, "sec-fetch-site": "same-origin", "sec-fetch-mode": "cors" };
+	return (path: string, body: Record<string, unknown>) => post(s, path, { ...body, key }, headers);
+}
+const thread = (st: any, id: string) => st.threads[id];
+/** A hooked katy (session s1) in `dir`. */
+async function hooked(dir: string) {
+	const k = katyClient(dir);
+	await k.call("connect", { session: "s1", harness: "test", mode: "hook" });
+	return { ...k, wait: async () => (await k.call("wait", { session: "s1", timeout: 3 })).inbound as any[] };
+}
+
+test("Close asks katy to close the thread if it's done: page-only, one request, checking until katy replies there or closes it, which a page counts down", async () => {
+	await withServer(async (s, _t, dir) => {
+		await ready(s);
+		const page = await pageOf(s);
+		const sent = await post(s, "/api/message", { text: "is the land done?" });
+		const t = sent.body.thread;
+		assert.equal((await post(s, "/api/close-request", { thread: t })).status, 403, "the token alone can't");
+		const asked = await page("/api/close-request", { thread: t });
+		assert.equal(asked.status, 200);
+		assert.ok(asked.body.checking);
+		await until(() => state(s), (v) => Boolean(thread(v, t)?.checking), 5000, "checking");
+		assert.equal((await page("/api/close-request", { thread: t })).body.already, true, "a second click asks nothing more");
+		const katy = await hooked(dir);
+		try {
+			const items = await katy.wait();
+			assert.deepEqual(items.map((i) => [i.kind, i.action ?? null, i.thread ?? null]), [["message", null, null], ["request", "close", t]]);
+			await katy.call("say", { session: "s1", text: "Not yet: CI is running.", thread: t });
+			await until(() => state(s), (v) => !thread(v, t).checking, 5000, "katy's reply clears checking");
+			await page("/api/close-request", { thread: t });
+			await katy.wait();
+			await katy.call("close", { session: "s1", thread: t });
+			const st = await until(() => state(s), (v) => thread(v, t).state === "resolved", 5000, "closed by katy");
+			assert.equal(thread(st, t).closedBy, "session", "katy closed it: a watching page counts it down");
+			assert.equal(thread(st, t).checking, null);
+		} finally {
+			await katy.close();
+		}
+	});
+});
+
+test("a close request no katy answered reaches the next katy again, marked redelivered; so does a message it never acked", async () => {
+	await withServer(async (s, _t, dir) => {
+		await ready(s);
+		const page = await pageOf(s);
+		const sent = await post(s, "/api/message", { text: "please look" });
+		await page("/api/close-request", { thread: sent.body.thread });
+		const first = await hooked(dir);
+		assert.equal((await first.wait()).length, 2);
+		await first.close();
+		const second = await hooked(dir);
+		try {
+			const again = await second.wait();
+			assert.deepEqual(again.map((i) => [i.kind, i.redelivered ?? false]), [["message", true], ["request", true]]);
+		} finally {
+			await second.close();
+		}
+	});
+});
+
+test("Close anyway, Reopen, and Delete (closed only, everywhere, its images too); katy hears each; who closed it is kept", async () => {
+	await withServer(async (s, _t, dir) => {
+		await ready(s);
+		const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+		const up = JSON.parse((await call(s.port, "POST", "/api/image", { ...auth(s), "content-type": "image/png" }, undefined, png)).body);
+		const sent = await post(s, "/api/message", { text: "a screenshot", images: [up.name] });
+		const t = sent.body.thread;
+		assert.equal((await post(s, "/api/delete", { thread: t })).status, 409, "only a closed thread is deleted");
+		assert.deepEqual((await post(s, "/api/resolve", { thread: t })).body, { thread: t, state: "resolved" });
+		let st = await until(() => state(s), (v) => thread(v, t).state === "resolved", 5000, "closed");
+		assert.equal(thread(st, t).closedBy, "pilot");
+		assert.deepEqual((await post(s, "/api/reopen", { thread: t })).body, { thread: t, state: "open" });
+		await until(() => state(s), (v) => thread(v, t).state === "open", 5000, "reopened");
+		await post(s, "/api/resolve", { thread: t });
+		await until(() => state(s), (v) => thread(v, t).state === "resolved", 5000, "closed again");
+		const katy = await hooked(dir);
+		try {
+			const heard = await katy.wait();
+			assert.deepEqual(heard.filter((i) => i.kind === "thread").map((i) => i.action), ["closed", "reopened", "closed"]);
+			assert.equal((await post(s, "/api/delete", { thread: t })).body.images, 1);
+			st = await until(() => state(s), (v) => thread(v, t)?.state === "deleted", 5000, "deleted");
+			assert.ok(!st.messages.some((m: any) => m.thread === t), "none of its text");
+			assert.ok(!existsSync(join(imagesDir(dir), up.name)), "nor its images");
+			assert.deepEqual((await katy.wait()).map((i) => [i.kind, i.action]), [["thread", "deleted"]]);
+		} finally {
+			await katy.close();
+		}
+		assert.equal((await post(s, "/api/resolve", { thread: "nope" })).status, 404);
+	});
+});
+
+test("katy's options become buttons: hints, the recommended one; the page's click records the pick and katy hears its label; katy:word checks it", async () => {
+	await withServer(async (s, _t, dir) => {
+		await ready(s);
+		const page = await pageOf(s);
+		const sent = await post(s, "/api/message", { text: "what next?" });
+		const katy = await hooked(dir);
+		try {
+			await katy.wait();
+			const old = await katy.call("ask", { session: "s1", question: "Which first?", options: ["A", "B"], thread: sent.body.thread });
+			const q = await katy.call("ask", { session: "s1", question: "Land it?", options: ["Land", "Not yet"], hints: { Land: "as shown in difit" }, recommended: "Land", thread: sent.body.thread });
+			const st = await until(() => state(s), (v) => v.messages[0].replies.length === 2, 5000, "the questions");
+			const [first, second] = st.messages[0].replies.map((r: any) => r.options);
+			assert.equal(first.state, "superseded", "newer options replace pending ones");
+			assert.equal(first.id, old.id);
+			assert.deepEqual(second.items, [{ key: q.options[0].id, label: "Land", hint: "as shown in difit" }, { key: q.options[1].id, label: "Not yet" }]);
+			assert.equal(second.recommended, q.options[0].id);
+			assert.equal(thread(st, sent.body.thread).new !== null, true, "a question marks its thread New");
+			assert.equal((await post(s, "/api/choose", { options: q.id, choice: q.options[0].id })).status, 403, "page-only");
+			assert.equal((await page("/api/choose", { options: old.id, choice: old.options[0].id })).status, 409);
+			const picked = await page("/api/choose", { options: q.id, choice: q.options[0].id });
+			assert.equal(picked.status, 200);
+			assert.equal(picked.body.label, "Land");
+			const after = await until(() => state(s), (v) => v.messages.some((m: any) => m.choice), 5000, "the pick");
+			assert.deepEqual(after.messages.find((m: any) => m.choice).text, "Land", "the pick shows as the pilot's message");
+			assert.equal(after.messages[0].replies[1].options.state, "chosen");
+			assert.equal(thread(after, sent.body.thread).new, null, "answering clears New");
+			assert.equal((await page("/api/choose", { options: q.id, choice: q.options[1].id })).status, 409, "already picked");
+			const heard = await katy.wait();
+			assert.deepEqual(heard.map((i) => [i.kind, i.label]), [["answer", "Land"]]);
+			assert.equal((await katy.call("word", { option: q.options[0].id })).word.label, "Land");
+		} finally {
+			await katy.close();
+		}
+	});
+});
+
+test("a thread katy asked in is New until the page opens it (page-only /api/seen); it persists in katy's conversation", async () => {
+	await withServer(async (s, _t, dir) => {
+		await ready(s);
+		const page = await pageOf(s);
+		const katy = await hooked(dir);
+		try {
+			const note = await katy.call("say", { session: "s1", text: "A question soon.", title: "Plans" });
+			await katy.call("ask", { session: "s1", question: "Ship it?", options: ["Yes", "No"], thread: note.id });
+			await until(() => state(s), (v) => Boolean(thread(v, note.id)?.new), 5000, "New");
+			assert.equal((await post(s, "/api/seen", { thread: note.id })).status, 403);
+			assert.equal((await page("/api/seen", { thread: note.id })).status, 200);
+			await until(() => state(s), (v) => thread(v, note.id).new === null, 5000, "seen");
+			const { threads } = await katy.call("thread", {});
+			assert.equal(threads.find((t: any) => t.id === note.id).new, false, "kept by katy, across restarts and machines");
+		} finally {
+			await katy.close();
+		}
+	});
+});
+
+test("brij offers the pilot doc's /katy:<name> commands and sends /katy:<name> with its instruction; an unknown one is refused", async () => {
+	const setup = (dir: string) => {
+		spawnSync("git", ["-C", dir, "config", "user.email", "pilot@example.com"]);
+		writeFileSync(join(dir, "kb", "01a25be5-0000-7000-8000-000000000009.md"), `---\nkind: pilot\nid: 01a25be5-0000-7000-8000-000000000009\nname: pat-pilot\nmeta:\n  git-email: pilot@example.com\n  katy:\n    commands:\n      sleep: "Pack up all work in progress. Then, sleep my CDE"\n---\n\n# Pat\n`);
+	};
+	await withServer(async (s, _t, dir) => {
+		const st = await ready(s);
+		assert.deepEqual(st.brij.commands, [{ name: "sleep", instruction: "Pack up all work in progress. Then, sleep my CDE" }]);
+		assert.equal(st.brij.pilot, "pat-pilot", "the pilot doc by git email speaks for the pilot");
+		const bad = await post(s, "/api/message", { text: "/katy:nap" });
+		assert.equal(bad.status, 400);
+		assert.match(bad.body.error, /no command \/katy:nap: your pilot doc's katy.commands has sleep/);
+		await post(s, "/api/message", { text: "/katy:sleep" });
+		const katy = await hooked(dir);
+		try {
+			const [m] = await katy.wait();
+			assert.deepEqual([m.text, m.command], ["/katy:sleep", { name: "sleep", instruction: "Pack up all work in progress. Then, sleep my CDE" }]);
+		} finally {
+			await katy.close();
+		}
+	}, {}, setup);
+});
+
+test("brij takes a pasted image into katy's images, bytes checked, behind the token; katy gets its path; unsent ones go after a day", async () => {
+	await withServer(async (s, _t, dir) => {
+		await ready(s);
+		const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 9, 9]);
+		const img = (type: string, data: Buffer) => call(s.port, "POST", "/api/image", { ...auth(s), "content-type": type }, undefined, data);
+		assert.equal((await img("image/svg+xml", png)).status, 415);
+		assert.equal((await img("image/png", Buffer.from("GIF89a"))).status, 400, "bytes checked against the type");
+		const up = JSON.parse((await img("image/png", png)).body);
+		assert.match(up.name, /^[a-z0-9]{8,40}\.png$/);
+		assert.deepEqual(readFileSync(join(imagesDir(dir), up.name)), png);
+		const got = await call(s.port, "GET", up.url, auth(s));
+		assert.equal(got.status, 200);
+		assert.equal(got.headers["content-type"], "image/png");
+		assert.equal(got.headers["x-content-type-options"], "nosniff");
+		assert.equal((await call(s.port, "GET", up.url)).status, 401, "behind the token");
+		assert.equal((await call(s.port, "GET", "/api/image/..%2Ftoken", auth(s))).status, 404);
+		assert.equal((await post(s, "/api/message", { text: "see", images: ["nope1234.png"] })).status, 404, "an image katy hasn't got");
+		await post(s, "/api/message", { text: "see this", images: [up.name] });
+		const katy = await hooked(dir);
+		try {
+			const [m] = await katy.wait();
+			assert.deepEqual(m.images, [join(imagesDir(dir), up.name)], "katy gets its absolute path");
+		} finally {
+			await katy.close();
+		}
+		// An unsent attachment a day old goes; a sent one, or a fresh one, stays.
+		mkdirSync(imagesDir(dir), { recursive: true });
+		const stale = join(imagesDir(dir), "zzzzzzzz1.png");
+		const fresh = join(imagesDir(dir), "zzzzzzzz2.png");
+		writeFileSync(stale, png);
+		writeFileSync(fresh, png);
+		const old = new Date(Date.now() - 25 * 3600_000);
+		utimesSync(stale, old, old);
+		utimesSync(join(imagesDir(dir), up.name), old, old);
+		assert.equal(pruneImages(dir, new Set([up.name])), 1);
+		assert.deepEqual([existsSync(stale), existsSync(fresh), existsSync(join(imagesDir(dir), up.name))], [false, true, true]);
+	});
+});
+
+test("a find-work proposal: Approve or Decline, page-only; katy hears the verdict; a newer proposal replaces a pending one", async () => {
+	await withServer(async (s, _t, dir) => {
+		await ready(s);
+		const page = await pageOf(s);
+		// The thread a find-work pick starts (brij's /katy view sends it; here another app does, as katy's find-work).
+		const app = katyClient(dir);
+		const asked = await app.call("find-work", { agent: "ada-ash", category: "tidy", pilot: "dan", via: "test" });
+		await app.close();
+		const sent = { body: { thread: asked.thread } };
+		const katy = await hooked(dir);
+		try {
+			await katy.wait();
+			const first = await katy.call("propose", { session: "s1", text: "Tidy the README", thread: sent.body.thread });
+			const second = await katy.call("propose", { session: "s1", text: "Finish dive 0fd611", thread: sent.body.thread });
+			const st = await until(() => state(s), (v) => v.messages[0].replies.length === 2, 5000, "proposals");
+			assert.equal(st.messages[0].findWork.agent, "ada-ash", "the find-work request starts the thread");
+			assert.deepEqual(st.messages[0].replies.map((r: any) => r.proposal.state), ["superseded", "pending"]);
+			assert.equal((await post(s, "/api/proposal", { id: second.id, decision: "approve" })).status, 403);
+			assert.equal((await page("/api/proposal", { id: first.id, decision: "approve" })).status, 409);
+			assert.equal((await page("/api/proposal", { id: second.id, decision: "approve" })).body.state, "approved");
+			await until(() => state(s), (v) => v.messages[0].replies[1].proposal.state === "approved", 5000, "approved");
+			const heard = await katy.wait();
+			assert.deepEqual(heard.map((i) => [i.kind, i.action]), [["request", "find-work-approve"]]);
+		} finally {
+			await katy.close();
+		}
+	});
+});

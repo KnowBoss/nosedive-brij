@@ -48,6 +48,9 @@ export const katyLaunch = (): KatyLaunch => ({ command: process.execPath, args: 
 /** A katy:rpc that isn't brij's: an agent session's side (connect, wait, say, ask), or another app. */
 export function katyClient(dir: string, args: string[] = []) {
 	const proc: ChildProcess = spawn(process.execPath, [join(katyDir(), "lib", "katy", "rpc-main.ts"), ...args], { cwd: dir, stdio: ["pipe", "pipe", "pipe"] });
+	// A test that fails before closing it mustn't hold the test process open: katy's rpc ends with its parent anyway.
+	proc.unref();
+	for (const stream of [proc.stdin, proc.stdout, proc.stderr]) (stream as unknown as { unref?: () => void })?.unref?.();
 	const waiting = new Map<number, (m: Record<string, any>) => void>();
 	const events: Record<string, any>[] = [];
 	let next = 0;
@@ -101,10 +104,10 @@ export function opts(dir: string, extra: Partial<ServeOpts> = {}) {
 }
 
 export type Res = { status: number; headers: Record<string, string | string[] | undefined>; body: string };
-export function call(port: number, method: string, path: string, headers: Record<string, string> = {}, body?: unknown): Promise<Res> {
+export function call(port: number, method: string, path: string, headers: Record<string, string> = {}, body?: unknown, bytes?: Buffer): Promise<Res> {
 	return new Promise((done, fail) => {
-		const data = body === undefined ? undefined : JSON.stringify(body);
-		const req = request({ host: "127.0.0.1", port, method, path, headers: { host: `localhost:${port}`, ...(data ? { "content-type": "application/json" } : {}), ...headers } }, (res) => {
+		const data = bytes ?? (body === undefined ? undefined : JSON.stringify(body));
+		const req = request({ host: "127.0.0.1", port, method, path, headers: { host: `localhost:${port}`, ...(data && !bytes ? { "content-type": "application/json" } : {}), ...headers } }, (res) => {
 			let text = "";
 			res.on("data", (d) => (text += d));
 			res.on("end", () => done({ status: res.statusCode ?? 0, headers: res.headers, body: text }));
