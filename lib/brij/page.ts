@@ -39,7 +39,7 @@ textarea.locked{border-style:dashed;border-color:var(--warn);background:var(--ch
 .cool{font-size:12px;color:var(--warn)}.cool:empty{display:none}.cool b{font-variant-numeric:tabular-nums}
 .state.draft{color:var(--warn)}.state.active{color:var(--ok)}.state.queued{color:var(--warn)}
 .msg.queued{border-style:dotted;border-color:var(--warn);opacity:.85}
-#efforts{display:flex;gap:6px;padding:10px 12px 0;flex-wrap:wrap}#efforts[hidden]{display:none}#efforts button{display:inline-flex;gap:6px;align-items:center}#efforts button.on{background:var(--accent);color:#fff;border-color:var(--accent)}#efforts .cur{font-size:9px;color:var(--accent)}#efforts button.on .cur{color:#fff}#efforts .badge{background:#d9480f;color:#fff;border-radius:9px;padding:0 6px;font-size:11px}
+#efforts{display:flex;gap:6px;padding:10px 12px 0;flex-wrap:wrap}#efforts[hidden]{display:none}#efforts button{display:inline-flex;gap:6px;align-items:center}#efforts button.on{background:var(--accent);color:#fff;border-color:var(--accent)}#efforts .cur{font-size:9px;color:var(--accent)}#efforts button.on .cur{color:#fff}#efforts .badge{background:#d9480f;color:#fff;border-radius:9px;padding:0 6px;font-size:11px}#efforts button.switch{border-style:dashed}#efforts button.switch:disabled{opacity:.7;cursor:progress}#efforts .where{flex-basis:100%;font-size:12px;color:var(--muted,#666)}
 #views{display:flex;gap:6px;padding:10px 12px 0;flex-wrap:wrap}#views button.on{background:var(--accent);color:#fff;border-color:var(--accent)}
 .thread{display:flex;flex-direction:column;gap:6px;padding:8px;border:1px solid var(--line);border-radius:12px}
 .thread.resolved{opacity:.8}
@@ -354,7 +354,7 @@ const JS = String.raw`
 // Connection: "connecting", "connected", or "disconnected" (retrying with backoff). Messages typed while disconnected
 // wait in this browser's outbox (localStorage) and send, in order, once brij is back.
 var KEY = "brij-outbox-" + location.port;
-var S = { cool: {}, closing: {}, closed: {}, requesting: {}, threadMenu: null, approvals: [], deciding: {}, brij: null, messages: [], threads: {}, newByEffort: {}, effort: null, effortFollow: undefined, view: "open", replyTo: null, lastSent: {}, inflight: {}, attach: {}, lastAck: null, conn: "connecting", attempt: 0, nextAt: 0, lastPing: 0, why: "", authLost: false, outbox: loadOutbox(), flushing: false };
+var S = { cool: {}, closing: {}, closed: {}, requesting: {}, threadMenu: null, approvals: [], deciding: {}, brij: null, messages: [], threads: {}, newByEffort: {}, effort: null, effortFollow: undefined, switchSeen: undefined, view: "open", replyTo: null, lastSent: {}, inflight: {}, attach: {}, lastAck: null, conn: "connecting", attempt: 0, nextAt: 0, lastPing: 0, why: "", authLost: false, outbox: loadOutbox(), flushing: false };
 var es = null;
 var retryTimer = null;
 var $ = function (id) { return document.getElementById(id); };
@@ -533,6 +533,57 @@ function renderEfforts() {
 		b.onclick = function () { S.effort = it.key === katyEffort() ? null : it.key; S.replyTo = null; renderFeed(); };
 		box.appendChild(b);
 	});
+	renderSwitch(box, info, sel);
+}
+// The switchover (goal brij-effort-switchover): brij never switches. Off katy's current effort, Switch asks katy
+// (effort-switch over katy:rpc); katy opens a "Switching to <effort>" thread, says stand by, prepares the git environment
+// and says ready, and brij follows katy's effort-switch and effort events. The bar says where katy is: effort, branch, PR.
+function switching() { return (S.brij && S.brij.switching) || null; }
+function renderSwitch(box, info, sel) {
+	var sw = switching();
+	var busy = sw && sw.state === "preparing";
+	if (sel !== katyEffort() || busy) {
+		var to = busy ? sw.to : sel;
+		var b = el("button", "switch", busy ? "Switching to " + to + "\u2026" : "Switch to " + to);
+		b.type = "button";
+		b.setAttribute("data-testid", "effort-switch");
+		b.disabled = !!busy;
+		b.title = busy ? "katy is preparing your environment for " + to + ": see its thread" : "Ask katy to switch your checkout to " + (to === "main" ? "main (no effort, no PR)" : "the " + to + " effort") + "; katy prepares your git environment in a thread of its own";
+		b.onclick = function () { switchTo(to); };
+		box.appendChild(b);
+	}
+	var cur = katyEffort();
+	var e = info.efforts.filter(function (x) { return x.name === cur; })[0];
+	var bar = el("span", "where", "");
+	bar.setAttribute("data-testid", "effort-where");
+	bar.textContent = "\u25cf " + (cur === "main" ? "main" : cur) + (info.branch ? " \u00b7 " + info.branch : "") + (cur === "main" ? " \u00b7 no PR" : e && e.heroPr ? " \u00b7 PR #" + e.heroPr : " \u00b7 no PR yet");
+	bar.title = "Where katy has your checkout: its effort, the branch it is on, and the effort's PR";
+	box.appendChild(bar);
+	noteSwitch(sw);
+}
+// Says once how a switchover ended: ready fades; failed stays until dismissed (the thread says what to do).
+function noteSwitch(sw) {
+	if (!sw || sw.state === "preparing") return;
+	var seen = sw.thread + ":" + sw.state;
+	if (S.switchSeen === seen) return;
+	var first = S.switchSeen === undefined;
+	S.switchSeen = seen;
+	if (first) return;
+	if (sw.state === "ready") toast("Switched to " + sw.to + (sw.branch ? " (" + sw.branch + ")" : ""), "info");
+	else notify("katy couldn't switch to " + sw.to + ": " + (sw.error || "see its thread"));
+}
+function switchTo(to) {
+	var idem = "sw" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+	api("/api/effort-switch", { to: to, idem: idem }).then(function (r) {
+		if (!r.ok) { notify((r.body && r.body.error) || "katy didn't take the switch"); return; }
+		S.effort = to === katyEffort() ? null : to;
+		S.view = "open";
+		S.replyTo = null;
+		var t = r.body.thread;
+		if (t && typeof Fold !== "undefined" && Fold.folded(t)) Fold.set(t, false);
+		renderFeed();
+		if (t) setTimeout(function () { var n = document.querySelector('[data-thread="' + t + '"]'); if (n) n.scrollIntoView({ block: "start", behavior: "smooth" }); }, 50);
+	}, function () { notify("brij isn't answering: the switch wasn't sent"); });
 }
 // A transient note is a toast (TOAST): an error (the default here: a refusal, brij not answering) stays until
 // dismissed; "info" (guidance, a done thing) fades.

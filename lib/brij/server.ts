@@ -7,7 +7,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { body, chatFeed, chatRoute, imageRoute, katyView, pruneImages } from "./chat.ts";
 import { BrijError, brijDir, mainCheckout, pidAlive, readText } from "./hero.ts";
-import { type KatyLaunch, startKaty } from "./katy.ts";
+import { type KatyLaunch, type SwitchEvent, startKaty } from "./katy.ts";
 import { katyPage, page } from "./page.ts";
 import { docRegistry, findVendor, resolveRead, VENDOR } from "./read.ts";
 import { readMissing, readPage, type ReadVendor } from "./reader.ts";
@@ -281,6 +281,16 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 		}
 		refresh();
 	};
+	// The switchover the pilot's Switch started (goal brij-effort-switchover): brij never switches; katy does, in a thread
+	// of its own, and says how it goes by its `effort-switch` events. Ready: the efforts are read again; failed: the page
+	// says why, the picker stays where it was.
+	let switching: (SwitchEvent & { at: string }) | null = null;
+	const onSwitch = (e: SwitchEvent) => {
+		switching = { ...e, at: now() };
+		if (e.state === "ready") void loadEfforts();
+		feed.refresh();
+		refresh();
+	};
 	const katy = startKaty(main, {
 		launch: opts.katy,
 		err,
@@ -289,6 +299,7 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 			void loadEfforts();
 			feed.refresh();
 		},
+		onSwitch,
 		onLink: (link) => {
 			refresh();
 			if (link.state === "ready" && !started) {
@@ -298,7 +309,7 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 		},
 	});
 	const feed = chatFeed({ katy, pilot, send: (event, data) => send(event, data), err });
-	const build = () => ({ brij: { pid: process.pid, port, since, boot, version, update, ...katyView(katy.link()), pilot: pilot.user, commands: pilotCommands(pilot), efforts } });
+	const build = () => ({ brij: { pid: process.pid, port, since, boot, version, update, ...katyView(katy.link()), pilot: pilot.user, commands: pilotCommands(pilot), efforts, switching } });
 	const refresh = () => {
 		const j = JSON.stringify(build());
 		if (j === stateJson) return;
@@ -451,6 +462,27 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 				return json(res, 200, patchUi(main, String(b.device ?? ""), b));
 			} catch (e) {
 				return json(res, 400, { error: (e as Error).message });
+			}
+		}
+		if (url.pathname === "/api/effort-switch") {
+			// The picker's Switch: a request to katy, never a switch of brij's own. Katy answers with the thread it opened.
+			const to = typeof b.to === "string" && /^(main|[a-z0-9][a-z0-9-]{0,39})$/.test(b.to) ? b.to : null;
+			if (!to) return json(res, 400, { error: "say which effort to switch to (or main)" });
+			if (switching?.state === "preparing") return json(res, 409, { error: `katy is still switching to ${switching.to}`, code: "switching", thread: switching.thread });
+			if (katy.link().state !== "ready") return json(res, 503, { error: `katy isn't serving brij (${katy.link().why ?? katy.link().state}): run nosedive katy:effort-switch ${to} --pilot ${pilot.user}`, code: "no-katy" });
+			try {
+				const key = typeof b.idem === "string" && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$/.test(b.idem) ? `brij-${b.idem}` : undefined;
+				const r = await katy.call("effort-switch", { to, from: efforts?.current ?? "main", pilot: pilot.user, ...(pilot.device ? { device: pilot.device } : {}), via: "brij", ...(key ? { key } : {}) });
+				const thread = typeof r.thread === "string" ? r.thread : null;
+				// katy's own events may come first (a quick switch): those win.
+				if (thread && !r.duplicate && switching?.thread !== thread) switching = { thread, to, from: efforts?.current ?? "main", state: "preparing", at: now() };
+				feed.refresh();
+				wrote();
+				refresh();
+				return json(res, 200, { thread, to, state: switching?.thread === thread ? switching.state : "preparing" });
+			} catch (e) {
+				const x = e as BrijError;
+				return json(res, typeof x.status === "number" && x.status >= 400 && x.status < 600 ? x.status : 500, { error: x.message ?? String(e), code: x.code ?? "failed" });
 			}
 		}
 		const pageOnly = fromPage(req) && eq(typeof b.key === "string" ? b.key.slice(0, 200) : "", approverKey);

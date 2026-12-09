@@ -533,3 +533,15 @@ test("page's effort picker filters the threads by the selected effort (main: unt
 	assert.ok(html.includes("if (S.effortFollow !== undefined && S.effortFollow !== cur) S.effort = null;"), "a switch through katy moves the picker to it");
 	assert.ok(html.includes("else body.effort = selectedEffort();") && html.includes("else body.effort = q.effort || selectedEffort();"), "a new thread, sent or queued, carries the selected effort; a reply doesn't");
 });
+
+// The switchover (goal brij-effort-switchover): Switch asks katy; brij never switches.
+test("page's Switch shows off katy's current effort, asks katy, waits on its effort-switch events, and the bar shows effort, branch and PR", () => {
+	const html = page("n");
+	assert.ok(html.includes("if (sel !== katyEffort() || busy) {"), "Switch only off katy's current effort (or while one runs)");
+	assert.ok(html.includes('busy ? "Switching to " + to + "\\u2026" : "Switch to " + to') && html.includes("b.disabled = !!busy;"), "disabled while katy prepares");
+	assert.ok(html.includes('api("/api/effort-switch", { to: to, idem: idem })'), "a request to katy through brij's server");
+	assert.ok(html.includes("var t = r.body.thread;") && html.includes("n.scrollIntoView({ block: \"start\", behavior: \"smooth\" })"), "opens katy's Switching thread");
+	assert.ok(html.includes('notify("katy couldn\'t switch to " + sw.to'), "a failure stays as a toast");
+	assert.ok(html.includes('toast("Switched to " + sw.to'), "ready says so");
+	assert.ok(html.includes('bar.setAttribute("data-testid", "effort-where");') && html.includes('" \\u00b7 PR #" + e.heroPr'), "the bar: effort, branch, PR");
+});

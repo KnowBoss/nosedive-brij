@@ -53,9 +53,18 @@ effort picker lists main and each effort root `katy:efforts` returns (with its s
 shows each other effort's New count (`newByEffort`). The selected effort filters the threads and the tabs' counts (main:
 untagged threads; approvals show in every effort), and a new thread the pilot starts carries it (`tell --effort`, `main`
 for none); a reply stays in its thread's effort. The picker follows katy's current effort, read again on katy's `effort`
-event, until the pilot picks another, and again whenever katy switches. It only filters: switching the checkout's effort
-is the header's (brij-header-effort-pr-push). With no effort roots, or a hero whose pilot katy can't name, there is no
-picker.
+event, until the pilot picks another, and again whenever katy switches. With no effort roots, or a hero whose pilot katy
+can't name, there is no picker.
+
+Switching (katy-rpc 1.6.0, goal brij-effort-switchover): picking only filters; brij never switches the checkout itself.
+Off katy's current effort the picker offers **Switch to <effort>**, which sends `effort-switch` to katy
+(`POST /api/effort-switch {to}`). Katy opens a "Switching to <effort>" thread, tells the pilot to stand by while their
+environment is prepared, sets up the git environment (the main checkout on the effort's branch, `nosedive.hero`, the
+brain and state) and says ready or what failed; the page opens that thread. Until katy's `effort-switch` event says ready
+or failed the button reads "Switching to <effort>…" and is disabled (`brij.switching` in the state). Ready: brij reads
+`katy:efforts` again on katy's `effort` event, and the bar under the picker shows katy's effort, the checkout's branch and
+the effort's PR. Failed: a toast says why, and the picker stays where it was. With no katy:rpc the button says what to
+run (`nosedive katy:effort-switch <effort> --pilot <you>`).
 
 The conversation crosses machines through katy: brij asks katy to restore it from the pilot's state ref when it starts
 (`katy:restore-state`) and to save it after brij's writes (`katy:save-state`); brij has no state-ref code of its own.
