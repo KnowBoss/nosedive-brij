@@ -35,6 +35,7 @@ button.keep{border-color:var(--warn);color:var(--warn);font-variant-numeric:tabu
 .thread.asknew{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}.asked{display:inline-block;font-size:11px;font-weight:700;color:#fff;background:var(--warn);border-radius:999px;padding:0 7px;margin-bottom:4px}
 button.line{display:flex;gap:8px;align-items:center;width:100%;min-width:0;padding:6px 10px;border:0;border-radius:8px;background:var(--panel);text-align:left}
 button.line:hover{background:var(--chip)}
+button.line.head{padding:2px 4px;margin:-2px 0 6px;background:transparent;font-weight:600}button.line.head .gist{white-space:normal}button.line.head:hover{background:var(--chip)}
 button.line .gist{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 button.line .n,button.line time{font-size:12px;color:var(--mute);white-space:nowrap}button.line .new{font-size:11px;font-weight:700;color:#fff;background:var(--accent);border-radius:999px;padding:0 6px}
 button.small{padding:2px 8px;font-size:12px}
@@ -89,7 +90,6 @@ form.drop{outline:2px dashed var(--accent);outline-offset:-4px}
 .text pre{margin:0 0 6px;padding:8px 10px;background:var(--chip);border-radius:6px;overflow-x:hidden;overflow-y:auto;max-height:40vh}.text pre code{background:none;padding:0;white-space:pre-wrap;overflow-wrap:anywhere}
 .text a{color:var(--accent)}
 .who{font-size:12px;color:var(--mute);margin-bottom:2px}
-.msg>.title{font-weight:600;margin-bottom:2px}
 .meta{display:flex;gap:8px;align-items:center;margin-top:4px;font-size:12px;color:var(--mute)}
 .state{padding:0 8px;border-radius:999px;background:var(--chip)}
 .state.heard{color:var(--accent)}.state.answered{color:var(--ok)}.state.late{background:var(--warn);color:#fff}
@@ -779,8 +779,6 @@ function messageCard(m) {
 		card.setAttribute("data-word", m.id);
 		if (findingIn(threadOf(m)) === m.id) card.className += " finding";
 	}
-	// katy's own thread (katy:say --title): its title heads it.
-	if (m.title) card.appendChild(el("div", "title", m.title));
 	if (m.text) card.appendChild(rich(m.text));
 	if (m.images && m.images.length) card.appendChild(imageStrip(m.images));
 	if (m.approval) card.appendChild(approvalStatus(m.approval));
@@ -819,7 +817,7 @@ function messageCard(m) {
 	return card;
 }
 // New (Dan Stace, 2026-12-09: "when you have a question for me, put it in a thraed. either a new one, or the most relevant
-// one, and mark it new"): a thread the session asked in (options, or "ask": true) shows New and comes first in Open, the
+// one, and mark it new"): a thread the session asked in (options, or "ask": true) shows New in its place (by activity, like the rest), the
 // tab counting them, until the pilot opens it here (expands it, or clicks in it: the page-only /api/seen) or answers it.
 function isNew(t) { return Boolean(S.threads[t.id] && S.threads[t.id].new) && t.state !== "resolved"; }
 function askedBadge() {
@@ -943,7 +941,7 @@ function stowThread(id) {
 	if (id === null || S.threadMenu === id) S.threadMenu = null;
 }
 // A thread's last word: its newest message or reply. Open and Closed list threads by it, the newest last (by the composer,
-// where the feed opens), as each line's time shows it; New ones still come first.
+// where the feed opens), as each line's time shows it; New ones too.
 function activeAt(t) {
 	var at = "";
 	t.messages.forEach(function (m) {
@@ -962,6 +960,7 @@ function foldedLine(t) {
 	line.type = "button";
 	line.setAttribute("data-testid", "thread-line");
 	line.title = "Expand this thread";
+	line.setAttribute("aria-expanded", "false");
 	// The kind of katy's latest message that asks something of the pilot: Decide first, then Look.
 	var kinds = [];
 	t.messages.forEach(function (m) { if (m.kind) kinds.push(m.kind); (m.replies || []).forEach(function (r) { if (r.kind) kinds.push(r.kind); }); });
@@ -986,7 +985,7 @@ function foldedLine(t) {
 	if (isNew(t)) line.insertBefore(askedBadge(), line.firstChild);
 	var tm = el("time", "", clock(lastAt));
 	line.appendChild(tm);
-	line.onclick = function () { Fold.set(t.id, false); seen(t.id); renderFeed(); };
+	line.onclick = function () { var f = document.activeElement === line; Fold.set(t.id, false); seen(t.id); holdOn(t.id); renderFeed(); refocus(t.id, f); };
 	return line;
 }
 // An approval note's live line: what to do while it's pending, the outcome after (approvals.bridge).
@@ -1048,7 +1047,7 @@ function renderViews(list) {
 	else if (S.view === "approvals") S.view = "open";
 	views.forEach(function (v) {
 		var b = el("button", S.view === v[0] ? "on" : "", v[1]);
-		b.onclick = function () { S.view = v[0]; S.replyTo = null; renderFeed(); };
+		b.onclick = function () { S.view = v[0]; S.replyTo = null; toBottomNext = true; renderFeed(); };
 		box.appendChild(b);
 	});
 	if (S.view !== "approvals") {
@@ -1076,9 +1075,71 @@ function syncComposer() {
 	$("send").disabled = !ready;
 	$("text").placeholder = ready ? COMPOSER_HINT : "The conversation comes from katy";
 }
+// The feed's scroll (Dan Stace, 2026-12-09: "when i click on a new issue it then jumps to the bottom on read. its
+// confusing"): a redraw keeps the view (the thread on top of it stays put; the one the pilot just opened or closed,
+// with its top in view); only new words (a message, a reply, a queued send) move it, to the bottom, and only while the
+// pilot follows it: at the bottom when they last scrolled, or at the start. Scrolling up stops following; back down
+// follows again. A tab switch goes to the bottom.
+var follow = true;
+var words = -1;
+var toBottomNext = false;
+var heldId = "";
+var heldAt = 0;
+var ourTop = -1;
+function holdOn(id) { heldId = id; heldAt = Date.now(); }
+function wordCount() { return S.messages.reduce(function (n, m) { return n + 1 + (m.replies || []).length; }, 0) + S.outbox.length; }
+// What a redraw does with the scroll: "bottom" (new words while following, or a tab switch), else "keep".
+function scrollPlan(grew, following, toBottom) { return toBottom || (grew && following) ? "bottom" : "keep"; }
+function feedScrolled() {
+	var feed = $("feed");
+	if (Math.abs(feed.scrollTop - ourTop) < 1) return; // where brij put it: not the pilot's scroll
+	follow = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 80;
+}
+function setScroll(feed, top) { feed.scrollTop = top; ourTop = feed.scrollTop; }
+// After a redraw, the focus goes back to the thread's toggle (Enter or Space on it), now its line or its head.
+function refocus(id, was) {
+	if (!was) return;
+	var n = document.querySelector('[data-thread="' + id + '"] [data-testid="thread-head"], [data-thread="' + id + '"] [data-testid="thread-line"]');
+	if (n) n.focus({ preventScroll: true });
+}
+function feedAnchor(feed) {
+	var top = feed.getBoundingClientRect().top;
+	var kids = feed.querySelectorAll("[data-thread]");
+	for (var i = 0; i < kids.length; i++) {
+		var r = kids[i].getBoundingClientRect();
+		if (r.bottom > top) return { id: kids[i].getAttribute("data-thread"), off: r.top - top };
+	}
+	return null;
+}
+// An open thread's gist heads it: a second click on it (or Enter, Space) collapses it again (Dan Stace, 2026-12-09: "i want
+// to be able to click on a thread's gist (what's shown in the collapsed view) a second time to collapse it").
+function threadHead(t) {
+	var first = t.messages[0];
+	var h = el("button", "line head");
+	h.type = "button";
+	h.setAttribute("data-testid", "thread-head");
+	h.setAttribute("aria-expanded", "true");
+	h.title = "Collapse this thread";
+	// A title (katy's) reads as the gist; an untitled thread's first line is right under it, so not again.
+	h.appendChild(el("span", "gist", first.title || ""));
+	h.appendChild(el("span", "n", "\u25be"));
+	h.onclick = function (ev) { ev.stopPropagation(); var f = document.activeElement === h; stowThread(t.id); Fold.set(t.id, true); seen(t.id); holdOn(t.id); renderFeed(); refocus(t.id, f); };
+	return h;
+}
 function renderFeed() {
 	var feed = $("feed");
-	var stick = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 80;
+	var n = wordCount();
+	var grew = n > words;
+	words = n;
+	var plan = scrollPlan(grew, follow, toBottomNext);
+	toBottomNext = false;
+	var anchor = feedAnchor(feed);
+	// The thread the pilot just opened or closed is the one that stays put, its top kept in view.
+	var mine = heldId && Date.now() - heldAt < 3000 ? feed.querySelector('[data-thread="' + heldId + '"]') : null;
+	if (mine) anchor = { id: heldId, off: Math.max(0, mine.getBoundingClientRect().top - feed.getBoundingClientRect().top) };
+	// A thread's toggle (its line or head) with the keyboard focus keeps it through the redraw.
+	var ae = document.activeElement;
+	var focusT = ae && ae.matches && ae.matches('[data-testid="thread-line"], [data-testid="thread-head"]') && ae.closest("[data-thread]") ? ae.closest("[data-thread]").getAttribute("data-thread") : "";
 	var typing = document.activeElement === replyText;
 	var caret = [replyText.selectionStart, replyText.selectionEnd];
 	sessionKept();
@@ -1087,10 +1148,11 @@ function renderFeed() {
 	feed.textContent = "";
 	var shown = list.filter(function (t) { return inView(t, S.view); });
 	if (S.view !== "approvals") shown.sort(byActivity);
-	// Threads the session asked in come first, in their order.
-	if (S.view === "open") shown = shown.filter(isNew).concat(shown.filter(function (t) { return !isNew(t); }));
+	// New threads keep their place by activity (newest last, like the rest), marked New (Dan Stace, 2026-12-09: "new
+	// issues start at the top, which is actually confusing ... let's put new ones at the bottom of the list").
 	if (S.view === "approvals") shown.reverse();
 	if (!conversationReady()) {
+		words = -1;
 		var w = el("div", "mute", conversationWhy());
 		w.id = "empty";
 		w.setAttribute("data-testid", "conversation-katy");
@@ -1114,6 +1176,7 @@ function renderFeed() {
 		}
 		var box = el("div", "thread " + t.state + (isNew(t) ? " asknew" : ""));
 		box.setAttribute("data-thread", t.id);
+		if (S.view !== "approvals") box.appendChild(threadHead(t));
 		if (isNew(t)) {
 			// Opened: any click in it marks it seen.
 			box.appendChild(askedBadge());
@@ -1188,7 +1251,7 @@ function renderFeed() {
 			var fo = el("button", "small", "Collapse");
 			fo.type = "button";
 			fo.title = "Show it as one line";
-			fo.onclick = function () { stowThread(t.id); Fold.set(t.id, true); renderFeed(); };
+			fo.onclick = function () { stowThread(t.id); Fold.set(t.id, true); seen(t.id); holdOn(t.id); renderFeed(); };
 			bar.insertBefore(fo, bar.firstChild);
 		}
 		box.appendChild(bar);
@@ -1207,7 +1270,12 @@ function renderFeed() {
 		replyText.focus();
 		try { replyText.setSelectionRange(caret[0], caret[1]); } catch (err) {}
 	}
-	if (stick) feed.scrollTop = feed.scrollHeight;
+	if (focusT) refocus(focusT, true);
+	if (plan === "bottom") { setScroll(feed, feed.scrollHeight); follow = true; }
+	else if (anchor) {
+		var back = feed.querySelector('[data-thread="' + anchor.id + '"]');
+		if (back) setScroll(feed, feed.scrollTop + back.getBoundingClientRect().top - feed.getBoundingClientRect().top - anchor.off);
+	}
 	armClosed();
 }
 function queuedCard(q) {
@@ -1884,6 +1952,7 @@ setInterval(function () {
 	else if (Object.keys(kept).some(function (id) { return !kept[id].shown && Date.now() - kept[id].since >= KEPT_MS; })) renderFeed();
 }, 1000);
 window.addEventListener("online", retryNow);
+$("feed").addEventListener("scroll", feedScrolled, { passive: true });
 render();
 connect();
 // brij's copy of this device's UI state fills in what this browser lost (a cleared browser): never over what it has.
