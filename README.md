@@ -29,7 +29,40 @@ The reader (`/read/<path>`) renders a hero `.md` with marked, DOMPurify and merm
 packages (marked 18.4.0, MIT; DOMPurify 3.5.1, used under Apache-2.0; mermaid 12.4.1, MIT), installed when the cape is
 built and served by brij at `/vendor/…`, never from a CDN.
 
-Brij keeps its token, `serve.json` and UI state in the hero's `.nosedive/local/brij/` (gitignored). The port is fixed
+## The chat is katy's
+
+Brij needs the [katy](https://github.com/KnowBoss/nosedive-katy) cape worn, not a katy session. The conversation is
+katy's: brij runs one `katy:rpc --app brij --protocol 1` (katy-rpc 1.0.0) for as long as it runs, shows the
+conversation katy's `thread` returns, and adds to it with katy's app-side commands (`tell`, `withdraw`, ...), each with
+an idempotency `key`. A message sent with no katy session waits in katy's queue, shown as "waiting for katy", and reaches
+the next katy in hook mode (`katy:connect <session> --mode hook`, then `katy:wait`); katy answers with `katy:say`
+(`--reply-to`, `--thread`, `--title`) and `katy:ask`. A hero that doesn't wear katy gets no chat, and brij says so, apart
+from "no katy" (no session).
+
+Every chat feature of team-nosedive's bridge is one of katy's commands: a message (`tell`, with images pasted or
+dropped into katy's `images/` and `/katy:<name>` commands from the pilot doc's `meta.katy.commands`), Retract until
+katy heard it (`withdraw`), Close as a close request ("katy is checking…", `close-request`, redelivered to the next katy),
+Close anyway after its 10 s Keep countdown (`close`), Reopen, Delete (closed only), an option's button (`answer`, hints
+and the recommended one shown), New cleared when the page opens the thread (`seen`), a find-work proposal's Approve or
+Decline. The page keeps the bridge's send cooldown (Enter, Esc, Send now), collapse (Collapse all while any thread is
+open), katy's close counted down, toasts and banners. The pilot's own word (an option, seen, a close request, a
+proposal's verdict) comes only from brij's page (a same-origin fetch with its approver key).
+
+The conversation crosses machines through katy: brij asks katy to restore it from the pilot's state ref when it starts
+(`katy:restore-state`) and to save it after brij's writes (`katy:save-state`); brij has no state-ref code of its own.
+Its first start moves team-nosedive's bridge chat into katy's conversation, once: `.nosedive/local/bridge-chat.json` and
+the state ref's `bridge-chat.json` and older `chat/messages.json` (read through `katy:state-file`), merged by message,
+the bridge's ids turned into uuids that are the same on every machine, its images copied into katy's, imported with
+`katy:import` (what the bridge's session heard stays heard; the rest reaches the next katy), and katy's next save drops
+the old paths from the ref. `.nosedive/local/brij/migrated.json` records it.
+
+brij starts katy:rpc through the nosedive it runs in (else `nosedive` on the PATH, or `BRIJ_KATY_RPC`, a JSON list of
+the command and its args). Its tests run katy from the `nosedive-katy` dev dependency, pinned to katy's
+`work/katy-imports-an-app-conversation` (`katy:import`, `katy:state-file`) until KnowBoss/nosedive-katy#24 merges.
+
+Brij keeps its token, `serve.json`, `migrated.json` and its UI state (`ui.json`: per device, the layout, drafts and
+when threads were last seen; the browser keeps a copy) in the hero's `.nosedive/local/brij/` (gitignored), never in the
+pilot's state. The port is fixed
 per hero: `--port`, else `brij.port` in `.nosedive/local/config.yaml` or `.nosedive/config.yaml`, else one derived from
 the hero's id.
 

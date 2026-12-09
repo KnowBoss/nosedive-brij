@@ -1,0 +1,158 @@
+// The chat as brij's page shows it, built from katy's conversation (`katy:thread`: katy's presence, threads and items).
+// The page keeps the team bridge's shape (frozen 2026-12-09, page i01a242fb…): messages grouped by thread, each pilot
+// message with its replies, a reply's options and proposal, and each thread's state. brij stores none of it: every
+// `changed` event from katy:rpc rebuilds it (decision brij-store-owner: katy-owns-conversation).
+
+/** katy's item shapes, as `katy:thread` returns them (katy-rpc 1.0.0). */
+export type KatyItem = { kind: string; id?: string; at: string; [key: string]: any };
+export type KatyThread = { id: string; title?: string; state: "open" | "resolved" | "deleted"; checking: boolean; new: boolean; at: string; updatedAt: string };
+export type KatyThreadResult = { katy?: unknown; threads: KatyThread[]; items: KatyItem[] };
+
+export type Option = { key: string; label: string; hint?: string };
+export type Options = { id: string; items: Option[]; recommended: string | null; state: "pending" | "chosen" | "superseded"; chosen: string | null; decidedAt: string | null };
+export type Proposal = { id: string; state: "pending" | "approved" | "declined" | "superseded"; decidedAt: string | null };
+export type Reply = { id: string; at: string; text: string; proposal?: Proposal; options?: Options };
+/**
+ * A pilot message's state: `queued` (in katy's queue, no katy has it yet: "waiting for katy" with none connected), `sent`
+ * (a katy wait handed it over), `heard` (katy acked it), `answered` (katy replied to it), `retracted` (taken back: before
+ * katy had it, or after, katy hearing a retract). katy's own messages are `heard`.
+ */
+export type State = "queued" | "sent" | "heard" | "answered" | "retracted";
+export type Message = {
+	id: string;
+	thread: string;
+	text: string;
+	at: string;
+	from: "pilot" | "session";
+	state: State;
+	heardAt: null;
+	replies: Reply[];
+	title?: string;
+	images?: string[];
+	command?: { name: string; instruction?: string };
+	/** The pilot's pick of a question's option: the question's id and the option's id; its text is the label. */
+	choice?: { reply: string; key: string };
+	findWork?: { agent: string; category: string; effort?: string | null };
+	/** A request besides find work (push, an effort switch): its action. */
+	request?: string;
+	/** katy's question or proposal that starts a thread of its own (nothing of the pilot's to hang it under). */
+	options?: Options;
+	proposal?: Proposal;
+};
+export type ThreadView = {
+	state: "open" | "resolved" | "deleted";
+	updatedAt: string;
+	resolvedAt: string | null;
+	/** Who closed it last: katy ("session", which a watching page counts down) or the pilot. */
+	closedBy?: "pilot" | "session";
+	checking: string | null;
+	new: string | null;
+	title?: string;
+};
+export type ChatView = { messages: Message[]; threads: Record<string, ThreadView>; lastAck: null };
+
+const STATES: Record<string, State> = { queued: "queued", delivered: "sent", heard: "heard", answered: "answered", retracted: "retracted", withdrawn: "retracted" };
+const pilotState = (status: unknown): State => STATES[String(status)] ?? "sent";
+
+/** katy's conversation as the page shows it. */
+export function chatView(result: KatyThreadResult): ChatView {
+	const messages: Message[] = [];
+	const byId = new Map<string, Message>();
+	const lastPilot = new Map<string, Message>();
+	const firstOf = new Map<string, Message>();
+	const questions = new Map<string, Options[]>();
+	const proposals = new Map<string, Proposal[]>();
+	const closed = new Map<string, { by: "pilot" | "session"; at: string }>();
+	const add = (m: Message) => {
+		messages.push(m);
+		byId.set(m.id, m);
+		if (!firstOf.has(m.thread)) firstOf.set(m.thread, m);
+		if (m.from === "pilot") lastPilot.set(m.thread, m);
+	};
+	const pilotMessage = (item: KatyItem, extra: Partial<Message> & { text: string }): Message => ({
+		id: item.id!,
+		thread: item.thread ?? item.id!,
+		at: item.at,
+		from: "pilot",
+		state: pilotState(item.status),
+		heardAt: null,
+		replies: [],
+		...extra,
+	});
+	/** katy's message or question: a reply under the message it answers, else the thread's latest pilot message; else a message of its own. */
+	const fromKaty = (item: KatyItem, reply: Reply) => {
+		const thread = item.thread ?? item.id!;
+		const target = (item.replyTo ? byId.get(item.replyTo) : undefined) ?? lastPilot.get(thread) ?? firstOf.get(thread);
+		if (target) target.replies.push(reply);
+		else add({ id: item.id!, thread, text: reply.text, at: item.at, from: "session", state: "heard", heardAt: null, replies: [], ...(reply.options ? { options: reply.options } : {}), ...(reply.proposal ? { proposal: reply.proposal } : {}), ...(item.title ? { title: item.title } : {}) });
+	};
+
+	for (const item of result.items ?? []) {
+		if (item.kind === "message" && item.from === "pilot") {
+			add(pilotMessage(item, { text: item.text, ...(item.images?.length ? { images: item.images } : {}), ...(item.command ? { command: item.command } : {}) }));
+		} else if (item.kind === "message" && item.from === "katy") {
+			const reply: Reply = { id: item.id!, at: item.at, text: item.text };
+			if (item.proposal) {
+				const thread = item.thread ?? item.id!;
+				const list = proposals.get(thread) ?? [];
+				// A newer proposal in the thread replaces a pending one (the bridge's rule).
+				for (const p of list) if (p.state === "pending") p.state = "superseded";
+				reply.proposal = { id: item.id!, state: "pending", decidedAt: null };
+				list.push(reply.proposal);
+				proposals.set(thread, list);
+			}
+			fromKaty(item, reply);
+		} else if (item.kind === "question") {
+			const thread = item.thread ?? item.id!;
+			const list = questions.get(thread) ?? [];
+			for (const o of list) if (o.state === "pending") o.state = "superseded";
+			const options: Options = {
+				id: item.id!,
+				items: (item.options ?? []).map((o: { id: string; label: string; hint?: string }) => ({ key: o.id, label: o.label, ...(o.hint ? { hint: o.hint } : {}) })),
+				recommended: item.recommended ?? null,
+				state: item.answer ? "chosen" : "pending",
+				chosen: item.answer ?? null,
+				decidedAt: item.answeredAt ?? null,
+			};
+			list.push(options);
+			questions.set(thread, list);
+			fromKaty(item, { id: item.id!, at: item.at, text: item.text, options });
+		} else if (item.kind === "answer") {
+			add(pilotMessage(item, { thread: item.thread ?? item.question, text: item.label, choice: { reply: item.question, key: item.option } }));
+		} else if (item.kind === "request") {
+			const data = (item.data ?? {}) as Record<string, string>;
+			const thread = item.thread ?? item.id!;
+			if (data.action === "find-work-approve" || data.action === "find-work-decline") {
+				const p = [...(proposals.get(thread) ?? [])].reverse().find((x) => x.state === "pending");
+				if (p) {
+					p.state = data.action === "find-work-approve" ? "approved" : "declined";
+					p.decidedAt = item.at;
+				}
+			} else if (data.action === "find-work") {
+				add(pilotMessage(item, { text: item.title ?? `Find work for ${data.agent}: ${data.category}`, findWork: { agent: data.agent ?? "", category: data.category ?? "", effort: data.effort ?? null } }));
+			} else if (data.action === "push") {
+				add(pilotMessage(item, { text: item.title ?? `Push ${data.branch ?? data.effort ?? "the effort's branch"}`, request: "push" }));
+			} else if (item.thread || item.title) {
+				add(pilotMessage(item, { text: item.title ?? String(data.action ?? "a request"), request: String(data.action ?? "") }));
+			}
+		} else if (item.kind === "thread" && item.action === "closed") {
+			closed.set(item.thread, { by: item.by === "katy" ? "session" : "pilot", at: item.at });
+		} else if (item.kind === "thread" && item.action === "reopened") {
+			closed.delete(item.thread);
+		}
+	}
+	const threads: Record<string, ThreadView> = {};
+	for (const t of result.threads ?? []) {
+		const c = closed.get(t.id);
+		threads[t.id] = {
+			state: t.state,
+			updatedAt: t.updatedAt,
+			resolvedAt: t.state === "resolved" ? (c?.at ?? t.updatedAt) : null,
+			...(t.state === "resolved" && c ? { closedBy: c.by } : {}),
+			checking: t.checking ? t.updatedAt : null,
+			new: t.new ? t.updatedAt : null,
+			...(t.title ? { title: t.title } : {}),
+		};
+	}
+	return { messages, threads, lastAck: null };
+}

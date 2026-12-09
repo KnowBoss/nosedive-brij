@@ -395,8 +395,13 @@ function connected() { return S.conn === "connected"; }
 function katy() { return (S.brij && S.brij.katy) || null; }
 function katyName() { var k = katy(); return (k && k.name) || "katy"; }
 function listening() { return connected() && Boolean(katy()) && katy().state === "listening"; }
+// The conversation's source: katy:rpc ready, starting, or missing (the hero doesn't wear the katy cape, which is not the
+// same as no katy session: then there is no chat at all).
+function convState() { return (S.brij && S.brij.conversation && S.brij.conversation.state) || "starting"; }
 function katyText() {
 	var k = katy();
+	if (convState() === "missing" || convState() === "refused") return "no katy cape: no chat until this hero wears it";
+	if (convState() === "starting") return "starting katy...";
 	if (!k || k.state === "disconnected") return "no katy: messages wait for the next katy";
 	if (k.state === "busy") return katyName() + " is busy: messages wait for its next wait";
 	if (k.state === "stale") return katyName() + " has gone quiet (stale)";
@@ -470,10 +475,15 @@ function renderBanner() {
 		box.appendChild(u);
 	}
 }
+// A pilot message's state, from katy's queue: queued (no katy has it yet: "waiting for katy" while none is connected),
+// sent (a katy wait has it), heard, answered, retracted; flagged once a connected katy hasn't heard it for 60 s.
+function katyHere() { var k = katy(); return Boolean(k) && k.state !== "disconnected"; }
 function stateChip(m) {
-	var late = m.state === "sent" && Date.now() - Date.parse(m.at) > 60000;
-	var label = m.state === "held" ? "sending in " + Math.max(0, Math.ceil((Date.parse(m.sendAt) - Date.now()) / 1000)) + "..." : late ? "sent, not heard yet" : m.state;
-	return el("span", "state " + (late ? "late" : m.state), label);
+	var late = (m.state === "sent" || m.state === "queued") && katyHere() && Date.now() - Date.parse(m.at) > 60000;
+	var label = m.state === "held" ? "sending in " + Math.max(0, Math.ceil((Date.parse(m.sendAt) - Date.now()) / 1000)) + "..." : late ? "sent, not heard yet" : m.state === "queued" ? (katyHere() ? "sent" : "waiting for katy") : m.state;
+	var c = el("span", "state " + (late ? "late" : m.state), label);
+	if (m.state === "queued" && !katyHere()) c.title = "No katy is connected: it waits in katy's queue and reaches the next katy, in order";
+	return c;
 }
 function threadOf(m) { return m.thread || m.id; }
 function threadState(id) { return (S.threads[id] && S.threads[id].state) || "open"; }
@@ -494,10 +504,41 @@ function notify(text, kind) { toast(text, kind || "error"); }
 function act(path, body) {
 	api(path, body).then(function (r) { if (!r.ok) notify((r.body && r.body.error) || "refused"); }).catch(function () { notify("brij isn't answering"); });
 }
+// This device's UI state (brij-chat-moves-to-katy): the browser keeps it (localStorage) and brij keeps a copy in
+// .nosedive/local/brij/ui.json (POST /api/ui, batched), never in the pilot's state, so a cleared browser on this device
+// gets its layout, drafts and collapse back. The conversation itself is katy's.
+var DEVICE = (function () {
+	var k = "brij-device-" + location.port;
+	try {
+		var d = localStorage.getItem(k);
+		if (!d) { d = "d" + Math.random().toString(36).slice(2, 12); localStorage.setItem(k, d); }
+		return d;
+	} catch (e) { return "d-nostorage"; }
+})();
+var uiPatch = null;
+var uiTimer = null;
+function uiPush(patch) {
+	uiPatch = uiPatch || { device: DEVICE };
+	["layout", "drafts", "seen"].forEach(function (k) {
+		if (!patch[k]) return;
+		uiPatch[k] = uiPatch[k] || {};
+		Object.keys(patch[k]).forEach(function (x) { uiPatch[k][x] = patch[k][x]; });
+	});
+	if (uiTimer) return;
+	uiTimer = setTimeout(function () {
+		var body = uiPatch;
+		uiPatch = null;
+		uiTimer = null;
+		api("/api/ui", body).catch(function () {});
+	}, 600);
+}
 // Drafts: what's typed in a box survives a reload or a reconnect (localStorage, per box: "main" or a thread id).
 function draftKey(key) { return "brij-draft-" + location.port + "-" + key; }
 function saveDraft(key, text) {
 	try { if (text) localStorage.setItem(draftKey(key), text); else localStorage.removeItem(draftKey(key)); } catch (e) {}
+	var d = {};
+	d[key] = text || "";
+	uiPush({ drafts: d });
 }
 function loadDraft(key) {
 	try { return localStorage.getItem(draftKey(key)) || ""; } catch (e) { return ""; }
@@ -681,6 +722,9 @@ function messageCard(m) {
 	if (m.text) card.appendChild(rich(m.text));
 	if (m.images && m.images.length) card.appendChild(imageStrip(m.images));
 	if (m.approval) card.appendChild(approvalStatus(m.approval));
+	// katy's question or proposal that started its own thread: its buttons under it.
+	if (m.options) card.appendChild(optionsBox(m.options));
+	if (m.proposal) card.appendChild(proposalStatus(m.proposal));
 	var meta = el("div", "meta");
 	if (m.from === "pilot") {
 		meta.appendChild(stateChip(m));
@@ -689,8 +733,9 @@ function messageCard(m) {
 			u.title = "Cancel it and put it back to edit (Esc in its box does the same)";
 			u.onclick = function () { undoInto(m); };
 			meta.appendChild(u);
-		} else if (m.state === "sent") {
+		} else if (m.state === "sent" || m.state === "queued") {
 			var r = el("button", "", "Retract");
+			r.title = "Take it back: until " + katyName() + " has heard it";
 			r.onclick = function () { api("/api/retract", { id: m.id }); };
 			meta.appendChild(r);
 		}
@@ -807,7 +852,20 @@ var Fold = (function () {
 	var AT = "brij-fold-at-" + location.port;
 	var f = { all: false, one: {}, at: {} };
 	try { f.all = localStorage.getItem(ALL) === "1"; f.one = JSON.parse(localStorage.getItem(ONE) || "{}") || {}; f.at = JSON.parse(localStorage.getItem(AT) || "{}") || {}; } catch (e) {}
-	function save() { try { localStorage.setItem(ALL, f.all ? "1" : "0"); localStorage.setItem(ONE, JSON.stringify(f.one)); localStorage.setItem(AT, JSON.stringify(f.at)); } catch (e) {} }
+	function save() {
+		try { localStorage.setItem(ALL, f.all ? "1" : "0"); localStorage.setItem(ONE, JSON.stringify(f.one)); localStorage.setItem(AT, JSON.stringify(f.at)); } catch (e) {}
+		uiPush({ layout: { foldAll: f.all, fold: f.one }, seen: f.at });
+	}
+	// From brij's copy (a cleared browser on this device): only what this browser doesn't have.
+	f.restore = function (layout, seen) {
+		var had = false;
+		try { had = localStorage.getItem(ALL) !== null; } catch (e) {}
+		if (had || !layout) return;
+		if (typeof layout.foldAll === "boolean") f.all = layout.foldAll;
+		if (layout.fold && typeof layout.fold === "object") f.one = layout.fold;
+		if (seen && typeof seen === "object") f.at = seen;
+		try { localStorage.setItem(ALL, f.all ? "1" : "0"); localStorage.setItem(ONE, JSON.stringify(f.one)); localStorage.setItem(AT, JSON.stringify(f.at)); } catch (e) {}
+	};
 	// When each thread was collapsed ("*": by Collapse all), so a later reply shows as new on its line.
 	f.setAll = function (v) { f.all = v; f.one = {}; f.at = v ? { "*": new Date().toISOString() } : {}; save(); };
 	f.set = function (id, folded) { if (folded === f.all) delete f.one[id]; else f.one[id] = folded; if (folded) f.at[id] = new Date().toISOString(); else delete f.at[id]; save(); };
@@ -1357,6 +1415,7 @@ var WIDTH_KEY = "brij-panel-w-" + location.port;
 function leftUrl() { try { return localStorage.getItem(LEFT_KEY) || "/katy"; } catch (e) { return "/katy"; } }
 function keepLeft(u) {
 	try { if (u === "/katy") localStorage.removeItem(LEFT_KEY); else localStorage.setItem(LEFT_KEY, u); } catch (e) {}
+	uiPush({ layout: { left: u } });
 	$("lefturl").value = u;
 	$("leftopen").href = u;
 }
@@ -1413,16 +1472,18 @@ setLeft(leftUrl());
 			grip.removeEventListener("pointermove", move);
 			grip.classList.remove("drag");
 			document.body.classList.remove("dragging");
-			try { localStorage.setItem(WIDTH_KEY, String(parseInt(getComputedStyle($("panel")).width, 10))); } catch (e) {}
+			var pw = parseInt(getComputedStyle($("panel")).width, 10);
+			try { localStorage.setItem(WIDTH_KEY, String(pw)); } catch (e) {}
+			uiPush({ layout: { panelWidth: pw } });
 		}
 		grip.addEventListener("pointermove", move);
 		grip.addEventListener("pointerup", stop, { once: true });
 	});
-	grip.addEventListener("dblclick", function () { document.body.style.removeProperty("--panel-w"); try { localStorage.removeItem(WIDTH_KEY); } catch (e) {} });
+	grip.addEventListener("dblclick", function () { document.body.style.removeProperty("--panel-w"); try { localStorage.removeItem(WIDTH_KEY); } catch (e) {} uiPush({ layout: { panelWidth: null } }); });
 })();
 function render() { renderHeader(); renderApprovals(); renderFeed(); }
-function queue(text, thread, images) {
-	S.outbox.push({ id: "q" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), text: text, thread: thread || null, images: images || [], at: new Date().toISOString() });
+function queue(text, thread, images, id) {
+	S.outbox.push({ id: id || "q" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), text: text, thread: thread || null, images: images || [], at: new Date().toISOString() });
 	saveOutbox();
 	render();
 }
@@ -1431,7 +1492,8 @@ function flush() {
 	if (S.flushing || !S.outbox.length || !connected()) return;
 	S.flushing = true;
 	var q = S.outbox[0];
-	var body = { text: q.text, images: q.images || [] };
+	// Its outbox id is its key: a resend after a lost answer is stored once (katy's idempotency key).
+	var body = { text: q.text, images: q.images || [], idem: q.id };
 	if (q.thread) body.thread = q.thread;
 	api("/api/message", body).then(function (r) {
 		S.flushing = false;
@@ -1522,12 +1584,12 @@ function deliver(text, pics, thread) {
 	var key = boxKey(thread);
 	var images = pics.map(function (a) { return a.name; });
 	if (!connected() || S.outbox.length) { queue(text, thread, images); flush(); return; }
-	var body = { text: text, images: images };
+	var body = { text: text, images: images, idem: "d" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8) };
 	if (thread) body.thread = thread;
 	var p = api("/api/message", body).then(function (r) {
 		if (r.ok) S.lastSent[key] = r.body.id;
 		else { putBack(text, thread, images); notify((r.body && r.body.error) || "not sent"); }
-	}).catch(function () { queue(text, thread, images); lost("the message didn't reach brij"); });
+	}).catch(function () { queue(text, thread, images, body.idem); lost("the message didn't reach brij"); });
 	S.inflight[key] = p;
 	p.then(function () { if (S.inflight[key] === p) delete S.inflight[key]; });
 }
@@ -1655,11 +1717,24 @@ setInterval(function () {
 	if (connected() && Date.now() - S.lastPing > 12000) lost("no word from brij for 12 s");
 	if (!connected()) renderHeader();
 	if (S.approvals.length) renderApprovals();
-	if (S.messages.some(function (m) { return m.state === "held" || m.state === "sent"; })) renderFeed();
+	if (S.messages.some(function (m) { return m.state === "held" || m.state === "sent" || m.state === "queued"; })) renderFeed();
 }, 1000);
 window.addEventListener("online", retryNow);
 render();
 connect();
+// brij's copy of this device's UI state fills in what this browser lost (a cleared browser): never over what it has.
+fetch("/api/ui?device=" + encodeURIComponent(DEVICE), { cache: "no-store" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (ui) {
+	if (!ui) return;
+	var l = ui.layout || {};
+	try {
+		if (l.panelWidth && !localStorage.getItem(WIDTH_KEY)) { localStorage.setItem(WIDTH_KEY, String(l.panelWidth)); document.body.style.setProperty("--panel-w", l.panelWidth + "px"); }
+		if (l.left && !localStorage.getItem(LEFT_KEY) && l.left !== "/katy") showLeft(l.left);
+		Object.keys(ui.drafts || {}).forEach(function (k) { if (!localStorage.getItem(draftKey(k))) localStorage.setItem(draftKey(k), ui.drafts[k]); });
+	} catch (e) {}
+	if (!$("text").value && ui.drafts && ui.drafts.main) { $("text").value = ui.drafts.main; grow($("text")); }
+	Fold.restore(l, ui.seen);
+	renderFeed();
+}).catch(function () {});
 `;
 
 /** The page, its script carrying the response's CSP nonce. */

@@ -175,7 +175,17 @@ export function findVendor(dirs: string[]): Record<string, { path: string; versi
  */
 export function docRegistry(main: string) {
 	const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-	const docs = new Map<string, { path?: string; rev?: string }>();
+	const docs = new Map<string, { path?: string; dir?: string; rev?: string }>();
+	// A doc file only where it is listed: a regular file under that tree's own kb/, never a symlink out of it.
+	const inKb = (dir: string, path: string) => {
+		try {
+			const kb = realpathSync(join(dir, "kb"));
+			const real = realpathSync(path);
+			return real.startsWith(kb + sep) && statSync(real).isFile();
+		} catch {
+			return false;
+		}
+	};
 	const heroTrees = () => spawnSync("git", ["-C", main, "worktree", "list", "--porcelain"], { encoding: "utf8" }).stdout.split("\n").filter((l) => l.startsWith("worktree ")).map((l) => l.slice(9));
 	const link = (id: string, where: { source?: unknown; worktree?: unknown; rev?: unknown }): string | null => {
 		if (!UUID.test(id)) return null;
@@ -190,14 +200,14 @@ export function docRegistry(main: string) {
 		const wt = typeof where.worktree === "string" ? where.worktree : "";
 		const dir = where.source === "worktree" ? heroTrees().find((t) => t === wt) : main;
 		const path = dir ? join(dir, "kb", `${id}.md`) : null;
-		if (!path || !readText(path)) return null;
-		docs.set(id, { path });
+		if (!path || !inKb(dir!, path) || !readText(path)) return null;
+		docs.set(id, { path, dir: dir! });
 		return `/api/doc/${id}`;
 	};
-	/** A registered doc's text, or null. */
+	/** A registered doc's text, or null; checked again, as a symlink may have moved since. */
 	const text = (id: string): string | null => {
 		const held = docs.get(id);
-		if (held?.path) return readText(held.path);
+		if (held?.path) return held.dir && inKb(held.dir, held.path) ? readText(held.path) : null;
 		if (held?.rev) return spawnSync("git", ["-C", main, "show", `${held.rev}:kb/${id}.md`], { encoding: "utf8" }).stdout || null;
 		return null;
 	};

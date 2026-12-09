@@ -225,10 +225,13 @@ test("page: the pilot's collapse always wins: an open reply box, menu or close c
 	const end = html.indexOf("})();", start) + 5;
 	const store: Record<string, string> = {};
 	const localStorage = { getItem: (k: string) => store[k] ?? null, setItem: (k: string, v: string) => (store[k] = v) };
-	const Fold = new Function("localStorage", "location", `${html.slice(start, end)}; return Fold;`)(localStorage, { port: "1" }) as { set: (id: string, v: boolean) => void; setAll: (v: boolean) => void; folded: (id: string) => boolean; since: (id: string) => string };
+	const pushed: Record<string, any>[] = [];
+	const Fold = new Function("localStorage", "location", "uiPush", `${html.slice(start, end)}; return Fold;`)(localStorage, { port: "1" }, (p: Record<string, any>) => pushed.push(p)) as { set: (id: string, v: boolean) => void; setAll: (v: boolean) => void; folded: (id: string) => boolean; since: (id: string) => string };
 	assert.equal(Fold.since("a"), "");
 	Fold.set("a", true);
 	assert.ok(Fold.folded("a") && Fold.since("a") > "2026", "collapsing one records when");
+	assert.deepEqual(pushed.at(-1)!.layout, { foldAll: false, fold: { a: true } }, "brij keeps this device's copy (ui.json)");
+	assert.ok(pushed.at(-1)!.seen.a > "2026");
 	Fold.set("a", false);
 	assert.equal(Fold.since("a"), "");
 	Fold.setAll(true);
@@ -260,9 +263,15 @@ test("page's header says Brij, and shows katy as a status dot with a tooltip: li
 	assert.ok(html.includes("if (!listening()) conn.appendChild(el(\"span\", \"\", katyText()));"), "no 'connected: listening' text when listening");
 	const start = html.indexOf("function katy() {");
 	const end = html.indexOf("function renderHeader() {", start);
-	const S = { brij: { katy: null as null | Record<string, string> } };
+	const S = { brij: { katy: null as null | Record<string, string>, conversation: { state: "starting" } } };
 	const f = new Function("S", "connected", `${html.slice(start, end)}; return { listening: listening, text: katyText, name: katyName };`)(S, () => true) as { listening: () => boolean; text: () => string; name: () => string };
+	assert.equal(f.text(), "starting katy...");
+	S.brij.conversation.state = "missing";
+	assert.equal(f.text(), "no katy cape: no chat until this hero wears it", "a missing katy cape is not a missing katy session");
+	S.brij.conversation.state = "ready";
 	assert.deepEqual([f.listening(), f.text(), f.name()], [false, "no katy: messages wait for the next katy", "katy"], "with no katy, brij works and says so");
+	S.brij.katy = { state: "disconnected", name: "katy" };
+	assert.equal(f.text(), "no katy: messages wait for the next katy");
 	S.brij.katy = { state: "listening", name: "KATY", session: "s1" };
 	assert.deepEqual([f.listening(), f.text(), f.name()], [true, "connected: listening", "KATY"]);
 	S.brij.katy = { state: "busy", name: "KATY" };
@@ -273,6 +282,9 @@ test("page's header says Brij, and shows katy as a status dot with a tooltip: li
 
 test("page: until katy serves the conversation, the feed says where it comes from and the composer waits, disabled", () => {
 	const html = page("n");
+	assert.ok(html.includes('"waiting for katy"') && html.includes("No katy is connected: it waits in katy's queue and reaches the next katy, in order"), "a message no katy has yet shows as waiting for katy");
+	assert.ok(html.includes('m.state === "sent" || m.state === "queued"') && html.includes('Retract'), "retract until katy heard it, queued or sent");
+	assert.ok(html.includes("idem: q.id") && html.includes("queue(text, thread, images, body.idem)"), "a resend keeps its key");
 	assert.ok(html.includes("if (!conversationReady()) {") && html.includes('w.setAttribute("data-testid", "conversation-katy");'));
 	assert.ok(html.includes('$("text").disabled = !ready;') && html.includes('$("send").disabled = !ready;'));
 	assert.ok(html.includes('"The conversation comes from katy"'));
@@ -387,6 +399,13 @@ test("page: typing / in the composer lists the pilot's /katy:<name> commands wit
 test("page attaches pasted or dropped images, with thumbnails and a remove button, and sends their names", () => {
 	const html = page("n");
 	for (const text of ['addEventListener("paste"', 'addEventListener("drop"', '"/api/image"', 'id="attach"', '"Remove this image"', "images: images", "an image (not on this machine)", '"image/png", "image/jpeg", "image/gif", "image/webp"']) assert.ok(html.includes(text), text);
+});
+
+test("page keeps this device's UI state in brij too (POST /api/ui, batched): drafts, layout, collapse; a cleared browser gets them back, never over what it has", () => {
+	const html = page("n");
+	assert.ok(html.includes('var DEVICE = (function () {') && html.includes('"brij-device-" + location.port'));
+	assert.ok(html.includes('api("/api/ui", body)') && html.includes("uiPush({ drafts: d });") && html.includes("uiPush({ layout: { left: u } });") && html.includes("uiPush({ layout: { panelWidth: pw } });"));
+	assert.ok(html.includes('fetch("/api/ui?device=" + encodeURIComponent(DEVICE)') && html.includes("if (!localStorage.getItem(draftKey(k)))") && html.includes("if (had || !layout) return;"));
 });
 
 test("the composer's placeholder is short enough not to be cut off; the full help is its tooltip", () => {

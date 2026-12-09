@@ -5,16 +5,22 @@ import type { AddressInfo } from "node:net";
 import { dirname, join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { body, chatFeed, chatRoute, imageRoute, katyView, pruneImages } from "./chat.ts";
 import { BrijError, brijDir, mainCheckout, pidAlive, readText } from "./hero.ts";
+import { type KatyLaunch, startKaty } from "./katy.ts";
 import { katyPage, page } from "./page.ts";
 import { docRegistry, findVendor, resolveRead, VENDOR } from "./read.ts";
 import { readMissing, readPage, type ReadVendor } from "./reader.ts";
+import { migrateBridgeChat } from "./migrate.ts";
+import { pilotCommands, resolvePilot } from "./pilot.ts";
+import { deviceUi, patchUi } from "./ui.ts";
 
 // brij:serve's server, ported from team-nosedive's bridge cape (`bridge --serve`, frozen 2026-12-09) with its behaviour
 // kept: a token-guarded page on 127.0.0.1, on the hero's fixed port, one per hero. What changed (the brij memo, "What
 // moves"): it runs on its own until `brij:stop` (no session holds it, so no claim and no exit with a parent), its machine
-// names say brij (`brij_t_<port>`, `X-Brij-Token`, `.nosedive/local/brij/`), and the conversation is katy's: until
-// katy:rpc serves it (katy-owns-the-conversation), the chat panel says it comes from katy and nothing is stored here.
+// names say brij (`brij_t_<port>`, `X-Brij-Token`, `.nosedive/local/brij/`), and the conversation is katy's
+// (katy-owns-the-conversation): brij runs one katy:rpc and shows and adds to the conversation through it (chat.ts),
+// keeping none of it here.
 
 /** Who holds the hero's brij: `.nosedive/local/brij/serve.json`. A dead pid is stale, and taken over. */
 export type Holder = { pid: number; port: number; since: string; version: string | null };
@@ -35,6 +41,13 @@ export type ServeOpts = {
 	version?: { dir?: string; checkMs?: number };
 	/** Where the reader's packages are installed (a directory holding `node_modules`), before the ones `vendorDirs` finds. */
 	vendorDir?: string;
+	/** What starts katy:rpc (default: `BRIJ_KATY_RPC`, else the nosedive brij runs in, else `nosedive` on the PATH). */
+	katy?: KatyLaunch;
+	/**
+	 * How long after brij's last write it asks katy to save the conversation to the pilot's state ref (`katy:save-state`),
+	 * in ms (default 10 s); false: never (and no restore on start either).
+	 */
+	syncMs?: number | false;
 };
 export type Served = {
 	url: string;
@@ -194,9 +207,6 @@ const cookieOf = (req: IncomingMessage, name: string) =>
 
 const now = () => new Date().toISOString();
 
-/** What the chat panel shows until katy serves the conversation (katy-owns-the-conversation, through katy:rpc). */
-export const CONVERSATION = { from: "katy", ready: false, why: "the conversation comes from katy: brij shows it here once katy:rpc serves it" } as const;
-
 /** Starts brij's server: checks the hold, records it, serves. */
 export async function serve(opts: ServeOpts): Promise<Served> {
 	const { out, err } = opts;
@@ -233,7 +243,46 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 		const chunk = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
 		for (const c of to) c.write(chunk);
 	};
-	const build = () => ({ brij: { pid: process.pid, port, since, boot, version, update, katy: null, conversation: CONVERSATION } });
+	// The conversation is katy's: one katy:rpc for brij's life, its `changed` events rebuilding the chat (chat.ts).
+	const pilot = resolvePilot(main);
+	// The conversation crosses machines through katy's state code (katy:restore-state on start, katy:save-state after
+	// brij's writes): brij holds no state-ref code of its own.
+	let saveTimer: NodeJS.Timeout | null = null;
+	const wrote = () => {
+		if (opts.syncMs === false) return;
+		if (saveTimer) clearTimeout(saveTimer);
+		saveTimer = setTimeout(() => {
+			saveTimer = null;
+			katy.call("save-state", { reason: "brij" }).catch((e) => {
+				if ((e as BrijError).code !== "no-pilot") err(`brij: katy didn't save the conversation: ${(e as Error).message}`);
+			});
+		}, opts.syncMs ?? 10_000);
+	};
+	let started = false;
+	const onReady = async () => {
+		if (opts.syncMs !== false) await katy.call("restore-state", {}).catch(() => undefined);
+		// The team bridge's chat, moved into katy's once (migrate.ts).
+		const moved = await migrateBridgeChat(main, katy, pilot.user, err).catch((e) => {
+			err(`brij: the bridge chat's migration failed, to be tried again on the next start: ${(e as Error).message}`);
+			return null;
+		});
+		if (moved?.bridge === "done") wrote();
+		feed.refresh();
+	};
+	const katy = startKaty(main, {
+		launch: opts.katy,
+		err,
+		onChange: () => feed.refresh(),
+		onLink: (link) => {
+			refresh();
+			if (link.state === "ready" && !started) {
+				started = true;
+				void onReady();
+			}
+		},
+	});
+	const feed = chatFeed({ katy, pilot, send: (event, data) => send(event, data), err });
+	const build = () => ({ brij: { pid: process.pid, port, since, boot, version, update, ...katyView(katy.link()), pilot: pilot.user, commands: pilotCommands(pilot) } });
 	const refresh = () => {
 		const j = JSON.stringify(build());
 		if (j === stateJson) return;
@@ -353,7 +402,7 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 		}
 		if (req.method === "GET" && url.pathname === "/api/state") {
 			if (!stateJson) refresh();
-			return json(res, 200, JSON.parse(stateJson));
+			return json(res, 200, { ...JSON.parse(stateJson), ...feed.view() });
 		}
 		if (req.method === "GET" && url.pathname === "/api/events") {
 			res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" });
@@ -362,8 +411,34 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 			req.on("close", () => clients.delete(res));
 			if (!stateJson) refresh();
 			res.write(`event: state\ndata: ${stateJson}\n\n`);
+			if (feed.json()) res.write(`event: messages\ndata: ${feed.json()}\n\n`);
 			return;
 		}
+		if (req.method === "GET" && url.pathname === "/api/ui") {
+			try {
+				return json(res, 200, deviceUi(main, url.searchParams.get("device") ?? ""));
+			} catch (e) {
+				return json(res, 400, { error: (e as Error).message });
+			}
+		}
+		if (await imageRoute(main, req, res, url, json)) return;
+		if (req.method !== "POST" || !url.pathname.startsWith("/api/")) return deny(res, 404, "no such endpoint");
+		let b: Record<string, unknown>;
+		try {
+			b = await body(req);
+		} catch (e) {
+			return json(res, (e as BrijError).status ?? 400, { error: (e as Error).message });
+		}
+		if (url.pathname === "/api/ui") {
+			// This device's UI state (ui.ts): a patch merged in; brij's own, never the state ref's.
+			try {
+				return json(res, 200, patchUi(main, String(b.device ?? ""), b));
+			} catch (e) {
+				return json(res, 400, { error: (e as Error).message });
+			}
+		}
+		const pageOnly = fromPage(req) && eq(typeof b.key === "string" ? b.key.slice(0, 200) : "", approverKey);
+		if (await chatRoute({ katy, pilot, feed, json, send, err, wrote, pageOnly }, url.pathname, b, res)) return;
 		return deny(res, 404, "no such endpoint");
 	};
 
@@ -376,6 +451,7 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 	});
 	const wanted = opts.port ?? defaultPort(main);
 	await new Promise<void>((ok, fail) => {
+		server.once("error", () => katy.stop());
 		server.once("error", (e: NodeJS.ErrnoException) =>
 			fail(e.code === "EADDRINUSE" ? new BrijError(`brij: port ${wanted} is taken; set another with --port <n> or brij.port in .nosedive/local/config.yaml`, "port-taken", 409) : new BrijError(`brij: ${e.message}`, "failed", 500)),
 		);
@@ -408,6 +484,9 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 		err(`brij: stopping (${why})`);
 		for (const t of timers) clearInterval(t);
 		if (timer) clearTimeout(timer);
+		feed.stop();
+		if (saveTimer) clearTimeout(saveTimer);
+		katy.stop();
 		watcher?.close();
 		send("bye", { why });
 		for (const c of clients) c.end();
@@ -424,6 +503,12 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 	timers.push(setInterval(refresh, opts.pollMs ?? 5000));
 	timers.push(setInterval(() => send("ping", { at: now() }), 5000));
 	timers.push(setInterval(checkUpdate, opts.version?.checkMs ?? 60_000));
+	// Unsent attachments go after a day: images no message names.
+	const prune = () => {
+		if (katy.link().state !== "ready" || !feed.json()) return;
+		pruneImages(main, new Set(feed.view().messages.flatMap((m) => m.images ?? [])));
+	};
+	timers.push(setInterval(prune, 3600_000));
 	refresh();
 
 	const url = `http://localhost:${port}/?t=${token}`;
