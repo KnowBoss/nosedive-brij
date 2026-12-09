@@ -56,7 +56,7 @@ for none); a reply stays in its thread's effort. The picker follows katy's curre
 event, until the pilot picks another, and again whenever katy switches. With no effort roots, or a hero whose pilot katy
 can't name, there is no picker.
 
-Switching (katy-rpc 1.6.0, goal brij-effort-switchover): picking only filters; brij never switches the checkout itself.
+Switching (katy-rpc 1.9.0, goal brij-effort-switchover): picking only filters; brij never switches the checkout itself.
 Off katy's current effort the picker offers **Switch to <effort>**, which sends `effort-switch` to katy
 (`POST /api/effort-switch {to}`). Katy opens a "Switching to <effort>" thread, tells the pilot to stand by while their
 environment is prepared, sets up the git environment (the main checkout on the effort's branch, `nosedive.hero`, the
@@ -64,7 +64,11 @@ brain and state) and says ready or what failed; the page opens that thread. Unti
 or failed the button reads "Switching to <effort>…" and is disabled (`brij.switching` in the state). Ready: brij reads
 `katy:efforts` again on katy's `effort` event, and the bar under the picker shows katy's effort, the checkout's branch and
 the effort's PR. Failed: a toast says why, and the picker stays where it was. With no katy:rpc the button says what to
-run (`nosedive katy:effort-switch <effort> --pilot <you>`).
+run (`nosedive katy:effort-switch <effort> --pilot <you>`). Only brij's page may ask (the endpoint is page-only, as
+choosing and deciding are). A katy before katy-rpc 1.9.0 sends no `effort-switch` events, so brij refuses at once
+(`katy-version`) rather than wait forever. brij frees the picker itself when katy can't say how a switch ended: katy:rpc
+stopping mid-switch (`katy-gone`), or no word within 3 minutes (`timeout`, `switchTimeoutMs`); katy's thread says how far
+it got.
 
 The conversation crosses machines through katy: brij asks katy to restore it from the pilot's state ref when it starts
 (`katy:restore-state`) and to save it after brij's writes (`katy:save-state`); brij has no state-ref code of its own.

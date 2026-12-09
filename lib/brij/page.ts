@@ -517,6 +517,7 @@ function renderEfforts() {
 	box.textContent = "";
 	var names = info ? info.efforts.map(function (e) { return e.name; }) : [];
 	box.hidden = !names.length;
+	noteSwitch(switching());
 	if (!names.length) return;
 	var sel = selectedEffort();
 	var items = [{ key: "main", label: "main", stage: null }].concat(info.efforts.map(function (e) { return { key: e.name, label: e.name, stage: e.stage }; }));
@@ -559,22 +560,23 @@ function renderSwitch(box, info, sel) {
 	bar.textContent = "\u25cf " + (cur === "main" ? "main" : cur) + (info.branch ? " \u00b7 " + info.branch : "") + (cur === "main" ? " \u00b7 no PR" : e && e.heroPr ? " \u00b7 PR #" + e.heroPr : " \u00b7 no PR yet");
 	bar.title = "Where katy has your checkout: its effort, the branch it is on, and the effort's PR";
 	box.appendChild(bar);
-	noteSwitch(sw);
 }
-// Says once how a switchover ended: ready fades; failed stays until dismissed (the thread says what to do).
+// Says once how a switchover ended: ready fades; failed stays until dismissed (the thread says what to do). The first
+// state brij sends (none, preparing, or an ending from before this page loaded) only sets what this page has seen, so an
+// old ending isn't said again and the first switch after a load is.
 function noteSwitch(sw) {
-	if (!sw || sw.state === "preparing") return;
-	var seen = sw.thread + ":" + sw.state;
+	if (!S.brij) return;
+	var seen = sw ? sw.thread + ":" + sw.state : "";
 	if (S.switchSeen === seen) return;
 	var first = S.switchSeen === undefined;
 	S.switchSeen = seen;
-	if (first) return;
+	if (first || !sw || sw.state === "preparing") return;
 	if (sw.state === "ready") toast("Switched to " + sw.to + (sw.branch ? " (" + sw.branch + ")" : ""), "info");
 	else notify("katy couldn't switch to " + sw.to + ": " + (sw.error || "see its thread"));
 }
 function switchTo(to) {
 	var idem = "sw" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-	api("/api/effort-switch", { to: to, idem: idem }).then(function (r) {
+	api("/api/effort-switch", { to: to, idem: idem, key: APPROVER }).then(function (r) {
 		if (!r.ok) { notify((r.body && r.body.error) || "katy didn't take the switch"); return; }
 		S.effort = to === katyEffort() ? null : to;
 		S.view = "open";

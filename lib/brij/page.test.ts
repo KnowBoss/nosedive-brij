@@ -539,9 +539,47 @@ test("page's Switch shows off katy's current effort, asks katy, waits on its eff
 	const html = page("n");
 	assert.ok(html.includes("if (sel !== katyEffort() || busy) {"), "Switch only off katy's current effort (or while one runs)");
 	assert.ok(html.includes('busy ? "Switching to " + to + "\\u2026" : "Switch to " + to') && html.includes("b.disabled = !!busy;"), "disabled while katy prepares");
-	assert.ok(html.includes('api("/api/effort-switch", { to: to, idem: idem })'), "a request to katy through brij's server");
+	assert.ok(html.includes('api("/api/effort-switch", { to: to, idem: idem, key: APPROVER })'), "a request to katy through brij's server, page-only");
 	assert.ok(html.includes("var t = r.body.thread;") && html.includes("n.scrollIntoView({ block: \"start\", behavior: \"smooth\" })"), "opens katy's Switching thread");
 	assert.ok(html.includes('notify("katy couldn\'t switch to " + sw.to'), "a failure stays as a toast");
 	assert.ok(html.includes('toast("Switched to " + sw.to'), "ready says so");
 	assert.ok(html.includes('bar.setAttribute("data-testid", "effort-where");') && html.includes('" \\u00b7 PR #" + e.heroPr'), "the bar: effort, branch, PR");
+});
+
+// The moot of brij#11: the first switch after a page load said nothing when it ended.
+test("page says how the first switch after a load ended, and never again an ending from before the load", () => {
+	const html = page("n");
+	const start = html.indexOf("function noteSwitch(sw) {");
+	const end = html.indexOf("function switchTo(to) {");
+	const said: string[] = [];
+	const make = () => {
+		const S: Record<string, unknown> = { brij: null, switchSeen: undefined };
+		const note = new Function("S", "toast", "notify", `${html.slice(start, end)}; return noteSwitch;`)(S, (t: string) => said.push(`toast:${t}`), (t: string) => said.push(`notify:${t}`)) as (sw: unknown) => void;
+		return { S, note };
+	};
+	// Loaded with no switch, or mid-switch: the ending is said.
+	for (const first of [null, { thread: "t1", to: "katy-core", state: "preparing" }]) {
+		said.length = 0;
+		const { S, note } = make();
+		note(first); // before brij's state arrives
+		S.brij = {};
+		note(first);
+		note({ thread: "t1", to: "katy-core", state: "preparing" });
+		note({ thread: "t1", to: "katy-core", state: "failed", error: "uncommitted changes" });
+		note({ thread: "t1", to: "katy-core", state: "failed", error: "uncommitted changes" });
+		assert.deepEqual(said, ["notify:katy couldn't switch to katy-core: uncommitted changes"], JSON.stringify(first));
+	}
+	// A ready one, the first thing a page sees after a load with no switch.
+	said.length = 0;
+	const fresh = make();
+	fresh.S.brij = {};
+	fresh.note(null);
+	fresh.note({ thread: "t2", to: "brij-ui", state: "ready", branch: "effort/brij-ui" });
+	assert.deepEqual(said, ["toast:Switched to brij-ui (effort/brij-ui)"]);
+	// Loaded after a switch ended: not said again.
+	said.length = 0;
+	const late = make();
+	late.S.brij = {};
+	late.note({ thread: "t3", to: "brij-ui", state: "ready" });
+	assert.deepEqual(said, []);
 });

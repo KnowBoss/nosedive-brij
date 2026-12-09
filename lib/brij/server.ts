@@ -49,6 +49,11 @@ export type ServeOpts = {
 	 * in ms (default 10 s); false: never (and no restore on start either).
 	 */
 	syncMs?: number | false;
+	/**
+	 * How long a switchover may go without katy's word before brij calls it failed and frees the picker, in ms (default
+	 * 3 minutes): katy's ready or failed event, if it comes later, still wins.
+	 */
+	switchTimeoutMs?: number;
 };
 export type Served = {
 	url: string;
@@ -63,6 +68,17 @@ export type Served = {
 	stop: (why?: string) => void;
 	done: Promise<void>;
 };
+
+/** The katy-rpc version whose `effort-switch` events say how a switchover goes. */
+export const SWITCH_EVENTS = "1.9.0";
+/** Whether katy-rpc `version` sends `effort-switch` events (1.9.0 or later, within brij's protocol major). */
+export function switchEvents(version: string | null | undefined): boolean {
+	const m = /^(\d+)\.(\d+)\./.exec(String(version ?? "").trim());
+	if (!m) return false;
+	const [major, minor] = [Number(m[1]), Number(m[2])];
+	const [wantMajor, wantMinor] = SWITCH_EVENTS.split(".").map(Number) as [number, number];
+	return major > wantMajor || (major === wantMajor && minor >= wantMinor);
+}
 
 /** The checkout this code runs from (lib/brij/server.ts is two folders down). */
 export const CAPE_DIR = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
@@ -284,9 +300,32 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 	// The switchover the pilot's Switch started (goal brij-effort-switchover): brij never switches; katy does, in a thread
 	// of its own, and says how it goes by its `effort-switch` events. Ready: the efforts are read again; failed: the page
 	// says why, the picker stays where it was.
+	// brij frees the picker itself when katy can't say how it ended: katy:rpc stopping mid-switch (the switch ran in it),
+	// or no word for switchTimeoutMs. Either way katy's thread says how far it got.
 	let switching: (SwitchEvent & { at: string }) | null = null;
+	let switchTimer: NodeJS.Timeout | null = null;
+	const switchTimeout = opts.switchTimeoutMs ?? 180_000;
+	const setSwitching = (next: (SwitchEvent & { at: string }) | null) => {
+		switching = next;
+		if (switchTimer) clearTimeout(switchTimer);
+		switchTimer = null;
+		if (next?.state !== "preparing") return;
+		const thread = next.thread;
+		switchTimer = setTimeout(() => {
+			if (switching?.thread !== thread || switching.state !== "preparing") return;
+			endSwitch(`no word from katy in ${Math.round(switchTimeout / 1000)} s: see its thread for how far it got, then ask again`, "timeout");
+		}, switchTimeout);
+		switchTimer.unref();
+	};
+	const endSwitch = (error: string, code: string) => {
+		if (switching?.state !== "preparing") return;
+		setSwitching({ ...switching, state: "failed", error, code, at: now() });
+		void loadEfforts();
+		feed.refresh();
+		refresh();
+	};
 	const onSwitch = (e: SwitchEvent) => {
-		switching = { ...e, at: now() };
+		setSwitching({ ...e, at: now() });
 		if (e.state === "ready") void loadEfforts();
 		feed.refresh();
 		refresh();
@@ -301,6 +340,7 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 		},
 		onSwitch,
 		onLink: (link) => {
+			if (link.state !== "ready") endSwitch(`katy:rpc stopped mid-switch (${link.why ?? link.state}): see katy's thread for how far it got, then ask again`, "katy-gone");
 			refresh();
 			if (link.state === "ready" && !started) {
 				started = true;
@@ -464,18 +504,23 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 				return json(res, 400, { error: (e as Error).message });
 			}
 		}
+		const pageOnly = fromPage(req) && eq(typeof b.key === "string" ? b.key.slice(0, 200) : "", approverKey);
 		if (url.pathname === "/api/effort-switch") {
 			// The picker's Switch: a request to katy, never a switch of brij's own. Katy answers with the thread it opened.
+			// The pilot's own word, so page-only, as choosing and deciding are: the token alone (a session's curl) can't.
+			if (!pageOnly) return json(res, 403, { error: "only brij's page can switch your effort: reload it", reload: true });
 			const to = typeof b.to === "string" && /^(main|[a-z0-9][a-z0-9-]{0,39})$/.test(b.to) ? b.to : null;
 			if (!to) return json(res, 400, { error: "say which effort to switch to (or main)" });
 			if (switching?.state === "preparing") return json(res, 409, { error: `katy is still switching to ${switching.to}`, code: "switching", thread: switching.thread });
 			if (katy.link().state !== "ready") return json(res, 503, { error: `katy isn't serving brij (${katy.link().why ?? katy.link().state}): run nosedive katy:effort-switch ${to} --pilot ${pilot.user}`, code: "no-katy" });
+			// An older katy (katy-rpc before 1.9.0) sends no effort-switch events: brij could never say how it ended.
+			if (!switchEvents(katy.link().version)) return json(res, 409, { error: `katy-rpc ${katy.link().version ?? "(unknown)"} can't run the switchover brij follows (it needs ${SWITCH_EVENTS}): update katy, or ask katy in a thread`, code: "katy-version" });
 			try {
 				const key = typeof b.idem === "string" && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$/.test(b.idem) ? `brij-${b.idem}` : undefined;
 				const r = await katy.call("effort-switch", { to, from: efforts?.current ?? "main", pilot: pilot.user, ...(pilot.device ? { device: pilot.device } : {}), via: "brij", ...(key ? { key } : {}) });
 				const thread = typeof r.thread === "string" ? r.thread : null;
 				// katy's own events may come first (a quick switch): those win.
-				if (thread && !r.duplicate && switching?.thread !== thread) switching = { thread, to, from: efforts?.current ?? "main", state: "preparing", at: now() };
+				if (thread && !r.duplicate && switching?.thread !== thread) setSwitching({ thread, to, from: efforts?.current ?? "main", state: "preparing", at: now() });
 				feed.refresh();
 				wrote();
 				refresh();
@@ -485,7 +530,6 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 				return json(res, typeof x.status === "number" && x.status >= 400 && x.status < 600 ? x.status : 500, { error: x.message ?? String(e), code: x.code ?? "failed" });
 			}
 		}
-		const pageOnly = fromPage(req) && eq(typeof b.key === "string" ? b.key.slice(0, 200) : "", approverKey);
 		if (await chatRoute({ katy, pilot, feed, json, send, err, wrote, pageOnly }, url.pathname, b, res)) return;
 		return deny(res, 404, "no such endpoint");
 	};
