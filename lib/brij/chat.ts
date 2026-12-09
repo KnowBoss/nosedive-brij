@@ -55,6 +55,8 @@ export type ChatDeps = {
 	/** Sends an event to every page. */
 	send: (event: string, data: unknown) => void;
 	err: (line: string) => void;
+	/** brij wrote to katy's conversation: katy saves it to the state ref soon. */
+	wrote?: () => void;
 };
 
 /** The conversation as brij last read it from katy, kept current on katy's `changed` events. */
@@ -137,6 +139,7 @@ export async function chatRoute(deps: ChatDeps & { feed: ChatFeed; json: Json },
 		try {
 			const r = await katy.call(method, params);
 			feed.refresh();
+			deps.wrote?.();
 			json(res, 200, answer(r));
 		} catch (e) {
 			refused(res, json, e);
@@ -170,6 +173,7 @@ export async function chatRoute(deps: ChatDeps & { feed: ChatFeed; json: Json },
 		try {
 			const r = await katy.call("withdraw", { id });
 			feed.refresh();
+			deps.wrote?.();
 			if (path === "/api/undo") return (json(res, 200, { id, thread: m?.thread ?? id, text: m?.text ?? "", images: m?.images ?? [], undone: true }), true);
 			return (json(res, 200, { id, state: "retracted", retracted: Boolean(r.retracted) }), true);
 		} catch (e) {

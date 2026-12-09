@@ -504,10 +504,41 @@ function notify(text, kind) { toast(text, kind || "error"); }
 function act(path, body) {
 	api(path, body).then(function (r) { if (!r.ok) notify((r.body && r.body.error) || "refused"); }).catch(function () { notify("brij isn't answering"); });
 }
+// This device's UI state (brij-chat-moves-to-katy): the browser keeps it (localStorage) and brij keeps a copy in
+// .nosedive/local/brij/ui.json (POST /api/ui, batched), never in the pilot's state, so a cleared browser on this device
+// gets its layout, drafts and collapse back. The conversation itself is katy's.
+var DEVICE = (function () {
+	var k = "brij-device-" + location.port;
+	try {
+		var d = localStorage.getItem(k);
+		if (!d) { d = "d" + Math.random().toString(36).slice(2, 12); localStorage.setItem(k, d); }
+		return d;
+	} catch (e) { return "d-nostorage"; }
+})();
+var uiPatch = null;
+var uiTimer = null;
+function uiPush(patch) {
+	uiPatch = uiPatch || { device: DEVICE };
+	["layout", "drafts", "seen"].forEach(function (k) {
+		if (!patch[k]) return;
+		uiPatch[k] = uiPatch[k] || {};
+		Object.keys(patch[k]).forEach(function (x) { uiPatch[k][x] = patch[k][x]; });
+	});
+	if (uiTimer) return;
+	uiTimer = setTimeout(function () {
+		var body = uiPatch;
+		uiPatch = null;
+		uiTimer = null;
+		api("/api/ui", body).catch(function () {});
+	}, 600);
+}
 // Drafts: what's typed in a box survives a reload or a reconnect (localStorage, per box: "main" or a thread id).
 function draftKey(key) { return "brij-draft-" + location.port + "-" + key; }
 function saveDraft(key, text) {
 	try { if (text) localStorage.setItem(draftKey(key), text); else localStorage.removeItem(draftKey(key)); } catch (e) {}
+	var d = {};
+	d[key] = text || "";
+	uiPush({ drafts: d });
 }
 function loadDraft(key) {
 	try { return localStorage.getItem(draftKey(key)) || ""; } catch (e) { return ""; }
@@ -818,7 +849,20 @@ var Fold = (function () {
 	var AT = "brij-fold-at-" + location.port;
 	var f = { all: false, one: {}, at: {} };
 	try { f.all = localStorage.getItem(ALL) === "1"; f.one = JSON.parse(localStorage.getItem(ONE) || "{}") || {}; f.at = JSON.parse(localStorage.getItem(AT) || "{}") || {}; } catch (e) {}
-	function save() { try { localStorage.setItem(ALL, f.all ? "1" : "0"); localStorage.setItem(ONE, JSON.stringify(f.one)); localStorage.setItem(AT, JSON.stringify(f.at)); } catch (e) {} }
+	function save() {
+		try { localStorage.setItem(ALL, f.all ? "1" : "0"); localStorage.setItem(ONE, JSON.stringify(f.one)); localStorage.setItem(AT, JSON.stringify(f.at)); } catch (e) {}
+		uiPush({ layout: { foldAll: f.all, fold: f.one }, seen: f.at });
+	}
+	// From brij's copy (a cleared browser on this device): only what this browser doesn't have.
+	f.restore = function (layout, seen) {
+		var had = false;
+		try { had = localStorage.getItem(ALL) !== null; } catch (e) {}
+		if (had || !layout) return;
+		if (typeof layout.foldAll === "boolean") f.all = layout.foldAll;
+		if (layout.fold && typeof layout.fold === "object") f.one = layout.fold;
+		if (seen && typeof seen === "object") f.at = seen;
+		try { localStorage.setItem(ALL, f.all ? "1" : "0"); localStorage.setItem(ONE, JSON.stringify(f.one)); localStorage.setItem(AT, JSON.stringify(f.at)); } catch (e) {}
+	};
 	// When each thread was collapsed ("*": by Collapse all), so a later reply shows as new on its line.
 	f.setAll = function (v) { f.all = v; f.one = {}; f.at = v ? { "*": new Date().toISOString() } : {}; save(); };
 	f.set = function (id, folded) { if (folded === f.all) delete f.one[id]; else f.one[id] = folded; if (folded) f.at[id] = new Date().toISOString(); else delete f.at[id]; save(); };
@@ -1368,6 +1412,7 @@ var WIDTH_KEY = "brij-panel-w-" + location.port;
 function leftUrl() { try { return localStorage.getItem(LEFT_KEY) || "/katy"; } catch (e) { return "/katy"; } }
 function keepLeft(u) {
 	try { if (u === "/katy") localStorage.removeItem(LEFT_KEY); else localStorage.setItem(LEFT_KEY, u); } catch (e) {}
+	uiPush({ layout: { left: u } });
 	$("lefturl").value = u;
 	$("leftopen").href = u;
 }
@@ -1424,12 +1469,14 @@ setLeft(leftUrl());
 			grip.removeEventListener("pointermove", move);
 			grip.classList.remove("drag");
 			document.body.classList.remove("dragging");
-			try { localStorage.setItem(WIDTH_KEY, String(parseInt(getComputedStyle($("panel")).width, 10))); } catch (e) {}
+			var pw = parseInt(getComputedStyle($("panel")).width, 10);
+			try { localStorage.setItem(WIDTH_KEY, String(pw)); } catch (e) {}
+			uiPush({ layout: { panelWidth: pw } });
 		}
 		grip.addEventListener("pointermove", move);
 		grip.addEventListener("pointerup", stop, { once: true });
 	});
-	grip.addEventListener("dblclick", function () { document.body.style.removeProperty("--panel-w"); try { localStorage.removeItem(WIDTH_KEY); } catch (e) {} });
+	grip.addEventListener("dblclick", function () { document.body.style.removeProperty("--panel-w"); try { localStorage.removeItem(WIDTH_KEY); } catch (e) {} uiPush({ layout: { panelWidth: null } }); });
 })();
 function render() { renderHeader(); renderApprovals(); renderFeed(); }
 function queue(text, thread, images, id) {
@@ -1672,6 +1719,19 @@ setInterval(function () {
 window.addEventListener("online", retryNow);
 render();
 connect();
+// brij's copy of this device's UI state fills in what this browser lost (a cleared browser): never over what it has.
+fetch("/api/ui?device=" + encodeURIComponent(DEVICE), { cache: "no-store" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (ui) {
+	if (!ui) return;
+	var l = ui.layout || {};
+	try {
+		if (l.panelWidth && !localStorage.getItem(WIDTH_KEY)) { localStorage.setItem(WIDTH_KEY, String(l.panelWidth)); document.body.style.setProperty("--panel-w", l.panelWidth + "px"); }
+		if (l.left && !localStorage.getItem(LEFT_KEY) && l.left !== "/katy") showLeft(l.left);
+		Object.keys(ui.drafts || {}).forEach(function (k) { if (!localStorage.getItem(draftKey(k))) localStorage.setItem(draftKey(k), ui.drafts[k]); });
+	} catch (e) {}
+	if (!$("text").value && ui.drafts && ui.drafts.main) { $("text").value = ui.drafts.main; grow($("text")); }
+	Fold.restore(l, ui.seen);
+	renderFeed();
+}).catch(function () {});
 `;
 
 /** The page, its script carrying the response's CSP nonce. */

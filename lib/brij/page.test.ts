@@ -225,10 +225,13 @@ test("page: the pilot's collapse always wins: an open reply box, menu or close c
 	const end = html.indexOf("})();", start) + 5;
 	const store: Record<string, string> = {};
 	const localStorage = { getItem: (k: string) => store[k] ?? null, setItem: (k: string, v: string) => (store[k] = v) };
-	const Fold = new Function("localStorage", "location", `${html.slice(start, end)}; return Fold;`)(localStorage, { port: "1" }) as { set: (id: string, v: boolean) => void; setAll: (v: boolean) => void; folded: (id: string) => boolean; since: (id: string) => string };
+	const pushed: Record<string, any>[] = [];
+	const Fold = new Function("localStorage", "location", "uiPush", `${html.slice(start, end)}; return Fold;`)(localStorage, { port: "1" }, (p: Record<string, any>) => pushed.push(p)) as { set: (id: string, v: boolean) => void; setAll: (v: boolean) => void; folded: (id: string) => boolean; since: (id: string) => string };
 	assert.equal(Fold.since("a"), "");
 	Fold.set("a", true);
 	assert.ok(Fold.folded("a") && Fold.since("a") > "2026", "collapsing one records when");
+	assert.deepEqual(pushed.at(-1)!.layout, { foldAll: false, fold: { a: true } }, "brij keeps this device's copy (ui.json)");
+	assert.ok(pushed.at(-1)!.seen.a > "2026");
 	Fold.set("a", false);
 	assert.equal(Fold.since("a"), "");
 	Fold.setAll(true);
@@ -396,6 +399,13 @@ test("page: typing / in the composer lists the pilot's /katy:<name> commands wit
 test("page attaches pasted or dropped images, with thumbnails and a remove button, and sends their names", () => {
 	const html = page("n");
 	for (const text of ['addEventListener("paste"', 'addEventListener("drop"', '"/api/image"', 'id="attach"', '"Remove this image"', "images: images", "an image (not on this machine)", '"image/png", "image/jpeg", "image/gif", "image/webp"']) assert.ok(html.includes(text), text);
+});
+
+test("page keeps this device's UI state in brij too (POST /api/ui, batched): drafts, layout, collapse; a cleared browser gets them back, never over what it has", () => {
+	const html = page("n");
+	assert.ok(html.includes('var DEVICE = (function () {') && html.includes('"brij-device-" + location.port'));
+	assert.ok(html.includes('api("/api/ui", body)') && html.includes("uiPush({ drafts: d });") && html.includes("uiPush({ layout: { left: u } });") && html.includes("uiPush({ layout: { panelWidth: pw } });"));
+	assert.ok(html.includes('fetch("/api/ui?device=" + encodeURIComponent(DEVICE)') && html.includes("if (!localStorage.getItem(draftKey(k)))") && html.includes("if (had || !layout) return;"));
 });
 
 test("the composer's placeholder is short enough not to be cut off; the full help is its tooltip", () => {

@@ -11,7 +11,9 @@ import { type KatyLaunch, startKaty } from "./katy.ts";
 import { katyPage, page } from "./page.ts";
 import { docRegistry, findVendor, resolveRead, VENDOR } from "./read.ts";
 import { readMissing, readPage, type ReadVendor } from "./reader.ts";
+import { migrateBridgeChat } from "./migrate.ts";
 import { pilotCommands, resolvePilot } from "./pilot.ts";
+import { deviceUi, patchUi } from "./ui.ts";
 
 // brij:serve's server, ported from team-nosedive's bridge cape (`bridge --serve`, frozen 2026-12-09) with its behaviour
 // kept: a token-guarded page on 127.0.0.1, on the hero's fixed port, one per hero. What changed (the brij memo, "What
@@ -41,6 +43,11 @@ export type ServeOpts = {
 	vendorDir?: string;
 	/** What starts katy:rpc (default: `BRIJ_KATY_RPC`, else the nosedive brij runs in, else `nosedive` on the PATH). */
 	katy?: KatyLaunch;
+	/**
+	 * How long after brij's last write it asks katy to save the conversation to the pilot's state ref (`katy:save-state`),
+	 * in ms (default 10 s); false: never (and no restore on start either).
+	 */
+	syncMs?: number | false;
 };
 export type Served = {
 	url: string;
@@ -238,7 +245,42 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 	};
 	// The conversation is katy's: one katy:rpc for brij's life, its `changed` events rebuilding the chat (chat.ts).
 	const pilot = resolvePilot(main);
-	const katy = startKaty(main, { launch: opts.katy, err, onChange: () => feed.refresh(), onLink: () => refresh() });
+	// The conversation crosses machines through katy's state code (katy:restore-state on start, katy:save-state after
+	// brij's writes): brij holds no state-ref code of its own.
+	let saveTimer: NodeJS.Timeout | null = null;
+	const wrote = () => {
+		if (opts.syncMs === false) return;
+		if (saveTimer) clearTimeout(saveTimer);
+		saveTimer = setTimeout(() => {
+			saveTimer = null;
+			katy.call("save-state", { reason: "brij" }).catch((e) => {
+				if ((e as BrijError).code !== "no-pilot") err(`brij: katy didn't save the conversation: ${(e as Error).message}`);
+			});
+		}, opts.syncMs ?? 10_000);
+	};
+	let started = false;
+	const onReady = async () => {
+		if (opts.syncMs !== false) await katy.call("restore-state", {}).catch(() => undefined);
+		// The team bridge's chat, moved into katy's once (migrate.ts).
+		const moved = await migrateBridgeChat(main, katy, pilot.user, err).catch((e) => {
+			err(`brij: the bridge chat's migration failed, to be tried again on the next start: ${(e as Error).message}`);
+			return null;
+		});
+		if (moved?.bridge === "done") wrote();
+		feed.refresh();
+	};
+	const katy = startKaty(main, {
+		launch: opts.katy,
+		err,
+		onChange: () => feed.refresh(),
+		onLink: (link) => {
+			refresh();
+			if (link.state === "ready" && !started) {
+				started = true;
+				void onReady();
+			}
+		},
+	});
 	const feed = chatFeed({ katy, pilot, send: (event, data) => send(event, data), err });
 	const build = () => ({ brij: { pid: process.pid, port, since, boot, version, update, ...katyView(katy.link()), pilot: pilot.user, commands: pilotCommands(pilot) } });
 	const refresh = () => {
@@ -372,6 +414,13 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 			if (feed.json()) res.write(`event: messages\ndata: ${feed.json()}\n\n`);
 			return;
 		}
+		if (req.method === "GET" && url.pathname === "/api/ui") {
+			try {
+				return json(res, 200, deviceUi(main, url.searchParams.get("device") ?? ""));
+			} catch (e) {
+				return json(res, 400, { error: (e as Error).message });
+			}
+		}
 		if (req.method !== "POST" || !url.pathname.startsWith("/api/")) return deny(res, 404, "no such endpoint");
 		let b: Record<string, unknown>;
 		try {
@@ -379,7 +428,15 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 		} catch (e) {
 			return json(res, (e as BrijError).status ?? 400, { error: (e as Error).message });
 		}
-		if (await chatRoute({ katy, pilot, feed, json, send, err }, url.pathname, b, res)) return;
+		if (url.pathname === "/api/ui") {
+			// This device's UI state (ui.ts): a patch merged in; brij's own, never the state ref's.
+			try {
+				return json(res, 200, patchUi(main, String(b.device ?? ""), b));
+			} catch (e) {
+				return json(res, 400, { error: (e as Error).message });
+			}
+		}
+		if (await chatRoute({ katy, pilot, feed, json, send, err, wrote }, url.pathname, b, res)) return;
 		return deny(res, 404, "no such endpoint");
 	};
 
@@ -426,6 +483,7 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 		for (const t of timers) clearInterval(t);
 		if (timer) clearTimeout(timer);
 		feed.stop();
+		if (saveTimer) clearTimeout(saveTimer);
 		katy.stop();
 		watcher?.close();
 		send("bye", { why });
