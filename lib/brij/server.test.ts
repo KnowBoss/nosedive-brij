@@ -77,7 +77,7 @@ test("brij's state says the conversation is katy's, and who serves: its boot, ve
 	await withServer(async (s) => {
 		const get = async () => JSON.parse((await call(s.port, "GET", "/api/state", { "x-brij-token": s.token })).body);
 		const st = await until(get, (v) => v.brij.conversation.ready, 5000, "katy:rpc's ready");
-		assert.deepEqual(Object.keys(st), ["brij", "messages", "threads", "lastAck"], "brij's own state, then katy's conversation as the page shows it");
+		assert.deepEqual(Object.keys(st), ["brij", "messages", "threads", "lastAck", "newByEffort"], "brij's own state, then katy's conversation as the page shows it");
 		assert.deepEqual(st.brij.conversation, { from: "katy", ready: true, state: "ready", why: null });
 		assert.deepEqual(st.brij.katy, { state: "disconnected", name: "katy" }, "no katy session: the header says no katy");
 		assert.equal(st.brij.pid, process.pid);

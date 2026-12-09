@@ -22,6 +22,8 @@ export function makeHero(): string {
 	mkdirSync(join(dir, ".nosedive", "local"), { recursive: true });
 	writeFileSync(join(dir, ".nosedive", "config.yaml"), `id: ${ROOT}\nroots:\n  - kb/${ROOT}.md\n`);
 	writeFileSync(join(dir, ".nosedive", ".gitignore"), "local/\n");
+	// katy's roster (katy#25): find work asks only for a name on it.
+	writeFileSync(join(dir, ".nosedive", "local", "config.yaml"), "orchestrator:\n  subagents: [ada-ash, bo-reed]\n");
 	writeFileSync(join(dir, "kb", `${ROOT}.md`), `---\nkind: hero\nid: ${ROOT}\nname: team\ngist: Everything\nlinks:\n  - kb/${SHAPED}.md:\n      rel: shaped.feat\n---\n\n# Team\n`);
 	writeFileSync(join(dir, "kb", `${SHAPED}.md`), `---\nkind: goal\nid: ${SHAPED}\nname: ui.bridge\ngist: bridge's UI\n---\n\n# bridge UI\n\n## Done when\n\n- It serves.\n`);
 	return dir;
