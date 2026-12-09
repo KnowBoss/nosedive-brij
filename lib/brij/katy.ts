@@ -34,10 +34,12 @@ export type KatyPresence =
  * the katy cape, or nosedive isn't there to run it), `refused` (katy refused brij: another major, or another brij's rpc).
  */
 export type LinkState = "starting" | "ready" | "missing" | "refused";
-export type KatyLink = { state: LinkState; why: string | null; presence: KatyPresence | null; version: string | null; hero: { id: string; name: string; title: string | null } | null };
+/** The pilot's presence as katy holds it (katy-rpc 1.9.0): here, away (afk) or stop (the kill switch). */
+export type PilotPresence = { presence: "here" | "away" | "stop"; since: string | null; by: string | null; from?: string | null };
+export type KatyLink = { state: LinkState; why: string | null; presence: KatyPresence | null; version: string | null; hero: { id: string; name: string; title: string | null } | null; pilot?: PilotPresence | null };
 
 /** The katy commands that write the conversation: each gets a `key` (katy's idempotency key) when the caller gave none. */
-export const WRITES = new Set(["tell", "answer", "withdraw", "close", "reopen", "delete", "seen", "close-request", "find-work", "proposal-approve", "proposal-decline", "push-request", "effort-switch", "hire", "fire", "approval", "import"]);
+export const WRITES = new Set(["tell", "answer", "withdraw", "close", "reopen", "delete", "seen", "close-request", "find-work", "proposal-approve", "proposal-decline", "push-request", "effort-switch", "hire", "fire", "approval", "import", "presence"]);
 
 /** This checkout (lib/brij/katy.ts is two folders down). */
 const CAPE_DIR = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
@@ -76,7 +78,7 @@ type Pending = { method: string; params: Record<string, unknown>; resolve: (v: R
 export function startKaty(main: string, opts: { launch?: KatyLaunch; onChange?: () => void; onLink?: (link: KatyLink) => void; err?: (line: string) => void; waitMs?: number } = {}) {
 	const launch = opts.launch ?? defaultLaunch();
 	const err = opts.err ?? (() => {});
-	const link: KatyLink = { state: "starting", why: null, presence: null, version: null, hero: null };
+	const link: KatyLink = { state: "starting", why: null, presence: null, version: null, hero: null, pilot: null };
 	let child: ChildProcess | null = null;
 	let stopped = false;
 	let attempt = 0;
@@ -113,7 +115,7 @@ export function startKaty(main: string, opts: { launch?: KatyLaunch; onChange?: 
 			if (m.event === "ready") {
 				ready = true;
 				attempt = 0;
-				setLink({ state: "ready", why: null, presence: m.katy ?? null, version: m.version ?? null, hero: m.hero ?? null });
+				setLink({ state: "ready", why: null, presence: m.katy ?? null, version: m.version ?? null, hero: m.hero ?? null, pilot: m.presence ?? null });
 				for (const [id, p] of inflight) {
 					p.tries++;
 					send(id, p);
@@ -122,6 +124,9 @@ export function startKaty(main: string, opts: { launch?: KatyLaunch; onChange?: 
 				opts.onChange?.();
 			} else if (m.event === "changed") {
 				if (m.katy) setLink({ presence: m.katy });
+				opts.onChange?.();
+			} else if (m.event === "presence") {
+				if (m.presence) setLink({ pilot: { presence: m.presence, since: m.since ?? null, by: m.by ?? null, from: m.from ?? null } });
 				opts.onChange?.();
 			} else if (m.event === "refused") {
 				setLink({ state: "refused", why: `katy refused brij (${m.code}): ${m.error}` });
@@ -201,6 +206,8 @@ export function startKaty(main: string, opts: { launch?: KatyLaunch; onChange?: 
 	};
 
 	run();
-	return { link: () => ({ ...link }), call, stop, pid: () => child?.pid ?? null };
+	/** The pilot's presence as a write katy answered says it is, before its `presence` event comes (the switch follows at once). */
+	const setPilot = (pilot: PilotPresence) => setLink({ pilot });
+	return { link: () => ({ ...link }), call, stop, pid: () => child?.pid ?? null, setPilot };
 }
 export type Katy = ReturnType<typeof startKaty>;

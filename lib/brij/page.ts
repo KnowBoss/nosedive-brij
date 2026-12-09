@@ -13,6 +13,11 @@ body{margin:0;display:flex;flex-direction:column;background:var(--bg);color:var(
 header{display:flex;gap:12px;align-items:center;padding:8px 16px;background:var(--panel);border-bottom:1px solid var(--line)}
 header{flex-wrap:wrap;border-bottom-width:3px}header.ok{border-bottom-color:var(--ok)}header.warn{border-bottom-color:var(--warn)}header.bad{border-bottom-color:var(--bad)}
 header .brand{font-weight:700;letter-spacing:.02em}
+#presence{display:inline-flex;border:1px solid var(--line);border-radius:999px;overflow:hidden;margin-left:auto}#presence:empty{display:none}
+#presence button{border:0;border-radius:0;padding:3px 10px;background:none;font-size:12px;color:var(--mute)}#presence button+button{border-left:1px solid var(--line)}
+#presence button.on.here{background:var(--ok);color:#fff}#presence button.on.away{background:var(--warn);color:#fff}#presence button.on.stop{background:var(--bad);color:#fff;font-weight:700}
+.bannerline.stopped{background:var(--bad);color:#fff;margin:-8px -16px;padding:10px 16px;font-size:15px}.bannerline.away{color:var(--warn)}
+.kind{display:inline-block;flex:none;font-size:11px;font-weight:700;border-radius:999px;padding:0 7px;margin-left:6px;vertical-align:1px;color:#fff}button.line .kind{margin-left:0}.kind.decide{background:var(--bad)}.kind.look{background:var(--accent)}.kind.fyi{background:var(--mute)}
 #session{cursor:default;min-width:0;max-width:100%;overflow:hidden}#session .dot{flex:none}#session .mute{overflow:hidden;text-overflow:ellipsis;min-width:0}.conn:empty{display:none}
 #banner:empty{display:none}#banner{display:flex;flex-direction:column;gap:4px;padding:8px 16px;background:var(--panel);border-bottom:1px solid var(--line)}
 .bannerline{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.bannerline.new{color:var(--accent)}.bannerline.update{color:var(--warn)}
@@ -357,7 +362,7 @@ const JS = String.raw`
 // Connection: "connecting", "connected", or "disconnected" (retrying with backoff). Messages typed while disconnected
 // wait in this browser's outbox (localStorage) and send, in order, once brij is back.
 var KEY = "brij-outbox-" + location.port;
-var S = { cool: {}, closing: {}, closed: {}, requesting: {}, threadMenu: null, approvals: [], deciding: {}, brij: null, messages: [], threads: {}, view: "open", replyTo: null, lastSent: {}, inflight: {}, attach: {}, lastAck: null, conn: "connecting", attempt: 0, nextAt: 0, lastPing: 0, why: "", authLost: false, outbox: loadOutbox(), flushing: false };
+var S = { cool: {}, closing: {}, closed: {}, requesting: {}, threadMenu: null, approvals: [], deciding: {}, brij: null, messages: [], threads: {}, view: "open", replyTo: null, lastSent: {}, inflight: {}, attach: {}, lastAck: null, decisions: [], conn: "connecting", attempt: 0, nextAt: 0, lastPing: 0, why: "", authLost: false, outbox: loadOutbox(), flushing: false };
 var es = null;
 var retryTimer = null;
 var $ = function (id) { return document.getElementById(id); };
@@ -443,7 +448,32 @@ function renderHeader() {
 		retry.onclick = retryNow;
 		conn.appendChild(retry);
 	}
+	renderPresence();
 	renderBanner();
+}
+// The pilot's presence, held by katy (Dan Stace, 2026-12-09: "i want an afk toggle", "a tri-state thing, or we need a katy
+// kill-switch"): Here, Away or Stop, set by this switch through katy; hidden until katy reports one.
+function presence() { return S.brij && S.brij.presence ? S.brij.presence.presence : null; }
+var PRESENCES = [["here", "Here", "You're here: katy serves Decides one at a time"], ["away", "Away", "AFK: katy works on within your rules, queues every Decide and interrupts only when blocked and urgent"], ["stop", "Stop", "Kill switch: katy starts no subagents and makes no pushes, merges, lands or PRs; running ones stop at a safe point. Only you leave Stop"]];
+function renderPresence() {
+	var box = $("presence");
+	box.textContent = "";
+	var now = presence();
+	if (!now) return;
+	PRESENCES.forEach(function (p) {
+		var b = el("button", p[0] + (now === p[0] ? " on" : ""), p[1]);
+		b.type = "button";
+		b.title = p[2];
+		b.setAttribute("role", "radio");
+		b.setAttribute("aria-checked", now === p[0] ? "true" : "false");
+		b.setAttribute("data-testid", "presence-" + p[0]);
+		b.onclick = function () {
+			if (presence() === p[0]) return;
+			if (p[0] === "stop" && !confirm("Stop katy? It starts nothing new, publishes nothing, and tells running subagents to stop at a safe point, until you leave Stop.")) return;
+			api("/api/presence", { presence: p[0], key: APPROVER }).then(function (r) { if (r && r.body && r.body.error && typeof toast === "function") toast(r.body.error, "error"); });
+		};
+		box.appendChild(b);
+	});
 }
 // This page's brij and version (from its HTML) against the server's: a page from before a restart has an old approver
 // key, so it must reload to approve; a newer version needs a reload to show.
@@ -453,6 +483,20 @@ function renderBanner() {
 	var box = $("banner");
 	box.textContent = "";
 	var b = S.brij;
+	if (presence() === "stop") {
+		var sl = el("div", "bannerline stopped");
+		sl.setAttribute("data-testid", "stop-banner");
+		sl.setAttribute("role", "alert");
+		sl.appendChild(el("b", "", "Stopped."));
+		sl.appendChild(el("span", "", "katy starts no subagents and makes no pushes, merges, lands or PRs; running subagents stop at a safe point. Reads go on. Choose Here or Away to resume."));
+		box.appendChild(sl);
+	} else if (presence() === "away") {
+		var al = el("div", "bannerline away");
+		al.setAttribute("data-testid", "away-banner");
+		al.appendChild(el("b", "", "Away."));
+		al.appendChild(el("span", "", "katy keeps working and queues its Decides" + (S.decisions.length ? " (" + S.decisions.length + " waiting)" : "") + "; back to Here, it posts a digest."));
+		box.appendChild(al);
+	}
 	if (stale()) {
 		var line = el("div", "bannerline new");
 		var v = b.version;
@@ -718,12 +762,20 @@ replyText.addEventListener("keydown", function (ev) {
 	}
 });
 replyText.addEventListener("input", function () { saveDraft(boxKey(S.replyTo), replyText.value); grow(replyText); });
+// What katy's message asks of the pilot (katy:say/ask --kind): Decide, Look or FYI.
+function kindChip(k) {
+	var c = el("span", "kind " + k, k === "decide" ? "Decide" : k === "look" ? "Look" : "FYI");
+	c.setAttribute("data-testid", "kind-" + k);
+	return c;
+}
 function messageCard(m) {
 	var card = el("div", "msg " + m.from + " " + m.state);
 	var name = m.approval ? "brij approvals" : katyName();
 	if (m.approval) card.className += " approvalnote";
 	if (m.from === "session") {
-		card.appendChild(el("div", "who", name));
+		var mw = el("div", "who", name);
+		if (m.kind) mw.appendChild(kindChip(m.kind));
+		card.appendChild(mw);
 		card.setAttribute("data-word", m.id);
 		if (findingIn(threadOf(m)) === m.id) card.className += " finding";
 	}
@@ -757,6 +809,7 @@ function messageCard(m) {
 		r.setAttribute("data-word", rp.id);
 		var who = el("div", "who", name + (rp.proposal ? " proposes " : " "));
 		who.appendChild(when(rp.at));
+		if (rp.kind) who.appendChild(kindChip(rp.kind));
 		r.appendChild(who);
 		r.appendChild(rich(rp.text));
 		if (rp.proposal) r.appendChild(proposalStatus(rp.proposal));
@@ -909,6 +962,12 @@ function foldedLine(t) {
 	line.type = "button";
 	line.setAttribute("data-testid", "thread-line");
 	line.title = "Expand this thread";
+	// The kind of katy's latest message that asks something of the pilot: Decide first, then Look.
+	var kinds = [];
+	t.messages.forEach(function (m) { if (m.kind) kinds.push(m.kind); (m.replies || []).forEach(function (r) { if (r.kind) kinds.push(r.kind); }); });
+	var kind = kinds.indexOf("decide") >= 0 && (S.decisions || []).some(function (d) { return d.thread === t.id; }) ? "decide" : kinds.length ? kinds[kinds.length - 1] : null;
+	if (kind) line.appendChild(kindChip(kind));
+	
 	// A thread katy started with a title (katy:say --title) reads as its title, not its first line.
 	line.appendChild(el("span", "gist", first.title || firstLine(first.text)));
 	if (lead.from === "pilot") line.appendChild(stateChip(lead));
@@ -965,8 +1024,10 @@ function showCard(id) {
 	if (yes) yes.focus({ preventScroll: true });
 }
 function isApproval(t) { return Boolean(t.messages[0] && t.messages[0].approval); }
+function decisionThreads() { var o = {}; (S.decisions || []).forEach(function (d) { o[d.thread] = true; }); return o; }
 function inView(t, view) {
 	if (view === "approvals") return isApproval(t);
+	if (view === "decisions") return Boolean(decisionThreads()[t.id]) && t.state !== "resolved";
 	if (isApproval(t)) return false;
 	// A thread the session just closed counts as open until its countdown ends (sessionClosed).
 	if (S.closed[t.id]) return view === "open";
@@ -980,6 +1041,9 @@ function renderViews(list) {
 	var aps = list.filter(isApproval).length;
 	var fresh = list.filter(function (t) { return inView(t, "open") && isNew(t); }).length;
 	var views = [["open", "Open (" + open + (fresh ? ", " + fresh + " new" : "") + ")"], ["resolved", "Closed (" + done + ")"]];
+	var decs = list.filter(function (t) { return inView(t, "decisions"); }).length;
+	if (decs) views.push(["decisions", "Decide (" + decs + ")"]);
+	else if (S.view === "decisions") S.view = "open";
 	if (aps) views.push(["approvals", "Approvals (" + aps + (S.approvals.length ? ", " + S.approvals.length + " waiting" : "") + ")"]);
 	else if (S.view === "approvals") S.view = "open";
 	views.forEach(function (v) {
@@ -1782,7 +1846,7 @@ function connect() {
 	es = src;
 	src.onopen = function () { if (es === src) { up(); renderHeader(); } };
 	src.addEventListener("state", function (ev) { if (es !== src) return; S.brij = JSON.parse(ev.data).brij; up(); render(); });
-	src.addEventListener("messages", function (ev) { if (es !== src) return; var d = JSON.parse(ev.data); var before = {}; threadList().forEach(function (t) { before[t.id] = t.state; }); S.messages = d.messages; S.threads = d.threads || {}; S.lastAck = d.lastAck; sessionClosed(before); up(); render(); showClosed(); });
+	src.addEventListener("messages", function (ev) { if (es !== src) return; var d = JSON.parse(ev.data); var before = {}; threadList().forEach(function (t) { before[t.id] = t.state; }); S.messages = d.messages; S.threads = d.threads || {}; S.lastAck = d.lastAck; S.decisions = d.decisions || []; sessionClosed(before); up(); render(); showClosed(); });
 	src.addEventListener("approvals", function (ev) { if (es !== src) return; S.approvals = JSON.parse(ev.data).approvals || []; up(); renderApprovals(); renderFeed(); });
 	src.addEventListener("ping", function () { if (es !== src) return; up(); renderHeader(); });
 	src.addEventListener("bye", function (ev) {
@@ -1848,7 +1912,7 @@ export function page(nonce: string, approverKey = "", meta: { boot?: string; ver
 <style>${CSS}${TOAST_CSS}</style>
 </head>
 <body>
-<header id="bar"><span class="brand">Brij</span><button type="button" class="glyph" id="leftkaty" data-testid="left-katy" title="Katy" aria-label="Katy"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></button><span class="pill" id="session">connecting...</span><span id="conn" class="conn">connecting...</span></header>
+<header id="bar"><span class="brand">Brij</span><button type="button" class="glyph" id="leftkaty" data-testid="left-katy" title="Katy" aria-label="Katy"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></button><span class="pill" id="session">connecting...</span><span id="conn" class="conn">connecting...</span><span id="presence" role="radiogroup" aria-label="Your presence" data-testid="presence"></span></header>
 <div id="banner" role="status"></div>
 <div id="body">
 <main id="main" aria-label="View">
