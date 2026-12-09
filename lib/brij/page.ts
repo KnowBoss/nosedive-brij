@@ -52,7 +52,10 @@ button.danger{color:var(--bad)}
 .mute{color:var(--mute)}.small{font-size:12px}
 #body{flex:1;display:flex;min-height:0}
 #main{flex:1;min-width:0;display:flex;flex-direction:column;min-height:0}
-.glyph{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border-radius:7px;border:1px solid var(--line);background:var(--chip);color:var(--ink)}.glyph:hover{border-color:var(--accent);color:var(--accent)}.glyph svg{display:block}
+form#leftbar{display:flex;gap:6px;align-items:center;padding:6px 10px;border-top:0;background:var(--panel);border-bottom:1px solid var(--line)}
+#lefturl{flex:1;min-width:0;padding:4px 8px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:12.5px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+#leftbar button{padding:3px 10px;font-size:12.5px}#leftbar button:disabled{opacity:.45;cursor:default}
+.glyph{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border-radius:7px;border:1px solid var(--line);background:var(--chip);color:var(--ink)}.glyph:hover{border-color:var(--accent);color:var(--accent)}.glyph svg{display:block}#leftbar .glyph{height:auto;align-self:stretch}
 #left{flex:1;width:100%;border:0;background:var(--bg)}
 #grip{flex:none;width:6px;cursor:col-resize;background:var(--line);touch-action:none}#grip:hover,#grip.drag{background:var(--accent)}
 #panel{width:var(--panel-w,560px);min-width:340px;max-width:75vw;flex:none;display:flex;flex-direction:column;min-height:0;background:var(--bg)}
@@ -114,19 +117,65 @@ button.approve{background:var(--ok);color:#fff;border-color:var(--ok)}button.den
 /**
  * The client's rich text: a small, safe subset of markdown built with createElement and text nodes (never HTML):
  * paragraphs (newlines kept), "- " and "* " lists, "#" headings, fenced code blocks, inline code, **bold**, and http(s)
- * links (opened in a new tab, no referrer). Anything else is plain text.
+ * links (opened in a new tab, no referrer). A hero `.md` (a bare path like `kb/<id>.md`, `ORCHESTRATION.md` or one under
+ * the hero's absolute path `HERO`, or a `[text](path.md)` link) links to the reader, `/read/<path>`, and opens in the
+ * left frame (`brijOpenRead`). A link to a local difit (`http://localhost:<port>` or `127.0.0.1`, any port but brij's
+ * own) opens in the left frame too (Dan Stace, 2026-12-08: "i need the difit links you give me ... to open in the iframe be
+ * default"); a modified click still opens a new tab. Anything else is plain text.
  */
 export const RICH = String.raw`
 var BT = String.fromCharCode(96);
 var FENCE = BT + BT + BT;
 var INLINE = new RegExp("(" + BT + "[^" + BT + "\\n]+" + BT + ")|(\\*\\*[^*\\n]+\\*\\*)|(https?://[^\\s<>]*[^\\s<>.,;:!?)\\]'\"])|\\[([^\\]\\n]+)\\]\\(([^\\s()]+)\\)|((?<![\\w/.:@-])(?:\\.\\/|\\/)?[\\w-][\\w.-]*(?:\\/[\\w.-]+)*\\.md)(?![\\w/-])", "g");
-// An http(s) link: a new tab, no referrer.
+// A path to a hero .md, as /read/<path>, or null: relative to the hero (a leading ./ dropped), or absolute under HERO.
+function heroMd(p) {
+	p = String(p || "");
+	if (p.charAt(0) === "/") {
+		var root = typeof HERO === "string" && HERO ? HERO.replace(/\/+$/, "") + "/" : "";
+		if (!root || p.indexOf(root) !== 0) return null;
+		p = p.slice(root.length);
+	}
+	if (p.indexOf("./") === 0) p = p.slice(2);
+	if (!/\.md$/i.test(p) || p.split("/").some(function (s) { return s === ".." || s === "." || s === ""; })) return null;
+	return "/read/" + p.split("/").map(encodeURIComponent).join("/");
+}
+function readLink(parent, text, href) {
+	var a = document.createElement("a");
+	if (text) a.textContent = text;
+	a.href = href;
+	a.className = "readlink";
+	a.title = "Open in the reader";
+	a.onclick = function (ev) {
+		if (ev && (ev.button || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey)) return;
+		if (typeof brijOpenRead !== "function") return;
+		if (ev && ev.preventDefault) ev.preventDefault();
+		brijOpenRead(href);
+	};
+	return parent.appendChild(a);
+}
+// A local difit's URL (another port on this machine), which opens in the left frame; anything else, null.
+function frameUrl(href) {
+	var m = /^https?:\/\/(localhost|127\.0\.0\.1)(?::(\d+))?(?:[\/?#]|$)/i.exec(String(href || ""));
+	if (!m || !m[2] || m[2] === (typeof location === "undefined" ? "" : location.port)) return null;
+	return href;
+}
+// An http(s) link: a new tab, no referrer; a local difit's opens in the left frame on a plain click.
 function webLink(parent, text, href) {
 	var a = document.createElement("a");
 	a.textContent = text;
 	a.href = href;
 	a.target = "_blank";
 	a.rel = "noopener noreferrer";
+	if (frameUrl(href)) {
+		a.className = "framelink";
+		a.title = "Open in the left frame (Ctrl+click: a new tab)";
+		a.onclick = function (ev) {
+			if (ev && (ev.button || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey)) return;
+			if (typeof brijOpenRead !== "function") return;
+			if (ev && ev.preventDefault) ev.preventDefault();
+			brijOpenRead(href);
+		};
+	}
 	return parent.appendChild(a);
 }
 function inline(parent, text) {
@@ -138,15 +187,20 @@ function inline(parent, text) {
 		if (m[1]) {
 			var c = document.createElement("code");
 			c.textContent = m[1].slice(1, -1);
-			parent.appendChild(c);
+			// Inline code that is just a hero .md path (how paths are usually quoted) links to the reader too.
+			var cm = /^(?:\.\/|\/)?[\w-][\w.-]*(?:\/[\w.-]+)*\.md$/.test(c.textContent) ? heroMd(c.textContent) : null;
+			if (cm) readLink(parent, "", cm).appendChild(c);
+			else parent.appendChild(c);
 		}
 		else if (m[2]) { var b = document.createElement("strong"); b.textContent = m[2].slice(2, -2); parent.appendChild(b); }
 		else if (m[3]) webLink(parent, m[3], m[3]);
 		else if (m[4]) {
-			if (/^https?:\/\//i.test(m[5])) webLink(parent, m[4], m[5]);
+			var to = /^https?:\/\//i.test(m[5]) ? null : heroMd(m[5]);
+			if (to) readLink(parent, m[4], to);
+			else if (/^https?:\/\//i.test(m[5])) webLink(parent, m[4], m[5]);
 			else parent.appendChild(document.createTextNode(m[0]));
 		}
-		else parent.appendChild(document.createTextNode(m[6]));
+		else { var md = heroMd(m[6]); if (md) readLink(parent, m[6], md); else parent.appendChild(document.createTextNode(m[6])); }
 		last = m.index + m[0].length;
 	}
 	if (last < text.length) parent.appendChild(document.createTextNode(text.slice(last)));
@@ -1296,10 +1350,52 @@ document.addEventListener("keydown", function (ev) {
 	keepThread(closeOrder[closeOrder.length - 1]);
 });
 // The left frame (Dan Stace, 2026-12-07: "the left will be a view of all of the open work by default, and we can switch
-// it out. it should be an iframe that points to a url"): /katy by default (was /agents), the header's people icon.
+// it out. it should be an iframe that points to a url"): /katy by default (was /agents); a URL typed in its bar replaces it, kept in
+// this browser. Relative URLs stay on this origin, so they work through a port forward.
+var LEFT_KEY = "brij-left-" + location.port;
 var WIDTH_KEY = "brij-panel-w-" + location.port;
-$("leftkaty").onclick = function () { $("left").src = "/katy"; };
-$("left").src = "/katy";
+function leftUrl() { try { return localStorage.getItem(LEFT_KEY) || "/katy"; } catch (e) { return "/katy"; } }
+function keepLeft(u) {
+	try { if (u === "/katy") localStorage.removeItem(LEFT_KEY); else localStorage.setItem(LEFT_KEY, u); } catch (e) {}
+	$("lefturl").value = u;
+	$("leftopen").href = u;
+}
+// Back (Dan Stace, 2026-12-08: "can we add a back button to the iframe browser?"): a stack the page keeps of what the
+// frame showed, not the iframe's history (shared with the page's own, and unreadable once the frame leaves this origin).
+// Each new URL (the bar, a reader link, Agents) pushes the one before; a doc the frame lands on right after (a redirect)
+// replaces it instead. Disabled with nothing to go back to; not kept across reloads.
+var leftBack = [];
+var leftCur = null;
+var leftPending = false;
+function showLeft(u) {
+	keepLeft(u);
+	leftCur = u;
+	leftPending = true;
+	$("left").src = u;
+	$("leftback").disabled = !leftBack.length;
+}
+function setLeft(u) {
+	u = String(u || "").trim() || "/katy";
+	// A bare hero .md path typed in the bar (kb/<id>.md, ORCHESTRATION.md) opens in the reader.
+	if (!/^[a-z][a-z0-9+.-]*:/i.test(u) && u.charAt(0) !== "/" && heroMd(u)) u = heroMd(u);
+	if (leftCur !== null && leftCur !== u) leftBack.push(leftCur);
+	showLeft(u);
+}
+// The reader (Dan Stace, 2026-12-08): a hero .md link in the chat or a framed view opens in this frame, and the reader
+// reports the doc it moved to (a link followed inside it), so the bar and the kept URL follow.
+window.brijOpenRead = function (u) { setLeft(u); };
+window.brijLeftAt = function (u) {
+	if (typeof u !== "string" || u.charAt(0) !== "/") return;
+	if (!leftPending && leftCur !== null && leftCur !== u) leftBack.push(leftCur);
+	leftCur = u;
+	keepLeft(u);
+	$("leftback").disabled = !leftBack.length;
+};
+$("left").addEventListener("load", function () { leftPending = false; });
+$("leftback").onclick = function () { if (leftBack.length) showLeft(leftBack.pop()); };
+$("leftbar").addEventListener("submit", function (ev) { ev.preventDefault(); setLeft($("lefturl").value); });
+$("leftkaty").onclick = function () { setLeft("/katy"); };
+setLeft(leftUrl());
 // The panel's width: drag the grip; kept in this browser.
 (function () {
 	try { var w = Number(localStorage.getItem(WIDTH_KEY)); if (w) document.body.style.setProperty("--panel-w", w + "px"); } catch (e) {}
@@ -1581,6 +1677,7 @@ export function page(nonce: string, approverKey = "", meta: { boot?: string; ver
 <div id="banner" role="status"></div>
 <div id="body">
 <main id="main" aria-label="View">
+<form id="leftbar" data-testid="left-bar"><button type="button" id="leftback" data-testid="left-back" title="Back: what this frame showed before" aria-label="Back" disabled>\u2190</button><input id="lefturl" data-testid="left-url" aria-label="URL shown on the left" spellcheck="false"><button type="submit" data-testid="left-go">Go</button><a id="leftopen" class="glyph" data-testid="left-open" target="_blank" rel="noopener noreferrer" title="Open in a new tab" aria-label="Open in a new tab"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><path d="M15 3h6v6"/><path d="M10 14 21 3"/></svg></a></form>
 <iframe id="left" data-testid="left-frame" title="View" referrerpolicy="no-referrer"></iframe>
 </main>
 <div id="grip" role="separator" aria-orientation="vertical" aria-label="Resize the chat (double-click resets)" title="Drag to resize the chat; double-click resets"></div>

@@ -25,6 +25,10 @@ Every command prints one line of JSON: `{"ok":true,...}`, or `{"ok":false,"error
 | `brij:stop` | Stops the hero's brij |
 | `brij:status` | Whether brij runs, and its link |
 
+The reader (`/read/<path>`) renders a hero `.md` with marked, DOMPurify and mermaid, the cape's own pinned npm
+packages (marked 18.4.0, MIT; DOMPurify 3.5.1, used under Apache-2.0; mermaid 12.4.1, MIT), installed when the cape is
+built and served by brij at `/vendor/…`, never from a CDN.
+
 Brij keeps its token, `serve.json` and UI state in the hero's `.nosedive/local/brij/` (gitignored). The port is fixed
 per hero: `--port`, else `brij.port` in `.nosedive/local/config.yaml` or `.nosedive/config.yaml`, else one derived from
 the hero's id.

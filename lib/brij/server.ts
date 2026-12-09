@@ -7,6 +7,8 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { BrijError, brijDir, mainCheckout, pidAlive, readText } from "./hero.ts";
 import { katyPage, page } from "./page.ts";
+import { docRegistry, findVendor, resolveRead, VENDOR } from "./read.ts";
+import { readMissing, readPage, type ReadVendor } from "./reader.ts";
 
 // brij:serve's server, ported from team-nosedive's bridge cape (`bridge --serve`, frozen 2026-12-09) with its behaviour
 // kept: a token-guarded page on 127.0.0.1, on the hero's fixed port, one per hero. What changed (the brij memo, "What
@@ -31,8 +33,22 @@ export type ServeOpts = {
 	 * source, else the checkout this code runs from); `checkMs` is how often it looks for newer commits there (default 60 s).
 	 */
 	version?: { dir?: string; checkMs?: number };
+	/** Where the reader's packages are installed (a directory holding `node_modules`), before the ones `vendorDirs` finds. */
+	vendorDir?: string;
 };
-export type Served = { url: string; token: string; port: number; main: string; pid: number; since: string; version: Version | null; stop: (why?: string) => void; done: Promise<void> };
+export type Served = {
+	url: string;
+	token: string;
+	port: number;
+	main: string;
+	pid: number;
+	since: string;
+	version: Version | null;
+	/** Registers a doc `/api/doc/<id>` may serve (an approval's dive, an overview's worktree doc), answering its URL. */
+	linkDoc: ReturnType<typeof docRegistry>["link"];
+	stop: (why?: string) => void;
+	done: Promise<void>;
+};
 
 /** The checkout this code runs from (lib/brij/server.ts is two folders down). */
 export const CAPE_DIR = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
@@ -68,6 +84,16 @@ export function capeSources(main: string): string[] {
 			if (d && !dirs.includes(d)) dirs.push(d);
 		}
 	} catch {}
+	return dirs;
+}
+
+/**
+ * Where the reader's npm packages may be installed (the cape build's `npm ci`): the hero's newest brij builds, then the
+ * checkout this code runs from.
+ */
+export function vendorDirs(main: string): string[] {
+	const dirs = capeSources(main);
+	if (!dirs.includes(CAPE_DIR)) dirs.push(CAPE_DIR);
 	return dirs;
 }
 
@@ -224,9 +250,56 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 		res.end(`brij: ${why}\n`);
 	};
 
+	// ---- the reader: /read/<path> shows a hero .md file (the main checkout's), framable by brij's page only.
+	const docs = docRegistry(main);
+	const vendorSearch = () => [...(opts.vendorDir ? [opts.vendorDir] : []), ...vendorDirs(main)];
+	const vendorCache = new Map<string, { mtime: number; text: string }>();
+	const vendorText = (path: string) => {
+		try {
+			const mtime = statSync(path).mtimeMs;
+			const hit = vendorCache.get(path);
+			if (hit && hit.mtime === mtime) return hit.text;
+			const text = readFileSync(path, "utf8");
+			vendorCache.set(path, { mtime, text });
+			return text;
+		} catch {
+			return null;
+		}
+	};
+	const readRoute = (res: ServerResponse, url: URL, nonce: string) => {
+		let rel: string;
+		try {
+			rel = decodeURIComponent(url.pathname.slice("/read/".length));
+		} catch {
+			rel = "";
+		}
+		const head = { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-frame-options": "SAMEORIGIN", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff" };
+		// Mermaid draws inline SVG with its own <style> and style attributes, so styles stay 'unsafe-inline' (as on the
+		// page); scripts are the nonce'd ones only, no 'unsafe-eval'.
+		const csp = `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'none'; frame-src 'none'; object-src 'none'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'`;
+		// .nosedive/local first, then the hero; kb/<id>.md (or a bare id) in another root's kb redirects there, and one
+		// only in a feat worktree is shown from it (resolveRead).
+		const hit = resolveRead(main, rel);
+		if (hit && "redirect" in hit) {
+			res.writeHead(302, { location: `/read/${hit.redirect.split("/").map(encodeURIComponent).join("/")}${url.search}`, "cache-control": "no-store" });
+			return res.end();
+		}
+		if (!hit) {
+			res.writeHead(404, { ...head, "content-security-policy": csp });
+			return res.end(readMissing(rel));
+		}
+		const text = readText(hit.file) ?? "";
+		const found = findVendor(vendorSearch());
+		const src = (name: string) => (found[name] ? `/vendor/${name}?v=${encodeURIComponent(found[name]!.version)}` : null);
+		const vendor: ReadVendor = { marked: src("marked.js"), purify: src("purify.js"), mermaid: src("mermaid.js") };
+		res.writeHead(200, { ...head, "content-security-policy": csp });
+		return res.end(readPage(nonce, rel, text, vendor, hit.source));
+	};
+
 	const handle = async (req: IncomingMessage, res: ServerResponse) => {
 		const url = new URL(req.url ?? "/", "http://localhost");
-		const pageGet = req.method === "GET" && (url.pathname === "/" || url.pathname === "/katy");
+		const reading = url.pathname.startsWith("/read/");
+		const pageGet = req.method === "GET" && (url.pathname === "/" || url.pathname === "/katy" || reading);
 		if (!sameOrigin(req, pageGet)) return deny(res, 403, "requests from other origins are refused");
 		const given = url.searchParams.get("t") ?? (req.headers["x-brij-token"] as string | undefined) ?? cookieOf(req, cookie());
 		const ok = Boolean(given && eq(given, token));
@@ -245,6 +318,7 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 				return res.end(katyPage());
 			}
 			const nonce = randomBytes(16).toString("base64");
+			if (reading) return readRoute(res, url, nonce);
 			// The page frames whatever URL the pilot picks and is framed by nothing.
 			res.writeHead(200, {
 				"content-type": "text/html; charset=utf-8",
@@ -260,6 +334,23 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 			return res.end();
 		}
 		if (!ok) return deny(res, 401, "this needs brij's token");
+		const vend = req.method === "GET" ? url.pathname.match(/^\/vendor\/([a-z]+\.js)$/) : null;
+		if (vend) {
+			// The reader's packages, from the cape's node_modules (never a CDN); versioned URLs, so cached for good.
+			const f = VENDOR[vend[1]!] ? findVendor(vendorSearch())[vend[1]!] : undefined;
+			const body = f ? vendorText(f.path) : null;
+			if (!body) return deny(res, 404, "the reader's packages aren't installed here: run npx -y nosedive@dev seed");
+			res.writeHead(200, { "content-type": "text/javascript; charset=utf-8", "cache-control": "private, max-age=31536000, immutable", "x-content-type-options": "nosniff" });
+			return res.end(body);
+		}
+		const doc = url.pathname.match(/^\/api\/doc\/([0-9a-f-]{36})$/);
+		if (doc && req.method === "GET") {
+			// A doc a view registered (an approval's dive, a worktree's feat), as plain text: only those.
+			const text = docs.text(doc[1]!);
+			if (!text) return deny(res, 404, "no such doc in the open work");
+			res.writeHead(200, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'" });
+			return res.end(text);
+		}
 		if (req.method === "GET" && url.pathname === "/api/state") {
 			if (!stateJson) refresh();
 			return json(res, 200, JSON.parse(stateJson));
@@ -337,5 +428,5 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 
 	const url = `http://localhost:${port}/?t=${token}`;
 	err(`brij: serving ${main} at http://localhost:${port}/ (127.0.0.1 only)`);
-	return { url, token, port, main, pid: process.pid, since, version, stop, done };
+	return { url, token, port, main, pid: process.pid, since, version, linkDoc: docs.link, stop, done };
 }
