@@ -1,0 +1,1628 @@
+// brij:serve's page, ported from team-nosedive's bridge cape with its behaviour kept: one static HTML document, inline
+// CSS and JS, no build step and no dependencies: a header, a left frame and the chat in a right-hand panel. The client builds its DOM with createElement (text, never HTML).
+// Kept as String.raw so the client's regexes stay as written; the client avoids backticks and "${".
+
+const CSS = String.raw`
+:root{--bg:#f7f7f5;--panel:#fff;--ink:#1d1f23;--mute:#666b75;--line:#e3e3df;--accent:#2f6fde;--ok:#1f8f4e;--warn:#b7791f;--bad:#c53030;--chip:#eef0f3;--mine:#e6f0ff;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#111316;--panel:#191c21;--ink:#e4e6ea;--mute:#9aa1ad;--line:#2a2e35;--accent:#6ea0ff;--ok:#3fbf73;--warn:#e0a640;--bad:#f06a6a;--chip:#252a31;--mine:#1f2b44;color-scheme:dark}}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;display:flex;flex-direction:column;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,Segoe UI,sans-serif}
+header{display:flex;gap:12px;align-items:center;padding:8px 16px;background:var(--panel);border-bottom:1px solid var(--line)}
+header{flex-wrap:wrap;border-bottom-width:3px}header.ok{border-bottom-color:var(--ok)}header.warn{border-bottom-color:var(--warn)}header.bad{border-bottom-color:var(--bad)}
+header .brand{font-weight:700;letter-spacing:.02em}
+#session{cursor:default;min-width:0;max-width:100%;overflow:hidden}#session .dot{flex:none}#session .mute{overflow:hidden;text-overflow:ellipsis;min-width:0}.conn:empty{display:none}
+#banner:empty{display:none}#banner{display:flex;flex-direction:column;gap:4px;padding:8px 16px;background:var(--panel);border-bottom:1px solid var(--line)}
+.bannerline{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.bannerline.new{color:var(--accent)}.bannerline.update{color:var(--warn)}
+.bannerline ul{margin:0;padding-left:20px;color:var(--mute);font-size:12px;flex-basis:100%}
+button.keep{border-color:var(--warn);color:var(--warn);font-variant-numeric:tabular-nums}
+.thread.closing{opacity:.7;border-style:dashed}
+.checking{color:var(--warn);font-style:italic}
+.tmenuwrap{position:relative;display:inline-flex}
+.tmenuwrap .menu{position:absolute;z-index:10;right:0;top:calc(100% + 4px);min-width:220px;padding:4px;border:1px solid var(--line);border-radius:8px;background:var(--panel);box-shadow:0 6px 24px rgba(0,0,0,.18)}
+.tmenuwrap .menu button{display:block;width:100%;text-align:left;border:0;border-radius:6px;padding:6px 8px;background:none;font-size:13px}
+.tmenuwrap .menu button:hover,.tmenuwrap .menu button:focus{background:var(--chip);outline:none}
+.tmenuwrap .menu .hint{display:block;font-size:12px;color:var(--mute);font-weight:400}
+#views .fold{margin-left:auto}
+.thread.folded{padding:0;border-radius:8px}
+.thread.asknew{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}.asked{display:inline-block;font-size:11px;font-weight:700;color:#fff;background:var(--warn);border-radius:999px;padding:0 7px;margin-bottom:4px}
+button.line{display:flex;gap:8px;align-items:center;width:100%;min-width:0;padding:6px 10px;border:0;border-radius:8px;background:var(--panel);text-align:left}
+button.line:hover{background:var(--chip)}
+button.line .gist{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+button.line .n,button.line time{font-size:12px;color:var(--mute);white-space:nowrap}button.line .new{font-size:11px;font-weight:700;color:#fff;background:var(--accent);border-radius:999px;padding:0 6px}
+button.small{padding:2px 8px;font-size:12px}
+.conn{display:inline-flex;gap:8px;align-items:center;flex-wrap:wrap}
+header.bad .conn b{color:var(--bad)}
+textarea.locked{border-style:dashed;border-color:var(--warn);background:var(--chip);cursor:default}textarea.locked:focus{outline:2px dashed var(--warn);outline-offset:1px}
+#composer .box{position:relative}.cmds{position:absolute;left:0;right:0;bottom:100%;margin-bottom:6px;background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 4px 16px rgba(0,0,0,.12);padding:4px;max-height:40vh;overflow:auto;z-index:5}.cmds[hidden]{display:none}
+.cmd{display:flex;gap:10px;align-items:baseline;padding:5px 8px;border-radius:6px;cursor:pointer}.cmd.on,.cmd:hover{background:var(--chip)}.cmd b{font:600 12.5px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:nowrap}.cmd span{font-size:12px;color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.cmds .err{padding:5px 8px;font-size:12.5px;color:var(--bad)}
+.cool{font-size:12px;color:var(--warn)}.cool:empty{display:none}.cool b{font-variant-numeric:tabular-nums}
+.state.draft{color:var(--warn)}.state.active{color:var(--ok)}.state.queued{color:var(--warn)}
+.msg.queued{border-style:dotted;border-color:var(--warn);opacity:.85}
+#views{display:flex;gap:6px;padding:10px 12px 0;flex-wrap:wrap}#views button.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+.thread{display:flex;flex-direction:column;gap:6px;padding:8px;border:1px solid var(--line);border-radius:12px}
+.thread.resolved{opacity:.8}
+.threadbar{display:flex;gap:6px;align-items:center;justify-content:flex-end;font-size:12px}
+.state.resolved{color:var(--ok)}
+button.danger{color:var(--bad)}
+.replyform{display:flex;gap:8px;padding:0;background:none;border:0;align-items:flex-end}
+.pill{display:inline-flex;gap:6px;align-items:center;padding:3px 10px;border-radius:999px;background:var(--chip);white-space:nowrap}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--mute)}
+.dot.ok{background:var(--ok)}.dot.warn{background:var(--warn)}.dot.bad{background:var(--bad)}
+.mute{color:var(--mute)}.small{font-size:12px}
+#body{flex:1;display:flex;min-height:0}
+#main{flex:1;min-width:0;display:flex;flex-direction:column;min-height:0}
+.glyph{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border-radius:7px;border:1px solid var(--line);background:var(--chip);color:var(--ink)}.glyph:hover{border-color:var(--accent);color:var(--accent)}.glyph svg{display:block}
+#left{flex:1;width:100%;border:0;background:var(--bg)}
+#grip{flex:none;width:6px;cursor:col-resize;background:var(--line);touch-action:none}#grip:hover,#grip.drag{background:var(--accent)}
+#panel{width:var(--panel-w,560px);min-width:340px;max-width:75vw;flex:none;display:flex;flex-direction:column;min-height:0;background:var(--bg)}
+body.dragging iframe{pointer-events:none}body.dragging{user-select:none;cursor:col-resize}
+@media (max-width:900px){#main,#grip,#leftkaty{display:none}#panel{width:100%;max-width:none}}
+#feed{flex:1;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:10px}
+.box{flex:1;display:flex;flex-direction:column;gap:6px;min-width:0}
+.attach{display:flex;gap:8px;flex-wrap:wrap}.attach:empty{display:none}
+.thumb{position:relative;display:inline-flex}.thumb img{height:56px;max-width:120px;object-fit:cover;border-radius:6px;border:1px solid var(--line)}
+.thumb button{position:absolute;top:-7px;right:-7px;padding:0 6px;line-height:18px;border-radius:50%}
+.imgs{display:flex;gap:6px;flex-wrap:wrap;margin:2px 0 4px}.imgs img{max-height:140px;max-width:100%;border-radius:6px;border:1px solid var(--line);display:block}
+.missing{font-size:12px;color:var(--mute);border:1px dashed var(--line);padding:4px 8px;border-radius:6px}
+form.drop{outline:2px dashed var(--accent);outline-offset:-4px}
+#empty{margin:auto;text-align:center}
+.msg{padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
+.msg.pilot{background:var(--mine)}
+.msg.held{border-style:dashed;border-color:var(--warn)}
+.msg.retracted{opacity:.6}.msg.retracted .text{text-decoration:line-through}
+.text{overflow-wrap:anywhere}
+.text .p{white-space:pre-wrap;margin:0 0 6px}.text .p:last-child,.text ul:last-child,.text pre:last-child{margin-bottom:0}
+.text ul{margin:0 0 6px;padding-left:20px}.text li{white-space:pre-wrap}
+.text .h{font-weight:700;margin:2px 0 4px}
+.text code{font:12.5px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--chip);padding:1px 4px;border-radius:4px}
+.text pre{margin:0 0 6px;padding:8px 10px;background:var(--chip);border-radius:6px;overflow-x:hidden;overflow-y:auto;max-height:40vh}.text pre code{background:none;padding:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.text a{color:var(--accent)}
+.who{font-size:12px;color:var(--mute);margin-bottom:2px}
+.meta{display:flex;gap:8px;align-items:center;margin-top:4px;font-size:12px;color:var(--mute)}
+.state{padding:0 8px;border-radius:999px;background:var(--chip)}
+.state.heard{color:var(--accent)}.state.answered{color:var(--ok)}.state.late{background:var(--warn);color:#fff}
+.reply{margin:6px 0 0;padding:6px 10px;border-left:3px solid var(--ok);background:var(--panel);border-radius:6px;overflow-wrap:anywhere}
+form{display:flex;gap:8px;align-items:flex-end;padding:12px;background:var(--panel);border-top:1px solid var(--line)}
+textarea{flex:1;min-height:44px;max-height:30vh;resize:none;overflow-y:auto;padding:8px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:inherit}
+button{font:inherit;padding:5px 12px;border-radius:7px;border:1px solid var(--line);background:var(--chip);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--accent)}button.primary{background:var(--accent);color:#fff;border-color:var(--accent)}
+button:disabled{opacity:.5;cursor:default}
+#approvals{display:flex;flex-direction:column;gap:4px;padding:8px 12px 0;max-height:45vh;overflow-y:auto;overflow-x:hidden}#approvals:empty{display:none}
+.approval{padding:5px 10px;border:2px solid var(--warn);border-radius:8px;background:var(--panel);min-width:0}
+.approval.flash{animation:flash .6s 3}@keyframes flash{50%{background:var(--chip)}}
+.approval .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.approval .what{font-weight:700;flex:1 1 16ch;min-width:0;overflow-wrap:anywhere}
+.approval .left{font-size:12px;color:var(--warn);font-variant-numeric:tabular-nums;white-space:nowrap}
+.approval .row button{padding:2px 10px}.approval .acts{display:inline-flex;gap:8px;align-items:center;white-space:nowrap;margin-left:auto}
+.approval .sub{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:12px;color:var(--mute);min-width:0}
+.approval .sub span{overflow-wrap:anywhere}
+.approval .hint{font-size:13px;margin:2px 0;overflow-wrap:anywhere}
+button.link{padding:0;border:0;background:none;color:var(--accent);font-size:12px;text-decoration:underline}
+.approval pre{margin:4px 0 2px;padding:6px 8px;background:var(--chip);border-radius:6px;overflow-x:hidden;overflow-y:auto;max-height:30vh;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+button.approve{background:var(--ok);color:#fff;border-color:var(--ok)}button.deny{color:var(--bad);border-color:var(--bad)}
+.msg.approvalnote{border-color:var(--warn);max-width:100%}
+.apstat{margin-top:6px;padding:4px 8px;border-radius:6px;background:var(--chip);font-size:12.5px}.apstat button.link{margin-left:6px}
+.apstat.pending{border:1px solid var(--warn)}.apstat.approved{color:var(--ok)}.apstat.denied{color:var(--bad)}.apstat.expired{color:var(--mute)}
+#feed{overflow-x:hidden}.thread,.msg{min-width:0}
+.reply.proposal{border-left-color:var(--warn)}
+.options{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px;font-size:12.5px}.options button.picked{border-color:var(--ok);color:var(--ok);opacity:1}.options button.primary.picked{background:var(--ok);color:#fff}.options.superseded button{text-decoration:line-through}
+.propstat{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px;font-size:12.5px}
+.propstat.approved{color:var(--ok)}.propstat.declined{color:var(--bad)}.propstat.superseded{color:var(--mute)}
+`;
+
+/**
+ * The client's rich text: a small, safe subset of markdown built with createElement and text nodes (never HTML):
+ * paragraphs (newlines kept), "- " and "* " lists, "#" headings, fenced code blocks, inline code, **bold**, and http(s)
+ * links (opened in a new tab, no referrer). Anything else is plain text.
+ */
+export const RICH = String.raw`
+var BT = String.fromCharCode(96);
+var FENCE = BT + BT + BT;
+var INLINE = new RegExp("(" + BT + "[^" + BT + "\\n]+" + BT + ")|(\\*\\*[^*\\n]+\\*\\*)|(https?://[^\\s<>]*[^\\s<>.,;:!?)\\]'\"])|\\[([^\\]\\n]+)\\]\\(([^\\s()]+)\\)|((?<![\\w/.:@-])(?:\\.\\/|\\/)?[\\w-][\\w.-]*(?:\\/[\\w.-]+)*\\.md)(?![\\w/-])", "g");
+// An http(s) link: a new tab, no referrer.
+function webLink(parent, text, href) {
+	var a = document.createElement("a");
+	a.textContent = text;
+	a.href = href;
+	a.target = "_blank";
+	a.rel = "noopener noreferrer";
+	return parent.appendChild(a);
+}
+function inline(parent, text) {
+	var last = 0;
+	var m;
+	INLINE.lastIndex = 0;
+	while ((m = INLINE.exec(text))) {
+		if (m.index > last) parent.appendChild(document.createTextNode(text.slice(last, m.index)));
+		if (m[1]) {
+			var c = document.createElement("code");
+			c.textContent = m[1].slice(1, -1);
+			parent.appendChild(c);
+		}
+		else if (m[2]) { var b = document.createElement("strong"); b.textContent = m[2].slice(2, -2); parent.appendChild(b); }
+		else if (m[3]) webLink(parent, m[3], m[3]);
+		else if (m[4]) {
+			if (/^https?:\/\//i.test(m[5])) webLink(parent, m[4], m[5]);
+			else parent.appendChild(document.createTextNode(m[0]));
+		}
+		else parent.appendChild(document.createTextNode(m[6]));
+		last = m.index + m[0].length;
+	}
+	if (last < text.length) parent.appendChild(document.createTextNode(text.slice(last)));
+}
+function rich(text) {
+	var root = document.createElement("div");
+	root.className = "text";
+	var lines = String(text).split("\n");
+	var para = null;
+	var list = null;
+	function close() { para = null; list = null; }
+	for (var i = 0; i < lines.length; i++) {
+		var line = lines[i];
+		if (line.trim().indexOf(FENCE) === 0) {
+			close();
+			var code = [];
+			for (i++; i < lines.length && lines[i].trim().indexOf(FENCE) !== 0; i++) code.push(lines[i]);
+			var pre = document.createElement("pre");
+			var c = document.createElement("code");
+			c.textContent = code.join("\n");
+			pre.appendChild(c);
+			root.appendChild(pre);
+			continue;
+		}
+		var item = line.match(/^\s*[-*]\s+(.*)$/);
+		if (item) {
+			para = null;
+			if (!list) { list = document.createElement("ul"); root.appendChild(list); }
+			var li = document.createElement("li");
+			inline(li, item[1]);
+			list.appendChild(li);
+			continue;
+		}
+		var head = line.match(/^#{1,4}\s+(.*)$/);
+		if (head) {
+			close();
+			var h = document.createElement("div");
+			h.className = "h";
+			inline(h, head[1]);
+			root.appendChild(h);
+			continue;
+		}
+		if (!line.trim()) { close(); continue; }
+		list = null;
+		if (!para) { para = document.createElement("div"); para.className = "p"; root.appendChild(para); }
+		else para.appendChild(document.createTextNode("\n"));
+		inline(para, line);
+	}
+	return root;
+}
+// "maud-drake wants to push main to local repo …": who asks first (a subagent's roster name, KATY for the main session,
+// else "a subagent of KATY"), then what (approvals.bridge).
+function wantsText(a) {
+	var who = String(a.askerShort || a.asker || "A session");
+	// "A subagent of KATY", "An unknown session"; a roster name stays as it is ("maud-drake").
+	if (/^an? /.test(who)) who = who.charAt(0).toUpperCase() + who.slice(1);
+	return who + " wants to " + (a.summary || a.label);
+}
+`;
+
+/**
+ * Toasts (Dan Stace, 2026-12-07: "this should be a toast that goes away after a while. maybe in the bottom left"): the
+ * transient notes of both pages, bottom-left, stacking upward. Info fades after TOAST_MS and closes on a click; an error
+ * stays until dismissed. Persistent banners (version, restart, disconnected) are not toasts.
+ */
+export const TOAST_MS = 5000;
+
+export const TOAST_CSS = String.raw`
+#toasts{position:fixed;left:16px;bottom:16px;z-index:50;display:flex;flex-direction:column;gap:8px;align-items:flex-start;max-width:min(420px,calc(100vw - 32px));pointer-events:none}
+.toast{pointer-events:auto;display:flex;gap:8px;align-items:flex-start;padding:8px 12px;border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:8px;background:var(--panel);color:var(--ink);box-shadow:0 6px 24px rgba(0,0,0,.18);font-size:13px;line-height:1.4;overflow-wrap:anywhere;cursor:pointer;transition:opacity .3s,transform .3s}
+.toast.error{border-left-color:var(--bad)}.toast .tx{flex:1;min-width:0}
+.toast .x{flex:none;padding:0 6px;font-size:12px;line-height:18px;border-radius:50%;border:1px solid var(--line);background:var(--chip);color:var(--ink)}
+.toast.out{opacity:0;transform:translateY(6px)}
+@media (prefers-reduced-motion:reduce){.toast{transition:none}}
+`;
+
+/**
+ * The client's toast(text, kind): "info" (the default; aria-live polite) or "error" (assertive). In the brij page's
+ * frame (a view on the left), it shows on the brij page's own stack, so both pages share one corner.
+ */
+export const TOAST = String.raw`
+var TOAST_MS = ${TOAST_MS};
+function brijToast(text, kind) {
+	kind = kind === "error" ? "error" : "info";
+	text = String(text || "");
+	if (!text) return null;
+	var box = document.getElementById("toasts");
+	if (!box) { box = document.createElement("div"); box.id = "toasts"; document.body.appendChild(box); }
+	// The same note again restarts its timer instead of stacking a copy.
+	var same = Array.prototype.find.call(box.children, function (t) { return t.getAttribute("data-kind") === kind && t.getAttribute("data-text") === text && !t.classList.contains("out"); });
+	if (same) { same.arm(); return same; }
+	var t = document.createElement("div");
+	t.className = "toast " + kind;
+	t.setAttribute("data-testid", "toast");
+	t.setAttribute("data-kind", kind);
+	t.setAttribute("data-text", text);
+	t.setAttribute("role", kind === "error" ? "alert" : "status");
+	t.setAttribute("aria-live", kind === "error" ? "assertive" : "polite");
+	t.setAttribute("aria-atomic", "true");
+	t.title = kind === "error" ? "Click to dismiss" : "Click to close";
+	var tx = document.createElement("span");
+	tx.className = "tx";
+	tx.textContent = text;
+	t.appendChild(tx);
+	var timer = null;
+	var close = function () {
+		if (t.classList.contains("out")) return;
+		clearTimeout(timer);
+		t.classList.add("out");
+		setTimeout(function () { if (t.parentNode) t.parentNode.removeChild(t); }, 300);
+	};
+	t.close = close;
+	t.arm = function () { clearTimeout(timer); if (kind === "info") timer = setTimeout(close, TOAST_MS); };
+	if (kind === "error") {
+		var x = document.createElement("button");
+		x.type = "button";
+		x.className = "x";
+		x.textContent = "x";
+		x.setAttribute("aria-label", "Dismiss");
+		x.setAttribute("data-testid", "toast-dismiss");
+		t.appendChild(x);
+	}
+	t.addEventListener("click", close);
+	// Hovering holds an info toast; leaving restarts its time.
+	t.addEventListener("mouseenter", function () { clearTimeout(timer); });
+	t.addEventListener("mouseleave", function () { t.arm(); });
+	box.appendChild(t);
+	// At most 5 at once: the oldest info toasts go first, errors only when nothing else can.
+	var live = Array.prototype.filter.call(box.children, function (c) { return !c.classList.contains("out"); });
+	while (live.length > 5) {
+		var drop = live.filter(function (c) { return c.getAttribute("data-kind") === "info"; })[0] || live[0];
+		drop.close();
+		live.splice(live.indexOf(drop), 1);
+	}
+	t.arm();
+	return t;
+}
+window.brijToast = brijToast;
+function toast(text, kind) {
+	try {
+		if (window.parent !== window && typeof window.parent.brijToast === "function") return window.parent.brijToast(text, kind);
+	} catch (e) {}
+	return brijToast(text, kind);
+}
+`;
+
+
+const JS = String.raw`
+"use strict";
+// Connection: "connecting", "connected", or "disconnected" (retrying with backoff). Messages typed while disconnected
+// wait in this browser's outbox (localStorage) and send, in order, once brij is back.
+var KEY = "brij-outbox-" + location.port;
+var S = { cool: {}, closing: {}, closed: {}, requesting: {}, threadMenu: null, approvals: [], deciding: {}, brij: null, messages: [], threads: {}, view: "open", replyTo: null, lastSent: {}, inflight: {}, attach: {}, lastAck: null, conn: "connecting", attempt: 0, nextAt: 0, lastPing: 0, why: "", authLost: false, outbox: loadOutbox(), flushing: false };
+var es = null;
+var retryTimer = null;
+var $ = function (id) { return document.getElementById(id); };
+function el(tag, cls, text) {
+	var e = document.createElement(tag);
+	if (cls) e.className = cls;
+	if (text !== undefined) e.textContent = text;
+	return e;
+}
+function loadOutbox() {
+	try {
+		var v = JSON.parse(localStorage.getItem(KEY) || "[]");
+		return Array.isArray(v) ? v : [];
+	} catch (e) { return []; }
+}
+function saveOutbox() {
+	try { localStorage.setItem(KEY, JSON.stringify(S.outbox)); } catch (e) {}
+}
+function api(path, body) {
+	return fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body || {}) }).then(function (r) {
+		return r.json().then(function (j) { return { ok: r.ok, status: r.status, body: j }; });
+	});
+}
+// A time as the feed shows it: "15:40" today, "Mon 7 Dec 15:40" before; full date and time on hover (when).
+function clock(iso) {
+	if (!iso) return "";
+	var d = new Date(iso);
+	var t = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+	return d.toDateString() === new Date().toDateString() ? t : d.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" }) + " " + t;
+}
+function when(iso) {
+	var e = el("span", "", clock(iso));
+	if (iso) e.title = new Date(iso).toLocaleString();
+	return e;
+}
+function connected() { return S.conn === "connected"; }
+// Katy's presence, as katy:rpc reports it (null until brij reads katy; katy-owns-the-conversation): listening, busy,
+// stale or disconnected. brij works without katy: the header says "no katy" and messages wait for the next one.
+function katy() { return (S.brij && S.brij.katy) || null; }
+function katyName() { var k = katy(); return (k && k.name) || "katy"; }
+function listening() { return connected() && Boolean(katy()) && katy().state === "listening"; }
+function katyText() {
+	var k = katy();
+	if (!k || k.state === "disconnected") return "no katy: messages wait for the next katy";
+	if (k.state === "busy") return katyName() + " is busy: messages wait for its next wait";
+	if (k.state === "stale") return katyName() + " has gone quiet (stale)";
+	return "connected: listening";
+}
+function renderHeader() {
+	var b = S.brij;
+	var chip = $("session");
+	chip.textContent = "";
+	var level = listening() ? "ok" : connected() ? "warn" : "bad";
+	$("bar").className = level;
+	var dot = el("span", "dot " + level);
+	var status = connected() ? (listening() ? "connected: listening" : "connected, " + katyText()) : S.conn === "connecting" ? "connecting..." : "disconnected: commands won't be heard";
+	dot.setAttribute("role", "img");
+	dot.setAttribute("aria-label", status);
+	chip.title = status;
+	chip.appendChild(dot);
+	var k = katy();
+	chip.appendChild(el("b", "", katyName()));
+	if (k && k.session) chip.appendChild(el("span", "mute", (k.harness || "") + " session " + String(k.session).slice(0, 8) + (k.since ? ", since " + clock(k.since) : "")));
+	else if (b) chip.appendChild(el("span", "mute", "not here"));
+	var conn = $("conn");
+	conn.textContent = "";
+	if (connected()) {
+		// Listening is just the green dot (its tooltip says so); anything else is spelled out.
+		if (!listening()) conn.appendChild(el("span", "", katyText()));
+	} else if (S.conn === "connecting") {
+		conn.appendChild(el("span", "", "connecting..."));
+	} else {
+		conn.appendChild(el("b", "", "disconnected: commands won't be heard"));
+		var secs = Math.max(0, Math.ceil((S.nextAt - Date.now()) / 1000));
+		conn.appendChild(el("span", "mute", (S.why ? S.why + "; " : "") + (secs > 0 ? "reconnecting in " + secs + " s" : "reconnecting now") + " (attempt " + S.attempt + ")" + (S.outbox.length ? "; messages wait here until then" : "")));
+		if (S.authLost) conn.appendChild(el("span", "", "this link's token no longer works: open the link brij:status prints"));
+		var retry = el("button", "", "Retry now");
+		retry.onclick = retryNow;
+		conn.appendChild(retry);
+	}
+	renderBanner();
+}
+// This page's brij and version (from its HTML) against the server's: a page from before a restart has an old approver
+// key, so it must reload to approve; a newer version needs a reload to show.
+function stale() { return Boolean(S.brij && S.brij.boot && S.brij.boot !== BOOT); }
+function newVersion() { return Boolean(S.brij && S.brij.version && S.brij.version.hash !== VERSION); }
+function renderBanner() {
+	var box = $("banner");
+	box.textContent = "";
+	var b = S.brij;
+	if (stale()) {
+		var line = el("div", "bannerline new");
+		var v = b.version;
+		var say = el("span", "");
+		say.appendChild(el("b", "", newVersion() ? "New version" : "Brij restarted"));
+		line.appendChild(say);
+		say.appendChild(el("span", "", newVersion() ? ": reload to get it" + (v && v.subject ? " (" + v.hash + " " + v.subject + ")" : "") : ": reload this page" + (S.approvals.length ? " to approve" : "")));
+		var r = el("button", "primary", "Reload");
+		r.type = "button";
+		r.onclick = function () { location.reload(); };
+		line.appendChild(r);
+		box.appendChild(line);
+	}
+	if (b && b.update) {
+		var u = el("div", "bannerline update");
+		var us = el("span", "");
+		us.appendChild(el("b", "", "Brij update"));
+		u.appendChild(us);
+		us.appendChild(el("span", "", ": restart brij to get it (" + b.update.from + " to " + b.update.to + "): brij:stop, then brij:serve"));
+		var ul = el("ul", "");
+		b.update.commits.slice(0, 5).forEach(function (c) { ul.appendChild(el("li", "", c.hash + " " + c.subject)); });
+		if (b.update.commits.length > 5) ul.appendChild(el("li", "", "and " + (b.update.commits.length - 5) + " more"));
+		u.appendChild(ul);
+		box.appendChild(u);
+	}
+}
+function stateChip(m) {
+	var late = m.state === "sent" && Date.now() - Date.parse(m.at) > 60000;
+	var label = m.state === "held" ? "sending in " + Math.max(0, Math.ceil((Date.parse(m.sendAt) - Date.now()) / 1000)) + "..." : late ? "sent, not heard yet" : m.state;
+	return el("span", "state " + (late ? "late" : m.state), label);
+}
+function threadOf(m) { return m.thread || m.id; }
+function threadState(id) { return (S.threads[id] && S.threads[id].state) || "open"; }
+// The messages grouped by thread, in the order each thread started.
+function threadList() {
+	var order = [];
+	var by = {};
+	S.messages.forEach(function (m) {
+		var t = threadOf(m);
+		if (!by[t]) { by[t] = []; order.push(t); }
+		by[t].push(m);
+	});
+	return order.map(function (t) { return { id: t, state: threadState(t), messages: by[t] }; });
+}
+// A transient note is a toast (TOAST): an error (the default here: a refusal, brij not answering) stays until
+// dismissed; "info" (guidance, a done thing) fades.
+function notify(text, kind) { toast(text, kind || "error"); }
+function act(path, body) {
+	api(path, body).then(function (r) { if (!r.ok) notify((r.body && r.body.error) || "refused"); }).catch(function () { notify("brij isn't answering"); });
+}
+// Drafts: what's typed in a box survives a reload or a reconnect (localStorage, per box: "main" or a thread id).
+function draftKey(key) { return "brij-draft-" + location.port + "-" + key; }
+function saveDraft(key, text) {
+	try { if (text) localStorage.setItem(draftKey(key), text); else localStorage.removeItem(draftKey(key)); } catch (e) {}
+}
+function loadDraft(key) {
+	try { return localStorage.getItem(draftKey(key)) || ""; } catch (e) { return ""; }
+}
+// The box grows with what's typed, up to its max height.
+function grow(box) {
+	box.style.height = "auto";
+	box.style.height = box.scrollHeight + 2 + "px";
+}
+function boxKey(thread) { return thread || "main"; }
+// Attachments: images pasted or dropped into a box, uploaded at once (POST /api/image), shown as thumbnails until sent.
+function attachKey(key) { return "brij-attach-" + location.port + "-" + key; }
+function attached(key) {
+	if (!S.attach[key]) {
+		try { S.attach[key] = JSON.parse(localStorage.getItem(attachKey(key)) || "[]"); } catch (e) { S.attach[key] = []; }
+	}
+	return S.attach[key];
+}
+function setAttached(key, list) {
+	S.attach[key] = list;
+	try { if (list.length) localStorage.setItem(attachKey(key), JSON.stringify(list)); else localStorage.removeItem(attachKey(key)); } catch (e) {}
+	renderAttach(key);
+}
+function renderAttach(key) {
+	var box = key === "main" ? $("attach") : replyAttach;
+	if (key !== "main" && key !== S.replyTo) return;
+	box.textContent = "";
+	attached(key).forEach(function (a) {
+		var t = el("span", "thumb");
+		var img = el("img", "");
+		img.src = a.url;
+		img.alt = "attached image";
+		t.appendChild(img);
+		var x = el("button", "", "x");
+		x.type = "button";
+		x.title = "Remove this image";
+		x.disabled = Boolean(S.cool[key]);
+		x.onclick = function () { setAttached(key, attached(key).filter(function (o) { return o.name !== a.name; })); };
+		t.appendChild(x);
+		box.appendChild(t);
+	});
+}
+var IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+function attachFiles(files, key) {
+	var list = Array.prototype.filter.call(files, function (f) { return IMAGE_TYPES.indexOf(f.type) >= 0; });
+	if (!list.length) { notify("attach a PNG, JPEG, GIF or WebP image", "info"); return; }
+	if (S.cool[key]) { notify("it's about to send: Esc to edit it first", "info"); return; }
+	if (!connected()) { notify("images attach only while brij is connected", "info"); return; }
+	list.forEach(function (file) {
+		fetch("/api/image", { method: "POST", headers: { "content-type": file.type }, body: file }).then(function (r) {
+			return r.json().then(function (j) {
+				if (!r.ok) { notify(j.error || "the image wasn't attached"); return; }
+				setAttached(key, attached(key).concat([{ name: j.name, url: j.url }]));
+			});
+		}).catch(function () { notify("the image wasn't attached: brij isn't answering"); });
+	});
+}
+// Paste (Ctrl/Cmd+V) or drop an image into a box to attach it.
+function acceptImages(box, form, keyOf) {
+	box.addEventListener("paste", function (ev) {
+		var items = (ev.clipboardData && ev.clipboardData.items) || [];
+		var files = [];
+		for (var i = 0; i < items.length; i++) if (items[i].kind === "file" && items[i].type.indexOf("image/") === 0) files.push(items[i].getAsFile());
+		if (!files.length) return;
+		if (!ev.clipboardData.getData("text/plain")) ev.preventDefault();
+		attachFiles(files, keyOf());
+	});
+	form.addEventListener("dragover", function (ev) { ev.preventDefault(); form.classList.add("drop"); });
+	form.addEventListener("dragleave", function () { form.classList.remove("drop"); });
+	form.addEventListener("drop", function (ev) {
+		ev.preventDefault();
+		form.classList.remove("drop");
+		if (ev.dataTransfer && ev.dataTransfer.files.length) attachFiles(ev.dataTransfer.files, keyOf());
+	});
+}
+function imagesOf(names) { return (names || []).map(function (n) { return { name: n, url: "/api/image/" + encodeURIComponent(n) }; }); }
+function imageStrip(names) {
+	var strip = el("div", "imgs");
+	(names || []).forEach(function (n) {
+		var a = el("a", "");
+		a.href = "/api/image/" + encodeURIComponent(n);
+		a.target = "_blank";
+		a.rel = "noopener noreferrer";
+		var img = el("img", "");
+		img.src = a.href;
+		img.alt = "attached image";
+		img.onerror = function () { strip.replaceChild(el("span", "missing", "an image (not on this machine)"), a); };
+		a.appendChild(img);
+		strip.appendChild(a);
+	});
+	return strip;
+}
+// Puts text back into its box (the composer, or the thread's reply box), ahead of anything already there.
+function putBack(text, thread, images) {
+	var box = $("text");
+	if (thread) {
+		S.replyTo = thread;
+		// An undo the pilot asked for puts the text back where they can see it: its thread expands.
+		if (Fold.folded(thread)) Fold.set(thread, false);
+		renderFeed();
+		box = replyText;
+	}
+	if (images && images.length) setAttached(boxKey(thread), imagesOf(images).concat(attached(boxKey(thread))));
+	box.value = text + (box.value.trim() ? "\n" + box.value : "");
+	saveDraft(boxKey(thread), box.value);
+	grow(box);
+	box.focus();
+	try { box.setSelectionRange(text.length, text.length); } catch (e) {}
+}
+// Undo a pending send and put its text back to edit: a held message (in its 10 s window).
+function undoInto(m) {
+	var thread = threadOf(m) === m.id ? null : threadOf(m);
+	return api("/api/undo", { id: m.id }).then(function (r) {
+		if (r.ok) putBack(m.text, thread, m.images);
+		else notify(r.status === 409 ? "already sent: too late to undo; Retract it instead" : (r.body && r.body.error) || "not undone");
+	}).catch(function () { notify("brij isn't answering"); });
+}
+// Undo a message queued while disconnected: out of the outbox, back to edit.
+function unqueueInto(q) {
+	S.outbox = S.outbox.filter(function (o) { return o.id !== q.id; });
+	saveOutbox();
+	putBack(q.text, q.thread, q.images);
+	renderFeed();
+}
+// A box's last pending send: what it sent last if still held, else its newest held message, else its newest queued one.
+function pendingFor(thread) {
+	var key = boxKey(thread);
+	var mine = function (m) { return m.from === "pilot" && m.state === "held" && (thread ? threadOf(m) === thread : threadOf(m) === m.id); };
+	var held = S.messages.filter(mine);
+	var last = held.filter(function (m) { return m.id === S.lastSent[key]; })[0] || held[held.length - 1];
+	if (last) return { message: last };
+	var q = S.outbox.filter(function (o) { return (o.thread || null) === (thread || null); });
+	return q.length ? { queued: q[q.length - 1] } : null;
+}
+// Esc in a box: undo its pending send (waiting for one still on its way). Returns whether there was one.
+function escUndo(thread) {
+	var key = boxKey(thread);
+	if (S.inflight[key]) {
+		S.inflight[key].then(function () { var p = pendingFor(thread); if (p && p.message) undoInto(p.message); });
+		return true;
+	}
+	var p = pendingFor(thread);
+	if (!p) return false;
+	if (p.message) undoInto(p.message);
+	else unqueueInto(p.queued);
+	return true;
+}
+// One reply box, moved into the thread being answered, so re-rendering never loses what's typed in it.
+var replyForm = el("form", "replyform");
+var replyText = el("textarea", "");
+replyText.rows = 2;
+replyText.placeholder = "Reply: Enter sends, Esc closes";
+var replySend = el("button", "primary", "Send");
+replySend.type = "submit";
+replySend.title = "Send now, no countdown";
+var replyBox = el("div", "box");
+var replyAttach = el("div", "attach");
+replyBox.appendChild(replyAttach);
+replyBox.appendChild(replyText);
+var replyCool = el("div", "cool");
+replyCool.setAttribute("aria-live", "polite");
+replyBox.appendChild(replyCool);
+replyForm.appendChild(replyBox);
+replyForm.appendChild(replySend);
+acceptImages(replyText, replyForm, function () { return boxKey(S.replyTo); });
+replyForm.addEventListener("submit", function (ev) { ev.preventDefault(); sendText(replyText, S.replyTo, true); });
+replyText.addEventListener("keydown", function (ev) {
+	if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); sendText(replyText, S.replyTo); }
+	if (ev.key === "Escape") {
+		ev.preventDefault();
+		if (S.cool[boxKey(S.replyTo)]) cancelCool(boxKey(S.replyTo));
+		else if (!escUndo(S.replyTo)) { S.replyTo = null; renderFeed(); $("text").focus(); }
+	}
+});
+replyText.addEventListener("input", function () { saveDraft(boxKey(S.replyTo), replyText.value); grow(replyText); });
+function messageCard(m) {
+	var card = el("div", "msg " + m.from + " " + m.state);
+	var name = m.approval ? "brij approvals" : katyName();
+	if (m.approval) card.className += " approvalnote";
+	if (m.from === "session") card.appendChild(el("div", "who", name));
+	if (m.text) card.appendChild(rich(m.text));
+	if (m.images && m.images.length) card.appendChild(imageStrip(m.images));
+	if (m.approval) card.appendChild(approvalStatus(m.approval));
+	var meta = el("div", "meta");
+	if (m.from === "pilot") {
+		meta.appendChild(stateChip(m));
+		if (m.state === "held") {
+			var u = el("button", "", "Undo");
+			u.title = "Cancel it and put it back to edit (Esc in its box does the same)";
+			u.onclick = function () { undoInto(m); };
+			meta.appendChild(u);
+		} else if (m.state === "sent") {
+			var r = el("button", "", "Retract");
+			r.onclick = function () { api("/api/retract", { id: m.id }); };
+			meta.appendChild(r);
+		}
+	}
+	meta.appendChild(when(m.at));
+	card.appendChild(meta);
+	(m.replies || []).forEach(function (rp) {
+		var r = el("div", "reply" + (rp.proposal ? " proposal" : ""));
+		var who = el("div", "who", name + (rp.proposal ? " proposes " : " "));
+		who.appendChild(when(rp.at));
+		r.appendChild(who);
+		r.appendChild(rich(rp.text));
+		if (rp.proposal) r.appendChild(proposalStatus(rp.proposal));
+		if (rp.options) r.appendChild(optionsBox(rp.options));
+		card.appendChild(r);
+	});
+	return card;
+}
+// New (Dan Stace, 2026-12-09: "when you have a question for me, put it in a thraed. either a new one, or the most relevant
+// one, and mark it new"): a thread the session asked in (options, or "ask": true) shows New and comes first in Open, the
+// tab counting them, until the pilot opens it here (expands it, or clicks in it: the page-only /api/seen) or answers it.
+function isNew(t) { return Boolean(S.threads[t.id] && S.threads[t.id].new) && t.state !== "resolved"; }
+function askedBadge() {
+	var b = el("span", "asked", "New");
+	b.setAttribute("data-testid", "thread-asked");
+	b.title = katyName() + " asked you something here";
+	return b;
+}
+var seeing = {};
+function seen(id) {
+	if (seeing[id] || !(S.threads[id] && S.threads[id].new) || stale()) return;
+	seeing[id] = true;
+	api("/api/seen", { thread: id, key: APPROVER }).then(function () { delete seeing[id]; }).catch(function () { delete seeing[id]; });
+}
+// A reply's options (Dan Stace, 2026-12-08: "when you have specific options for me, give me buttons i can click instead
+// of using the word"): a button each, the recommended one first and marked; a click (page-only, the approver key) sends
+// its label into the thread as your message. Then the buttons stay, disabled, the picked one marked; newer options in the
+// thread replace pending ones. The reply box still works for anything else.
+function optionsBox(o) {
+	var box = el("div", "options " + o.state);
+	box.setAttribute("data-testid", "options");
+	box.setAttribute("data-state", o.state);
+	var items = o.items.slice();
+	if (o.recommended) items.sort(function (a, b) { return (b.key === o.recommended) - (a.key === o.recommended); });
+	var buttons = [];
+	var live = o.state === "pending" && !stale();
+	items.forEach(function (it) {
+		var rec = it.key === o.recommended;
+		var picked = o.state === "chosen" && it.key === o.chosen;
+		var b = el("button", (rec ? "primary" : "") + (picked ? " picked" : ""), (picked ? "\u2713 " : "") + it.label + (rec ? " (Recommended)" : ""));
+		b.type = "button";
+		b.setAttribute("data-option", it.key);
+		b.title = it.hint || (rec ? "Recommended" : it.label);
+		b.disabled = !live;
+		b.onclick = function () {
+			buttons.forEach(function (x) { x.disabled = true; });
+			api("/api/choose", { options: o.id, choice: it.key, key: APPROVER }).then(function (r) {
+				if (r.ok) return;
+				if (r.body && r.body.reload) { notify("this page is older than brij: reloading to pick", "info"); setTimeout(function () { location.reload(); }, 800); return; }
+				notify((r.body && r.body.error) || "not picked");
+				if (!r.body || !r.body.state) buttons.forEach(function (x) { x.disabled = false; });
+			}).catch(function () { buttons.forEach(function (x) { x.disabled = false; }); notify("brij isn't answering"); });
+		};
+		buttons.push(b);
+		box.appendChild(b);
+	});
+	if (o.state === "pending" && stale()) box.appendChild(el("span", "mute", "Reload to pick"));
+	else if (o.state === "chosen") box.appendChild(el("span", "mute", "Picked at " + clock(o.decidedAt)));
+	else if (o.state === "superseded") box.appendChild(el("span", "mute", "Replaced by newer options"));
+	return box;
+}
+// A find-work proposal (Dan Stace, 2026-12-07: "i want to be able to approve the chosen thing in all cases before they
+// begin"): Approve or Decline while pending (page-only, the approver key), the outcome after.
+function proposalStatus(p) {
+	var box = el("div", "propstat " + p.state);
+	box.setAttribute("data-testid", "proposal");
+	box.setAttribute("data-state", p.state);
+	if (p.state === "pending") {
+		if (stale()) { box.appendChild(el("span", "", "Reload to decide")); return box; }
+		var ok = el("button", "approve", "Approve");
+		var no = el("button", "deny", "Decline");
+		ok.type = no.type = "button";
+		ok.setAttribute("data-testid", "proposal-approve");
+		no.setAttribute("data-testid", "proposal-decline");
+		ok.title = "Start the agent on this";
+		no.title = "Not this: the session proposes something else or stops";
+		var go = function (decision) {
+			ok.disabled = no.disabled = true;
+			api("/api/proposal", { id: p.id, decision: decision, key: APPROVER }).then(function (r) {
+				if (r.ok) { notify(decision === "approve" ? "Approved: the session assigns it" : "Declined: the session proposes something else or stops", "info"); return; }
+				if (r.body && r.body.reload) { notify("this page is older than brij: reloading to decide", "info"); setTimeout(function () { location.reload(); }, 800); return; }
+				notify((r.body && r.body.error) || "not decided");
+				ok.disabled = no.disabled = false;
+			}).catch(function () { ok.disabled = no.disabled = false; notify("brij isn't answering"); });
+		};
+		ok.onclick = function () { go("approve"); };
+		no.onclick = function () { go("decline"); };
+		box.appendChild(ok);
+		box.appendChild(no);
+		box.appendChild(el("span", "mute", "The agent starts only once you approve."));
+	} else if (p.state === "approved") box.appendChild(el("span", "", "Approved by you at " + clock(p.decidedAt) + ": the session assigns it."));
+	else if (p.state === "declined") box.appendChild(el("span", "", "Declined by you at " + clock(p.decidedAt) + "."));
+	else box.appendChild(el("span", "", "Replaced by a newer proposal."));
+	return box;
+}
+// Collapse (Dan Stace, 2026-12-07: "i need a way to collapse all open issues and just show their gist"): globally, with
+// per-thread overrides; both kept in this browser. A collapsed thread is one line; clicking it expands just that one.
+// The pilot's collapse always wins until they expand it (Dan Stace, 2026-12-08: "sometimes a thread gets stuck open and
+// even its own collapse button won't close it": an open reply box kept its thread open): nothing reopens a collapsed
+// thread, an open reply box or menu included; a reply that comes in meanwhile marks its line "new" instead.
+var Fold = (function () {
+	var ALL = "brij-fold-all-" + location.port;
+	var ONE = "brij-fold-" + location.port;
+	var AT = "brij-fold-at-" + location.port;
+	var f = { all: false, one: {}, at: {} };
+	try { f.all = localStorage.getItem(ALL) === "1"; f.one = JSON.parse(localStorage.getItem(ONE) || "{}") || {}; f.at = JSON.parse(localStorage.getItem(AT) || "{}") || {}; } catch (e) {}
+	function save() { try { localStorage.setItem(ALL, f.all ? "1" : "0"); localStorage.setItem(ONE, JSON.stringify(f.one)); localStorage.setItem(AT, JSON.stringify(f.at)); } catch (e) {} }
+	// When each thread was collapsed ("*": by Collapse all), so a later reply shows as new on its line.
+	f.setAll = function (v) { f.all = v; f.one = {}; f.at = v ? { "*": new Date().toISOString() } : {}; save(); };
+	f.set = function (id, folded) { if (folded === f.all) delete f.one[id]; else f.one[id] = folded; if (folded) f.at[id] = new Date().toISOString(); else delete f.at[id]; save(); };
+	f.folded = function (id) { return id in f.one ? f.one[id] : f.all; };
+	f.since = function (id) { return f.at[id] || f.at["*"] || ""; };
+	return f;
+})();
+// Collapsing a thread puts away what was open in it: its reply box (the draft is kept) and its menu. null: every thread.
+function stowThread(id) {
+	if (S.replyTo !== null && (id === null || S.replyTo === id)) { saveDraft(boxKey(S.replyTo), replyText.value); S.replyTo = null; }
+	if (id === null || S.threadMenu === id) S.threadMenu = null;
+}
+function firstLine(text) { return String(text || "").split("\n").map(function (l) { return l.replace(/^[#*\-\s]+|\*\*/g, "").trim(); }).filter(Boolean)[0] || "(an image)"; }
+function foldedLine(t) {
+	var first = t.messages[0];
+	var lead = t.messages.filter(function (m) { return m.from === "pilot"; })[0] || first;
+	var replies = t.messages.reduce(function (n, m) { return n + (m.replies || []).length; }, 0) + t.messages.length - 1;
+	var last = t.messages[t.messages.length - 1];
+	var line = el("button", "line");
+	line.type = "button";
+	line.setAttribute("data-testid", "thread-line");
+	line.title = "Expand this thread";
+	line.appendChild(el("span", "gist", firstLine(first.text)));
+	if (lead.from === "pilot") line.appendChild(stateChip(lead));
+	line.appendChild(el("span", "n", replies + (replies === 1 ? " reply" : " replies")));
+	var lastAt = last.replies && last.replies.length ? last.replies[last.replies.length - 1].at : last.at;
+	var since = Fold.since(t.id);
+	if (since && lastAt && lastAt > since) {
+		var nw = el("span", "new", "new");
+		nw.setAttribute("data-testid", "thread-new");
+		nw.title = "A reply came in since you collapsed it";
+		line.appendChild(nw);
+	}
+	if (S.closing[t.id] || S.closed[t.id]) line.appendChild(el("span", "n", "closing\u2026"));
+	if (isNew(t)) line.insertBefore(askedBadge(), line.firstChild);
+	var tm = el("time", "", clock(lastAt));
+	line.appendChild(tm);
+	line.onclick = function () { Fold.set(t.id, false); seen(t.id); renderFeed(); };
+	return line;
+}
+// An approval note's live line: what to do while it's pending, the outcome after (approvals.bridge).
+function approvalStatus(ap) {
+	var st = ap.state || "expired";
+	var live = st === "pending" && S.approvals.some(function (a) { return a.id === ap.id; });
+	var box = el("div", "apstat " + (st === "pending" && !live ? "expired" : st));
+	if (st === "pending" && live) {
+		var b = el("b", "", "Approve or Deny");
+		box.appendChild(b);
+		box.appendChild(el("span", "", " this in the card pinned at the top of the page; it falls back to the terminal at " + clock(ap.expiresAt) + "."));
+		var go = el("button", "link", "Show the card");
+		go.type = "button";
+		go.onclick = function () { showCard(ap.id); };
+		box.appendChild(go);
+	} else if (st === "pending") {
+		box.appendChild(el("span", "", "Waiting for its card (reconnecting); it falls back to the terminal at " + clock(ap.expiresAt)));
+	} else if (st === "approved") {
+		box.appendChild(el("span", "", "Approved by you at " + clock(ap.decidedAt) + ": it was allowed to run. Nothing to do."));
+	} else if (st === "denied") {
+		box.appendChild(el("span", "", "Denied by you at " + clock(ap.decidedAt) + ": it didn't run. Nothing to do."));
+	} else {
+		box.appendChild(el("span", "", "No answer here" + (ap.decidedAt ? " by " + clock(ap.decidedAt) : "") + ": it fell back to the terminal prompt. Nothing to do here."));
+	}
+	return box;
+}
+function showCard(id) {
+	var c = document.querySelector('[data-approval="' + id + '"]');
+	if (!c) return;
+	c.scrollIntoView({ block: "nearest", behavior: "smooth" });
+	c.classList.remove("flash");
+	void c.offsetWidth;
+	c.classList.add("flash");
+	var yes = c.querySelector("button.approve");
+	if (yes) yes.focus({ preventScroll: true });
+}
+function isApproval(t) { return Boolean(t.messages[0] && t.messages[0].approval); }
+function inView(t, view) {
+	if (view === "approvals") return isApproval(t);
+	if (isApproval(t)) return false;
+	// A thread the session just closed counts as open until its countdown ends (sessionClosed).
+	if (S.closed[t.id]) return view === "open";
+	return view === "resolved" ? t.state === "resolved" : t.state !== "resolved";
+}
+function renderViews(list) {
+	var box = $("views");
+	box.textContent = "";
+	var open = list.filter(function (t) { return inView(t, "open"); }).length;
+	var done = list.filter(function (t) { return inView(t, "resolved"); }).length;
+	var aps = list.filter(isApproval).length;
+	var fresh = list.filter(function (t) { return inView(t, "open") && isNew(t); }).length;
+	var views = [["open", "Open (" + open + (fresh ? ", " + fresh + " new" : "") + ")"], ["resolved", "Closed (" + done + ")"]];
+	if (aps) views.push(["approvals", "Approvals (" + aps + (S.approvals.length ? ", " + S.approvals.length + " waiting" : "") + ")"]);
+	else if (S.view === "approvals") S.view = "open";
+	views.forEach(function (v) {
+		var b = el("button", S.view === v[0] ? "on" : "", v[1]);
+		b.onclick = function () { S.view = v[0]; S.replyTo = null; renderFeed(); };
+		box.appendChild(b);
+	});
+	if (S.view !== "approvals") {
+		// Collapse all while any thread in this tab is expanded, Expand all only once every one is collapsed (Dan Stace,
+		// 2026-12-08: "switch to collapse all as soon as a single thread is open"). Redrawn on every expand, collapse,
+		// redraw and tab switch, as each goes through renderFeed.
+		var open = anyExpanded(list.filter(function (t) { return inView(t, S.view); }));
+		var f = el("button", "fold", open ? "Collapse all" : "Expand all");
+		f.type = "button";
+		f.setAttribute("data-testid", "fold-all");
+		f.title = open ? "Show each thread as one line: its gist, state, replies and time" : "Show every thread whole";
+		f.onclick = function () { if (open) stowThread(null); Fold.setAll(open); renderFeed(); };
+		box.appendChild(f);
+	}
+}
+// Whether any of these threads is expanded (the fold-all toggle then reads Collapse all).
+function anyExpanded(threads) { return threads.some(function (t) { return !Fold.folded(t.id); }); }
+// The conversation is katy's (decision brij-store-owner: katy-owns-conversation): brij shows it once katy:rpc serves it.
+// Until then the feed says where it comes from and the composer waits, disabled.
+function conversationReady() { return Boolean(S.brij && S.brij.conversation && S.brij.conversation.ready); }
+function conversationWhy() { var w = (S.brij && S.brij.conversation && S.brij.conversation.why) || "the conversation comes from katy"; return w.charAt(0).toUpperCase() + w.slice(1); }
+function syncComposer() {
+	var ready = conversationReady();
+	$("text").disabled = !ready;
+	$("send").disabled = !ready;
+	$("text").placeholder = ready ? COMPOSER_HINT : "The conversation comes from katy";
+}
+function renderFeed() {
+	var feed = $("feed");
+	var stick = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 80;
+	var typing = document.activeElement === replyText;
+	var caret = [replyText.selectionStart, replyText.selectionEnd];
+	var list = threadList();
+	renderViews(list);
+	feed.textContent = "";
+	var shown = list.filter(function (t) { return inView(t, S.view); });
+	// Threads the session asked in come first, in their order.
+	if (S.view === "open") shown = shown.filter(isNew).concat(shown.filter(function (t) { return !isNew(t); }));
+	if (S.view === "approvals") shown.reverse();
+	if (!conversationReady()) {
+		var w = el("div", "mute", conversationWhy());
+		w.id = "empty";
+		w.setAttribute("data-testid", "conversation-katy");
+		feed.appendChild(w);
+		syncComposer();
+		return;
+	}
+	syncComposer();
+	if (!shown.length && !(S.view === "open" && S.outbox.length)) {
+		var e = el("div", "mute", S.view === "resolved" ? "No closed threads." : S.view === "approvals" ? "No approvals." : "No open threads. Say something to " + katyName() + ".");
+		e.id = "empty";
+		feed.appendChild(e);
+	}
+	shown.forEach(function (t) {
+		if (S.view !== "approvals" && Fold.folded(t.id)) {
+			var fb = el("div", "thread folded " + t.state);
+			fb.setAttribute("data-thread", t.id);
+			fb.appendChild(foldedLine(t));
+			feed.appendChild(fb);
+			return;
+		}
+		var box = el("div", "thread " + t.state + (isNew(t) ? " asknew" : ""));
+		box.setAttribute("data-thread", t.id);
+		if (isNew(t)) {
+			// Opened: any click in it marks it seen.
+			box.appendChild(askedBadge());
+			box.addEventListener("click", function () { seen(t.id); });
+		}
+		t.messages.forEach(function (m) { box.appendChild(messageCard(m)); });
+		var queued = S.outbox.filter(function (q) { return q.thread === t.id; });
+		queued.forEach(function (q) { box.appendChild(queuedCard(q)); });
+		var bar = el("div", "threadbar");
+		if (isApproval(t)) {
+			// An approval's record: nothing to answer. Settled ones can be deleted.
+			if (t.state === "resolved") {
+				var dl = el("button", "danger", "Delete");
+				dl.onclick = function () { if (confirm("Delete this approval record? It goes from the chat and the saved state for good.")) act("/api/delete", { thread: t.id }); };
+				bar.appendChild(dl);
+			}
+		} else if (t.state === "resolved" && S.closed[t.id]) {
+			// The session just closed it: open until the countdown ends, so its closing reply can be read.
+			var cn = el("span", "state resolved", katyName() + " closed it: it collapses when this reaches 0");
+			cn.setAttribute("data-testid", "closed-countdown");
+			bar.appendChild(cn);
+			var kp = el("button", "", "Keep");
+			closeButton(kp, t.id);
+			kp.onclick = function () { keepThread(t.id); };
+			bar.appendChild(kp);
+			box.className += " closing";
+		} else if (t.state === "resolved") {
+			bar.appendChild(el("span", "state resolved", "closed " + clock(S.threads[t.id] && S.threads[t.id].resolvedAt)));
+			var ro = el("button", "", "Reopen");
+			ro.onclick = function () { act("/api/reopen", { thread: t.id }); };
+			bar.appendChild(ro);
+			var del = el("button", "danger", "Delete");
+			del.onclick = function () {
+				if (confirm("Delete this closed thread? It goes from the chat and the saved state for good.")) act("/api/delete", { thread: t.id });
+			};
+			bar.appendChild(del);
+		} else {
+			var rp = el("button", "", "Reply");
+			rp.onclick = function () {
+				S.replyTo = t.id;
+				replyText.value = S.cool[t.id] ? S.cool[t.id].text : loadDraft(t.id);
+				renderFeed();
+				renderAttach(t.id);
+				grow(replyText);
+				replyText.focus();
+			};
+			bar.appendChild(rp);
+			var checking = Boolean(S.threads[t.id] && S.threads[t.id].checking) || Boolean(S.requesting[t.id]);
+			if (checking) {
+				var ck = el("span", "checking", katyName() + " is checking\u2026");
+				ck.setAttribute("data-testid", "checking");
+				ck.title = "You asked to close it if it's done: the answer comes in this thread";
+				bar.appendChild(ck);
+			}
+			var rs = el("button", "", "Close");
+			closeButton(rs, t.id);
+			rs.onclick = function () { if (S.closing[t.id]) keepThread(t.id); else requestClose(t.id); };
+			if (checking && !S.closing[t.id]) rs.disabled = true;
+			bar.appendChild(rs);
+			bar.appendChild(threadMenu(t.id));
+			if (S.closing[t.id]) box.className += " closing";
+		}
+		if (S.view !== "approvals") {
+			var fo = el("button", "small", "Collapse");
+			fo.type = "button";
+			fo.title = "Show it as one line";
+			fo.onclick = function () { stowThread(t.id); Fold.set(t.id, true); renderFeed(); };
+			bar.insertBefore(fo, bar.firstChild);
+		}
+		box.appendChild(bar);
+		if (S.replyTo === t.id && t.state !== "resolved") box.appendChild(replyForm);
+		feed.appendChild(box);
+	});
+	if (S.view === "open") {
+		S.outbox.filter(function (q) { return !q.thread; }).forEach(function (q) {
+			var box = el("div", "thread open");
+			box.appendChild(queuedCard(q));
+			feed.appendChild(box);
+		});
+	}
+	syncLocks();
+	if (typing && replyForm.isConnected) {
+		replyText.focus();
+		try { replyText.setSelectionRange(caret[0], caret[1]); } catch (err) {}
+	}
+	if (stick) feed.scrollTop = feed.scrollHeight;
+}
+function queuedCard(q) {
+	var card = el("div", "msg pilot queued");
+	if (q.text) card.appendChild(rich(q.text));
+	if (q.images && q.images.length) card.appendChild(imageStrip(q.images));
+	var meta = el("div", "meta");
+	meta.appendChild(el("span", "state queued", "queued: sends when brij is back"));
+	var x = el("button", "", "Undo");
+	x.title = "Take it back to edit";
+	x.onclick = function () { unqueueInto(q); };
+	meta.appendChild(x);
+	meta.appendChild(when(q.at));
+	card.appendChild(meta);
+	return card;
+}
+// Approvals (approvals.bridge): each gated command the approve hook holds, pinned above the threads until decided.
+function decide(a, decision, buttons) {
+	if (S.deciding[a.id]) return;
+	S.deciding[a.id] = true;
+	buttons.forEach(function (b) { b.disabled = true; });
+	api("/api/decide", { id: a.id, decision: decision, key: APPROVER }).then(function (r) {
+		delete S.deciding[a.id];
+		if (r.ok) { S.approvals = S.approvals.filter(function (x) { return x.id !== a.id; }); renderApprovals(); renderFeed(); notify((decision === "approve" ? "Approved: " : "Denied: ") + (a.summary || a.label || "the command"), "info"); return; }
+		if (r.body && r.body.reload) { notify("this page is older than brij: reloading to decide", "info"); setTimeout(function () { location.reload(); }, 800); return; }
+		notify((r.body && r.body.error) || "not decided");
+		buttons.forEach(function (b) { b.disabled = false; });
+	}).catch(function () { delete S.deciding[a.id]; buttons.forEach(function (b) { b.disabled = false; }); notify("brij isn't answering"); });
+}
+// Cards are built once per approval and kept, so the 1 s tick only updates the time left (a click never lands on a
+// rebuilt button), and "show command" stays open.
+var cards = {};
+function leftText(a) {
+	var left = Math.max(0, Math.ceil((Date.parse(a.expiresAt) - Date.now()) / 1000));
+	return left > 90 ? Math.ceil(left / 60) + " min left" : left + " s left";
+}
+// The card's one line, its dive (a land's or bail's) as a link to its doc showing its name (Dan Stace, 2026-12-08: "the
+// dive id in this request is not useful. it should be a link to the dive doc, showing its name"); unresolved, its short
+// id with the full one on hover.
+function diveEl(d) {
+	if (d.url && d.name) {
+		var l = el("a", "", d.name);
+		l.href = d.url;
+		l.target = "_blank";
+		l.rel = "noopener noreferrer";
+		l.title = "Open the dive's doc (" + (d.id || d.ref) + ")";
+		l.setAttribute("data-testid", "approval-dive");
+		return l;
+	}
+	var sp = el("span", "", d.short || d.ref);
+	sp.title = d.id || d.ref;
+	sp.setAttribute("data-testid", "approval-dive");
+	return sp;
+}
+function whatLine(a) {
+	var what = el("span", "what");
+	var text = wantsText(a);
+	var d = a.dive;
+	var shown = d ? (d.url && d.name ? d.name : d.name || d.short) : null;
+	var at = shown ? text.lastIndexOf(shown) : -1;
+	if (!d) { what.textContent = text; return what; }
+	if (at >= 0) {
+		what.appendChild(document.createTextNode(text.slice(0, at)));
+		what.appendChild(diveEl(d));
+		what.appendChild(document.createTextNode(text.slice(at + shown.length)));
+	} else {
+		what.appendChild(document.createTextNode(text + " (dive "));
+		what.appendChild(diveEl(d));
+		what.appendChild(document.createTextNode(")"));
+	}
+	return what;
+}
+function approvalCard(a) {
+	var card = el("div", "approval");
+	card.setAttribute("role", "alertdialog");
+	card.setAttribute("data-approval", a.id);
+	var row = el("div", "row");
+	var what = whatLine(a);
+	what.title = a.command;
+	row.appendChild(what);
+	var acts = el("span", "acts");
+	var left = el("span", "left", leftText(a));
+	left.title = "Then it falls back to the terminal prompt, at " + clock(a.expiresAt);
+	acts.appendChild(left);
+	if (stale()) {
+		// An old approver key can't decide: say so on the card itself, never a card without buttons.
+		var rl = el("button", "primary", "Reload to decide");
+		rl.type = "button";
+		rl.title = "This page is from before brij restarted: reload it to approve or deny";
+		rl.onclick = function () { location.reload(); };
+		acts.appendChild(rl);
+		row.appendChild(acts);
+		card.appendChild(row);
+		return { card: card, left: left, a: a, stale: true };
+	}
+	var no = el("button", "deny", "Deny");
+	var yes = el("button", "approve", "Approve");
+	no.type = yes.type = "button";
+	no.title = "Refuse it: the command doesn't run";
+	yes.title = "Run exactly this command, once";
+	no.onclick = function () { decide(a, "deny", [no, yes]); };
+	yes.onclick = function () { decide(a, "approve", [no, yes]); };
+	acts.appendChild(no);
+	acts.appendChild(yes);
+	row.appendChild(acts);
+	card.appendChild(row);
+	if (a.hint) {
+		var hint = el("div", "hint", a.hint);
+		hint.setAttribute("data-testid", "approval-hint");
+		card.appendChild(hint);
+	}
+	var sub = el("div", "sub");
+	var who = el("span", "", "asked " + clock(a.at));
+	who.title = "asked by " + a.asker;
+	sub.appendChild(who);
+	var cwd = String(a.cwd || "");
+	var where = el("span", "", "in " + (cwd.split(/[\\/]/).filter(Boolean).pop() || cwd));
+	where.title = cwd;
+	sub.appendChild(where);
+	if (a.feat && a.feat.url) {
+		// The feat in question (Dan Stace, 2026-12-08: "and also list the feat in question, if there is one"): the dive's, else the asker's worktree's.
+		var feat = el("a", "", "feat " + (a.feat.name || a.feat.id));
+		feat.href = a.feat.url;
+		feat.target = "_blank";
+		feat.rel = "noopener noreferrer";
+		feat.title = "Open the feat's doc";
+		feat.setAttribute("data-testid", "approval-feat");
+		sub.appendChild(feat);
+	}
+	var pre = el("pre", "", a.command);
+	pre.hidden = true;
+	var tog = el("button", "link", "show command");
+	tog.type = "button";
+	tog.onclick = function () { pre.hidden = !pre.hidden; tog.textContent = pre.hidden ? "show command" : "hide command"; };
+	sub.appendChild(tog);
+	card.appendChild(sub);
+	card.appendChild(pre);
+	return { card: card, left: left, a: a };
+}
+function renderApprovals() {
+	var box = $("approvals");
+	var ids = {};
+	S.approvals.forEach(function (a) {
+		ids[a.id] = true;
+		if (cards[a.id] && Boolean(cards[a.id].stale) !== stale()) { cards[a.id].card.remove(); delete cards[a.id]; }
+		if (!cards[a.id]) cards[a.id] = approvalCard(a);
+		var c = cards[a.id];
+		c.left.textContent = leftText(a);
+		box.appendChild(c.card);
+	});
+	Object.keys(cards).forEach(function (id) { if (!ids[id]) { cards[id].card.remove(); delete cards[id]; } });
+	document.title = S.approvals.length ? "(" + S.approvals.length + ") approve? - Brij" : "Brij";
+}
+// The close countdown (Dan Stace, 2026-12-07: "a timer on each close click? so it counts down from 10 and the button
+// changes to keep so if you click it again or press esc it cancels the close"): like the send cooldown, nothing is sent
+// until it ends. Close turns the button into "Keep (n)"; clicking it, or Esc (the most recent pending close), keeps the
+// thread open. Several can run at once. Approval records close by themselves, with no countdown.
+var CLOSE_MS = 10000;
+var closeOrder = [];
+function closeButton(b, id) {
+	var c = S.closing[id] || S.closed[id];
+	if (c) {
+		b.textContent = "Keep (" + Math.max(1, Math.ceil((c.endsAt - Date.now()) / 1000)) + ")";
+		b.className = "keep";
+		b.title = "Keep it open (Esc does the same): it closes when this reaches 0";
+	} else {
+		b.textContent = "Close";
+		b.className = "";
+		b.title = "Ask " + katyName() + " to close it if it's done: the analysis comes in this thread";
+	}
+	b.setAttribute("data-close", id);
+}
+// Close (Dan Stace, 2026-12-07: "clicking close should just issue a request for you to close the thing, but in terms of
+// "close this if it's done""): a page-only request; the session answers in the thread and closes it only if it's done.
+function requestClose(id) {
+	if (S.requesting[id]) return;
+	if (S.replyTo === id) S.replyTo = null;
+	S.requesting[id] = true;
+	renderFeed();
+	api("/api/close-request", { thread: id, key: APPROVER }).then(function (r) {
+		delete S.requesting[id];
+		if (r.ok) { if (S.threads[id]) S.threads[id].checking = r.body.checking; else S.threads[id] = { state: "open", checking: r.body.checking }; renderFeed(); return; }
+		renderFeed();
+		if (r.body && r.body.reload) { notify("this page is older than brij: reloading", "info"); setTimeout(function () { location.reload(); }, 800); return; }
+		notify((r.body && r.body.error) || "not asked");
+	}).catch(function () { delete S.requesting[id]; renderFeed(); notify("brij isn't answering"); });
+}
+// The thread's "\u22ef" menu: Close anyway, the old Close (a 10 s countdown, kept by a click or Esc, then /api/resolve).
+function threadMenu(id) {
+	var wrap = el("span", "tmenuwrap");
+	var b = el("button", "small", "\u22ef");
+	b.type = "button";
+	b.title = "More";
+	b.setAttribute("aria-label", "More for this thread");
+	b.setAttribute("aria-haspopup", "menu");
+	b.setAttribute("aria-expanded", S.threadMenu === id ? "true" : "false");
+	b.setAttribute("data-testid", "thread-more");
+	b.onclick = function (ev) { ev.stopPropagation(); S.threadMenu = S.threadMenu === id ? null : id; renderFeed(); };
+	wrap.appendChild(b);
+	if (S.threadMenu === id) {
+		var m = el("div", "menu");
+		m.setAttribute("role", "menu");
+		var ca = el("button", "", "Close anyway");
+		ca.type = "button";
+		ca.setAttribute("role", "menuitem");
+		ca.setAttribute("data-testid", "close-anyway");
+		ca.appendChild(el("span", "hint", "Close it now, without asking (10 s to keep it)"));
+		ca.disabled = Boolean(S.closing[id]);
+		ca.onclick = function (ev) { ev.stopPropagation(); S.threadMenu = null; startClose(id); };
+		m.appendChild(ca);
+		wrap.appendChild(m);
+	}
+	return wrap;
+}
+document.addEventListener("click", function (ev) {
+	if (S.threadMenu === null || (ev.target.closest && ev.target.closest(".tmenuwrap"))) return;
+	S.threadMenu = null;
+	renderFeed();
+});
+document.addEventListener("keydown", function (ev) {
+	if (ev.key !== "Escape" || ev.defaultPrevented || S.threadMenu === null) return;
+	ev.preventDefault();
+	S.threadMenu = null;
+	renderFeed();
+});
+function startClose(id) {
+	if (S.replyTo === id) S.replyTo = null;
+	S.closing[id] = { endsAt: Date.now() + CLOSE_MS };
+	closeOrder.push(id);
+	renderFeed();
+}
+function keepThread(id) {
+	if (S.closed[id]) {
+		// Kept after the session closed it: reopened on brij, as the thread's Reopen does.
+		delete S.closed[id];
+		closeOrder = closeOrder.filter(function (x) { return x !== id; });
+		act("/api/reopen", { thread: id });
+		renderFeed();
+		return true;
+	}
+	if (!S.closing[id]) return false;
+	delete S.closing[id];
+	closeOrder = closeOrder.filter(function (x) { return x !== id; });
+	renderFeed();
+	return true;
+}
+// The session's close, counted down (Dan Stace, 2026-12-08: "when you decide to close a thread, can we make it so that it
+// closes after a countdown, so i can see your closing notes?"). Brij marks the thread closed at once (closedBy
+// "session"), so a restart or a page loaded later just shows it closed; a page that sees the open-to-closed change live
+// keeps it in Open, expanded and scrolled to its latest reply, with the close countdown's Keep (n): a click on it, or Esc,
+// reopens it; at 0 it collapses into Closed. The pilot's own closes (closedBy "pilot") have had their countdown.
+// before: each thread's state as the page last knew it ("open" for a thread with no stored state yet).
+function sessionClosed(before) {
+	Object.keys(S.threads).forEach(function (id) {
+		var t = S.threads[id];
+		if (t.state !== "resolved") { if (S.closed[id]) { delete S.closed[id]; closeOrder = closeOrder.filter(function (x) { return x !== id; }); } return; }
+		if (t.closedBy !== "session" || S.closed[id] || before[id] !== "open") return;
+		S.closed[id] = { endsAt: Date.now() + CLOSE_MS, show: true };
+		closeOrder.push(id);
+		Fold.set(id, false);
+		if (S.view === "approvals") S.view = "open";
+	});
+}
+// Brings a newly counted-down thread into sight, its latest reply just above its bar.
+function showClosed() {
+	Object.keys(S.closed).forEach(function (id) {
+		if (!S.closed[id].show) return;
+		S.closed[id].show = false;
+		var bar = document.querySelector('[data-thread="' + id + '"] .threadbar');
+		if (bar) bar.scrollIntoView({ block: "end", behavior: "smooth" });
+	});
+}
+function tickClose() {
+	var now = Date.now();
+	Object.keys(S.closing).forEach(function (id) {
+		if (S.closing[id].endsAt > now) return;
+		delete S.closing[id];
+		closeOrder = closeOrder.filter(function (x) { return x !== id; });
+		act("/api/resolve", { thread: id });
+		renderFeed();
+	});
+	Object.keys(S.closed).forEach(function (id) {
+		if (S.closed[id].endsAt > now) return;
+		delete S.closed[id];
+		closeOrder = closeOrder.filter(function (x) { return x !== id; });
+		Fold.set(id, true);
+		renderFeed();
+	});
+	var bs = document.querySelectorAll("[data-close]");
+	for (var i = 0; i < bs.length; i++) closeButton(bs[i], bs[i].getAttribute("data-close"));
+}
+setInterval(function () { if (closeOrder.length) tickClose(); }, 200);
+// Esc anywhere a box didn't use it: keep the most recent pending close.
+document.addEventListener("keydown", function (ev) {
+	if (ev.key !== "Escape" || ev.defaultPrevented || !closeOrder.length) return;
+	ev.preventDefault();
+	keepThread(closeOrder[closeOrder.length - 1]);
+});
+// The left frame (Dan Stace, 2026-12-07: "the left will be a view of all of the open work by default, and we can switch
+// it out. it should be an iframe that points to a url"): /katy by default (was /agents), the header's people icon.
+var WIDTH_KEY = "brij-panel-w-" + location.port;
+$("leftkaty").onclick = function () { $("left").src = "/katy"; };
+$("left").src = "/katy";
+// The panel's width: drag the grip; kept in this browser.
+(function () {
+	try { var w = Number(localStorage.getItem(WIDTH_KEY)); if (w) document.body.style.setProperty("--panel-w", w + "px"); } catch (e) {}
+	var grip = $("grip");
+	grip.addEventListener("pointerdown", function (ev) {
+		ev.preventDefault();
+		grip.setPointerCapture(ev.pointerId);
+		grip.classList.add("drag");
+		document.body.classList.add("dragging");
+		function move(e) {
+			var w = Math.max(340, Math.min(window.innerWidth * 0.75, window.innerWidth - e.clientX));
+			document.body.style.setProperty("--panel-w", Math.round(w) + "px");
+		}
+		function stop() {
+			grip.removeEventListener("pointermove", move);
+			grip.classList.remove("drag");
+			document.body.classList.remove("dragging");
+			try { localStorage.setItem(WIDTH_KEY, String(parseInt(getComputedStyle($("panel")).width, 10))); } catch (e) {}
+		}
+		grip.addEventListener("pointermove", move);
+		grip.addEventListener("pointerup", stop, { once: true });
+	});
+	grip.addEventListener("dblclick", function () { document.body.style.removeProperty("--panel-w"); try { localStorage.removeItem(WIDTH_KEY); } catch (e) {} });
+})();
+function render() { renderHeader(); renderApprovals(); renderFeed(); }
+function queue(text, thread, images) {
+	S.outbox.push({ id: "q" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), text: text, thread: thread || null, images: images || [], at: new Date().toISOString() });
+	saveOutbox();
+	render();
+}
+// Sends the outbox, oldest first, one at a time; stops at the first failure and keeps the rest.
+function flush() {
+	if (S.flushing || !S.outbox.length || !connected()) return;
+	S.flushing = true;
+	var q = S.outbox[0];
+	var body = { text: q.text, images: q.images || [] };
+	if (q.thread) body.thread = q.thread;
+	api("/api/message", body).then(function (r) {
+		S.flushing = false;
+		if (r.ok || r.status === 400 || r.status === 404) {
+			S.outbox = S.outbox.filter(function (o) { return o.id !== q.id; });
+			saveOutbox();
+			renderFeed();
+			flush();
+		}
+	}).catch(function () { S.flushing = false; });
+}
+// The send cooldown (Dan Stace, 2026-12-07): sending locks the box (read-only, the text kept, a countdown) and nothing
+// posts until the countdown ends. Each Enter while locked halves the time left; Esc cancels and unlocks it to edit.
+// Clicking Send skips it (Dan Stace, 2026-12-07: "clicking send should send it now (skip the cooldown)"): it sends at
+// once, a countdown already running included. A box's cooldown lives in S.cool[key] (key "main" or a thread id), so the reply box can move between threads.
+var COOL_MS = 10000;
+var COMPOSER_HINT = $("text").placeholder;
+function visibleBox(key) { return key === "main" ? $("text") : S.replyTo === key && replyForm.isConnected ? replyText : null; }
+function coolNote(key) { return key === "main" ? $("cool") : replyCool; }
+// Puts each visible box in step with its cooldown: locked with a countdown, or editable.
+function syncLocks() {
+	var boxes = [["main", $("text"), $("cool")]];
+	if (S.replyTo) boxes.push([S.replyTo, replyText, replyCool]);
+	else { replyText.readOnly = false; replyText.classList.remove("locked"); replyCool.textContent = ""; }
+	boxes.forEach(function (b) {
+		var c = S.cool[b[0]];
+		var changed = b[1].readOnly !== Boolean(c);
+		b[1].readOnly = Boolean(c);
+		b[1].classList.toggle("locked", Boolean(c));
+		if (changed) renderAttach(b[0]); // the thumbnails' remove buttons lock with the box
+		b[2].textContent = "";
+		if (!c) return;
+		b[2].appendChild(el("span", "", "Sending in "));
+		b[2].appendChild(el("b", "", (Math.max(0, c.endsAt - Date.now()) / 1000).toFixed(1) + " s"));
+		b[2].appendChild(el("span", "", ": Enter sends sooner, Send sends now, Esc to edit"));
+	});
+}
+// Enter: starts the box's cooldown, or halves what's left of one already running. now (the Send button): sends at once.
+function sendText(box, thread, now) {
+	var key = boxKey(thread);
+	var c = S.cool[key];
+	if (c) { if (now) { c.endsAt = 0; tickCool(); } else hurry(key); return; }
+	var text = box.value.trim();
+	var pics = attached(key);
+	if (!text && !pics.length) return;
+	if (!cmdKnown(text)) {
+		// An unknown /katy: command is refused here, before any countdown.
+		var why = "No command " + text + (commands().length ? ": yours are " + commands().map(function (c) { return "/katy:" + c.name; }).join(", ") : ": your pilot doc has no katy.commands");
+		if (box === $("text")) { CMD.err = why; renderCmds(); } else notify(why);
+		return;
+	}
+	saveDraft(key, box.value);
+	S.cool[key] = { text: text, pics: pics.slice(), thread: thread || null, endsAt: now ? 0 : Date.now() + COOL_MS };
+	if (now) tickCool();
+	else syncLocks();
+}
+function hurry(key) {
+	var c = S.cool[key];
+	if (!c) return;
+	var left = (c.endsAt - Date.now()) / 2;
+	c.endsAt = Date.now() + (left < 150 ? 0 : left);
+	tickCool();
+}
+// Esc while locked: no send; the box is editable again, its text and images as they were.
+function cancelCool(key) {
+	delete S.cool[key];
+	syncLocks();
+	var box = visibleBox(key);
+	if (box) box.focus();
+}
+function tickCool() {
+	var now = Date.now();
+	Object.keys(S.cool).forEach(function (k) { if (S.cool[k].endsAt <= now) fireCool(k); });
+	syncLocks();
+}
+setInterval(function () { if (Object.keys(S.cool).length) tickCool(); }, 100);
+// The countdown ended: it sends for real (or waits in the outbox while disconnected), and the box empties.
+function fireCool(key) {
+	var c = S.cool[key];
+	delete S.cool[key];
+	var box = visibleBox(key);
+	if (box) { box.value = ""; grow(box); }
+	saveDraft(key, "");
+	setAttached(key, []);
+	deliver(c.text, c.pics, c.thread);
+}
+function deliver(text, pics, thread) {
+	var key = boxKey(thread);
+	var images = pics.map(function (a) { return a.name; });
+	if (!connected() || S.outbox.length) { queue(text, thread, images); flush(); return; }
+	var body = { text: text, images: images };
+	if (thread) body.thread = thread;
+	var p = api("/api/message", body).then(function (r) {
+		if (r.ok) S.lastSent[key] = r.body.id;
+		else { putBack(text, thread, images); notify((r.body && r.body.error) || "not sent"); }
+	}).catch(function () { queue(text, thread, images); lost("the message didn't reach brij"); });
+	S.inflight[key] = p;
+	p.then(function () { if (S.inflight[key] === p) delete S.inflight[key]; });
+}
+$("composer").addEventListener("submit", function (ev) { ev.preventDefault(); sendText($("text"), null, true); });
+// Commands (Dan Stace, 2026-12-09: "my quick actions should by exposed in the chat box via /katy:sleep"; "lets call it
+// katy.commands"): the pilot doc's meta.katy.commands, from brij's state. Typing "/" (up to "/katy:<name>") in the
+// composer lists the matching /katy:<name>, each with its instruction; arrows move, Tab or Enter (or a click) picks it, and
+// Enter on a whole one sends it (brij attaches the instruction). An unknown /katy: name is refused inline.
+var CMD = { at: 0, err: "", shut: null };
+function commands() { return (S.brij && S.brij.commands) || []; }
+function cmdKnown(text) {
+	var m = /^\/katy:(\S*)$/.exec(text);
+	return !m || commands().some(function (c) { return c.name === m[1]; });
+}
+// The commands "/…" in the composer could become, or null when it isn't one being typed.
+function cmdMatches(v) {
+	var p = "/katy:";
+	if (!/^\/\S*$/.test(v) || !(p.indexOf(v) === 0 || v.indexOf(p) === 0)) return null;
+	return commands().filter(function (c) { return v.length <= p.length || (p + c.name).indexOf(v) === 0; });
+}
+function renderCmds() {
+	var box = $("cmds");
+	var v = $("text").value;
+	var list = document.activeElement === $("text") && CMD.shut !== v ? cmdMatches(v) : null;
+	box.textContent = "";
+	if (CMD.err) {
+		box.appendChild(el("div", "err", CMD.err));
+		box.hidden = false;
+		return;
+	}
+	if (!list || !commands().length) { box.hidden = true; return; }
+	if (!list.length) { box.appendChild(el("div", "err", "No command matches " + v)); box.hidden = false; return; }
+	if (CMD.at >= list.length) CMD.at = 0;
+	list.forEach(function (c, i) {
+		var row = el("div", "cmd" + (i === CMD.at ? " on" : ""));
+		row.setAttribute("role", "option");
+		row.setAttribute("data-command", c.name);
+		row.title = c.instruction;
+		row.appendChild(el("b", "", "/katy:" + c.name));
+		row.appendChild(el("span", "", c.instruction));
+		row.onmousedown = function (ev) { ev.preventDefault(); };
+		row.onclick = function () { pickCmd(c.name); };
+		box.appendChild(row);
+	});
+	box.hidden = false;
+}
+function pickCmd(name) {
+	$("text").value = "/katy:" + name;
+	saveDraft("main", $("text").value);
+	CMD.err = "";
+	$("text").focus();
+	renderCmds();
+}
+$("text").addEventListener("keydown", function (ev) {
+	var list = $("cmds").hidden ? null : cmdMatches($("text").value);
+	if (!list || !list.length) return;
+	var sel = list[Math.min(CMD.at, list.length - 1)];
+	if (ev.key === "ArrowDown" || ev.key === "ArrowUp") { ev.preventDefault(); CMD.at = (CMD.at + (ev.key === "ArrowDown" ? 1 : list.length - 1)) % list.length; renderCmds(); }
+	else if (ev.key === "Tab" && !ev.shiftKey) { ev.preventDefault(); pickCmd(sel.name); }
+	else if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing && $("text").value !== "/katy:" + sel.name) { ev.preventDefault(); ev.stopImmediatePropagation(); pickCmd(sel.name); }
+	else if (ev.key === "Escape") { ev.preventDefault(); ev.stopImmediatePropagation(); CMD.shut = $("text").value; renderCmds(); }
+	else if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) { CMD.shut = $("text").value; renderCmds(); }
+});
+$("text").addEventListener("input", function () { CMD.at = 0; CMD.err = ""; CMD.shut = null; renderCmds(); });
+$("text").addEventListener("focus", renderCmds);
+$("text").addEventListener("blur", function () { CMD.err = ""; renderCmds(); });
+$("text").addEventListener("keydown", function (ev) {
+	if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); sendText($("text"), null); }
+	if (ev.key === "Escape" && S.cool.main) { ev.preventDefault(); cancelCool("main"); }
+	else if (ev.key === "Escape" && escUndo(null)) ev.preventDefault();
+});
+$("text").addEventListener("input", function () { saveDraft("main", $("text").value); grow($("text")); });
+$("text").value = loadDraft("main");
+grow($("text"));
+acceptImages($("text"), $("composer"), function () { return "main"; });
+renderAttach("main");
+// "/" anywhere but a box jumps to the composer.
+document.addEventListener("keydown", function (ev) {
+	var t = ev.target && ev.target.tagName;
+	if (ev.key === "/" && t !== "TEXTAREA" && t !== "INPUT" && !ev.ctrlKey && !ev.metaKey && !ev.altKey) { ev.preventDefault(); $("text").focus(); }
+});
+function up() {
+	S.lastPing = Date.now();
+	if (!connected()) { S.conn = "connected"; S.attempt = 0; S.why = ""; S.authLost = false; flush(); }
+}
+function connect() {
+	if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
+	if (es) { es.close(); es = null; }
+	if (S.conn !== "disconnected") S.conn = "connecting";
+	var src = new EventSource("/api/events");
+	es = src;
+	src.onopen = function () { if (es === src) { up(); renderHeader(); } };
+	src.addEventListener("state", function (ev) { if (es !== src) return; S.brij = JSON.parse(ev.data).brij; up(); render(); });
+	src.addEventListener("messages", function (ev) { if (es !== src) return; var d = JSON.parse(ev.data); var before = {}; threadList().forEach(function (t) { before[t.id] = t.state; }); S.messages = d.messages; S.threads = d.threads || {}; S.lastAck = d.lastAck; sessionClosed(before); up(); render(); showClosed(); });
+	src.addEventListener("approvals", function (ev) { if (es !== src) return; S.approvals = JSON.parse(ev.data).approvals || []; up(); renderApprovals(); renderFeed(); });
+	src.addEventListener("ping", function () { if (es !== src) return; up(); renderHeader(); });
+	src.addEventListener("bye", function (ev) {
+		if (es !== src) return;
+		var why = "";
+		try { why = JSON.parse(ev.data).why || ""; } catch (e) {}
+		lost("brij stopped" + (why ? " (" + why + ")" : ""));
+	});
+	src.onerror = function () { if (es === src) lost(""); };
+}
+// Lost brij: close, say so, and try again with backoff (1, 2, 4, 8, then every 15 s).
+function lost(why) {
+	if (es) { es.close(); es = null; }
+	S.approvals = [];
+	renderApprovals();
+	if (why) S.why = why;
+	if (retryTimer) { renderHeader(); return; }
+	S.conn = "disconnected";
+	S.attempt += 1;
+	var wait = Math.min(15000, 1000 * Math.pow(2, Math.min(S.attempt - 1, 4)));
+	S.nextAt = Date.now() + wait;
+	fetch("/api/state", { cache: "no-store" }).then(function (r) { S.authLost = r.status === 401; renderHeader(); }).catch(function () {});
+	retryTimer = setTimeout(function () { retryTimer = null; connect(); }, wait);
+	renderHeader();
+}
+function retryNow() {
+	if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
+	connect();
+}
+setInterval(function () {
+	if (connected() && Date.now() - S.lastPing > 12000) lost("no word from brij for 12 s");
+	if (!connected()) renderHeader();
+	if (S.approvals.length) renderApprovals();
+	if (S.messages.some(function (m) { return m.state === "held" || m.state === "sent"; })) renderFeed();
+}, 1000);
+window.addEventListener("online", retryNow);
+render();
+connect();
+`;
+
+/** The page, its script carrying the response's CSP nonce. */
+export function page(nonce: string, approverKey = "", meta: { boot?: string; version?: string; hero?: string } = {}): string {
+	return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Brij</title>
+<style>${CSS}${TOAST_CSS}</style>
+</head>
+<body>
+<header id="bar"><span class="brand">Brij</span><button type="button" class="glyph" id="leftkaty" data-testid="left-katy" title="Katy" aria-label="Katy"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></button><span class="pill" id="session">connecting...</span><span id="conn" class="conn">connecting...</span></header>
+<div id="banner" role="status"></div>
+<div id="body">
+<main id="main" aria-label="View">
+<iframe id="left" data-testid="left-frame" title="View" referrerpolicy="no-referrer"></iframe>
+</main>
+<div id="grip" role="separator" aria-orientation="vertical" aria-label="Resize the chat (double-click resets)" title="Drag to resize the chat; double-click resets"></div>
+<aside id="panel" aria-label="Chat">
+<div id="approvals" aria-live="assertive"></div>
+<div id="views" role="toolbar" aria-label="Threads"></div>
+<div id="feed" aria-live="polite"></div>
+<form id="composer"><div class="box"><div class="cmds" id="cmds" role="listbox" aria-label="Commands" data-testid="commands" hidden></div><div class="attach" id="attach"></div><textarea id="text" rows="2" placeholder="New thread: Enter sends, Shift+Enter for a new line" title="Enter sends after a 10 s countdown (Enter again hurries it, Esc stops it to edit); the Send button sends at once. Shift+Enter adds a line. Paste or drop a screenshot to attach it." autofocus></textarea><div class="cool" id="cool" aria-live="polite"></div></div><button class="primary" id="send" type="submit" title="Send now, no countdown">Send</button></form>
+</aside>
+</div>
+<div id="toasts" data-testid="toasts"></div>
+<script nonce="${nonce}">var APPROVER = ${JSON.stringify(approverKey)};var BOOT = ${JSON.stringify(meta.boot ?? "")};var VERSION = ${JSON.stringify(meta.version ?? "")};var HERO = ${JSON.stringify(meta.hero ?? "").replace(/</g, "\\u003c")};${RICH}${TOAST}${JS}</script>
+</body>
+</html>
+`;
+}
+
+const KATY_CSS = String.raw`
+:root{--bg:#f7f7f5;--panel:#fff;--ink:#1d1f23;--mute:#666b75;--line:#e3e3df;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#111316;--panel:#191c21;--ink:#e4e6ea;--mute:#9aa1ad;--line:#2a2e35;color-scheme:dark}}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,Segoe UI,sans-serif}
+#top{padding:10px 16px;border-bottom:1px solid var(--line);background:var(--panel)}#top h1{font-size:15px;margin:0}
+section{padding:10px 16px}.mute{color:var(--mute)}
+`;
+
+/**
+ * `/katy`, the left frame's default: katy's agent pool (the bridge's `/agents` roster). Until brij reads katy
+ * (brij-katy-and-overview-views) it says so; framable by brij's own page only, standalone too.
+ */
+export function katyPage(): string {
+	return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>katy - Brij</title>
+<style>${KATY_CSS}</style>
+</head>
+<body>
+<div id="top"><h1>Katy</h1></div>
+<section data-testid="katy-pool"><p class="mute">Katy's agent pool shows here once brij reads it from katy.</p></section>
+</body>
+</html>
+`;
+}

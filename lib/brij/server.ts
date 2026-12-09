@@ -1,0 +1,341 @@
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { chmodSync, type FSWatcher, mkdirSync, readFileSync, statSync, unlinkSync, watch, writeFileSync } from "node:fs";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
+import { dirname, join } from "node:path";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { BrijError, brijDir, mainCheckout, pidAlive, readText } from "./hero.ts";
+import { katyPage, page } from "./page.ts";
+
+// brij:serve's server, ported from team-nosedive's bridge cape (`bridge --serve`, frozen 2026-12-09) with its behaviour
+// kept: a token-guarded page on 127.0.0.1, on the hero's fixed port, one per hero. What changed (the brij memo, "What
+// moves"): it runs on its own until `brij:stop` (no session holds it, so no claim and no exit with a parent), its machine
+// names say brij (`brij_t_<port>`, `X-Brij-Token`, `.nosedive/local/brij/`), and the conversation is katy's: until
+// katy:rpc serves it (katy-owns-the-conversation), the chat panel says it comes from katy and nothing is stored here.
+
+/** Who holds the hero's brij: `.nosedive/local/brij/serve.json`. A dead pid is stale, and taken over. */
+export type Holder = { pid: number; port: number; since: string; version: string | null };
+/** A version of brij: the last commit touching the cape, as `git log -1 -- <cape>` has it. */
+export type Version = { hash: string; subject: string; date: string };
+export type ServeOpts = {
+	cwd: string;
+	/** A port; 0 picks a free one. Default: the hero's fixed brij port. */
+	port?: number;
+	out: (line: string) => void;
+	err: (line: string) => void;
+	/** How often the state is pushed again and pings go out, in ms. */
+	pollMs?: number;
+	/**
+	 * The cape's own checkout, whose last commit touching it is brij's version (default: the hero's newest brij build's
+	 * source, else the checkout this code runs from); `checkMs` is how often it looks for newer commits there (default 60 s).
+	 */
+	version?: { dir?: string; checkMs?: number };
+};
+export type Served = { url: string; token: string; port: number; main: string; pid: number; since: string; version: Version | null; stop: (why?: string) => void; done: Promise<void> };
+
+/** The checkout this code runs from (lib/brij/server.ts is two folders down). */
+export const CAPE_DIR = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
+
+/** The last commit touching a cape directory in its checkout; null when it isn't in one (or has no commit). */
+export function capeVersion(dir: string): Version | null {
+	const r = spawnSync("git", ["-C", dir, "log", "-1", "--format=%h%x00%s%x00%cI", "--", "."], { encoding: "utf8", windowsHide: true });
+	const [hash, subject, date] = r.status === 0 ? r.stdout.trim().split("\0") : [];
+	return hash ? { hash, subject: subject ?? "", date: date ?? "" } : null;
+}
+/** The commits touching a cape directory after `from` up to its checkout's HEAD, newest first; null if `from` isn't behind it. */
+export function capeCommitsSince(dir: string, from: string): { hash: string; subject: string }[] | null {
+	if (spawnSync("git", ["-C", dir, "merge-base", "--is-ancestor", from, "HEAD"], { windowsHide: true }).status !== 0) return null;
+	const r = spawnSync("git", ["-C", dir, "log", "--format=%h%x00%s", `${from}..HEAD`, "--", "."], { encoding: "utf8", windowsHide: true });
+	if (r.status !== 0) return null;
+	return r.stdout.split("\n").filter(Boolean).map((l) => {
+		const [hash, subject] = l.split("\0");
+		return { hash: hash!, subject: subject ?? "" };
+	});
+}
+
+/**
+ * Where the hero's brij cape is built from: the newest brij builds `.nosedive/capes/manifest.json` records (a local cape's
+ * `source`, else its clone under `.nosedive/capes/src/<repo>`), newest first. Its npm packages (the reader's) and its
+ * version live there.
+ */
+export function capeSources(main: string): string[] {
+	const dirs: string[] = [];
+	try {
+		const builds = JSON.parse(readFileSync(join(main, ".nosedive", "capes", "manifest.json"), "utf8")) as { shortName?: string; source?: string; repo?: string; builtAt?: string }[];
+		for (const b of [...builds].filter((b) => b.shortName === "brij").sort((a, b) => String(b.builtAt).localeCompare(String(a.builtAt)))) {
+			const d = b.source ?? (b.repo ? join(main, ".nosedive", "capes", "src", b.repo) : null);
+			if (d && !dirs.includes(d)) dirs.push(d);
+		}
+	} catch {}
+	return dirs;
+}
+
+export const holderFile = (main: string) => join(brijDir(main), "serve.json");
+/** Brij's token, kept across starts so its link never changes: gitignored, mode 0600, never in the pilot's state. */
+export const tokenFile = (main: string) => join(brijDir(main), "token");
+/** The bridge's token file, read once: a hero that ran team-nosedive's bridge keeps its link's token. */
+export const bridgeTokenFile = (main: string) => join(main, ".nosedive", "local", "bridge-token");
+const TOKEN = /^[A-Za-z0-9_-]{32,}$/;
+
+/**
+ * The hero's brij token: the one in its token file (tightened to 0600), else the bridge's (`.nosedive/local/bridge-token`,
+ * copied once, so open links keep working; the bridge's file is left alone), else a new one written there with 0600.
+ */
+export function stableToken(main: string, err: (l: string) => void = () => {}): string {
+	const file = tokenFile(main);
+	const kept = readText(file)?.trim() ?? "";
+	if (TOKEN.test(kept)) {
+		try {
+			if (process.platform !== "win32" && (statSync(file).mode & 0o077) !== 0) chmodSync(file, 0o600);
+		} catch {}
+		return kept;
+	}
+	mkdirSync(brijDir(main), { recursive: true });
+	const old = readText(bridgeTokenFile(main))?.trim() ?? "";
+	const token = TOKEN.test(old) ? old : randomBytes(24).toString("base64url");
+	if (token === old) err(`brij: took the bridge's token from ${bridgeTokenFile(main)}, so its link keeps working`);
+	writeFileSync(file, `${token}\n`, { mode: 0o600 });
+	try {
+		chmodSync(file, 0o600);
+	} catch {}
+	return token;
+}
+
+export function readHolder(main: string): Holder | null {
+	try {
+		const h = JSON.parse(readText(holderFile(main)) ?? "") as Holder;
+		return Number.isInteger(h.pid) ? h : null;
+	} catch {
+		return null;
+	}
+}
+
+/**
+ * Throws unless this process may serve the hero: no other live brij holds it. A holder record whose pid is dead is stale,
+ * and taken over.
+ */
+export function checkHold(main: string, err: (l: string) => void = () => {}): { stale: Holder | null } {
+	const holder = readHolder(main);
+	if (holder && holder.pid !== process.pid && pidAlive(holder.pid))
+		throw new BrijError(`brij: brij already runs for this hero (pid ${holder.pid}, port ${holder.port}, since ${holder.since}). One brij per hero: brij:status shows it, brij:stop stops it.`, "taken", 409);
+	if (holder) err(`brij: taking over a stale holder record (pid ${holder.pid} is gone)`);
+	return { stale: holder };
+}
+
+/** The hero's fixed brij port: `brij.port` in `.nosedive/local/config.yaml` or `.nosedive/config.yaml`, else one derived from the hero's id. */
+export function defaultPort(main: string): number {
+	const config = readText(join(main, ".nosedive", "config.yaml"));
+	for (const text of [readText(join(main, ".nosedive", "local", "config.yaml")), config]) {
+		const m = text?.match(/^brij:[ \t]*\n(?:[ \t]+.*\n)*?[ \t]+port:[ \t]*(\d+)/m);
+		if (m) return Number(m[1]);
+	}
+	// The bridge's derivation, unchanged, so a hero keeps its port and its open tabs (team-nosedive's is 47862).
+	const id = config?.match(/^id:\s*(\S+)/m)?.[1] ?? main;
+	return 47000 + (parseInt(createHash("sha1").update(id).digest("hex").slice(0, 6), 16) % 1000);
+}
+
+/**
+ * Whether a request looks like brij's own page in a browser: an explicit same-origin fetch, with an Origin header naming
+ * this host. `sameOrigin` lets header-less calls (a curl with the token) through; this doesn't. Page-only endpoints
+ * (deciding, choosing) need it and the approver key.
+ */
+export function fromPage(req: IncomingMessage): boolean {
+	const host = req.headers.host ?? "";
+	return req.headers.origin === `http://${host}` && req.headers["sec-fetch-site"] === "same-origin" && ["cors", "same-origin"].includes(String(req.headers["sec-fetch-mode"] ?? ""));
+}
+
+/**
+ * Whether a request may reach brij: a loopback Host (no DNS rebinding), an Origin (when sent) of that same host, and,
+ * except for opening the page itself (a top-level navigation, maybe from a chat's link), a same-origin fetch.
+ */
+export function sameOrigin(req: IncomingMessage, navigation = false): boolean {
+	const host = req.headers.host ?? "";
+	const hostname = host.replace(/:\d+$/, "").toLowerCase();
+	if (!["localhost", "127.0.0.1", "[::1]"].includes(hostname)) return false;
+	const origin = req.headers.origin;
+	if (origin !== undefined && origin !== `http://${host}`) return false;
+	const site = req.headers["sec-fetch-site"];
+	return navigation || site === undefined || site === "same-origin" || site === "none";
+}
+
+const eq = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
+const cookieOf = (req: IncomingMessage, name: string) =>
+	(req.headers.cookie ?? "")
+		.split(";")
+		.map((c) => c.trim().split("="))
+		.find(([k]) => k === name)?.[1] ?? null;
+
+const now = () => new Date().toISOString();
+
+/** What the chat panel shows until katy serves the conversation (katy-owns-the-conversation, through katy:rpc). */
+export const CONVERSATION = { from: "katy", ready: false, why: "the conversation comes from katy: brij shows it here once katy:rpc serves it" } as const;
+
+/** Starts brij's server: checks the hold, records it, serves. */
+export async function serve(opts: ServeOpts): Promise<Served> {
+	const { out, err } = opts;
+	const main = mainCheckout(opts.cwd);
+	checkHold(main, err);
+	const token = stableToken(main, err);
+	// The approver key: only the page has it (in its HTML), never on disk, stdout or any API answer, so the token alone
+	// (a curl) can't act as the pilot on page-only endpoints. New on every start.
+	const approverKey = randomBytes(24).toString("base64url");
+	// This start, and the version it runs: the page keeps both from its HTML, and asks for a reload when either differs
+	// (a page from before a restart holds an old approver key).
+	const boot = randomBytes(9).toString("base64url");
+	const capeDir = opts.version?.dir ?? capeSources(main)[0] ?? CAPE_DIR;
+	const version = capeVersion(capeDir);
+	// Newer commits touching the cape in its checkout than this brij runs: restart it to get them.
+	let update: { from: string; to: string; commits: { hash: string; subject: string }[] } | null = null;
+	const checkUpdate = () => {
+		if (!version) return;
+		const cur = capeVersion(capeDir);
+		if (!cur || cur.hash === version.hash || update?.to === cur.hash) return;
+		const commits = capeCommitsSince(capeDir, version.hash);
+		if (!commits?.length) return;
+		update = { from: version.hash, to: cur.hash, commits: commits.slice(0, 20) };
+		err(`brij: update ${version.hash} to ${cur.hash}: restart brij to get it`);
+		refresh();
+	};
+	const since = now();
+	const clients = new Set<ServerResponse>();
+	let stateJson = "";
+	let port = 0;
+	const cookie = () => `brij_t_${port}`;
+
+	const send = (event: string, data: unknown, to: Iterable<ServerResponse> = clients) => {
+		const chunk = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+		for (const c of to) c.write(chunk);
+	};
+	const build = () => ({ brij: { pid: process.pid, port, since, boot, version, update, katy: null, conversation: CONVERSATION } });
+	const refresh = () => {
+		const j = JSON.stringify(build());
+		if (j === stateJson) return;
+		stateJson = j;
+		for (const c of clients) c.write(`event: state\ndata: ${j}\n\n`);
+	};
+
+	const json = (res: ServerResponse, code: number, data: unknown) => {
+		res.writeHead(code, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+		res.end(JSON.stringify(data));
+	};
+	const deny = (res: ServerResponse, code: number, why: string) => {
+		res.writeHead(code, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" });
+		res.end(`brij: ${why}\n`);
+	};
+
+	const handle = async (req: IncomingMessage, res: ServerResponse) => {
+		const url = new URL(req.url ?? "/", "http://localhost");
+		const pageGet = req.method === "GET" && (url.pathname === "/" || url.pathname === "/katy");
+		if (!sameOrigin(req, pageGet)) return deny(res, 403, "requests from other origins are refused");
+		const given = url.searchParams.get("t") ?? (req.headers["x-brij-token"] as string | undefined) ?? cookieOf(req, cookie());
+		const ok = Boolean(given && eq(given, token));
+		if (pageGet) {
+			if (!ok) {
+				res.writeHead(401, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
+				return res.end("<!doctype html><title>Brij</title><p>Brij: open the link <code>brij:serve</code> or <code>brij:status</code> prints; it carries this server's token.</p>");
+			}
+			if (url.searchParams.has("t")) {
+				res.writeHead(302, { "set-cookie": `${cookie()}=${token}; HttpOnly; SameSite=Lax; Path=/`, location: url.pathname, "cache-control": "no-store", "referrer-policy": "no-referrer" });
+				return res.end();
+			}
+			if (url.pathname === "/katy") {
+				// The left frame's default: framable by this origin only (brij's page), and standalone too.
+				res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-frame-options": "SAMEORIGIN", "referrer-policy": "no-referrer", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'" });
+				return res.end(katyPage());
+			}
+			const nonce = randomBytes(16).toString("base64");
+			// The page frames whatever URL the pilot picks and is framed by nothing.
+			res.writeHead(200, {
+				"content-type": "text/html; charset=utf-8",
+				"cache-control": "no-store",
+				"x-frame-options": "DENY",
+				"referrer-policy": "no-referrer",
+				"content-security-policy": `default-src 'self'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-src 'self' http: https:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`,
+			});
+			return res.end(page(nonce, approverKey, { boot, version: version?.hash ?? "", hero: main }));
+		}
+		if (url.pathname === "/favicon.ico") {
+			res.writeHead(204);
+			return res.end();
+		}
+		if (!ok) return deny(res, 401, "this needs brij's token");
+		if (req.method === "GET" && url.pathname === "/api/state") {
+			if (!stateJson) refresh();
+			return json(res, 200, JSON.parse(stateJson));
+		}
+		if (req.method === "GET" && url.pathname === "/api/events") {
+			res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" });
+			res.write("retry: 2000\n\n");
+			clients.add(res);
+			req.on("close", () => clients.delete(res));
+			if (!stateJson) refresh();
+			res.write(`event: state\ndata: ${stateJson}\n\n`);
+			return;
+		}
+		return deny(res, 404, "no such endpoint");
+	};
+
+	const server = createServer((req, res) => {
+		handle(req, res).catch((e) => {
+			err(`brij: ${req.method} ${req.url}: ${(e as Error).message}`);
+			if (!res.headersSent) json(res, 500, { error: "brij failed" });
+			else res.end();
+		});
+	});
+	const wanted = opts.port ?? defaultPort(main);
+	await new Promise<void>((ok, fail) => {
+		server.once("error", (e: NodeJS.ErrnoException) =>
+			fail(e.code === "EADDRINUSE" ? new BrijError(`brij: port ${wanted} is taken; set another with --port <n> or brij.port in .nosedive/local/config.yaml`, "port-taken", 409) : new BrijError(`brij: ${e.message}`, "failed", 500)),
+		);
+		server.listen(wanted, "127.0.0.1", () => ok());
+	});
+	port = (server.address() as AddressInfo).port;
+	let timer: NodeJS.Timeout | null = null;
+	let watcher: FSWatcher | null = null;
+	try {
+		mkdirSync(brijDir(main), { recursive: true });
+		watcher = watch(join(main, ".nosedive", "local"), { persistent: false }, () => {
+			if (timer) clearTimeout(timer);
+			timer = setTimeout(refresh, 300);
+		});
+		watcher.on("error", () => watcher?.close());
+	} catch {}
+
+	// Record the hold (a gitignored, machine-local file).
+	const holder: Holder = { pid: process.pid, port, since, version: version?.hash ?? null };
+	writeFileSync(holderFile(main), `${JSON.stringify(holder, null, 2)}\n`);
+
+	let finish!: () => void;
+	const done = new Promise<void>((ok) => (finish = ok));
+	let stopped = false;
+	const timers: NodeJS.Timeout[] = [];
+	const onSignal = () => stop("signal");
+	const stop = (why = "stopped") => {
+		if (stopped) return;
+		stopped = true;
+		err(`brij: stopping (${why})`);
+		for (const t of timers) clearInterval(t);
+		if (timer) clearTimeout(timer);
+		watcher?.close();
+		send("bye", { why });
+		for (const c of clients) c.end();
+		if (readHolder(main)?.pid === process.pid) {
+			try {
+				unlinkSync(holderFile(main));
+			} catch {}
+		}
+		for (const s of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.off(s, onSignal);
+		server.close(() => finish());
+		server.closeAllConnections();
+	};
+	for (const s of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(s, onSignal);
+	timers.push(setInterval(refresh, opts.pollMs ?? 5000));
+	timers.push(setInterval(() => send("ping", { at: now() }), 5000));
+	timers.push(setInterval(checkUpdate, opts.version?.checkMs ?? 60_000));
+	refresh();
+
+	const url = `http://localhost:${port}/?t=${token}`;
+	err(`brij: serving ${main} at http://localhost:${port}/ (127.0.0.1 only)`);
+	return { url, token, port, main, pid: process.pid, since, version, stop, done };
+}
