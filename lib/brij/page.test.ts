@@ -216,7 +216,7 @@ test("page: the pilot's collapse always wins: an open reply box, menu or close c
 	// The bug: a thread whose reply box was open stayed open through Collapse all and its own Collapse.
 	assert.ok(html.includes('if (S.view !== "approvals" && Fold.folded(t.id)) {'), "folded means folded");
 	assert.ok(!html.includes("S.replyTo !== t.id && !S.closing[t.id]"), "no rule overrides the pilot's collapse");
-	assert.ok(html.includes("fo.onclick = function () { stowThread(t.id); Fold.set(t.id, true); renderFeed(); };"), "Collapse puts the reply box and menu away");
+	assert.ok(html.includes("fo.onclick = function () { stowThread(t.id); Fold.set(t.id, true); holdOn(t.id); renderFeed(); };"), "Collapse puts the reply box and menu away");
 	assert.ok(html.includes("f.onclick = function () { if (open) stowThread(null); Fold.setAll(open); renderFeed(); };"), "so does Collapse all");
 	assert.ok(html.includes("saveDraft(boxKey(S.replyTo), replyText.value); S.replyTo = null;"), "the reply's draft is kept");
 	assert.ok(html.includes("if (Fold.folded(thread)) Fold.set(thread, false);"), "an undo into a collapsed thread's box expands it");
@@ -398,13 +398,13 @@ test("page shows a reply's options as buttons, the recommended first and marked;
 
 // Dan Stace, 2026-12-09: "when you have a question for me, put it in a thraed. either a new one, or the most relevant one,
 // and mark it new".
-test("page marks a thread the session asked in New, first in Open with the tab counting them; opening it posts /api/seen", () => {
+test("page marks a thread the session asked in New, in its place by activity with the tab counting them; opening it posts /api/seen", () => {
 	const html = page("n", "KEY");
 	assert.ok(html.includes('function isNew(t) { return Boolean(S.threads[t.id] && S.threads[t.id].new) && t.state !== "resolved"; }'));
-	assert.ok(html.includes("if (S.view === \"open\") shown = shown.filter(isNew).concat(shown.filter(function (t) { return !isNew(t); }));"), "first in Open");
+	assert.ok(!html.includes("shown.filter(isNew).concat("), "not pinned first (Dan Stace, 2026-12-09: \"let's put new ones at the bottom of the list\")");
 	assert.ok(html.includes('(fresh ? ", " + fresh + " new" : "")'), "the tab counts them");
 	assert.ok(html.includes("if (isNew(t)) line.insertBefore(askedBadge(), line.firstChild);") && html.includes('box.appendChild(askedBadge());'), "the badge, collapsed or expanded");
-	assert.ok(html.includes("line.onclick = function () { Fold.set(t.id, false); seen(t.id); renderFeed(); };"), "expanding it marks it seen");
+	assert.ok(html.includes("line.onclick = function () { Fold.set(t.id, false); seen(t.id); holdOn(t.id); renderFeed(); };"), "expanding it marks it seen");
 	assert.ok(html.includes('box.addEventListener("click", function () { seen(t.id); });'), "so does a click in it");
 	assert.ok(html.includes('api("/api/seen", { thread: id, key: APPROVER })'), "page-only, with the key");
 });
@@ -567,14 +567,31 @@ test("/katy, the left frame's default, shows katy's agent pool: busy first with 
 test("page: katy's titled thread reads as its title, collapsed and expanded; katy's lone note says it's katy's, not 0 replies", () => {
 	const html = page("n");
 	assert.ok(html.includes('line.appendChild(el("span", "gist", first.title || firstLine(first.text)));'), "collapsed: the title");
-	assert.ok(html.includes('if (m.title) card.appendChild(el("div", "title", m.title));'), "expanded: the title heads it");
+	assert.ok(html.includes('h.appendChild(el("span", "gist", first.title || firstLine(first.text)));'), "expanded: the title heads it, as the gist line");
 	assert.ok(html.includes('if (first.from === "session" && !replies) line.appendChild(el("span", "n from", "from " + katyName()));'));
 });
 
-test("page lists Open and Closed threads by their last word, the newest last, as each line's time shows; New ones still first", () => {
+test("page lists Open and Closed threads by their last word, the newest last, as each line's time shows, New ones too", () => {
 	const html = page("n");
 	assert.ok(html.includes('if (S.view !== "approvals") shown.sort(byActivity);'));
-	assert.ok(html.indexOf("shown.sort(byActivity)") < html.indexOf("shown = shown.filter(isNew).concat("), "sorted, then New first");
+	assert.ok(!html.includes("shown.filter(isNew).concat("), "New threads too, in their place");
+	// Dan Stace, 2026-12-09: "when i click on a new issue it then jumps to the bottom on read": the pilot's expand or
+	// collapse, and the redraw New's clearing brings, keep the view; only other redraws stick to the bottom.
+	assert.ok(html.includes("var held = holdScroll || Date.now() - heldAt < 3000;"));
+	assert.ok(html.includes("var stick = !held && feed.scrollHeight - feed.scrollTop - feed.clientHeight < 80;"));
+	assert.ok(html.includes("feed.scrollTop += back.getBoundingClientRect().top - feed.getBoundingClientRect().top - anchor.off;"), "the thread on top of the view stays put");
+	assert.ok(html.includes("if (mine) anchor = { id: heldId, off: Math.max(0, mine.getBoundingClientRect().top - feed.getBoundingClientRect().top), mine: true };"), "the thread the pilot clicked stays put, its top in view");
+});
+
+// Dan Stace, 2026-12-09: "i want to be able to click on a thread's gist (what's shown in the collapsed view) a second time to
+// collapse it".
+test("page: an open thread is headed by its gist, a button: a click (or Enter, Space) collapses it, aria-expanded says which", () => {
+	const html = page("n");
+	assert.ok(html.includes('line.setAttribute("aria-expanded", "false");'), "the collapsed line");
+	assert.ok(html.includes('h.setAttribute("aria-expanded", "true");') && html.includes('h.setAttribute("data-testid", "thread-head");'), "the open thread's head");
+	assert.ok(html.includes('var h = el("button", "line head");') && html.includes('h.type = "button";'), "a real button: Enter and Space work");
+	assert.ok(html.includes("h.onclick = function (ev) { ev.stopPropagation(); stowThread(t.id); Fold.set(t.id, true); holdOn(t.id); renderFeed(); };"), "collapses in place");
+	assert.ok(html.includes('if (S.view !== "approvals") box.appendChild(threadHead(t));'), "every open thread but approval records");
 	assert.ok(html.includes("var lastAt = activeAt(t);"), "the line's time is the same last word");
 	assert.ok(html.includes("(m.replies || []).forEach(function (r) { if (r.at > at) at = r.at; });"), "replies count");
 });
