@@ -51,7 +51,8 @@ export type ServeOpts = {
 	syncMs?: number | false;
 	/**
 	 * How long a switchover may go without katy's word before brij calls it failed and frees the picker, in ms (default
-	 * 3 minutes): katy's ready or failed event, if it comes later, still wins.
+	 * 10 minutes, past a katy switch's worst case under its 60 s git deadlines, and under katy's 20-minute stale record):
+	 * katy's ready or failed event, if it comes later, still wins.
 	 */
 	switchTimeoutMs?: number;
 };
@@ -304,7 +305,7 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 	// or no word for switchTimeoutMs. Either way katy's thread says how far it got.
 	let switching: (SwitchEvent & { at: string }) | null = null;
 	let switchTimer: NodeJS.Timeout | null = null;
-	const switchTimeout = opts.switchTimeoutMs ?? 180_000;
+	const switchTimeout = opts.switchTimeoutMs ?? 600_000;
 	const setSwitching = (next: (SwitchEvent & { at: string }) | null) => {
 		switching = next;
 		if (switchTimer) clearTimeout(switchTimer);

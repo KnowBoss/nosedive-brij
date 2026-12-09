@@ -67,7 +67,7 @@ the effort's PR. Failed: a toast says why, and the picker stays where it was. Wi
 run (`nosedive katy:effort-switch <effort> --pilot <you>`). Only brij's page may ask (the endpoint is page-only, as
 choosing and deciding are). A katy before katy-rpc 1.9.0 sends no `effort-switch` events, so brij refuses at once
 (`katy-version`) rather than wait forever. brij frees the picker itself when katy can't say how a switch ended: katy:rpc
-stopping mid-switch (`katy-gone`), or no word within 3 minutes (`timeout`, `switchTimeoutMs`); katy's thread says how far
+stopping mid-switch (`katy-gone`), or no word within 10 minutes (`timeout`, `switchTimeoutMs`); katy's thread says how far
 it got. On a branch no effort records to (a feat branch, a detached HEAD), the bar says "no effort" with the real branch,
 no effort has the ●, and Switch to main is offered; `from` is sent only when it is an effort or main.
 
