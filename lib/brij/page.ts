@@ -85,7 +85,6 @@ form.drop{outline:2px dashed var(--accent);outline-offset:-4px}
 .text pre{margin:0 0 6px;padding:8px 10px;background:var(--chip);border-radius:6px;overflow-x:hidden;overflow-y:auto;max-height:40vh}.text pre code{background:none;padding:0;white-space:pre-wrap;overflow-wrap:anywhere}
 .text a{color:var(--accent)}
 .who{font-size:12px;color:var(--mute);margin-bottom:2px}
-.msg>.title{font-weight:600;margin-bottom:2px}
 .meta{display:flex;gap:8px;align-items:center;margin-top:4px;font-size:12px;color:var(--mute)}
 .state{padding:0 8px;border-radius:999px;background:var(--chip)}
 .state.heard{color:var(--accent)}.state.answered{color:var(--ok)}.state.late{background:var(--warn);color:#fff}
@@ -927,7 +926,7 @@ function foldedLine(t) {
 	if (isNew(t)) line.insertBefore(askedBadge(), line.firstChild);
 	var tm = el("time", "", clock(lastAt));
 	line.appendChild(tm);
-	line.onclick = function () { Fold.set(t.id, false); seen(t.id); holdOn(t.id); renderFeed(); };
+	line.onclick = function () { var f = document.activeElement === line; Fold.set(t.id, false); seen(t.id); holdOn(t.id); renderFeed(); refocus(t.id, f); };
 	return line;
 }
 // An approval note's live line: what to do while it's pending, the outcome after (approvals.bridge).
@@ -984,7 +983,7 @@ function renderViews(list) {
 	else if (S.view === "approvals") S.view = "open";
 	views.forEach(function (v) {
 		var b = el("button", S.view === v[0] ? "on" : "", v[1]);
-		b.onclick = function () { S.view = v[0]; S.replyTo = null; renderFeed(); };
+		b.onclick = function () { S.view = v[0]; S.replyTo = null; toBottomNext = true; renderFeed(); };
 		box.appendChild(b);
 	});
 	if (S.view !== "approvals") {
@@ -1012,13 +1011,33 @@ function syncComposer() {
 	$("send").disabled = !ready;
 	$("text").placeholder = ready ? COMPOSER_HINT : "The conversation comes from katy";
 }
-// The pilot's own expand or collapse redraws in place (Dan Stace, 2026-12-09: "when i click on a new issue it then jumps
-// to the bottom on read. its confusing"): no stick to the bottom, the thread on top of the view stays where it was.
-// heldAt: the redraw New's clearing brings (a second or so later) holds too.
-var holdScroll = false;
-var heldAt = 0;
+// The feed's scroll (Dan Stace, 2026-12-09: "when i click on a new issue it then jumps to the bottom on read. its
+// confusing"): a redraw keeps the view (the thread on top of it stays put; the one the pilot just opened or closed,
+// with its top in view); only new words (a message, a reply, a queued send) move it, to the bottom, and only while the
+// pilot follows it: at the bottom when they last scrolled, or at the start. Scrolling up stops following; back down
+// follows again. A tab switch goes to the bottom.
+var follow = true;
+var words = -1;
+var toBottomNext = false;
 var heldId = "";
-function holdOn(id) { holdScroll = true; heldAt = Date.now(); heldId = id; }
+var heldAt = 0;
+var ourTop = -1;
+function holdOn(id) { heldId = id; heldAt = Date.now(); }
+function wordCount() { return S.messages.reduce(function (n, m) { return n + 1 + (m.replies || []).length; }, 0) + S.outbox.length; }
+// What a redraw does with the scroll: "bottom" (new words while following, or a tab switch), else "keep".
+function scrollPlan(grew, following, toBottom) { return toBottom || (grew && following) ? "bottom" : "keep"; }
+function feedScrolled() {
+	var feed = $("feed");
+	if (Math.abs(feed.scrollTop - ourTop) < 1) return; // where brij put it: not the pilot's scroll
+	follow = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 80;
+}
+function setScroll(feed, top) { feed.scrollTop = top; ourTop = feed.scrollTop; }
+// After a redraw, the focus goes back to the thread's toggle (Enter or Space on it), now its line or its head.
+function refocus(id, was) {
+	if (!was) return;
+	var n = document.querySelector('[data-thread="' + id + '"] [data-testid="thread-head"], [data-thread="' + id + '"] [data-testid="thread-line"]');
+	if (n) n.focus({ preventScroll: true });
+}
 function feedAnchor(feed) {
 	var top = feed.getBoundingClientRect().top;
 	var kids = feed.querySelectorAll("[data-thread]");
@@ -1037,19 +1056,26 @@ function threadHead(t) {
 	h.setAttribute("data-testid", "thread-head");
 	h.setAttribute("aria-expanded", "true");
 	h.title = "Collapse this thread";
-	h.appendChild(el("span", "gist", first.title || firstLine(first.text)));
-	h.onclick = function (ev) { ev.stopPropagation(); stowThread(t.id); Fold.set(t.id, true); holdOn(t.id); renderFeed(); };
+	// A title (katy's) reads as the gist; an untitled thread's first line is right under it, so not again.
+	h.appendChild(el("span", "gist", first.title || ""));
+	h.appendChild(el("span", "n", "\u25be"));
+	h.onclick = function (ev) { ev.stopPropagation(); var f = document.activeElement === h; stowThread(t.id); Fold.set(t.id, true); seen(t.id); holdOn(t.id); renderFeed(); refocus(t.id, f); };
 	return h;
 }
 function renderFeed() {
 	var feed = $("feed");
-	var held = holdScroll || Date.now() - heldAt < 3000;
-	holdScroll = false;
-	var stick = !held && feed.scrollHeight - feed.scrollTop - feed.clientHeight < 80;
-	var anchor = stick ? null : feedAnchor(feed);
+	var n = wordCount();
+	var grew = n > words;
+	words = n;
+	var plan = scrollPlan(grew, follow, toBottomNext);
+	toBottomNext = false;
+	var anchor = feedAnchor(feed);
 	// The thread the pilot just opened or closed is the one that stays put, its top kept in view.
-	var mine = held && heldId ? feed.querySelector('[data-thread="' + heldId + '"]') : null;
-	if (mine) anchor = { id: heldId, off: Math.max(0, mine.getBoundingClientRect().top - feed.getBoundingClientRect().top), mine: true };
+	var mine = heldId && Date.now() - heldAt < 3000 ? feed.querySelector('[data-thread="' + heldId + '"]') : null;
+	if (mine) anchor = { id: heldId, off: Math.max(0, mine.getBoundingClientRect().top - feed.getBoundingClientRect().top) };
+	// A thread's toggle (its line or head) with the keyboard focus keeps it through the redraw.
+	var ae = document.activeElement;
+	var focusT = ae && ae.matches && ae.matches('[data-testid="thread-line"], [data-testid="thread-head"]') && ae.closest("[data-thread]") ? ae.closest("[data-thread]").getAttribute("data-thread") : "";
 	var typing = document.activeElement === replyText;
 	var caret = [replyText.selectionStart, replyText.selectionEnd];
 	sessionKept();
@@ -1062,6 +1088,7 @@ function renderFeed() {
 	// issues start at the top, which is actually confusing ... let's put new ones at the bottom of the list").
 	if (S.view === "approvals") shown.reverse();
 	if (!conversationReady()) {
+		words = -1;
 		var w = el("div", "mute", conversationWhy());
 		w.id = "empty";
 		w.setAttribute("data-testid", "conversation-katy");
@@ -1160,7 +1187,7 @@ function renderFeed() {
 			var fo = el("button", "small", "Collapse");
 			fo.type = "button";
 			fo.title = "Show it as one line";
-			fo.onclick = function () { stowThread(t.id); Fold.set(t.id, true); holdOn(t.id); renderFeed(); };
+			fo.onclick = function () { stowThread(t.id); Fold.set(t.id, true); seen(t.id); holdOn(t.id); renderFeed(); };
 			bar.insertBefore(fo, bar.firstChild);
 		}
 		box.appendChild(bar);
@@ -1179,10 +1206,11 @@ function renderFeed() {
 		replyText.focus();
 		try { replyText.setSelectionRange(caret[0], caret[1]); } catch (err) {}
 	}
-	if (stick) feed.scrollTop = feed.scrollHeight;
+	if (focusT) refocus(focusT, true);
+	if (plan === "bottom") { setScroll(feed, feed.scrollHeight); follow = true; }
 	else if (anchor) {
 		var back = feed.querySelector('[data-thread="' + anchor.id + '"]');
-		if (back) feed.scrollTop += back.getBoundingClientRect().top - feed.getBoundingClientRect().top - anchor.off;
+		if (back) setScroll(feed, feed.scrollTop + back.getBoundingClientRect().top - feed.getBoundingClientRect().top - anchor.off);
 	}
 	armClosed();
 }
@@ -1860,6 +1888,7 @@ setInterval(function () {
 	else if (Object.keys(kept).some(function (id) { return !kept[id].shown && Date.now() - kept[id].since >= KEPT_MS; })) renderFeed();
 }, 1000);
 window.addEventListener("online", retryNow);
+$("feed").addEventListener("scroll", feedScrolled, { passive: true });
 render();
 connect();
 // brij's copy of this device's UI state fills in what this browser lost (a cleared browser): never over what it has.
