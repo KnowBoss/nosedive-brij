@@ -56,9 +56,18 @@ the bridge's ids turned into uuids that are the same on every machine, its image
 `katy:import` (what the bridge's session heard stays heard; the rest reaches the next katy), and katy's next save drops
 the old paths from the ref. `.nosedive/local/brij/migrated.json` records it.
 
+The header's three-way switch sets the pilot's presence, which katy holds (katy-rpc 1.9.0, `katy:presence`; Dan Stace,
+2026-12-09: "i want an afk toggle", "a tri-state thing, or we need a katy kill-switch"): **Here** (katy serves Decides
+one at a time), **Away** (katy keeps working within the pilot's rules and queues its Decides; an amber banner) and
+**Stop** (the kill switch: katy starts no subagents and makes no pushes, merges, lands or PRs, and its publishing
+commands refuse with `stopped`; a red banner until the pilot leaves it). It is page-only (`/api/presence` with the
+approver key), and follows katy's `presence` event. katy's messages carry their kind (`katy:say`/`katy:ask --kind`):
+Decide, Look or FYI chips; the **Decide** view lists threads with an open Decide (a question not answered yet, or a
+message of kind decide with no answer of the pilot's after it), from the state's `decisions`.
+
 brij starts katy:rpc through the nosedive it runs in (else `nosedive` on the PATH, or `BRIJ_KATY_RPC`, a JSON list of
-the command and its args). Its tests run katy from the `nosedive-katy` dev dependency (katy's main: katy-rpc 1.1, with `katy:import` and
-`katy:state-file`).
+the command and its args). Its tests run katy from the `nosedive-katy` dev dependency (katy's `work/katy-presence` branch, katy-rpc 1.9.0, until
+it merges; then katy's main again).
 
 Brij keeps its token, `serve.json`, `migrated.json` and its UI state (`ui.json`: per device, the layout, drafts and
 when threads were last seen; the browser keeps a copy) in the hero's `.nosedive/local/brij/` (gitignored), never in the

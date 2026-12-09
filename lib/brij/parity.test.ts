@@ -238,6 +238,8 @@ test("a find-work proposal: Approve or Decline, page-only; katy hears the verdic
 		const page = await pageOf(s);
 		// The thread a find-work pick starts (brij's /katy view sends it; here another app does, as katy's find-work).
 		const app = katyClient(dir);
+		// katy's find-work takes an agent on its roster (katy since #27): hire it first.
+		await app.call("hire", { name: "ada-ash", pilot: "dan", via: "test" });
 		const asked = await app.call("find-work", { agent: "ada-ash", category: "tidy", pilot: "dan", via: "test" });
 		await app.close();
 		const sent = { body: { thread: asked.thread } };
@@ -255,6 +257,53 @@ test("a find-work proposal: Approve or Decline, page-only; katy hears the verdic
 			await until(() => state(s), (v) => v.messages[0].replies[1].proposal.state === "approved", 5000, "approved");
 			const heard = await katy.wait();
 			assert.deepEqual(heard.map((i) => [i.kind, i.action]), [["request", "find-work-approve"]]);
+		} finally {
+			await katy.close();
+		}
+	});
+});
+
+test("presence: the page's switch sets Here, Away or Stop through katy (page-only); state carries it; katy hears it and refuses to publish while stopped", async () => {
+	await withServer(async (s, _t, dir) => {
+		await ready(s);
+		const page = await pageOf(s);
+		const before = await until(() => state(s), (v) => Boolean(v.brij.presence), 5000, "presence on state");
+		assert.equal(before.brij.presence.presence, "here");
+		assert.equal((await post(s, "/api/presence", { presence: "stop" })).status, 403, "the token alone can't");
+		assert.equal((await page("/api/presence", { presence: "gone" })).status, 400);
+		const katy = await hooked(dir);
+		try {
+			const set = await page("/api/presence", { presence: "stop" });
+			assert.deepEqual([set.status, set.body.presence, set.body.changed], [200, "stop", true]);
+			await until(() => state(s), (v) => v.brij.presence?.presence === "stop", 5000, "stop on state");
+			const heard = await katy.wait();
+			assert.deepEqual(heard.filter((i) => i.kind === "presence").map((i) => [i.presence, i.from]), [["stop", "here"]]);
+			// katy's own publishing command refuses mid-turn, as the session would run it.
+			await assert.rejects(katy.call("push", {}), (e: { code?: string }) => e.code === "stopped");
+			await page("/api/presence", { presence: "away" });
+			await until(() => state(s), (v) => v.brij.presence?.presence === "away", 5000, "away on state");
+		} finally {
+			await katy.close();
+		}
+	});
+});
+
+test("kinds and the Decide view: katy's Decide, Look and FYI show their kind; open Decides are listed until answered", async () => {
+	await withServer(async (s, _t, dir) => {
+		await ready(s);
+		const page = await pageOf(s);
+		const katy = await hooked(dir);
+		try {
+			const q = await katy.call("ask", { session: "s1", question: "Merge #12?", options: ["Merge", "Wait"], kind: "decide" });
+			await katy.call("say", { session: "s1", text: "Which name for the flag?", title: "Flag name", kind: "decide" });
+			await katy.call("say", { session: "s1", text: "Screenshots are up", title: "Proof", kind: "look" });
+			await katy.call("say", { session: "s1", text: "CI green", title: "CI", kind: "fyi" });
+			const st = await until(() => state(s), (v) => v.messages.length === 4, 5000, "four threads");
+			assert.deepEqual(st.messages.map((m: any) => m.kind), ["decide", "decide", "look", "fyi"]);
+			assert.equal(st.decisions.length, 2);
+			await page("/api/choose", { options: q.id, choice: q.options[0].id });
+			const after = await until(() => state(s), (v) => v.decisions.length === 1, 5000, "the answered question leaves the Decide view");
+			assert.equal(after.decisions[0].title, "Flag name");
 		} finally {
 			await katy.close();
 		}
