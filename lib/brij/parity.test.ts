@@ -360,3 +360,41 @@ test("idle timer: with the pilot's Take over after and no action, katy's clock i
 		else process.env.KATY_TAKEOVER_TICK_MS = was;
 	}
 });
+
+test("away for a time: the page's Away takes a duration (page-only); the header's +1 h extends it; +1 h in its thread keeps the pilot away; at the end, stop by away-ended and the digest", async () => {
+	const was = process.env.KATY_TAKEOVER_TICK_MS;
+	process.env.KATY_TAKEOVER_TICK_MS = "100";
+	try {
+		await withServer(async (s) => {
+			await ready(s);
+			const page = await pageOf(s);
+			assert.equal((await post(s, "/api/presence", { presence: "away", until: "2h" })).status, 403, "the token alone can't");
+			const set = await page("/api/presence", { presence: "away", until: "2h" });
+			assert.equal(set.status, 200);
+			const st = await until(() => state(s), (v) => v.brij.presence?.until, 5000, "until on state");
+			const end = Date.parse(st.brij.presence.until);
+			assert.ok(Math.abs(end - (Date.now() + 2 * 3_600_000)) < 60_000);
+			const more = await page("/api/presence", { extend: "1h" });
+			assert.equal(Date.parse(more.body.until), end + 3_600_000);
+			// A short away to watch it end: wind-down (1s lead), its +1 h kept away, then the end.
+			await page("/api/presence", { presence: "away", until: "4s" });
+			const wound = await until(() => state(s), (v) => v.messages.some((m: any) => /^Winding down: your away ends at/.test(m.title ?? "")), 8000, "wind-down thread");
+			const thread = wound.messages.find((m: any) => /^Winding down/.test(m.title ?? ""));
+			const options = thread.replies.find((r: any) => r.options)?.options ?? thread.options;
+			assert.equal(options.away, "wind-down");
+			const picked = await page("/api/choose", { options: options.id, choice: options.items[0].key });
+			assert.equal(picked.status, 200);
+			const extended = await until(() => state(s), (v) => v.brij.presence?.presence === "away" && Date.parse(v.brij.presence.until) > Date.now() + 30 * 60_000, 5000, "extended, still away");
+			assert.equal(extended.brij.presence.presence, "away", "+1 h in its thread is no auto-return");
+			// End it now: a 1s away.
+			await page("/api/presence", { presence: "away", until: "2s" });
+			const ended = await until(() => state(s), (v) => v.brij.presence?.presence === "stop", 8000, "stop at the end");
+			assert.equal(ended.brij.presence.by, "away-ended");
+			const done = await until(() => state(s), (v) => v.messages.some((m: any) => /^Back from your \d+s: here's what shipped, what's packed, what needs you$/.test(m.title ?? "")), 5000, "the digest");
+			assert.ok(done);
+		}, {}, (dir) => writeFileSync(join(dir, ".nosedive", "local", "KATY.md"), "- **Wind down before**: 1s\n"));
+	} finally {
+		if (was === undefined) delete process.env.KATY_TAKEOVER_TICK_MS;
+		else process.env.KATY_TAKEOVER_TICK_MS = was;
+	}
+});

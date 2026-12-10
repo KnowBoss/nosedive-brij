@@ -77,9 +77,17 @@ own. The **idle timer** is katy's (katy-rpc 1.11.0: the pilot's `.nosedive/local
 `- **Warn before**: 1m`): its clock runs in brij's katy:rpc, whose warning thread "You look away: in 1 min I'll start
 shipping" brij shows with its +15 min, +1 h and Not today buttons.
 
+**Away for a time** (Dan Stace, 2026-12-10: "i think the pilot should pick an amount of time they are away for and you
+run for that long, then stop -- making sure everything is packed safely"; katy-rpc 1.12.0): Away in the header asks how
+long (30 min, 1, 2 or 4 hours, until a time, or open-ended) and sends it as `until`; the banner says "You're away until
+HH:MM", and a **+1 h** beside the switch runs it an hour longer (`katy:presence --extend 1h`). katy's clock in brij's
+rpc winds down before the end (a "Winding down" thread with +1 h) and at the end stops (`by: away-ended`, a red banner
+pointing at the digest thread "Back from your 2h: here's what shipped, what's packed, what needs you", with +1 h to go
+away again). A +1 h in those threads keeps the pilot away: it is no auto-return.
+
 brij starts katy:rpc through the nosedive it runs in (else `nosedive` on the PATH, or `BRIJ_KATY_RPC`, a JSON list of
-the command and its args). Its tests run katy from the `nosedive-katy` dev dependency (katy's `work/katy-presence-auto` branch, katy-rpc
-1.11.0, until it merges; then katy's main again).
+the command and its args). Its tests run katy from the `nosedive-katy` dev dependency (katy's `work/katy-away-for` branch, katy-rpc
+1.12.0, stacked on `work/katy-presence-auto`, until they merge; then katy's main again).
 
 Brij keeps its token, `serve.json`, `migrated.json` and its UI state (`ui.json`: per device, the layout, drafts and
 when threads were last seen; the browser keeps a copy) in the hero's `.nosedive/local/brij/` (gitignored), never in the

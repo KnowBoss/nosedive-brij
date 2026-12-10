@@ -9,7 +9,8 @@ export type KatyThread = { id: string; title?: string; state: "open" | "resolved
 export type KatyThreadResult = { katy?: unknown; threads: KatyThread[]; items: KatyItem[] };
 
 export type Option = { key: string; label: string; hint?: string };
-export type Options = { id: string; items: Option[]; recommended: string | null; state: "pending" | "chosen" | "superseded"; chosen: string | null; decidedAt: string | null };
+/** `away`: a timed away's question (its wind-down or end thread, katy-rpc 1.12.0): picking keeps the pilot away. */
+export type Options = { id: string; items: Option[]; recommended: string | null; state: "pending" | "chosen" | "superseded"; chosen: string | null; decidedAt: string | null; away?: "wind-down" | "ended" };
 export type Proposal = { id: string; state: "pending" | "approved" | "declined" | "superseded"; decidedAt: string | null };
 /** What katy's message asks of the pilot (katy-rpc 1.9.0 `attention`, set by `--kind`): a decision, a look, or nothing. */
 export type Kind = "decide" | "look" | "fyi";
@@ -126,6 +127,7 @@ export function chatView(result: KatyThreadResult): ChatView {
 				state: item.answer ? "chosen" : item.expired ? "superseded" : "pending",
 				chosen: item.answer ?? null,
 				decidedAt: item.answeredAt ?? null,
+				...(item.away ? { away: item.away } : {}),
 			};
 			list.push(options);
 			questions.set(thread, list);

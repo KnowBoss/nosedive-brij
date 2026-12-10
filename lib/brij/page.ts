@@ -15,6 +15,9 @@ header{flex-wrap:wrap;border-bottom-width:3px}header.ok{border-bottom-color:var(
 header .brand{font-weight:700;letter-spacing:.02em}
 #presence{display:inline-flex;border:1px solid var(--line);border-radius:999px;overflow:hidden;margin-left:auto}#presence:empty{display:none}
 #presence button{border:0;border-radius:0;padding:3px 10px;background:none;font-size:12px;color:var(--mute)}#presence button+button{border-left:1px solid var(--line)}
+#presence{position:relative;overflow:visible}#presence .extend{border-left:1px solid var(--line);color:var(--warn);font-weight:700}
+.awaymenu{position:absolute;z-index:20;right:0;top:calc(100% + 4px);min-width:220px;padding:6px;border:1px solid var(--line);border-radius:8px;background:var(--panel);box-shadow:0 6px 24px rgba(0,0,0,.18);display:flex;flex-direction:column;gap:2px}
+.awaymenu .mute{font-size:12px;padding:2px 6px 6px}.awaymenu button{border:0!important;border-radius:6px;text-align:left;padding:6px 8px;color:var(--ink)!important}.awaymenu button:hover{background:var(--chip)}
 #presence button.on.here{background:var(--ok);color:#fff}#presence button.on.away{background:var(--warn);color:#fff}#presence button.on.stop{background:var(--bad);color:#fff;font-weight:700}
 .bannerline.stopped{background:var(--bad);color:#fff;margin:-8px -16px;padding:10px 16px;font-size:15px}.bannerline.away{color:var(--warn)}
 .kind{display:inline-block;flex:none;font-size:11px;font-weight:700;border-radius:999px;padding:0 7px;margin-left:6px;vertical-align:1px;color:#fff}button.line .kind{margin-left:0}.kind.decide{background:var(--bad)}.kind.look{background:var(--accent)}.kind.fyi{background:var(--mute)}
@@ -473,13 +476,49 @@ function renderPresence() {
 		b.setAttribute("aria-checked", now === p[0] ? "true" : "false");
 		b.setAttribute("data-testid", "presence-" + p[0]);
 		b.onclick = function () {
+			// Away asks how long (Dan Stace, 2026-12-10: "the pilot should pick an amount of time they are away for and you
+			// run for that long, then stop -- making sure everything is packed safely").
+			if (p[0] === "away") { toggleAwayMenu(); return; }
 			if (presence() === p[0]) return;
 			if (p[0] === "stop" && !confirm("Stop katy? It starts nothing new, publishes nothing, and tells running subagents to stop at a safe point, until you leave Stop.")) return;
 			api("/api/presence", { presence: p[0], key: APPROVER }).then(function (r) { if (r && r.body && r.body.error && typeof toast === "function") toast(r.body.error, "error"); });
 		};
 		box.appendChild(b);
 	});
+	var pp = S.brij.presence;
+	if (pp && ((now === "away" && pp.until) || (now === "stop" && pp.by === "away-ended"))) {
+		var x = el("button", "extend", "+1 h");
+		x.type = "button";
+		x.title = now === "away" ? "Stay away an hour longer: katy runs until " + clock(new Date(Date.parse(pp.until) + 3600000).toISOString()) : "Go away again for an hour: katy ships until then";
+		x.setAttribute("data-testid", "presence-extend");
+		x.onclick = function () { api("/api/presence", { extend: "1h" }).then(function (r) { if (r && r.body && r.body.error) toast(r.body.error, "error"); }); };
+		box.appendChild(x);
+	}
+	if (S.awayMenu) {
+		var m = el("div", "awaymenu");
+		m.setAttribute("data-testid", "away-menu");
+		m.setAttribute("role", "menu");
+		m.appendChild(el("div", "mute", "Away for how long? katy ships, winds down, then stops."));
+		[["30m", "30 min"], ["1h", "1 hour"], ["2h", "2 hours"], ["4h", "4 hours"], ["until", "Until a time..."], ["open", "Open-ended"]].forEach(function (o) {
+			var c = el("button", "", o[1]);
+			c.type = "button";
+			c.setAttribute("role", "menuitem");
+			c.setAttribute("data-testid", "away-" + o[0]);
+			c.onclick = function () {
+				var until = o[0];
+				if (until === "until") {
+					until = prompt("Away until what time? (HH:MM, today or tomorrow)", "");
+					if (!until) return;
+				}
+				S.awayMenu = false;
+				api("/api/presence", { presence: "away", until: until }).then(function (r) { if (r && r.body && r.body.error) toast(r.body.error, "error"); renderPresence(); });
+			};
+			m.appendChild(c);
+		});
+		box.appendChild(m);
+	}
 }
+function toggleAwayMenu() { S.awayMenu = !S.awayMenu; renderPresence(); }
 // This page's brij and version (from its HTML) against the server's: a page from before a restart has an old approver
 // key, so it must reload to approve; a newer version needs a reload to show.
 function stale() { return Boolean(S.brij && S.brij.boot && S.brij.boot !== BOOT); }
@@ -492,8 +531,10 @@ function renderBanner() {
 		var sl = el("div", "bannerline stopped");
 		sl.setAttribute("data-testid", "stop-banner");
 		sl.setAttribute("role", "alert");
-		sl.appendChild(el("b", "", "Stopped."));
-		sl.appendChild(el("span", "", "katy starts no subagents and makes no pushes, merges, lands or PRs; running subagents stop at a safe point. Reads go on. Choose Here or Away to resume."));
+		var ended = S.brij.presence.by === "away-ended";
+		sl.appendChild(el("b", "", ended ? "Your away is over: katy stopped." : "Stopped."));
+		if (ended) sl.appendChild(el("span", "", "Its digest thread says what shipped, what's packed and what needs you. Choose Here, Away or +1 h to go on."));
+		else sl.appendChild(el("span", "", "katy starts no subagents and makes no pushes, merges, lands or PRs; running subagents stop at a safe point. Reads go on. Choose Here or Away to resume."));
 		box.appendChild(sl);
 	} else if (presence() === "away") {
 		var al = el("div", "bannerline away");
@@ -504,7 +545,7 @@ function renderBanner() {
 			if (m.from === "session" && m.kind === "look" && m.at >= since) prs++;
 			(m.replies || []).forEach(function (r) { if (r.kind === "look" && r.at >= since) prs++; });
 		});
-		al.appendChild(el("b", "", "You're away."));
+		al.appendChild(el("b", "", S.brij.presence.until ? "You're away until " + clock(S.brij.presence.until) + "." : "You're away."));
 		al.appendChild(el("span", "", "katy is shipping: " + prs + (prs === 1 ? " PR" : " PRs") + " for you so far, " + S.decisions.length + (S.decisions.length === 1 ? " decision" : " decisions") + " waiting." + (S.brij.presence.by === "timeout" ? " (Your idle timer ran out.)" : "") + " Do anything here to come back."));
 		box.appendChild(al);
 	}
