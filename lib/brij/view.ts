@@ -185,6 +185,8 @@ export function chatView(result: KatyThreadResult): ChatView {
 				const gist = target ? String(target.text).replace(/\s+/g, " ").trim() : "";
 				const quote = gist ? ` \u201c${gist.length > 60 ? `${gist.slice(0, 59)}\u2026` : gist}\u201d` : "";
 				add(pilotMessage(item, { text: about === "thread" ? "Help: explain this thread and what's safe to do next" : `Help: explain${quote} and what's safe to do next`, request: "help", help: { about, message: data.message ?? null } }));
+			} else if (data.action === "wake") {
+				// katy's own: a snooze ran out (katy-rpc 1.18.0); katy's recap follows in the thread.
 			} else if (data.action === "status") {
 				add(pilotMessage(item, { text: "Where's this at?", request: "status" }));
 			} else if (data.action === "proceed") {

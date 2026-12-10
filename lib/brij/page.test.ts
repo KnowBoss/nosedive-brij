@@ -325,6 +325,8 @@ test("page's thread Actions popover: two clicks to Where's this at?, Explain / h
 	for (const gone of ['"Close anyway"', '"close-anyway"', "startClose(", "S.closing", 'act("/api/resolve"']) assert.ok(!html.includes(gone), `no ${gone}`);
 	assert.ok(html.includes("var ASKED = {") && html.includes('" is checking where it\'s at\\u2026"'), "what katy is doing meanwhile");
 	assert.ok(html.includes('"snoozed until " + snoozeWhen(snoozed)'));
+	assert.ok(html.includes('threadAct(id, "proceed", { message: rec.id })'), "Go with your recommendation names the question the pilot saw");
+	assert.ok(html.includes('x.setAttribute("data-focus", "act:" + id + ":" + key);') && html.includes("var focusK = ae && ae.getAttribute ? ae.getAttribute(\"data-focus\") : null;"), "the keyboard focus survives a redraw");
 });
 
 // Dan Stace, 2026-12-08: "when you decide to close a thread, can we make it so that it closes after a countdown, so i can

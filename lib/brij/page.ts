@@ -1205,9 +1205,11 @@ function helpButton(thread, id, about) {
 	b.type = "button";
 	b.setAttribute("data-testid", "help");
 	b.setAttribute("data-about", about);
+	b.setAttribute("data-focus", "help:" + thread + ":" + (id || ""));
 	b.setAttribute("aria-label", "Help: explain " + what);
 	b.title = "Ask " + katyName() + " to explain " + what + " and recommend a safe way on";
-	b.disabled = stale() || Boolean(S.helping[thread + ":" + (id || "")]);
+	b.disabled = stale();
+	if (S.helping[thread + ":" + (id || "")]) b.setAttribute("aria-busy", "true");
 	b.onclick = function (ev) { ev.stopPropagation(); askHelp(thread, id); };
 	return b;
 }
@@ -1520,6 +1522,8 @@ function renderFeed() {
 	// A thread's toggle (its line or head) with the keyboard focus keeps it through the redraw.
 	var ae = document.activeElement;
 	var focusT = ae && ae.matches && ae.matches('[data-testid="thread-line"], [data-testid="thread-head"]') && ae.closest("[data-thread]") ? ae.closest("[data-thread]").getAttribute("data-thread") : "";
+	// A Help button, the Actions button or one of its items keeps the keyboard focus through the redraw too.
+	var focusK = ae && ae.getAttribute ? ae.getAttribute("data-focus") : null;
 	var typing = document.activeElement === replyText;
 	var caret = [replyText.selectionStart, replyText.selectionEnd];
 	sessionKept();
@@ -1663,6 +1667,7 @@ function renderFeed() {
 		try { replyText.setSelectionRange(caret[0], caret[1]); } catch (err) {}
 	}
 	if (focusT) refocus(focusT, true);
+	if (focusK) { var fk = document.querySelector('[data-focus="' + focusK + '"]'); if (fk) fk.focus({ preventScroll: true }); }
 	if (plan === "bottom") { setScroll(feed, feed.scrollHeight); follow = true; }
 	else if (anchor) {
 		var back = feed.querySelector('[data-thread="' + anchor.id + '"]');
@@ -1948,6 +1953,7 @@ function actionsMenu(t, checking) {
 	b.setAttribute("aria-expanded", S.actions === id ? "true" : "false");
 	b.setAttribute("data-testid", "thread-actions");
 	b.setAttribute("data-actions", id);
+	b.setAttribute("data-focus", "actions:" + id);
 	b.onclick = function (ev) { ev.stopPropagation(); S.actions = S.actions === id ? null : id; actionsShown = null; actionsFocus = S.actions ? 0 : -1; renderFeed(); if (!S.actions) refocusActions(id); };
 	b.onkeydown = function (ev) { if (ev.key === "ArrowDown" || ev.key === "ArrowUp") { ev.preventDefault(); S.actions = id; actionsFocus = ev.key === "ArrowUp" ? -2 : 0; renderFeed(); } };
 	wrap.appendChild(b);
@@ -1961,6 +1967,7 @@ function actionsMenu(t, checking) {
 		x.type = "button";
 		x.setAttribute("role", "menuitem");
 		x.setAttribute("data-action", key);
+		x.setAttribute("data-focus", "act:" + id + ":" + key);
 		x.title = hint;
 		var h = el("span", "hint", hint);
 		h.id = "act-" + key + "-" + id;
@@ -1975,7 +1982,7 @@ function actionsMenu(t, checking) {
 	add("status", "Where's this at?", k + " recaps what's done, what's in flight and what's next, here", function () { threadAct(id, "status"); });
 	add("help", "Explain / help", k + " explains this thread in plain words and recommends a safe way on", function () { askHelp(id, null); });
 	var rec = openRecommendation(t);
-	if (rec) add("proceed", "Go with your recommendation: " + rec.label, "Picks " + rec.label + " as if you clicked it; " + k + " then acts on it (Undo on the question)", function () { threadAct(id, "proceed"); });
+	if (rec) add("proceed", "Go with your recommendation: " + rec.label, "Picks " + rec.label + " as if you clicked it; " + k + " then acts on it (Undo on the question)", function () { threadAct(id, "proceed", { message: rec.id }); });
 	var hour = new Date(Date.now() + 3600000);
 	add("snooze-hour", "Snooze 1 hour", k + " raises nothing here until " + clock(hour.toISOString()) + "; your next word here wakes it", function () { threadAct(id, "snooze", { until: hour.toISOString() }); Fold.set(id, true); });
 	var morning = tomorrowAt9();
@@ -1985,7 +1992,7 @@ function actionsMenu(t, checking) {
 	m.onkeydown = function (ev) {
 		var live = items.filter(function (x) { return !x.disabled; });
 		var i = live.indexOf(document.activeElement);
-		if (ev.key === "ArrowDown" || ev.key === "ArrowUp") { ev.preventDefault(); var n = live[(i + (ev.key === "ArrowDown" ? 1 : live.length - 1)) % live.length]; if (n) n.focus(); }
+		if (ev.key === "ArrowDown" || ev.key === "ArrowUp") { ev.preventDefault(); var n = i < 0 ? live[ev.key === "ArrowDown" ? 0 : live.length - 1] : live[(i + (ev.key === "ArrowDown" ? 1 : live.length - 1)) % live.length]; if (n) n.focus(); }
 		else if (ev.key === "Home") { ev.preventDefault(); if (live[0]) live[0].focus(); }
 		else if (ev.key === "End") { ev.preventDefault(); if (live.length) live[live.length - 1].focus(); }
 		else if (ev.key === "Tab") { S.actions = null; renderFeed(); refocusActions(id); }
@@ -2004,7 +2011,7 @@ function actionsMenu(t, checking) {
 }
 var actionsFocus = -1;
 var actionsShown = null;
-function refocusActions(id) { setTimeout(function () { var b = document.querySelector('[data-actions="' + id + '"]'); if (b) b.focus(); }, 0); }
+function refocusActions(id) { setTimeout(function () { var b = document.querySelector('[data-actions="' + id + '"]') || document.querySelector('[data-thread="' + id + '"] [data-testid="thread-line"]'); if (b) b.focus(); }, 0); }
 function threadAct(id, kind, extra) {
 	if (S.replyTo === id) S.replyTo = null;
 	if (kind !== "snooze") S.asking[id] = kind;

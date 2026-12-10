@@ -49,6 +49,7 @@ test("the quick actions show as the pilot's requests in the thread; asked and sn
 		{ kind: "answer", id: "a2", at: at(3), question: Q, option: "o2", label: "Wait", thread: T, status: "heard", from: "p1", via: "action" },
 		{ kind: "request", id: "z1", at: at(4), thread: T, data: { action: "snooze", until: "2026-12-11T14:00:00.000Z" }, status: "queued" },
 		{ kind: "request", id: "d1", at: at(5), thread: T, data: { action: "drop" }, status: "queued" },
+		{ kind: "request", id: "w1", at: at(6), thread: T, data: { action: "wake", until: "2026-12-11T14:00:00.000Z" }, status: "queued" },
 	];
 	const v = chatView({ threads: [thread({ asked: "drop", snoozed: "2026-12-11T14:00:00.000Z" })], items });
 	const by = (id: string) => v.messages.find((m) => m.id === id)!;
@@ -59,6 +60,7 @@ test("the quick actions show as the pilot's requests in the thread; asked and sn
 		["drop", "Drop it: stop the work this thread started, then close it"],
 	]);
 	assert.equal(by("z1").snooze, "2026-12-11T14:00:00.000Z");
+	assert.ok(!v.messages.some((m) => m.id === "w1"), "a snooze's wake is katy's: no bubble");
 	assert.deepEqual([v.threads[T]!.asked, v.threads[T]!.snoozed], ["drop", "2026-12-11T14:00:00.000Z"]);
 	assert.deepEqual(v.messages[0]!.replies.find((r) => r.id === Q)!.options!.settled, { answer: "a2", message: "p1", via: "action" });
 });

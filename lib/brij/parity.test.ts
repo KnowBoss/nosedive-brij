@@ -485,7 +485,8 @@ test("the thread's quick actions reach katy page-only: Where's this at?, Go with
 			await until(() => state(s), (v) => thread(v, t).asked === null, 5000, "answered");
 			assert.equal((await page("/api/thread-request", { thread: t, kind: "proceed" })).status, 409, "no open question to go with");
 			const asked = await katy.call("ask", { session: "s1", question: "Land 46dae7 now?", options: ["Land", "Wait"], thread: t, recommended: "Wait" });
-			const go = await page("/api/thread-request", { thread: t, kind: "proceed" });
+			assert.equal((await page("/api/thread-request", { thread: t, kind: "proceed", message: t })).status, 409, "not the question the pilot saw");
+			const go = await page("/api/thread-request", { thread: t, kind: "proceed", message: asked.id });
 			assert.equal(go.body.label, "Wait");
 			const options = (v: any) => v.messages.flatMap((m: any) => m.replies).find((r: any) => r.id === asked.id)?.options;
 			const picked = await until(() => state(s), (v) => options(v)?.state === "chosen", 5000, "picked");
