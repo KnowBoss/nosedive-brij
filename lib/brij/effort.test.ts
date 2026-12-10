@@ -91,6 +91,33 @@ test("brij offers katy's efforts, sends a new thread under the selected one (mai
 	);
 });
 
+// M10 (goal brij-ux-polish): a switch's request settles in brij's projection of katy's own events (no new katy schema),
+// so threads recorded before the upgrade settle too: katy's word in it marks it heard, its outcome answered.
+test("chatView settles an effort switch's request: heard on katy's first word, answered with ready or failed and the branch", () => {
+	const at = "2026-12-10T14:00:00.000Z";
+	const thread = (id: string, effort: string) => ({ id, state: "open" as const, checking: false, new: false, at, updatedAt: at, effort });
+	const items = [
+		{ kind: "effort", id: "s1", at, thread: "s1", title: "Switching to reader-search", data: { to: "reader-search", from: "main", state: "preparing" }, status: "delivered" },
+		{ kind: "message", id: "k1", at, from: "katy", thread: "s1", text: "Please stand by" },
+		{ kind: "message", id: "k2", at, from: "katy", thread: "s1", text: "Ready: you're on reader-search" },
+		{ kind: "effort", id: "o1", at, thread: "s1", data: { to: "reader-search", branch: "reader-search", state: "ready" }, status: "queued" },
+		{ kind: "effort", id: "s2", at, thread: "s2", title: "Switching to billing-export", data: { to: "billing-export", state: "preparing" }, status: "queued" },
+		{ kind: "message", id: "k3", at, from: "katy", thread: "s2", text: "Please stand by" },
+		{ kind: "message", id: "k4", at, from: "katy", thread: "s2", text: "I couldn't prepare your environment" },
+		{ kind: "effort", id: "o2", at, thread: "s2", data: { to: "billing-export", branch: "reader-search", state: "failed", error: "uncommitted changes", code: "dirty" }, status: "queued" },
+		{ kind: "effort", id: "s3", at, thread: "s3", title: "Switching to audit-log", data: { to: "audit-log", state: "preparing" }, status: "delivered" },
+		{ kind: "effort", id: "s4", at, thread: "s4", title: "Switching to main", data: { to: "main", state: "preparing" }, status: "delivered" },
+		{ kind: "message", id: "k5", at, from: "katy", thread: "s4", text: "Please stand by" },
+	];
+	const view = chatView({ threads: [thread("s1", "reader-search"), thread("s2", "billing-export"), thread("s3", "audit-log"), thread("s4", "main")], items });
+	const by = Object.fromEntries(view.messages.map((m) => [m.id, [m.state, m.switch, m.replies.length]]));
+	assert.deepEqual(by.s1, ["answered", { to: "reader-search", state: "ready", branch: "reader-search" }, 2], "ready: answered");
+	assert.deepEqual(by.s2, ["answered", { to: "billing-export", state: "failed", branch: "reader-search", error: "uncommitted changes", code: "dirty" }, 2], "failed: answered, with the branch the checkout is still on");
+	assert.deepEqual(by.s3, ["sent", { to: "audit-log", state: "preparing" }, 0], "no word from katy yet: as katy has it");
+	assert.deepEqual(by.s4, ["heard", { to: "main", state: "preparing" }, 1], "katy's stand-by: heard, katy has started");
+	assert.equal(view.messages.length, 4, "an outcome is no message of its own");
+});
+
 // The switchover (goal brij-effort-switchover; katy-rpc 1.11.0): Switch asks katy, which opens a "Switching to <effort>"
 // thread, says stand by, prepares the git environment and says ready; brij follows its effort-switch and effort events.
 test("Switch asks katy: a Switching thread with katy's stand-by, then ready, and brij's efforts follow; a dirty tree fails and stays", async () => {
@@ -125,6 +152,15 @@ test("Switch asks katy: a Switching thread with katy's stand-by, then ready, and
 			assert.equal(failed.brij.switching.code, "dirty");
 			assert.match(failed.brij.switching.error, /uncommitted changes/);
 			assert.equal(failed.brij.efforts.current, "katy-core");
+			// M10: each request settles on katy's outcome (answered, never "not heard yet"), with where the checkout is.
+			type R = { thread: string; from: string; state: string; switch?: { to: string; state: string; branch?: string; code?: string } };
+			const settled = await until(() => state(s), (v) => (v.messages as R[]).some((m) => m.thread === again.body.thread && m.switch?.state === "failed"), 5000, "the failed request settled");
+			const req = (t: string) => (settled.messages as R[]).find((m) => m.thread === t && m.from === "pilot")!;
+			assert.deepEqual([req(thread).state, req(thread).switch], ["answered", { to: "katy-core", state: "ready", branch: "effort/katy-core" }]);
+			assert.deepEqual([req(again.body.thread).state, req(again.body.thread).switch?.state, req(again.body.thread).switch?.branch, req(again.body.thread).switch?.code], ["answered", "failed", "effort/katy-core", "dirty"]);
+			// hitter: brij's backend refuses to retract a request katy has started, whatever a stale page offers.
+			const retract = await post(s, "/api/retract", { id: (settled.messages as (R & { id: string })[]).find((m) => m.thread === again.body.thread && m.from === "pilot")!.id });
+			assert.deepEqual([retract.status, retract.body.code], [409, "started"]);
 		},
 		{},
 		efforts,
