@@ -49,6 +49,7 @@ textarea.locked{border-style:dashed;border-color:var(--warn);background:var(--ch
 .state.draft{color:var(--warn)}.state.active{color:var(--ok)}.state.queued{color:var(--warn)}
 .msg.queued{border-style:dotted;border-color:var(--warn);opacity:.85}
 #efforts{display:flex;gap:6px;padding:10px 12px 0;flex-wrap:wrap}#efforts[hidden]{display:none}#efforts button{display:inline-flex;gap:6px;align-items:center}#efforts button.on{background:var(--accent);color:#fff;border-color:var(--accent)}#efforts .cur{font-size:9px;color:var(--accent)}#efforts button.on .cur{color:#fff}#efforts .badge{background:#d9480f;color:#fff;border-radius:9px;padding:0 6px;font-size:11px}#efforts button.switch{border-style:dashed}#efforts button.switch:disabled{opacity:.7;cursor:progress}#efforts .where{flex-basis:100%;font-size:12px;color:var(--muted,#666)}
+#efforts .pills{display:flex;gap:6px;flex-wrap:wrap}#efforts .cur{font-size:11px;font-weight:600;text-transform:none;border:1px solid currentColor;border-radius:9px;padding:0 6px}#efforts button.here{box-shadow:inset 0 0 0 1px var(--accent)}#efforts .where{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12px;color:var(--mute)}#efforts .where .branch{display:inline-flex;gap:4px;align-items:center;padding:1px 8px;border-radius:999px;background:var(--chip);color:var(--ink);font-size:12px}#efforts .where .branch code{font-weight:600}#efforts button.checkout{margin-left:auto}#efforts .checkoutbox{flex-basis:100%;display:flex;flex-direction:column;gap:6px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}#efforts .checkoutbox .say{margin:0;font-size:12.5px}#efforts .checkoutbox .acts{display:flex;gap:6px}#efforts .checkoutbox select{font:inherit;padding:3px 6px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink);max-width:100%}#views .hidden-note{flex-basis:100%;display:flex;gap:8px;align-items:center;font-size:12px;color:var(--mute)}button.linkish{border:0;background:none;padding:0;white-space:nowrap;color:var(--accent);text-decoration:underline;cursor:pointer;font-size:inherit}.state.failed{color:var(--bad)}
 #views{display:flex;gap:6px;padding:10px 12px 0;flex-wrap:wrap}#views button.on{background:var(--accent);color:var(--on);border-color:var(--accent)}
 .thread{display:flex;flex-direction:column;gap:6px;padding:8px;border:1px solid var(--line);border-radius:12px}
 .threadbar{display:flex;gap:6px;align-items:center;justify-content:flex-end;font-size:12px}
@@ -541,6 +542,16 @@ function renderBanner() {
 // sent (a katy wait has it), heard, answered, retracted; flagged once a connected katy hasn't heard it for 60 s.
 function katyHere() { var k = katy(); return Boolean(k) && k.state !== "disconnected"; }
 function stateChip(m) {
+	// An effort switch's request reads as katy's switchover: switching, ready, or failed (M10: it settles).
+	if (m.switch) {
+		var w = switchOf({ id: m.thread || m.id, messages: [m] });
+		var sl = w.state === "ready" ? "ready" : w.state === "failed" ? "failed" : w.state === "stale" ? "no word from katy" : "switching\u2026";
+		var sc = el("span", "state " + (w.state === "ready" ? "answered" : w.state === "failed" ? "failed" : w.state === "stale" ? "late" : "heard"), sl);
+		sc.setAttribute("data-testid", "switch-state");
+		if (w.state === "failed") sc.title = "katy couldn't check out " + w.to + (w.branch ? ": you're still on " + w.branch : "") + "; its thread says what to do";
+		if (w.state === "stale") sc.title = "Neither katy nor brij is running this switch, and katy never said how it ended: its thread says how far it got";
+		return sc;
+	}
 	var late = (m.state === "sent" || m.state === "queued") && katyHere() && Date.now() - Date.parse(m.at) > 60000;
 	var label = m.state === "held" ? "sending in " + Math.max(0, Math.ceil((Date.parse(m.sendAt) - Date.now()) / 1000)) + "..." : late ? "sent, not heard yet" : m.state === "queued" ? (katyHere() ? "sent" : "waiting for katy") : m.state;
 	var c = el("span", "state " + (late ? "late" : m.state), label);
@@ -560,86 +571,215 @@ function threadList() {
 	});
 	return order.map(function (t) { return { id: t, state: threadState(t), messages: by[t] }; });
 }
-// Threads by effort (katy-rpc 1.3.0): each thread belongs to an effort, or to main. The picker's selected effort filters
-// the chat; it follows katy's current effort until the pilot picks another, and again whenever katy switches.
+// Threads by effort (katy-rpc 1.3.0): each thread belongs to an effort, or to none (main). The picker filters the chat by
+// one effort, "No effort", or All; it follows katy's current effort until the pilot picks another, and again whenever
+// katy switches. Filtering never moves the checkout: that is Check out… (goal brij-ux-polish, H1 + M9).
 function effortsInfo() { return (S.brij && S.brij.efforts) || null; }
 function katyEffort() { var e = effortsInfo(); return (e && e.current) || "main"; }
-// Where katy has the checkout for the ● and Switch: an effort, "main", or null on a branch no effort records to (a feat
-// branch, a detached HEAD), where "Switch to main" is offered too.
+// Where katy has the checkout: an effort, "main", or null on a branch no effort records to (a feat branch, a detached
+// HEAD): then no pill is current, and the branch chip says so.
 function katyAt() { var e = effortsInfo(); return e && e.mode === "none" ? null : katyEffort(); }
-function selectedEffort() { return S.effort || katyEffort(); }
+// The filter: an effort's name, "main" (No effort) or "*" (All).
+function filterEffort() { return S.effort || katyEffort(); }
+// The effort a new thread goes under: the filter's, or katy's current one under All.
+function selectedEffort() { var f = filterEffort(); return f === "*" ? katyEffort() : f; }
 function threadEffort(id) { return (S.threads[id] && S.threads[id].effort) || "main"; }
 // The filter needs the picker: with katy's efforts unread (not yet, or the read failed) or none, every thread shows.
 function filtering() { var e = effortsInfo(); return Boolean(e && e.efforts && e.efforts.length); }
-// A switch's own thread ("Switching to <to>", tagged with its target) shows in every effort, as approvals do, while it is
-// open and katy isn't on its target: in flight or failed, the pilot sees katy's word wherever the picker is.
+// A switch's own thread ("Switching to <to>") is filed under its target (katy tags it so). The latest one also shows in
+// every effort while katy works on it or after it failed, so the pilot sees katy's word wherever the picker is; once
+// ready, or once a newer switch starts, only under its target (M10: settled switches don't leak into every effort).
 function isSwitchThread(t) { return Boolean(t.messages[0] && t.messages[0].request === "effort-switch"); }
-function switchPending(t) { return isSwitchThread(t) && t.state !== "resolved" && threadEffort(t.id) !== katyAt(); }
-function inEffort(t) { return !filtering() || isApproval(t) || switchPending(t) || threadEffort(t.id) === selectedEffort(); }
+// How the switch went: katy's outcome (the projection's), else brij's own ending (its timeout, katy:rpc gone: no katy
+// event says it); a request neither katy nor brij still runs, with no outcome after a minute, is stale: no word.
+function switchOf(t) {
+	if (!isSwitchThread(t)) return null;
+	var m = t.messages[0];
+	var sw = m.switch || { to: "", state: "preparing" };
+	if (sw.state !== "preparing") return sw;
+	var b = switching();
+	if (b && b.thread === t.id) return b.state === "preparing" ? sw : { to: sw.to || b.to, state: b.state, branch: b.branch, error: b.error, code: b.code };
+	return Date.now() - Date.parse(m.at) > 60000 ? { to: sw.to, state: "stale" } : sw;
+}
+function latestSwitch() {
+	var ms = S.messages || [];
+	for (var i = ms.length - 1; i >= 0; i--) if (ms[i].request === "effort-switch") return ms[i].thread || ms[i].id;
+	return null;
+}
+function switchPending(t) { var sw = switchOf(t); return Boolean(sw) && t.state !== "resolved" && (sw.state === "preparing" || sw.state === "failed") && t.id === latestSwitch() && threadEffort(t.id) !== katyAt(); }
+function inEffort(t) { return !filtering() || filterEffort() === "*" || isApproval(t) || switchPending(t) || threadEffort(t.id) === filterEffort(); }
 function followEffort() {
 	var cur = katyEffort();
 	if (S.effortFollow !== undefined && S.effortFollow !== cur) S.effort = null;
 	S.effortFollow = cur;
 }
+function effortLabel(key) { return key === "main" ? "No effort" : key === "*" ? "All" : key; }
+// The Check out… panel stays one node across redraws, so a redraw never closes its select or takes its focus.
+var checkoutPanel = null;
 function renderEfforts() {
 	var box = $("efforts");
 	var info = effortsInfo();
-	box.textContent = "";
+	Array.prototype.slice.call(box.childNodes).forEach(function (n) { if (n !== checkoutPanel) box.removeChild(n); });
+	var put = function (n) { if (checkoutPanel && checkoutPanel.parentNode === box) box.insertBefore(n, checkoutPanel); else box.appendChild(n); };
 	var names = info ? info.efforts.map(function (e) { return e.name; }) : [];
 	noteSwitch(switching());
 	// No picker, yet threads carry efforts: say why every thread shows.
 	if (!names.length && threadList().some(function (t) { return S.threads[t.id] && S.threads[t.id].effort; })) {
 		box.hidden = false;
+		closeCheckout();
 		var why = el("span", "where", info ? "No effort roots in katy's efforts: every thread shows." : "katy's efforts aren't read (yet, or the read failed): every thread shows, whatever its effort.");
 		why.setAttribute("data-testid", "effort-unfiltered");
-		box.appendChild(why);
+		put(why);
 		return;
 	}
 	box.hidden = !names.length;
-	if (!names.length) return;
-	var sel = selectedEffort();
-	var items = [{ key: "main", label: "main", stage: null }].concat(info.efforts.map(function (e) { return { key: e.name, label: e.name, stage: e.stage }; }));
+	if (!names.length) { closeCheckout(); return; }
+	var sel = filterEffort();
+	var here = katyAt();
+	var pills = el("div", "pills");
+	pills.setAttribute("role", "group");
+	pills.setAttribute("aria-label", "Show the threads of");
+	var items = [{ key: "*", stage: null }, { key: "main", stage: null }].concat(info.efforts.map(function (e) { return { key: e.name, stage: e.stage }; }));
 	items.forEach(function (it) {
-		var b = el("button", sel === it.key ? "on" : "");
+		var b = el("button", [sel === it.key ? "on" : "", it.key === here ? "here" : ""].join(" ").trim());
 		b.type = "button";
-		b.setAttribute("data-testid", "effort-" + it.key);
+		b.setAttribute("data-testid", it.key === "*" ? "effort-all" : "effort-" + it.key);
 		b.setAttribute("aria-pressed", sel === it.key ? "true" : "false");
-		b.appendChild(el("span", "name", it.label + (it.stage ? " \u00b7 " + it.stage : "")));
-		if (it.key === katyAt()) { var d = el("span", "cur", "\u25cf"); d.title = "katy's current effort"; b.appendChild(d); }
-		var n = (S.newByEffort || {})[it.key] || 0;
+		b.appendChild(el("span", "name", effortLabel(it.key) + (it.stage ? " \u00b7 " + it.stage : "")));
+		// Current (where the checkout is) is a tag; the filter is the fill: the two never look alike.
+		if (it.key === here) { var d = el("span", "cur", "current"); d.title = "katy has your checkout on this effort"; b.appendChild(d); }
+		var n = it.key === "*" ? 0 : (S.newByEffort || {})[it.key] || 0;
 		if (n && it.key !== sel) { var c = el("span", "badge", n + " new"); c.setAttribute("data-testid", "effort-new-" + it.key); b.appendChild(c); }
-		b.title = (it.key === "main" ? "Threads in no effort" : "Threads in the " + it.label + " effort") + (n ? ": " + n + " new" : "");
+		b.title = (it.key === "*" ? "Every thread, whatever its effort" : it.key === "main" ? "Threads in no effort" : "Threads in the " + it.key + " effort") + (n ? ": " + n + " new" : "") + ". Shows threads only: Check out\u2026 moves the checkout";
 		b.onclick = function () { S.effort = it.key === katyEffort() ? null : it.key; S.replyTo = null; renderFeed(); };
-		box.appendChild(b);
+		pills.appendChild(b);
 	});
-	renderSwitch(box, info, sel);
+	put(pills);
+	renderWhere(put, info);
+	renderCheckout(box, info);
 }
-// The switchover (goal brij-effort-switchover): brij never switches. Off katy's current effort, Switch asks katy
-// (effort-switch over katy:rpc); katy opens a "Switching to <effort>" thread, says stand by, prepares the git environment
-// and says ready, and brij follows katy's effort-switch and effort events. The bar says where katy is: effort, branch, PR.
+// The switchover (goal brij-effort-switchover): brij never switches. Check out… asks katy (effort-switch over katy:rpc);
+// katy opens a "Switching to <effort>" thread, says stand by, prepares the git environment and says ready, and brij
+// follows katy's effort-switch and effort events.
 function switching() { return (S.brij && S.brij.switching) || null; }
-function renderSwitch(box, info, sel) {
-	var sw = switching();
-	var busy = sw && sw.state === "preparing";
-	if (sel !== katyAt() || busy) {
-		var to = busy ? sw.to : sel;
-		var b = el("button", "switch", busy ? "Switching to " + to + "\u2026" : "Switch to " + to);
-		b.type = "button";
-		b.setAttribute("data-testid", "effort-switch");
-		b.disabled = !!busy || !!S.switchAsking;
-		b.title = busy ? "katy is preparing your environment for " + to + ": see its thread" : !conversationReady() ? "katy isn't serving brij: run nosedive katy:effort-switch " + to + " --pilot " + ((S.brij && S.brij.pilot) || "<you>") + ", or, while a session holds katy, ask katy there" : "Ask katy to switch your checkout to " + (to === "main" ? "main (no effort, no PR)" : "the " + to + " effort") + "; katy prepares your git environment in a thread of its own";
-		b.onclick = function () { switchTo(to); };
-		box.appendChild(b);
-	}
+// The branch chip: the real git branch first (Dan Stace, 2026-12-10: "does this mean i am on main? i'm confused because
+// git says my branch is brij"), then its effort and PR; and Check out…, apart from the filter.
+function renderWhere(put, info) {
 	var cur = katyAt();
 	var e = info.efforts.filter(function (x) { return x.name === cur; })[0];
-	var bar = el("span", "where", "");
-	bar.setAttribute("data-testid", "effort-where");
-	bar.textContent = cur === null
-		? "\u25cf no effort \u00b7 " + (info.branch || "detached HEAD") + " \u00b7 no PR (a branch no effort records to)"
-		: "\u25cf " + cur + (info.branch ? " \u00b7 " + info.branch : "") + (cur === "main" ? " \u00b7 no PR" : e && e.heroPr ? " \u00b7 PR #" + e.heroPr : " \u00b7 no PR yet");
-	bar.title = "Where katy has your checkout: its effort, the branch it is on, and the effort's PR";
-	box.appendChild(bar);
+	var row = el("div", "where");
+	row.setAttribute("data-testid", "effort-where");
+	var chip = el("span", "branch");
+	chip.setAttribute("data-testid", "effort-branch");
+	chip.appendChild(el("span", "", "On "));
+	chip.appendChild(el("code", "", info.branch || "a detached HEAD"));
+	chip.title = "The branch your main checkout is on (git branch --show-current)";
+	row.appendChild(chip);
+	row.appendChild(el("span", "", cur === null
+		? "no effort \u00b7 no PR (no effort records to this branch)"
+		: cur === "main" ? "the trunk \u00b7 no effort \u00b7 no PR"
+		: "effort " + cur + (e && e.heroPr ? " \u00b7 PR #" + e.heroPr : " \u00b7 no PR yet")));
+	var sw = switching();
+	var busy = sw && sw.state === "preparing";
+	var b = el("button", "checkout", busy ? "Checking out " + effortLabel(sw.to) + "\u2026" : "Check out\u2026");
+	b.type = "button";
+	b.setAttribute("data-testid", "checkout-open");
+	b.setAttribute("aria-expanded", S.checkout ? "true" : "false");
+	b.disabled = !!busy || !!S.switchAsking;
+	b.title = busy ? "katy is preparing your environment for " + effortLabel(sw.to) + ": see its thread" : "Move your main checkout to another effort's branch, or the trunk: katy does it, after you confirm";
+	b.onclick = function () { if (S.checkout) closeCheckout(); else openCheckout(); renderEfforts(); };
+	row.appendChild(b);
+	put(row);
+}
+// Where Check out… can go: every effort but the current one, and the trunk (No effort) unless katy is on it.
+function checkoutTargets(info) {
+	var here = katyAt();
+	var list = info.efforts.filter(function (e) { return e.name !== here; }).map(function (e) { return { key: e.name, branch: e.branch || e.name, label: e.name + (e.branch && e.branch !== e.name ? " (" + e.branch + ")" : "") }; });
+	if (here !== "main") list.push({ key: "main", branch: "main", label: "No effort: the trunk (main)" });
+	return list;
+}
+function openCheckout() {
+	var info = effortsInfo();
+	var targets = info ? checkoutTargets(info) : [];
+	if (!targets.length) return;
+	var f = filterEffort();
+	var pick = targets.filter(function (t) { return t.key === f; })[0] || targets[0];
+	S.checkout = { to: pick.key };
+}
+function closeCheckout() {
+	S.checkout = null;
+	if (checkoutPanel && checkoutPanel.parentNode) checkoutPanel.parentNode.removeChild(checkoutPanel);
+	checkoutPanel = null;
+}
+// The confirm names the branch it leaves and the one it goes to. Uncommitted changes are katy's to check when the switch
+// runs, not here when the page draws (warden): katy refuses on a dirty tree, changing nothing, and the failure says so.
+function renderCheckout(box, info) {
+	if (!S.checkout) { closeCheckout(); return; }
+	var targets = checkoutTargets(info);
+	var to = targets.filter(function (t) { return t.key === S.checkout.to; })[0];
+	// The pick is no longer a target (a switch katy ran meanwhile): close rather than confirm another effort.
+	if (!to) { closeCheckout(); return; }
+	var from = info.branch || "a detached HEAD";
+	var running = switching();
+	var busy = Boolean(running && running.state === "preparing");
+	var sig = JSON.stringify([targets, to.key, from, conversationReady(), !!S.switchAsking, busy]);
+	if (checkoutPanel && checkoutPanel.getAttribute("data-sig") === sig) { if (checkoutPanel.parentNode !== box) box.appendChild(checkoutPanel); return; }
+	var p = checkoutPanel || el("div", "checkoutbox");
+	p.textContent = "";
+	p.setAttribute("data-sig", sig);
+	p.setAttribute("role", "group");
+	p.setAttribute("aria-label", "Check out");
+	p.setAttribute("data-testid", "checkout");
+	var lab = el("label", "", "Check out ");
+	var s = el("select", "");
+	s.setAttribute("data-testid", "checkout-target");
+	targets.forEach(function (t) { var o = el("option", "", t.label); o.value = t.key; if (t.key === to.key) o.selected = true; s.appendChild(o); });
+	s.onchange = function () { S.checkout.to = s.value; renderEfforts(); var n = document.querySelector('[data-testid="checkout-target"]'); if (n) n.focus(); };
+	lab.appendChild(s);
+	p.appendChild(lab);
+	var say = el("p", "say");
+	say.setAttribute("data-testid", "checkout-say");
+	say.appendChild(el("span", "", "This leaves "));
+	say.appendChild(el("code", "", from));
+	if (to.key === "main") {
+		say.appendChild(el("span", "", " and checks out the trunk, "));
+		say.appendChild(el("code", "", "main"));
+		say.appendChild(el("span", "", " (no effort)."));
+	} else {
+		say.appendChild(el("span", "", " and checks out the " + to.key + " effort, which records to "));
+		say.appendChild(el("code", "", to.branch));
+		say.appendChild(el("span", "", "."));
+	}
+	say.appendChild(el("span", "", " katy checks for uncommitted changes when it runs the switch, and if there are any it stops and changes nothing."));
+	p.appendChild(say);
+	var go = el("button", "primary", "Check out " + (to.key === "main" ? "main" : to.key));
+	go.type = "button";
+	go.setAttribute("data-testid", "checkout-go");
+	go.disabled = !conversationReady() || !!S.switchAsking || busy;
+	if (busy) go.title = "katy is still switching to " + effortLabel(running.to) + ": see its thread";
+	else if (!conversationReady()) go.title = "katy isn't serving brij: run nosedive katy:effort-switch " + to.key + " --pilot " + ((S.brij && S.brij.pilot) || "<you>") + ", or, while a session holds katy, ask katy there";
+	go.onclick = function () { var k = to.key; closeCheckout(); switchTo(k); };
+	var no = el("button", "", "Cancel");
+	no.type = "button";
+	no.setAttribute("data-testid", "checkout-cancel");
+	no.onclick = function () { closeCheckout(); renderEfforts(); var n = document.querySelector('[data-testid="checkout-open"]'); if (n) n.focus(); };
+	p.onkeydown = function (ev) { if (ev.key === "Escape") { ev.stopPropagation(); no.onclick(); } };
+	var row = el("div", "acts");
+	row.appendChild(go);
+	row.appendChild(no);
+	p.appendChild(row);
+	checkoutPanel = p;
+	if (p.parentNode !== box) box.appendChild(p);
+}
+// What a failed switch says: which branch the checkout is on, and what to do next (guide).
+function switchFailedText(sw) {
+	var info = effortsInfo();
+	// katy names no branch on a detached HEAD; nor does the bar (efforts read, branch null).
+	var on = sw.branch || (info && info.branch) || (info && info.mode === "none" && !info.branch ? "a detached HEAD" : "");
+	var next = sw.code === "dirty"
+		? "commit your changes on " + (on || "that branch") + " (or set them aside yourself; katy's thread lists the files), then Check out\u2026 again."
+		: "katy's thread says what happened and what to do; then Check out\u2026 again.";
+	return "Couldn't check out " + effortLabel(sw.to) + ": " + (sw.error || "see katy's thread") + ". " + (on ? "You're still on " + on + "." : "brij can't tell which branch is checked out: see katy's thread.") + " Next: " + next;
 }
 // Says once how a switchover ended: ready fades; failed stays until dismissed (the thread says what to do). The first
 // state brij sends (none, preparing, or an ending from before this page loaded) only sets what this page has seen, so an
@@ -651,10 +791,10 @@ function noteSwitch(sw) {
 	var first = S.switchSeen === undefined;
 	S.switchSeen = seen;
 	if (first || !sw || sw.state === "preparing") return;
-	// A failed switch puts the picker back on katy's effort (Switch had selected the target).
+	// A failed switch puts the picker back on katy's effort (Check out had selected the target).
 	if (sw.state === "failed" && S.effort === sw.to) S.effort = null;
-	if (sw.state === "ready") toast("Switched to " + sw.to + (sw.branch ? " (" + sw.branch + ")" : ""), "info");
-	else notify("katy couldn't switch to " + sw.to + ": " + (sw.error || "see its thread"));
+	if (sw.state === "ready") toast("Checked out " + effortLabel(sw.to) + (sw.branch ? " (" + sw.branch + ")" : ""), "info");
+	else notify(switchFailedText(sw));
 }
 function switchTo(to) {
 	// One request at a time: a second click before katy answers would only meet katy's 409.
@@ -931,7 +1071,8 @@ function messageCard(m) {
 			u.title = "Cancel it and put it back to edit (Esc in its box does the same)";
 			u.onclick = function () { undoInto(m); };
 			meta.appendChild(u);
-		} else if (m.state === "sent" || m.state === "queued") {
+		} else if ((m.state === "sent" || m.state === "queued") && !m.request && !m.findWork) {
+			// A request (an effort switch, a push, find work) is katy's to run once made: nothing to retract (hitter).
 			var r = el("button", "", "Retract");
 			r.title = "Take it back: until " + katyName() + " has heard it";
 			r.onclick = function () { api("/api/retract", { id: m.id }); };
@@ -1198,13 +1339,16 @@ function renderViews(list) {
 	var decs = list.filter(function (t) { return inView(t, "decisions"); }).length;
 	// The Away banner counts every effort's Decides; this tab, the selected effort's: say both when they differ.
 	var allDecs = threadList().filter(function (t) { return inView(t, "decisions"); }).length;
+	// It stays while any effort has a Decide (H2): with none here it says so, and opens on All.
 	if (decs) views.push(["decisions", "Decide (" + decs + (allDecs > decs ? " of " + allDecs + " in all efforts" : "") + ")"]);
+	else if (allDecs) views.push(["decisions", "Decide (0 here, " + allDecs + " in all)", "*"]);
 	else if (S.view === "decisions") S.view = "open";
 	if (aps) views.push(["approvals", "Approvals (" + aps + (S.approvals.length ? ", " + S.approvals.length + " waiting" : "") + ")"]);
 	else if (S.view === "approvals") S.view = "open";
 	views.forEach(function (v) {
 		var b = el("button", S.view === v[0] ? "on" : "", v[1]);
-		b.onclick = function () { S.view = v[0]; S.replyTo = null; toBottomNext = true; renderFeed(); };
+		if (v[0] === "decisions") b.setAttribute("data-testid", "view-decisions");
+		b.onclick = function () { S.view = v[0]; if (v[2]) S.effort = v[2]; S.replyTo = null; toBottomNext = true; renderFeed(); };
 		box.appendChild(b);
 	});
 	if (S.view !== "approvals") {
@@ -1219,6 +1363,25 @@ function renderViews(list) {
 		f.onclick = function () { if (open) stowThread(null); Fold.setAll(open); renderFeed(); };
 		box.appendChild(f);
 	}
+	renderHidden(box);
+}
+// What the effort filter hides from this tab, said under the tabs with Show all (Dan Stace, 2026-12-10: "i just lost
+// all my threads. what happened?").
+function hiddenCount(view) { return threadList().filter(function (t) { return inView(t, view) && !inEffort(t); }).length; }
+function renderHidden(box) {
+	if (S.view === "approvals") return;
+	var n = hiddenCount(S.view);
+	if (!n) return;
+	var f = filterEffort();
+	var line = el("div", "hidden-note");
+	line.setAttribute("data-testid", "effort-hidden");
+	line.appendChild(el("span", "", n + " more " + (S.view === "resolved" ? "closed " : S.view === "decisions" ? "Decide " : "") + "thread" + (n === 1 ? " is" : "s are") + (f === "main" ? " in efforts" : " in other efforts or none") + ", not shown under " + effortLabel(f) + "."));
+	var all = el("button", "linkish", "Show all");
+	all.type = "button";
+	all.setAttribute("data-testid", "show-all");
+	all.onclick = function () { S.effort = "*"; S.replyTo = null; renderFeed(); };
+	line.appendChild(all);
+	box.appendChild(line);
 }
 // Whether any of these threads is expanded (the fold-all toggle then reads Collapse all).
 function anyExpanded(threads) { return threads.some(function (t) { return !Fold.folded(t.id); }); }
