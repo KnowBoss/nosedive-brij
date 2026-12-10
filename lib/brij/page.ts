@@ -2428,6 +2428,7 @@ function carriedMoved(before) {
 		if (was === "holding" && t && t.state === "resolved" && t.left) said.push(katyName() + " closed \u201c" + threadName(id) + "\u201d and is on it");
 	});
 	if (!said.length) return;
+	// The messages handler cleared the region before this update: only katy's new words (announceNew) come before these.
 	var box = $("announce");
 	if (box) box.textContent = (box.textContent ? box.textContent + ". " : "") + said.join(". ");
 }
@@ -2994,7 +2995,7 @@ function connect() {
 	es = src;
 	src.onopen = function () { if (es === src) { up(); renderHeader(); } };
 	src.addEventListener("state", function (ev) { if (es !== src) return; S.brij = JSON.parse(ev.data).brij; up(); render(); });
-	src.addEventListener("messages", function (ev) { if (es !== src) return; var d = JSON.parse(ev.data); noteServerTime(d.now); var before = {}; threadList().forEach(function (t) { before[t.id] = t.state; }); var carriedBefore = {}; Object.keys(S.threads).forEach(function (k) { carriedBefore[k] = S.threads[k].carried ? S.threads[k].carried.state : null; }); S.messages = d.messages; announceNew(); S.threads = d.threads || {}; carriedMoved(carriedBefore); S.newByEffort = d.newByEffort || {}; S.lastAck = d.lastAck; S.decisions = d.decisions || []; sessionClosed(before); up(); render(); showClosed(); });
+	src.addEventListener("messages", function (ev) { if (es !== src) return; var d = JSON.parse(ev.data); noteServerTime(d.now); var said = $("announce"); if (said) said.textContent = ""; var before = {}; threadList().forEach(function (t) { before[t.id] = t.state; }); var carriedBefore = {}; Object.keys(S.threads).forEach(function (k) { carriedBefore[k] = S.threads[k].carried ? S.threads[k].carried.state : null; }); S.messages = d.messages; announceNew(); S.threads = d.threads || {}; carriedMoved(carriedBefore); S.newByEffort = d.newByEffort || {}; S.lastAck = d.lastAck; S.decisions = d.decisions || []; sessionClosed(before); up(); render(); showClosed(); });
 	src.addEventListener("approvals", function (ev) { if (es !== src) return; S.approvals = JSON.parse(ev.data).approvals || []; up(); renderApprovals(); renderFeed(); });
 	src.addEventListener("ping", function () { if (es !== src) return; up(); renderHeader(); });
 	src.addEventListener("bye", function (ev) {

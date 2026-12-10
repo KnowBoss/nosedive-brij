@@ -657,7 +657,8 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 			req.on("close", () => clients.delete(res));
 			if (!stateJson) refresh();
 			res.write(`event: state\ndata: ${stateJson}\n\n`);
-			if (feed.json()) res.write(`event: messages\ndata: ${feed.json()}\n\n`);
+			// With brij's time, so a page counts a ✓'s window down by katy's clock from its first update.
+			if (feed.json()) res.write(`event: messages\ndata: ${JSON.stringify({ ...feed.view(), now: Date.now() })}\n\n`);
 			return;
 		}
 		if (req.method === "GET" && url.pathname === "/api/ui") {

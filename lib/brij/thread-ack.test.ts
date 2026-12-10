@@ -220,3 +220,10 @@ test("page: the folded line of a thread left to katy shows its word and the hold
 	assert.ok(html.includes('"carry-on": " is planning\\u2026"'), "katy is planning… while it plans");
 	assert.ok(html.includes("if (t.left) return;"));
 });
+
+test("page: the first messages update carries brij's time too, and each update clears the live region before saying anything", async () => {
+	const { readFileSync } = await import("node:fs");
+	const server = readFileSync(new URL("./server.ts", import.meta.url), "utf8");
+	assert.ok(server.includes("res.write(`event: messages\\ndata: ${JSON.stringify({ ...feed.view(), now: Date.now() })}\\n\\n`);"), "a page's first update has brij's time");
+	assert.ok(html.includes('noteServerTime(d.now); var said = $("announce"); if (said) said.textContent = ""; var before = {};'), "cleared, so an old line is never said again");
+});
