@@ -1,0 +1,18 @@
+picked 30 min: until 2026-12-10T01:23:49.992Z
+banner: You're away until 12:54 AM.katy is shipping: 1 PR for you so far, 1 decision waiting. Do anything here to come back.
+katy's wind-down inbound: until 2026-12-10T00:54:30.127Z, unsafe [{"path":"/tmp/proof-wt-OA7mZg/feat-a","branch":"work/feat-a","dirty":true,"unpushed":1}]
+digest: Back from your 40s: here's what shipped, what's packed, what needs you
+Your away (40s, until 00:54) is over, so I've stopped: nothing new starts until you say so (Here or Away in the header).
+
+**What shipped**
+- PR #61 ready
+
+**What's packed**
+Some work isn't packed safely (below).
+
+**What needs you**
+- Merge #62 now or after review?
+
+**Couldn't make safe**
+- `/tmp/proof-wt-OA7mZg/feat-a` (work/feat-a): uncommitted changes, 1 commit on no remote
+push refused: stopped
