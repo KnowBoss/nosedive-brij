@@ -16,6 +16,10 @@ header .brand{font-weight:700;letter-spacing:.02em}
 #home{display:inline-flex;gap:6px;align-items:center;padding:2px 6px;margin-left:-6px;border:0;border-radius:7px;background:none;color:var(--ink);font:inherit;cursor:pointer}#home:hover{color:var(--accent)}#home svg{display:block;flex:none}
 #home:focus-visible,#heroname:focus-visible,#lefthero:focus-visible,#leftkaty:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 header .sep{color:var(--mute);margin:0 -6px}#heroname{min-width:0;max-width:28ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink);font-weight:600;text-decoration:none}#heroname:hover{color:var(--accent);text-decoration:underline}header .spacer{flex:1 1 0;min-width:0}
+.focuswrap{position:relative;flex:none;display:inline-flex}.focuswrap[hidden]{display:none}#focus{display:inline-flex;gap:5px;align-items:center;max-width:24ch;padding:3px 10px;border-radius:999px;font-size:12.5px;color:var(--ink)}#focus svg{flex:none;color:var(--accent)}#focus.none svg{color:var(--mute)}#focus .flabel{font-size:10.5px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--mute)}#focus .fname{font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#focus:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.focuspop{position:absolute;right:0;top:calc(100% + 6px);z-index:30;width:min(440px,calc(100vw - 16px));display:flex;flex-direction:column;gap:8px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel);box-shadow:0 6px 24px rgba(0,0,0,.18)}.focuspop[hidden]{display:none}#focuspop .where{white-space:normal}#focuspop .where .branch{max-width:100%}
+@media (pointer:coarse){#focus{min-height:44px;min-width:44px;justify-content:center}}
+@media (max-width:900px){#focus .flabel,#focus .fname{display:none}#focus{padding:3px 8px}.focuspop{position:fixed;left:8px;right:8px;top:56px;width:auto}}
 #leftkaty{position:relative;flex:none}#leftkaty .dot{position:absolute;top:-4px;right:-4px;width:11px;height:11px;border:2px solid var(--panel)}#lefthero{display:none}
 @media (pointer:coarse){#home{min-width:44px;min-height:44px;justify-content:center}#heroname{display:inline-flex;align-items:center;min-height:44px}#leftkaty{width:44px;height:44px}}
 #presence{display:inline-flex;border:1px solid var(--line);border-radius:999px;overflow:hidden;margin-left:auto}#presence:empty{display:none}
@@ -55,7 +59,7 @@ textarea.locked{border-style:dashed;border-color:var(--warn);background:var(--ch
 .state.draft{color:var(--warn)}.state.active{color:var(--ok)}.state.queued{color:var(--warn)}
 .msg.queued{border-style:dotted;border-color:var(--warn)}
 #efforts{display:flex;gap:6px;padding:10px 12px 0;flex-wrap:wrap}#efforts[hidden]{display:none}#efforts button{display:inline-flex;gap:6px;align-items:center}#efforts button.on{background:var(--accent);color:#fff;border-color:var(--accent)}#efforts .cur{font-size:9px;color:var(--accent)}#efforts button.on .cur{color:#fff}#efforts .badge{background:#d9480f;color:#fff;border-radius:9px;padding:0 6px;font-size:11px}#efforts button.switch{border-style:dashed}#efforts button.switch:disabled{opacity:.7;cursor:progress}#efforts .where{flex-basis:100%;font-size:12px;color:var(--muted,#666)}
-#efforts .cur{display:inline-flex;align-items:center;flex:none;color:var(--accent);line-height:0}#efforts .cur svg{display:block}#efforts button.here{box-shadow:inset 0 0 0 1px var(--accent)}#efforts .where{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12px;color:var(--mute)}#efforts .where .branch{display:inline-flex;gap:4px;align-items:center;padding:1px 8px;border-radius:999px;background:var(--chip);color:var(--ink);font-size:12px}#efforts .where .branch code{font-weight:600}#efforts button.checkout{margin-left:auto}#efforts .checkoutbox{flex-basis:100%;display:flex;flex-direction:column;gap:6px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}#efforts .checkoutbox .say{margin:0;font-size:12.5px}#efforts .checkoutbox .acts{display:flex;gap:6px}#efforts .checkoutbox select{font:inherit;padding:3px 6px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink);max-width:100%}#viewsnote{padding:6px 12px 0}#viewsnote:empty{display:none}.hidden-note{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px;color:var(--mute)}button.linkish{border:0;background:none;padding:0;white-space:nowrap;color:var(--accent);text-decoration:underline;cursor:pointer;font-size:inherit}.state.failed{color:var(--bad)}
+#efforts .cur{display:inline-flex;align-items:center;flex:none;color:var(--accent);line-height:0}#efforts .cur svg{display:block}#efforts button.here{box-shadow:inset 0 0 0 1px var(--accent)}:is(#efforts,#focuspop) .where{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12px;color:var(--mute)}:is(#efforts,#focuspop) .where .branch{display:inline-flex;gap:4px;align-items:center;padding:1px 8px;border-radius:999px;background:var(--chip);color:var(--ink);font-size:12px}:is(#efforts,#focuspop) .where .branch code{font-weight:600}:is(#efforts,#focuspop) button.checkout{margin-left:auto}:is(#efforts,#focuspop) .checkoutbox{flex-basis:100%;display:flex;flex-direction:column;gap:6px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}:is(#efforts,#focuspop) .checkoutbox .say{margin:0;font-size:12.5px}:is(#efforts,#focuspop) .checkoutbox .acts{display:flex;gap:6px}:is(#efforts,#focuspop) .checkoutbox select{font:inherit;padding:3px 6px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink);max-width:100%}#viewsnote{padding:6px 12px 0}#viewsnote:empty{display:none}.hidden-note{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px;color:var(--mute)}button.linkish{border:0;background:none;padding:0;white-space:nowrap;color:var(--accent);text-decoration:underline;cursor:pointer;font-size:inherit}.state.failed{color:var(--bad)}
 #commshead{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;padding:8px 12px 6px;border-bottom:1px solid var(--line);background:var(--panel)}#commshead h2{margin:0;font-size:14px;font-weight:700;color:var(--ink)}#commshead .with{font-weight:400;color:var(--mute)}#commshead .hint{font-size:12px;color:var(--mute);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#commshead{align-items:center}#commshead .sweep{margin-left:auto;display:inline-flex;gap:6px;align-items:center;padding:3px 10px;font-size:12.5px}#commshead .sweep svg{flex:none}#commshead .sweep .n:empty{display:none}#commshead .sweep:focus-visible{outline:2px solid var(--accent);outline-offset:2px}@media (pointer:coarse){#commshead .sweep{min-height:44px;min-width:44px}}@media (max-width:600px){#commshead{padding:6px 10px 4px}#commshead .hint{display:none}}
 #efforts{align-items:center}#efforts .lbl{font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--mute)}#efforts .viewpick{position:relative;display:flex;gap:6px;align-items:center;flex:none}#efforts .viewbtn{max-width:min(46vw,280px)}#efforts .viewbtn .name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}#efforts .viewbtn .caret{font-size:10px;color:var(--mute)}#efforts .viewmenu{position:absolute;left:0;top:100%;margin-top:4px;z-index:20;width:min(340px,calc(100vw - 24px));display:flex;flex-direction:column;gap:4px;padding:6px;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,.18)}#efforts .viewmenu[hidden]{display:none}#efforts .viewmenu input{font:inherit;font-size:16px;padding:6px 8px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}#efforts .opts{max-height:min(55vh,360px);overflow:auto;overscroll-behavior:contain}#efforts .opts .grp{padding:6px 8px 2px;font-size:11px;font-weight:600;color:var(--mute);text-transform:uppercase;letter-spacing:.04em}#efforts .opt{display:flex;gap:6px;align-items:center;min-height:34px;padding:4px 8px;border-radius:6px;cursor:pointer;font-size:13px}#efforts .opt .name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#efforts .opt:hover,#efforts .opt.active{background:var(--chip)}#efforts .opt.active{outline:2px solid var(--accent);outline-offset:-2px}#efforts .opt.on .name{font-weight:700}#efforts .opt.on .name::before{content:"\2713  "}#efforts .opts .none{padding:8px;font-size:12.5px;color:var(--mute)}#efforts .badge{white-space:nowrap}#efforts .where{flex:1 1 100%;min-width:0;flex-wrap:nowrap;white-space:nowrap}#efforts .where .branch{flex-shrink:0;max-width:55%;overflow:hidden}#efforts .where .branch code{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#efforts .where .about{min-width:0;overflow:hidden;text-overflow:ellipsis}#efforts .where button.checkout{flex:none}.newin{font-size:12px;color:var(--mute);padding:0 2px 4px}.newin[hidden]{display:none}.newin strong{color:var(--ink)}@media (max-width:600px){#efforts .viewbtn{max-width:calc(100vw - 80px)}}
 #views{display:flex;gap:6px;padding:10px 12px 0;flex-wrap:wrap}#views button.on{background:var(--accent);color:var(--on);border-color:var(--accent)}
@@ -758,9 +762,50 @@ function renderEfforts() {
 	box.hidden = !names.length;
 	if (!names.length) { closeCheckout(); closeView(true); return; }
 	renderView(box, info);
-	renderWhere(put, info);
-	renderCheckout(box, info);
+	renderFocus(info);
 }
+// Focus in the header (Dan Stace, 2026-12-10 21:02 UTC, picking option A of the focus moot: "move Focus into the header
+// next to the Katy button"): the crosshair and the focused effort's name ("focus ⌖ team-bridge", so it never reads as a
+// second hero name), icon only on a phone; one click or tap opens what was the panel's Focus row, the branch, effort and
+// PR, with Check out… and its confirm, together. The Threads picker stays in the panel.
+function renderFocus(info) {
+	var wrap = $("focuswrap");
+	if (!wrap) return;
+	var names = info ? info.efforts.map(function (e) { return e.name; }) : [];
+	if (!names.length) { wrap.hidden = true; S.focusOpen = false; closeCheckout(); return; }
+	wrap.hidden = false;
+	var here = katyAt();
+	var name = here === null ? "no effort" : effortLabel(here === "main" ? "main" : here);
+	var b = $("focus");
+	$("focusname").textContent = name;
+	var tip = here === null ? "Katy's focus: none. The main checkout is on " + (info.branch || "a detached HEAD") + ", which records to no effort" : focusTip(info, here);
+	b.title = tip + ". Click for the branch, the PR and Check out\u2026";
+	b.setAttribute("aria-label", "Focus: " + name + (here === null ? " (the checkout's branch records to no effort)" : "") + ". Opens the branch, the PR and Check out");
+	b.setAttribute("aria-expanded", S.focusOpen ? "true" : "false");
+	b.className = here === null ? "none" : "";
+	var pop = $("focuspop");
+	pop.hidden = !S.focusOpen;
+	if (!S.focusOpen) { closeCheckout(); pop.textContent = ""; return; }
+	Array.prototype.slice.call(pop.childNodes).forEach(function (n) { if (n !== checkoutPanel) pop.removeChild(n); });
+	renderWhere(function (n) { if (checkoutPanel && checkoutPanel.parentNode === pop) pop.insertBefore(n, checkoutPanel); else pop.appendChild(n); }, info);
+	renderCheckout(pop, info);
+}
+function openFocus(on) {
+	S.focusOpen = on;
+	if (!on) closeCheckout();
+	renderEfforts();
+	if (on) { var c = document.querySelector('[data-testid="checkout-open"]'); if (c) c.focus(); }
+	else if ($("focus")) $("focus").focus();
+}
+if ($("focus")) $("focus").onclick = function () { openFocus(!S.focusOpen); };
+if ($("focuspop") && $("focuspop").addEventListener) $("focuspop").addEventListener("keydown", function (ev) { if (ev.key === "Escape" && !checkoutPanel) { ev.stopPropagation(); openFocus(false); } });
+// A click or tap outside the focus popover closes it, as the Threads menu closes.
+if (document.addEventListener) document.addEventListener("mousedown", function (ev) {
+	if (!S.focusOpen || !$("focuswrap") || $("focuswrap").contains(ev.target)) return;
+	S.focusOpen = false;
+	closeCheckout();
+	renderEfforts();
+});
 // The composer says where a new thread goes: the effort in view, or, under All or No effort, the focused one.
 function renderNewIn() {
 	var n = $("newin");
@@ -1051,7 +1096,7 @@ function renderCheckout(box, info) {
 	go.disabled = !conversationReady() || !!S.switchAsking || busy;
 	if (busy) go.title = "katy is still switching to " + effortLabel(running.to) + ": see its thread";
 	else if (!conversationReady()) go.title = "katy isn't serving brij: run nosedive katy:effort-switch " + to.key + " --pilot " + ((S.brij && S.brij.pilot) || "<you>") + ", or, while a session holds katy, ask katy there";
-	go.onclick = function () { var k = to.key; closeCheckout(); switchTo(k); };
+	go.onclick = function () { var k = to.key; closeCheckout(); S.focusOpen = false; switchTo(k); };
 	var no = el("button", "", "Cancel");
 	no.type = "button";
 	no.setAttribute("data-testid", "checkout-cancel");
@@ -2898,7 +2943,7 @@ export function page(nonce: string, approverKey = "", meta: { boot?: string; ver
 <style>${CSS}${TOAST_CSS}</style>
 </head>
 <body>
-<header id="bar"><button type="button" id="home" data-testid="home" aria-label="Brij home" title="Home: where things stand"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 10.5V6.8Q12 1.6 21 6.8v3.7Q12 6.2 3 10.5Z"/><path d="M1.8 19.5Q12 12.2 22.2 19.5"/><path d="M9.2 21.5v-5.2a2.8 2.8 0 0 1 5.6 0v5.2"/></svg><span class="brand">Brij</span></button><span class="sep" aria-hidden="true">\u00b7</span><a id="heroname" data-testid="hero-name" href="/hero" title="${esc(heroTip)}">${esc(heroName)}</a><span class="spacer"></span><span id="conn" class="conn">connecting...</span><span id="presence" role="radiogroup" aria-label="Your presence" data-testid="presence"></span><button type="button" class="glyph" id="leftkaty" data-testid="left-katy" title="Katy: connecting..." aria-label="Katy (connecting...)"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg><span class="dot" id="session" data-testid="katy-status"></span></button></header>
+<header id="bar"><button type="button" id="home" data-testid="home" aria-label="Brij home" title="Home: where things stand"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 10.5V6.8Q12 1.6 21 6.8v3.7Q12 6.2 3 10.5Z"/><path d="M1.8 19.5Q12 12.2 22.2 19.5"/><path d="M9.2 21.5v-5.2a2.8 2.8 0 0 1 5.6 0v5.2"/></svg><span class="brand">Brij</span></button><span class="sep" aria-hidden="true">\u00b7</span><a id="heroname" data-testid="hero-name" href="/hero" title="${esc(heroTip)}">${esc(heroName)}</a><span class="spacer"></span><span id="conn" class="conn">connecting...</span><span id="presence" role="radiogroup" aria-label="Your presence" data-testid="presence"></span><span id="focuswrap" class="focuswrap" hidden><button type="button" id="focus" data-testid="focus" aria-haspopup="dialog" aria-expanded="false" aria-controls="focuspop"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="5"/><circle cx="8" cy="8" r="1.6" fill="currentColor" stroke="none"/><path d="M8 .8v2.6M8 12.6v2.6M.8 8h2.6M12.6 8h2.6"/></svg><span class="flabel">focus</span><span class="fname" id="focusname"></span></button><div id="focuspop" class="focuspop" role="dialog" aria-label="Katy's focus: the main checkout, and Check out" data-testid="focus-pop" hidden></div></span><button type="button" class="glyph" id="leftkaty" data-testid="left-katy" title="Katy: connecting..." aria-label="Katy (connecting...)"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg><span class="dot" id="session" data-testid="katy-status"></span></button></header>
 <div id="banner" role="status"></div>
 <div id="body">
 <main id="main" aria-label="View">

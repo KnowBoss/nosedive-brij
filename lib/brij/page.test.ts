@@ -653,14 +653,17 @@ function fakeDom() {
 		};
 		return e as FakeEl;
 	};
-	const ids: Record<string, FakeEl> = { efforts: make("div"), newin: make("div") };
+	const ids: Record<string, FakeEl> = { efforts: make("div"), newin: make("div"), focuswrap: make("span"), focus: make("button"), focusname: make("span"), focuspop: make("div") };
 	const all = (n: FakeEl): FakeEl[] => [n, ...n.childNodes.flatMap(all)];
-	const find = (id: string) => all(ids.efforts!).find((n) => n.attrs["data-testid"] === id);
+	// The panel's efforts box, then the header's focus popover (Focus moved there, Dan Stace, 2026-12-10 21:02 UTC).
+	const find = (id: string) => [...all(ids.efforts!), ...all(ids.focuspop!)].find((n) => n.attrs["data-testid"] === id);
 	const el = (tag: string, cls?: string, text?: string) => { const e = make(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
 	return { box: ids.efforts!, find, el, $: (id: string) => ids[id] ?? null, document: { querySelector: () => null, createElementNS: (_ns: string, tag: string) => make(tag) } };
 }
 /** The page's effort picker, Check out… and switch notes, run against the fake DOM. */
 function picker(S: Record<string, unknown>, o: { ready?: boolean } = {}) {
+	// The focus popover open, as the pilot's click on the header's Focus opens it: the Focus row and Check out… are in it.
+	if (S.focusOpen === undefined) S.focusOpen = true;
 	const html = page("n");
 	const src = html.slice(html.indexOf("function effortsInfo()"), html.indexOf("// A transient note is a toast"));
 	const dom = fakeDom();
@@ -847,7 +850,8 @@ test("page's Check out… names the branch it leaves and the one it goes to, ask
 	assert.deepEqual(p.asked.map((a) => (a as [string, { to: string }])[0] + " " + (a as [string, { to: string }])[1].to), ["/api/effort-switch main"]);
 	assert.equal(p.dom.find("checkout"), undefined, "the confirm closes");
 	// Cancel and Esc close it without asking.
-	const q = picker({ ...S, switchAsking: false });
+	assert.equal(S.focusOpen, false, "the confirm closes the focus popover too");
+	const q = picker({ ...S, switchAsking: false, focusOpen: true });
 	q.renderEfforts();
 	q.dom.find("checkout-open")!.onclick!();
 	q.dom.find("checkout")!.onkeydown!({ key: "Escape", stopPropagation: () => {} });
@@ -1538,4 +1542,34 @@ test("Ask Katy to restart names the port brij listens on, not the page's (a forw
 	assert.match(restartText({ port: 41234 }, { from: "aaa1111", to: "bbb2222" }, "52345"), /^Restart brij to get bbb2222 \(from aaa1111\): brij:stop, then start it again on port 41234,/);
 	assert.match(restartText({}, { from: "aaa1111", to: "bbb2222" }, "52345"), /on port 52345,/, "no port in the state: the page's");
 	assert.ok(html.includes("var text = restartText(b, up, location.port);"), "the button sends it");
+});
+
+// Dan Stace, 2026-12-10 21:02 UTC, option A of the focus moot: "move Focus into the header next to the Katy button".
+test("page: Focus is in the header beside Katy (focus ⌖ <effort>, icon only on a phone); its popover holds the branch, PR and Check out…; the panel keeps only Threads", () => {
+	const html = page("n");
+	const header = html.match(/<header id="bar">[\s\S]*?<\/header>/)![0];
+	assert.ok(header.indexOf('id="presence"') < header.indexOf('id="focuswrap"') && header.indexOf('id="focuswrap"') < header.indexOf('id="leftkaty"'), "[Here/Away/Stop] [focus ⌖ effort] [katy●]");
+	assert.match(header, /<button type="button" id="focus" data-testid="focus" aria-haspopup="dialog" aria-expanded="false" aria-controls="focuspop"><svg [^>]*aria-hidden="true"[^>]*>[\s\S]*?<\/svg><span class="flabel">focus<\/span><span class="fname" id="focusname"><\/span><\/button>/, "labelled focus, so it never reads as a second hero name");
+	const css = html.match(/<style>([\s\S]*?)<\/style>/)![1]!;
+	assert.ok(css.includes("@media (max-width:900px){#focus .flabel,#focus .fname{display:none}"), "icon only on a phone");
+	assert.ok(css.includes("@media (pointer:coarse){#focus{min-height:44px;min-width:44px;"), "44 px on touch");
+	// Closed: no Focus row anywhere; open: the Focus row and Check out… in the header's popover, none in the panel.
+	const S: Record<string, unknown> = { brij: { efforts: { current: "audit-log", mode: "effort", branch: "brij", efforts: EFFORTS } }, threads: {}, newByEffort: {}, effort: null, focusOpen: false };
+	const p = picker(S);
+	p.renderEfforts();
+	assert.equal(p.dom.find("effort-where"), undefined);
+	assert.equal(p.dom.$("focusname")!.textContent, "audit-log");
+	assert.equal(p.dom.$("focus")!.attrs["aria-expanded"], "false");
+	assert.match(p.dom.$("focus")!.title, /^katy's focus: the main checkout is on brij → nosedive\/effort\/audit-log/);
+	S.focusOpen = true;
+	p.renderEfforts();
+	assert.equal(p.dom.$("focus")!.attrs["aria-expanded"], "true");
+	const all = (n: { childNodes: unknown[] }): { attrs: Record<string, string> }[] => [n as never, ...(n.childNodes as { childNodes: unknown[] }[]).flatMap(all)];
+	assert.ok(all(p.dom.$("focuspop")!).some((n) => n.attrs?.["data-testid"] === "effort-where"), "the Focus row in the popover");
+	assert.ok(!all(p.dom.box).some((n) => n.attrs?.["data-testid"] === "effort-where"), "not in the panel");
+	assert.ok(all(p.dom.box).some((n) => n.attrs?.["data-testid"] === "effort-viewpick"), "the Threads picker stays in the panel");
+	// On a branch no effort records to, the focus says none.
+	const q = picker({ brij: { efforts: { current: null, mode: "none", branch: "feat-x", efforts: EFFORTS } }, threads: {}, newByEffort: {}, effort: null, focusOpen: false });
+	q.renderEfforts();
+	assert.deepEqual([q.dom.$("focusname")!.textContent, q.dom.$("focus")!.className], ["no effort", "none"]);
 });
