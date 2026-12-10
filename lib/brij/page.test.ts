@@ -1527,3 +1527,15 @@ test("page: a preview says its branch and commit; the preview and update lines c
 	const css = html.match(/<style>([\s\S]*?)<\/style>/)![1]!;
 	assert.ok(css.includes("@media (pointer:coarse){.bannerline button{min-height:44px}}"));
 });
+
+test("Ask Katy to restart names the port brij listens on, not the page's (a forwarded port or a proxy differs)", () => {
+	const html = page("n");
+	const s = html.indexOf("function restartText(");
+	const restartText = new Function(`${html.slice(s, html.indexOf("\n}\n", s) + 3)}; return restartText;`)() as (b: Record<string, unknown>, up: Record<string, unknown>, pagePort: string) => string;
+	const preview = { branch: "fix/thing", dir: "/tmp/brij-checkout" };
+	const text = restartText({ port: 41234, preview }, { preview: true, from: "aaa1111", to: "bbb2222" }, "52345");
+	assert.equal(text, "Restart brij to get fix/thing bbb2222 (from the preview checkout /tmp/brij-checkout): brij:stop, then start it again on port 41234, the same token, so my open page reloads.");
+	assert.match(restartText({ port: 41234 }, { from: "aaa1111", to: "bbb2222" }, "52345"), /^Restart brij to get bbb2222 \(from aaa1111\): brij:stop, then start it again on port 41234,/);
+	assert.match(restartText({}, { from: "aaa1111", to: "bbb2222" }, "52345"), /on port 52345,/, "no port in the state: the page's");
+	assert.ok(html.includes("var text = restartText(b, up, location.port);"), "the button sends it");
+});

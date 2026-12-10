@@ -585,6 +585,12 @@ function previewLine(p) {
 	l.appendChild(foldButton(key, folded, "the preview banner"));
 	return l;
 }
+// What "Ask Katy to restart" sends: the port is the one brij listens on (its state's), not the page's, which differs
+// when the page comes through a forwarded port or a proxy; the page's only when the state has none.
+function restartText(b, up, pagePort) {
+	var port = b.port || pagePort;
+	return "Restart brij to get " + (up.preview ? (b.preview ? b.preview.branch + " " : "") + up.to + " (from the preview checkout" + (b.preview ? " " + b.preview.dir : "") + ")" : up.to + " (from " + up.from + ")") + ": brij:stop, then start it again on port " + port + ", the same token, so my open page reloads.";
+}
 function updateLine(b, up) {
 	var key = { kind: "update", id: up.to };
 	var folded = bannerFolded(key);
@@ -601,7 +607,7 @@ function updateLine(b, up) {
 	ask.disabled = stale() || !conversationReady();
 	ask.onclick = function () {
 		ask.disabled = true;
-		var text = "Restart brij to get " + (up.preview ? (b.preview ? b.preview.branch + " " : "") + up.to + " (from the preview checkout" + (b.preview ? " " + b.preview.dir : "") + ")" : up.to + " (from " + up.from + ")") + ": brij:stop, then start it again on port " + location.port + ", the same token, so my open page reloads.";
+		var text = restartText(b, up, location.port);
 		api("/api/message", { text: text, effort: selectedEffort(), key: APPROVER }).then(function (r) {
 			if (!r.ok) { ask.disabled = false; notify((r.body && r.body.error) || "Katy didn't get it"); return; }
 			toast("Asked Katy to restart brij: this page reloads once it is back", "info");
