@@ -108,6 +108,82 @@ test("/katy shows katy's agent pool as katy:agents reads it: a busy name with it
 	rmSync(wt, { recursive: true, force: true });
 });
 
+// goal brij-bridge-icon (nosedive-dev 01a260c3): the header's two views, /home and /hero, and /bridge and /brij redirecting.
+test("brij serves /home and /hero behind the token, framable by its own origin only; /bridge and /brij redirect to /home", async () => {
+	await withServer(async (s) => {
+		const cookie = `brij_t_${s.port}=${s.token}`;
+		for (const path of ["/home", "/hero"]) {
+			assert.equal((await call(s.port, "GET", path)).status, 401, `${path}: no token`);
+			const r = await call(s.port, "GET", `${path}?t=${s.token}`);
+			assert.deepEqual([r.status, r.headers.location], [302, path], `${path}: the link lands on the page it named`);
+			const a = await call(s.port, "GET", path, { cookie });
+			assert.equal(a.status, 200);
+			assert.equal(a.headers["x-frame-options"], "SAMEORIGIN");
+			const csp = String(a.headers["content-security-policy"]);
+			assert.match(csp, /frame-ancestors 'self'/);
+			const nonce = csp.match(/script-src 'nonce-([^']+)'/)![1]!;
+			assert.ok(a.body.includes(`<script nonce="${nonce}">`), `${path}: its script carries the response's nonce`);
+			assert.ok(!/http-equiv="refresh"/.test(a.body));
+		}
+		for (const path of ["/bridge", "/brij"]) {
+			const r = await call(s.port, "GET", `${path}?t=${s.token}`);
+			assert.deepEqual([r.status, r.headers.location], [302, `/home?t=${s.token}`], `${path} goes to /home, the token along`);
+			assert.equal((await call(s.port, "GET", path, { cookie })).headers.location, "/home");
+		}
+		assert.equal((await call(s.port, "GET", "/bridge", { host: "evil.example" })).status, 403, "the loopback host check still applies");
+	});
+});
+
+test("/home with katy: presence, the Decides (counted in all efforts) and the agents, from katy's commands", async () => {
+	await withServer(
+		async (s, _t, dir) => {
+			const cookie = `brij_t_${s.port}=${s.token}`;
+			const session = katyClient(dir);
+			try {
+				await session.call("connect", { session: "s1", harness: "test", mode: "hook" });
+				await session.call("ask", { session: "s1", question: "Ship the alpha?", options: ["Yes", "No"], title: "Ship it?" });
+				const a = await until(() => call(s.port, "GET", "/home", { cookie }), (r) => r.body.includes('data-testid="home-decide-count">1<'), 10_000, "the Decide");
+				assert.ok(a.body.includes("Ship it?") && /data-thread="[^"]+"/.test(a.body), "the Decide opens its thread");
+				assert.ok(/<span class="chip (ok|warn)">(listening|busy)<\/span>/.test(a.body) && a.body.includes("test session <code>s1</code>"), "katy's session and state");
+				assert.ok(a.body.includes('<span class="chip ok">Here</span>'), "the pilot's presence");
+				assert.ok(a.body.includes('data-testid="home-busy">0</span><span>busy, 2 idle</span>'), "the agents");
+				assert.ok(a.body.includes('data-testid="home-prs"'), "the open PRs, from katy:pr --list");
+				assert.ok(!a.body.includes('data-testid="home-checkout"'));
+			} finally {
+				await session.close();
+			}
+		},
+	);
+});
+
+test("/home with no katy says so and shows brij's own: the checkout's branch and worktrees; /hero needs no katy", async () => {
+	await withServer(
+		async (s, _t, dir) => {
+			const cookie = `brij_t_${s.port}=${s.token}`;
+			const a = await until(() => call(s.port, "GET", "/home", { cookie }), (r) => r.body.includes("katy cape"), 10_000, "the why");
+			assert.ok(a.body.includes("katy is not here") && a.body.includes('data-testid="home-checkout"') && a.body.includes("<code>main</code>"), a.body);
+			assert.ok(a.body.includes(`<code>${dir}</code>`), "the worktrees");
+			const h = await call(s.port, "GET", "/hero", { cookie });
+			assert.equal(h.status, 200);
+			assert.ok(h.body.includes(`<a href="/read/kb/${ROOT}.md" data-left="1"><b>team</b></a>`) && h.body.includes("Everything"), "the root's name and gist, from its files");
+			assert.ok(h.body.includes("<b>ui-team</b>") && h.body.includes("<code>nosedive/effort/ui-team</code>") && h.body.includes("ada-lovelace"), "its effort, with branch and who's on it");
+			assert.ok(h.body.includes("This hero has no KATY.md"));
+			const page = await call(s.port, "GET", "/", { cookie });
+			assert.ok(page.body.includes('<a id="heroname" data-testid="hero-name" href="/hero" title="The hero: team. Opens /hero">team</a>'), "the header names the hero brij serves");
+			const st = JSON.parse((await call(s.port, "GET", "/api/state", { cookie })).body);
+			assert.deepEqual(st.brij.hero, { name: "team", title: null });
+		},
+		{ katy: { command: process.execPath, args: ["-e", "console.error('nosedive: no cape katy in this hero'); process.exit(1)", "--"] } },
+		(dir) => {
+			spawnSync("git", ["-C", dir, "-c", "user.email=t@example.test", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "init"]);
+			const id = "01a25ba0-0000-7000-8000-00000000e0a1";
+			writeFileSync(join(dir, ".nosedive", "config.yaml"), `id: ${ROOT}\nroots:\n  - kb/${ROOT}.md\n  - efforts/ui-team/${id}.md\n`);
+			mkdirSync(join(dir, "efforts", "ui-team"), { recursive: true });
+			writeFileSync(join(dir, "efforts", "ui-team", `${id}.md`), `---\nkind: katy:effort\nid: ${id}\nname: ui-team\nmeta:\n  pilots: [ada-lovelace]\n  branch: nosedive/effort/ui-team\n---\n`);
+		},
+	);
+});
+
 test("/katy says why when brij can't read katy's pool: a hero without the katy cape", async () => {
 	await withServer(
 		async (s) => {

@@ -6,9 +6,10 @@ import { dirname, join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { body, chatFeed, chatRoute, imageRoute, katyView, pruneImages } from "./chat.ts";
-import { BrijError, brijDir, mainCheckout, pidAlive, readText } from "./hero.ts";
+import { BrijError, brijDir, git, mainCheckout, pidAlive, readText } from "./hero.ts";
 import { type KatyLaunch, type SwitchEvent, startKaty } from "./katy.ts";
 import { katyPage, page } from "./page.ts";
+import { checkoutFacts, heroFacts, heroName, heroPage, type HomeView, homePage, prRows, type PrRow, prUrl } from "./home.ts";
 import { AGENT_NAME, type Pool, poolView } from "./agents.ts";
 import { docRegistry, findVendor, resolveRead, VENDOR } from "./read.ts";
 import { readMissing, readPage, type ReadVendor } from "./reader.ts";
@@ -409,7 +410,13 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 	const feed = chatFeed({ katy, pilot, send: (event, data) => send(event, data), err });
 	// brij's own switch while it prepares; else one katy runs without brij; else brij's last (ended) one.
 	const shownSwitching = () => (switching?.state === "preparing" || !katySwitching || katySwitching.thread === switching?.thread ? switching : { thread: katySwitching.thread ?? "", to: katySwitching.to, from: null, state: "preparing" as const, at: katySwitching.since ?? now(), byKaty: true });
-	const build = () => ({ brij: { pid: process.pid, port, since, boot, version, update, ...katyView(katy.link()), pilot: pilot.user, commands: pilotCommands(pilot), efforts, switching: shownSwitching() } });
+	// The hero brij's header names (goal brij-bridge-icon): the one katy ships from (its ready event's hero), else brij's own.
+	const ownHero = heroName(main);
+	const shownHero = () => {
+		const h = katy.link().hero;
+		return { name: (h?.name || ownHero).slice(0, 200), title: h?.title ? h.title.slice(0, 400) : null };
+	};
+	const build = () => ({ brij: { pid: process.pid, port, since, boot, version, update, ...katyView(katy.link()), pilot: pilot.user, commands: pilotCommands(pilot), efforts, switching: shownSwitching(), hero: shownHero() } });
 	const refresh = () => {
 		const j = JSON.stringify(build());
 		if (j === stateJson) return;
@@ -484,10 +491,69 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 		}
 	};
 
+	// katy's open PRs for `/home` (katy:pr --list asks gh or az for each, so it can be slow): kept for 5 minutes (katy's own
+	// PR cache's age), read again in the background, and waited on at most 4 s; until the first read ends, `/home` says katy
+	// is reading them.
+	let prs: { at: number; rows: PrRow[] | null; why: string | null } | null = null;
+	let prsLoading: Promise<void> | null = null;
+	const loadPrs = () =>
+		(prsLoading ??= katy
+			.call("pr", { list: true })
+			.then(
+				(r) => void (prs = { at: Date.now(), rows: prRows(r), why: null }),
+				(e) => void (prs = { at: Date.now(), rows: null, why: `brij couldn't read them from katy (${(e as Error).message})` }),
+			)
+			.finally(() => (prsLoading = null)));
+	const readPrs = async () => {
+		if (!prs || Date.now() - prs.at > 300_000) {
+			const p = loadPrs();
+			if (!prs) await Promise.race([p, new Promise((ok) => setTimeout(ok, 4000).unref())]);
+		}
+		return prs ?? { at: 0, rows: null, why: "katy is reading the open PRs: they show on the next reload" };
+	};
+	/** `/home`'s data: katy's where it serves brij, else brij's own (the checkout's branch and worktrees). */
+	const readHome = async (): Promise<HomeView> => {
+		const link = katy.link();
+		const view = katyView(link);
+		const serving = link.state === "ready";
+		const k = view.katy as Record<string, string> | null;
+		const home: HomeView = {
+			katy: { serving, why: serving ? null : link.why ?? (link.state === "starting" ? "brij is starting katy:rpc" : "brij can't reach katy"), state: k?.state ?? null, session: k?.session ?? null, harness: k?.harness ?? null, since: k?.since ?? null },
+			presence: view.presence ? { presence: view.presence.presence, since: view.presence.since, by: view.presence.by } : null,
+			effort: null,
+			decisions: [],
+			agents: null,
+			agentsWhy: null,
+			prs: null,
+			prsWhy: null,
+			checkout: serving ? { branch: null, worktrees: [] } : checkoutFacts(main),
+		};
+		if (!serving) return home;
+		const [pool, pr] = await Promise.all([readPool(), readPrs()]);
+		home.agents = pool.agents;
+		home.agentsWhy = pool.why;
+		home.prs = pr.rows;
+		home.prsWhy = pr.why;
+		const chat = feed.view();
+		home.decisions = chat.decisions.map((d) => ({ thread: d.thread, title: d.title ?? null, text: d.text, at: d.at, effort: chat.threads[d.thread]?.effort ?? null }));
+		if (efforts) {
+			const cur = efforts.mode === "effort" && efforts.current ? efforts.efforts.find((e) => e.name === efforts!.current) ?? null : null;
+			const origin = git(main, "remote", "get-url", "origin");
+			home.effort = { mode: efforts.mode, name: cur?.name ?? null, branch: efforts.branch, heroPr: cur?.heroPr ?? null, prUrl: prUrl(origin.ok ? origin.out : null, cur?.heroPr ?? null), pr: pr.rows?.find((r) => r.kind === "hero") ?? null };
+		}
+		return home;
+	};
+
 	const handle = async (req: IncomingMessage, res: ServerResponse) => {
 		const url = new URL(req.url ?? "/", "http://localhost");
 		const reading = url.pathname.startsWith("/read/");
-		const pageGet = req.method === "GET" && (url.pathname === "/" || url.pathname === "/katy" || reading);
+		// Dan's words name the home view /bridge, and the app is brij: both go to /home, the token (if any) along.
+		if (req.method === "GET" && (url.pathname === "/bridge" || url.pathname === "/brij")) {
+			if (!sameOrigin(req, true)) return deny(res, 403, "requests from other origins are refused");
+			res.writeHead(302, { location: `/home${url.search}`, "cache-control": "no-store", "referrer-policy": "no-referrer" });
+			return res.end();
+		}
+		const pageGet = req.method === "GET" && (url.pathname === "/" || url.pathname === "/katy" || url.pathname === "/home" || url.pathname === "/hero" || reading);
 		if (!sameOrigin(req, pageGet)) return deny(res, 403, "requests from other origins are refused");
 		const given = url.searchParams.get("t") ?? (req.headers["x-brij-token"] as string | undefined) ?? cookieOf(req, cookie());
 		const ok = Boolean(given && eq(given, token));
@@ -505,7 +571,17 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 				// Its one script (Hire, Fire, the reload) carries this response's nonce; it posts nothing itself (brij's page does).
 				const kn = randomBytes(16).toString("base64");
 				res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-frame-options": "SAMEORIGIN", "referrer-policy": "no-referrer", "content-security-policy": `default-src 'none'; script-src 'nonce-${kn}'; style-src 'unsafe-inline'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'` });
-				return res.end(katyPage(await readPool(), Date.now(), kn));
+				return res.end(katyPage(await readPool(), Date.now(), kn, katyView(katy.link()).katy));
+			}
+			if (url.pathname === "/home" || url.pathname === "/hero") {
+				// The header's two views (goal brij-bridge-icon), framable by brij's page only, standalone too. /home reloads its
+				// content in place (a same-origin fetch of itself); /hero loads the reader's scripts to render KATY.md.
+				const vn = randomBytes(16).toString("base64");
+				res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-frame-options": "SAMEORIGIN", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff", "content-security-policy": `default-src 'none'; script-src 'nonce-${vn}'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'` });
+				if (url.pathname === "/home") return res.end(homePage(await readHome(), Date.now(), vn));
+				const found = findVendor(vendorSearch());
+				const src = (name: string) => (found[name] ? `/vendor/${name}?v=${encodeURIComponent(found[name]!.version)}` : null);
+				return res.end(heroPage(heroFacts(main, efforts), vn, { marked: src("marked.js"), purify: src("purify.js") }));
 			}
 			const nonce = randomBytes(16).toString("base64");
 			if (reading) return readRoute(res, url, nonce);
@@ -517,7 +593,7 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 				"referrer-policy": "no-referrer",
 				"content-security-policy": `default-src 'self'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-src 'self' http: https:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`,
 			});
-			return res.end(page(nonce, approverKey, { boot, version: version?.hash ?? "", hero: main }));
+			return res.end(page(nonce, approverKey, { boot, version: version?.hash ?? "", hero: main, heroName: shownHero().name }));
 		}
 		if (url.pathname === "/favicon.ico") {
 			res.writeHead(204);

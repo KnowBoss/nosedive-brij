@@ -13,12 +13,17 @@ body{margin:0;display:flex;flex-direction:column;background:var(--bg);color:var(
 header{display:flex;gap:12px;align-items:center;padding:8px 16px;background:var(--panel);border-bottom:1px solid var(--line)}
 header{flex-wrap:wrap;border-bottom-width:3px}header.ok{border-bottom-color:var(--ok)}header.warn{border-bottom-color:var(--warn)}header.bad{border-bottom-color:var(--bad)}
 header .brand{font-weight:700;letter-spacing:.02em}
+#home{display:inline-flex;gap:6px;align-items:center;padding:2px 6px;margin-left:-6px;border:0;border-radius:7px;background:none;color:var(--ink);font:inherit;cursor:pointer}#home:hover{color:var(--accent)}#home svg{display:block;flex:none}
+#home:focus-visible,#heroname:focus-visible,#lefthero:focus-visible,#leftkaty:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+header .sep{color:var(--mute);margin:0 -6px}#heroname{min-width:0;max-width:28ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink);font-weight:600;text-decoration:none}#heroname:hover{color:var(--accent);text-decoration:underline}header .spacer{flex:1 1 0;min-width:0}
+#leftkaty{position:relative;flex:none}#leftkaty .dot{position:absolute;top:-4px;right:-4px;width:11px;height:11px;border:2px solid var(--panel)}#lefthero{display:none}
+@media (pointer:coarse){#home{min-width:44px;min-height:44px;justify-content:center}#leftkaty{width:44px;height:44px}}
 #presence{display:inline-flex;border:1px solid var(--line);border-radius:999px;overflow:hidden;margin-left:auto}#presence:empty{display:none}
 #presence button{border:0;border-radius:0;padding:3px 10px;background:none;font-size:12px;color:var(--mute)}#presence button+button{border-left:1px solid var(--line)}
 #presence button.on.here{background:var(--ok);color:var(--on)}#presence button.on.away{background:var(--warn);color:var(--on)}#presence button.on.stop{background:var(--bad);color:var(--on);font-weight:700}
 .bannerline.stopped{background:var(--bad);color:var(--on);margin:-8px -16px;padding:10px 16px;font-size:15px}.bannerline.away{color:var(--warn)}
 .kind{display:inline-block;flex:none;font-size:11px;font-weight:700;border-radius:999px;padding:0 7px;margin-left:6px;vertical-align:1px;color:var(--on)}button.line .kind{margin-left:0}.kind.decide{background:var(--bad)}.kind.look{background:var(--accent)}.kind.fyi{background:var(--mute)}
-#session{cursor:default;min-width:0;max-width:100%;overflow:hidden}#session .dot{flex:none}#session .mute{overflow:hidden;text-overflow:ellipsis;min-width:0}.conn:empty{display:none}
+.conn:empty{display:none}
 #banner:empty{display:none}#banner{display:flex;flex-direction:column;gap:4px;padding:8px 16px;background:var(--panel);border-bottom:1px solid var(--line)}
 .bannerline{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.bannerline.new{color:var(--accent)}.bannerline.update{color:var(--warn)}
 .bannerline ul{margin:0;padding-left:20px;color:var(--mute);font-size:12px;flex-basis:100%}
@@ -74,7 +79,7 @@ form#leftbar{display:flex;gap:6px;align-items:center;padding:6px 10px;border-top
 body.dragging iframe{pointer-events:none}body.dragging{user-select:none;cursor:col-resize}
 @media (max-width:900px){#main,#grip{display:none}#panel{width:100%;max-width:none}}
 #leftclose{display:none}
-@media (max-width:900px){header{flex-wrap:nowrap;gap:8px;padding:6px 10px}header.bad{flex-wrap:wrap}header:not(.bad) #conn{display:none}#session{flex:0 1 auto;padding:3px 8px}#session .mute{display:none}#presence button{padding:3px 8px}#views{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin;padding-bottom:4px}#views>*{flex:none}body.sheet #main{display:flex;position:fixed;inset:0;z-index:40;background:var(--bg)}body.sheet #leftclose{display:inline-flex}}
+@media (max-width:900px){header{flex-wrap:nowrap;gap:8px;padding:6px 10px}header.bad{flex-wrap:wrap}header:not(.bad) #conn{display:none}#home .brand,header .sep,#heroname{display:none}#presence button{padding:3px 8px}#views{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin;padding-bottom:4px}#views>*{flex:none}body.sheet #main{display:flex;position:fixed;inset:0;z-index:40;background:var(--bg)}body.sheet #leftclose{display:inline-flex}body.sheet #lefthero{display:inline-block;flex:none;max-width:40%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;font-size:13px;color:var(--accent)}}
 #feed{flex:1;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:10px}
 .box{flex:1;display:flex;flex-direction:column;gap:6px;min-width:0}
 .attach{display:flex;gap:8px;flex-wrap:wrap}.attach:empty{display:none}
@@ -429,22 +434,40 @@ function katyText() {
 	if (k.state === "stale") return katyName() + " has gone quiet (stale)";
 	return "connected: listening";
 }
+// katy's status on the Katy button (goal brij-bridge-icon, "Header space"; Dan Stace, 2026-12-10: "de-emphasize the
+// session info pill to get some space back, perhaps roll the status indicator into the button that goes to /katy ?"):
+// a dot on the button, green listening, amber busy or starting, red stale or brij disconnected, grey with no katy
+// session; the session in full is its tooltip and label, and /katy's top line.
+function katyLevel() {
+	if (!connected()) return "bad";
+	if (listening()) return "ok";
+	var k = katy();
+	if (convState() === "missing" || convState() === "refused") return "bad";
+	if (convState() === "starting" || (k && k.state === "busy")) return "warn";
+	return k && k.state === "stale" ? "bad" : "off";
+}
+function sessionText() {
+	var status = connected() ? (listening() ? "connected: listening" : "connected, " + katyText()) : S.conn === "connecting" ? "connecting..." : "disconnected: commands won't be heard";
+	var k = katy();
+	var who = k && k.session ? katyName() + " \u00b7 " + (k.harness ? k.harness + " " : "") + "session " + String(k.session).slice(0, 8) + (k.since ? ", since " + clock(k.since) : "") : S.brij ? katyName() + ": not here" : katyName();
+	return who + " (" + status + ")";
+}
 function renderHeader() {
 	var b = S.brij;
-	var chip = $("session");
-	chip.textContent = "";
 	var level = listening() ? "ok" : connected() ? "warn" : "bad";
 	$("bar").className = level;
-	var dot = el("span", "dot " + level);
-	var status = connected() ? (listening() ? "connected: listening" : "connected, " + katyText()) : S.conn === "connecting" ? "connecting..." : "disconnected: commands won't be heard";
-	dot.setAttribute("role", "img");
-	dot.setAttribute("aria-label", status);
-	chip.title = status;
-	chip.appendChild(dot);
-	var k = katy();
-	chip.appendChild(el("b", "", katyName()));
-	if (k && k.session) chip.appendChild(el("span", "mute", (k.harness || "") + " session " + String(k.session).slice(0, 8) + (k.since ? ", since " + clock(k.since) : "")));
-	else if (b) chip.appendChild(el("span", "mute", "not here"));
+	var status = sessionText();
+	var dot = $("session");
+	dot.className = "dot " + katyLevel();
+	$("leftkaty").title = "Katy: " + status + ". Opens katy's agents";
+	$("leftkaty").setAttribute("aria-label", "Katy: " + status);
+	// The hero katy ships from (brij's own with no katy): the header's name, and the phone sheet's top line.
+	var h = b && b.hero;
+	if (h && h.name) ["heroname", "lefthero"].forEach(function (id) {
+		var a = $(id);
+		if (a.textContent !== h.name) a.textContent = h.name;
+		a.title = "The hero: " + h.name + (h.title ? " \u2014 " + h.title : "") + ". Opens /hero";
+	});
 	var conn = $("conn");
 	conn.textContent = "";
 	if (connected()) {
@@ -2406,17 +2429,37 @@ window.brijLeftAt = function (u) {
 $("left").addEventListener("load", function () { leftPending = false; });
 $("leftback").onclick = function () { if (leftBack.length) showLeft(leftBack.pop()); };
 $("leftbar").addEventListener("submit", function (ev) { ev.preventDefault(); setLeft($("lefturl").value); });
-$("leftkaty").onclick = function () { setLeft("/katy"); if (narrow()) sheet(true); };
+$("leftkaty").onclick = function () { setLeft("/katy"); if (narrow()) sheet(true, "leftkaty"); };
+// The header's targets (goal brij-bridge-icon): the bridge icon opens /home, the pilot's view of where things stand; the
+// hero name /hero, the team's view of the hero. Both in the left frame, or its sheet on a phone (where the name moves to
+// the sheet's top line). A modified click on the name opens /hero as a page of its own.
+$("home").onclick = function () { setLeft("/home"); if (narrow()) sheet(true, "home"); };
+function plainClick(ev) { return !(ev.button || ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey); }
+$("heroname").onclick = function (ev) { if (!plainClick(ev)) return; ev.preventDefault(); setLeft("/hero"); if (narrow()) sheet(true, "home"); };
+$("lefthero").onclick = function (ev) { if (!plainClick(ev)) return; ev.preventDefault(); setLeft("/hero"); };
+// A view in the frame (/home's Decides) opens a thread in the chat: every effort shown, the thread unfolded and in view.
+window.brijOpenThread = function (id) {
+	if (typeof id !== "string" || !/^[A-Za-z0-9_.:-]{1,80}$/.test(id)) return;
+	if (document.body.classList.contains("sheet")) sheet(false);
+	S.effort = "*";
+	S.view = "open";
+	S.replyTo = null;
+	if (typeof Fold !== "undefined" && Fold.folded(id)) Fold.set(id, false);
+	renderFeed();
+	setTimeout(function () { var n = document.querySelector('[data-thread="' + id + '"]'); if (n) n.scrollIntoView({ block: "start", behavior: "smooth" }); }, 50);
+};
 // Below 900 px the left frame is hidden, so it opens as a full-screen sheet over the chat (brij-ux-polish H7): from the
 // header's Katy button or a reader link; Close or Esc goes back to the chat, which stays inert meanwhile. A new approve
 // card or a widened window closes it too.
 function narrow() { return Boolean(window.matchMedia && window.matchMedia("(max-width:900px)").matches); }
-function sheet(on) {
+var sheetFrom = "leftkaty";
+function sheet(on, from) {
 	if (document.body.classList.contains("sheet") === on) return;
+	if (on && from) sheetFrom = from;
 	document.body.classList.toggle("sheet", on);
-	$("leftkaty").setAttribute("aria-expanded", on ? "true" : "false");
+	$(sheetFrom).setAttribute("aria-expanded", on ? "true" : "false");
 	["bar", "banner", "panel"].forEach(function (id) { $(id).inert = on; });
-	(on ? $("leftclose") : $("leftkaty")).focus();
+	(on ? $("leftclose") : $(sheetFrom)).focus();
 }
 $("leftclose").onclick = function () { sheet(false); };
 if (window.matchMedia) window.matchMedia("(max-width:900px)").addEventListener("change", function (ev) { if (!ev.matches) sheet(false); });
@@ -2713,7 +2756,10 @@ fetch("/api/ui?device=" + encodeURIComponent(DEVICE), { cache: "no-store" }).the
 `;
 
 /** The page, its script carrying the response's CSP nonce. */
-export function page(nonce: string, approverKey = "", meta: { boot?: string; version?: string; hero?: string } = {}): string {
+export function page(nonce: string, approverKey = "", meta: { boot?: string; version?: string; hero?: string; heroName?: string } = {}): string {
+	// The header's hero name (goal brij-bridge-icon): brij's state keeps it current; this is the first paint's.
+	const heroName = meta.heroName || "hero";
+	const heroTip = `The hero: ${heroName}. Opens /hero`;
 	return `<!doctype html>
 <html lang="en">
 <head>
@@ -2723,11 +2769,11 @@ export function page(nonce: string, approverKey = "", meta: { boot?: string; ver
 <style>${CSS}${TOAST_CSS}</style>
 </head>
 <body>
-<header id="bar"><span class="brand">Brij</span><button type="button" class="glyph" id="leftkaty" data-testid="left-katy" title="Katy" aria-label="Katy"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></button><span class="pill" id="session">connecting...</span><span id="conn" class="conn">connecting...</span><span id="presence" role="radiogroup" aria-label="Your presence" data-testid="presence"></span></header>
+<header id="bar"><button type="button" id="home" data-testid="home" aria-label="Brij home" title="Home: where things stand"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 10.5V6.8Q12 1.6 21 6.8v3.7Q12 6.2 3 10.5Z"/><path d="M1.8 19.5Q12 12.2 22.2 19.5"/><path d="M9.2 21.5v-5.2a2.8 2.8 0 0 1 5.6 0v5.2"/></svg><span class="brand">Brij</span></button><span class="sep" aria-hidden="true">\u00b7</span><a id="heroname" data-testid="hero-name" href="/hero" title="${esc(heroTip)}">${esc(heroName)}</a><span class="spacer"></span><span id="conn" class="conn">connecting...</span><span id="presence" role="radiogroup" aria-label="Your presence" data-testid="presence"></span><button type="button" class="glyph" id="leftkaty" data-testid="left-katy" title="Katy: connecting..." aria-label="Katy (connecting...)"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg><span class="dot" id="session" data-testid="katy-status"></span></button></header>
 <div id="banner" role="status"></div>
 <div id="body">
 <main id="main" aria-label="View">
-<form id="leftbar" data-testid="left-bar"><button type="button" id="leftclose" data-testid="left-close" title="Back to the chat">Close</button><button type="button" id="leftback" data-testid="left-back" title="Back: what this frame showed before" aria-label="Back" disabled>\u2190</button><input id="lefturl" data-testid="left-url" aria-label="URL shown on the left" spellcheck="false"><button type="submit" data-testid="left-go">Go</button><a id="leftopen" class="glyph" data-testid="left-open" target="_blank" rel="noopener noreferrer" title="Open in a new tab" aria-label="Open in a new tab"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><path d="M15 3h6v6"/><path d="M10 14 21 3"/></svg></a></form>
+<form id="leftbar" data-testid="left-bar"><button type="button" id="leftclose" data-testid="left-close" title="Back to the chat">Close</button><a id="lefthero" data-testid="left-hero" href="/hero" title="${esc(heroTip)}">${esc(heroName)}</a><button type="button" id="leftback" data-testid="left-back" title="Back: what this frame showed before" aria-label="Back" disabled>\u2190</button><input id="lefturl" data-testid="left-url" aria-label="URL shown on the left" spellcheck="false"><button type="submit" data-testid="left-go">Go</button><a id="leftopen" class="glyph" data-testid="left-open" target="_blank" rel="noopener noreferrer" title="Open in a new tab" aria-label="Open in a new tab"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><path d="M15 3h6v6"/><path d="M10 14 21 3"/></svg></a></form>
 <iframe id="left" data-testid="left-frame" title="View" referrerpolicy="no-referrer"></iframe>
 </main>
 <div id="grip" role="separator" aria-orientation="vertical" aria-label="Resize the chat (double-click resets)" title="Drag to resize the chat; double-click resets"></div>
@@ -2749,10 +2795,10 @@ export function page(nonce: string, approverKey = "", meta: { boot?: string; ver
 }
 
 const KATY_CSS = String.raw`
-:root{--bg:#f7f7f5;--panel:#fff;--ink:#1d1f23;--mute:#666b75;--line:#e3e3df;--busy:#1f7a3d;--accent:#2563eb;--bad:#c53030;--on:#fff;color-scheme:light}
-@media (prefers-color-scheme:dark){:root{--bg:#111316;--panel:#191c21;--ink:#e4e6ea;--mute:#9aa1ad;--line:#2a2e35;--busy:#4cc07a;--accent:#7aa7ff;--bad:#f06a6a;--on:#111316;color-scheme:dark}}
+:root{--bg:#f7f7f5;--panel:#fff;--ink:#1d1f23;--mute:#666b75;--line:#e3e3df;--busy:#1f7a3d;--accent:#2563eb;--bad:#c53030;--warn:#8a5a00;--on:#fff;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#111316;--panel:#191c21;--ink:#e4e6ea;--mute:#9aa1ad;--line:#2a2e35;--busy:#4cc07a;--accent:#7aa7ff;--bad:#f06a6a;--warn:#e0a640;--on:#111316;color-scheme:dark}}
 body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,Segoe UI,sans-serif}
-#top{padding:10px 16px;border-bottom:1px solid var(--line);background:var(--panel)}#top h1{font-size:15px;margin:0}
+#top{padding:10px 16px;border-bottom:1px solid var(--line);background:var(--panel)}#top h1{font-size:15px;margin:0}#top p{margin:4px 0 0;font-size:13px;overflow-wrap:anywhere}#top .st{font-size:12px;border-radius:9px;padding:0 7px;border:1px solid var(--line);color:var(--mute)}#top .st.listening{color:var(--on);background:var(--busy);border-color:var(--busy)}#top .st.busy{color:var(--on);background:var(--warn);border-color:var(--warn)}#top .st.stale{color:var(--on);background:var(--bad);border-color:var(--bad)}
 section{padding:10px 16px}.mute{color:var(--mute)}a{color:var(--accent)}
 .agents{list-style:none;margin:0;padding:0;display:grid;gap:8px}
 .agent{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 12px}
@@ -2827,6 +2873,9 @@ export function ago(iso: string | null, now: number): string {
 	const m = Math.max(0, Math.round((now - t) / 60_000));
 	return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 48 * 60 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`;
 }
+/** katy's session as brij's state carries it (chat.ts katyView): its state, and who holds it. */
+export type KatySession = { state: string; session?: string; harness?: string; host?: string; since?: string; mode?: string };
+const SESSION_STATE: Record<string, string> = { listening: "listening", busy: "busy", stale: "stale", disconnected: "no session" };
 function poolDoc(d: PoolDoc): string {
 	const label = d.name ? `${esc(d.name)} <code class="mute">${esc(d.id.slice(-6))}</code>` : `<code>${esc(d.id)}</code>`;
 	return d.href ? `<a href="${esc(d.href)}" title="${esc(d.id)}">${label}</a>` : `<span title="${esc(d.id)}">${label}</span>`;
@@ -2854,8 +2903,15 @@ function poolAgent(a: PoolAgent, now: number, canFire = false): string {
  * left frame (and its phone sheet), not standalone. The roster's length is how many subagents katy runs at once. It
  * reloads itself every 10 s, except while the pilot types a name or a request runs.
  */
-export function katyPage(pool: Pool = { agents: null, why: "brij hasn't read katy's agents yet" }, now = Date.now(), nonce = ""): string {
+export function katyPage(pool: Pool = { agents: null, why: "brij hasn't read katy's agents yet" }, now = Date.now(), nonce = "", session: KatySession | null = null): string {
 	let body: string;
+	// katy's session in full (goal brij-bridge-icon, "Header space"): the header shows it only as the Katy button's dot.
+	const state = session ? (SESSION_STATE[session.state] ?? session.state) : null;
+	const who = !session
+		? `<p class="mute" data-testid="katy-session">katy:rpc isn't serving brij yet.</p>`
+		: !session.session
+			? `<p class="mute" data-testid="katy-session"><span class="st">no session</span> No katy session: messages wait for the next katy.</p>`
+			: `<p data-testid="katy-session"><span class="st ${esc(session.state)}">${esc(state ?? "")}</span> katy · ${esc(session.harness ?? "")} session <code>${esc(String(session.session).slice(0, 8))}</code>${session.since ? `, connected ${esc(ago(session.since, now))}` : ""}${session.mode ? ` (${esc(session.mode)} mode)` : ""}</p>`;
 	const names = pool.agents?.map((a) => a.name) ?? [];
 	const hire = pool.agents
 		? `<form class="hire" id="hire" data-testid="katy-hire" novalidate><label for="hirename">Hire an agent</label><input id="hirename" name="name" value="${esc(suggestName(names))}" placeholder="first-last, or empty for katy to pick" pattern="${AGENT_NAME.source}" autocomplete="off" spellcheck="false" aria-describedby="hiresay"><button type="submit">Hire</button><span class="say" id="hiresay" role="status"></span></form><p class="mute" id="standalone" hidden>Open this in brij's left frame to hire or fire.</p>`
@@ -2877,7 +2933,7 @@ export function katyPage(pool: Pool = { agents: null, why: "brij hasn't read kat
 <style>${KATY_CSS}</style>
 </head>
 <body>
-<div id="top"><h1>Katy's agents</h1></div>
+<div id="top"><h1>Katy's agents</h1>${who}</div>
 <section data-testid="katy-pool">${body}</section>
 <script nonce="${esc(nonce)}">${KATY_JS}</script>
 </body>
