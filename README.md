@@ -73,7 +73,7 @@ away. katy is shipping: N PRs for you so far, M decisions waiting" (N: katy's Lo
 type in chat?"): every write from brij's page carries its approver key, and while the pilot is away, their own action
 there (a send, an answer, a button, a retract, a close or reopen) brings them back first (`katy:presence here --auto`,
 `by: auto`). Typing counts too: while the pilot types in the composer or a reply box, the page sends `/api/active` (page-only, the
-first keystroke at once, then at most every 30 s), which katy (1.13.0, `presence --active`) logs for its idle timer and
+first keystroke at once, then at most every 10 s), which katy (1.13.0, `presence --active`) logs for its idle timer and
 which brings an away pilot back. Opening a thread (seen), focusing, scrolling and reading do not, nor does a token-only
 caller; Stop never clears on its own. brij leaves the away-to-here decision to katy (`--auto`, only away to here), sent
 only to a katy of 1.13.0 or later. The **idle timer** is katy's (katy-rpc 1.13.0: the pilot's `.nosedive/local/KATY.md`, `- **Take over after**: 5m`,

@@ -814,12 +814,12 @@ replyText.addEventListener("keydown", function (ev) {
 	}
 });
 replyText.addEventListener("input", function () { saveDraft(boxKey(S.replyTo), replyText.value); grow(replyText); typing(); });
-// Typing is activity (a draft never reaches katy): at most one ping every 30 s, the first keystroke at once, so katy's idle
+// Typing is activity (a draft never reaches katy): at most one ping every 10 s, the first keystroke at once, so katy's idle
 // timer never marks the pilot away mid-sentence and an away pilot who starts typing is back. Focus, scrolling and reading
 // send nothing.
 var lastActive = 0;
 function typing() {
-	if (Date.now() - lastActive < 30000) return;
+	if (Date.now() - lastActive < 10000) return;
 	lastActive = Date.now();
 	api("/api/active", {}).catch(function () { lastActive = 0; });
 }
