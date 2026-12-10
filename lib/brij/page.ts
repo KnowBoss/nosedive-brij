@@ -772,7 +772,16 @@ replyText.addEventListener("keydown", function (ev) {
 		else if (!escUndo(S.replyTo)) { S.replyTo = null; renderFeed(); $("text").focus(); }
 	}
 });
-replyText.addEventListener("input", function () { saveDraft(boxKey(S.replyTo), replyText.value); grow(replyText); });
+replyText.addEventListener("input", function () { saveDraft(boxKey(S.replyTo), replyText.value); grow(replyText); typing(); });
+// Typing is activity (a draft never reaches katy): at most one ping every 30 s, the first keystroke at once, so katy's idle
+// timer never marks the pilot away mid-sentence and an away pilot who starts typing is back. Focus, scrolling and reading
+// send nothing.
+var lastActive = 0;
+function typing() {
+	if (Date.now() - lastActive < 30000) return;
+	lastActive = Date.now();
+	api("/api/active", {}).catch(function () { lastActive = 0; });
+}
 // What katy's message asks of the pilot (katy:say/ask --kind): Decide, Look or FYI.
 function kindChip(k) {
 	var c = el("span", "kind " + k, k === "decide" ? "Decide" : k === "look" ? "Look" : "FYI");
@@ -1903,7 +1912,7 @@ $("text").addEventListener("keydown", function (ev) {
 	if (ev.key === "Escape" && S.cool.main) { ev.preventDefault(); cancelCool("main"); }
 	else if (ev.key === "Escape" && escUndo(null)) ev.preventDefault();
 });
-$("text").addEventListener("input", function () { saveDraft("main", $("text").value); grow($("text")); });
+$("text").addEventListener("input", function () { saveDraft("main", $("text").value); grow($("text")); typing(); });
 $("text").value = loadDraft("main");
 grow($("text"));
 acceptImages($("text"), $("composer"), function () { return "main"; });
