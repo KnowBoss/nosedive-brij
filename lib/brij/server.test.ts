@@ -87,7 +87,10 @@ test("/katy shows katy's agent pool as katy:agents reads it: a busy name with it
 			const cookie = `brij_t_${s.port}=${s.token}`;
 			const a = await until(() => call(s.port, "GET", "/katy", { cookie }), (r) => r.body.includes('data-agent="milo-hart"'), 10_000, "the pool");
 			assert.equal(a.status, 200);
-			assert.ok(a.body.includes("1 of 2 busy."), a.body);
+			assert.ok(a.body.includes("2 agents, 1 busy: katy runs up to 2 at once"), a.body);
+			assert.match(String(a.headers["content-security-policy"]), /script-src 'nonce-([^']+)'/);
+			const nonce = String(a.headers["content-security-policy"]).match(/script-src 'nonce-([^']+)'/)![1]!;
+			assert.ok(a.body.includes(`<script nonce="${nonce}">`), "its one script carries the response's nonce");
 			assert.ok(a.body.indexOf('data-agent="milo-hart" data-busy="true"') < a.body.indexOf('data-agent="ada-voss" data-busy="false"'), "busy first");
 			assert.ok(a.body.includes(`<code>${wt}</code>`) && a.body.includes("<code>work/feat-a</code>"), "its worktree and branch");
 			assert.ok(a.body.includes(`<a href="/read/kb/${FEAT}.md" title="${FEAT}">chat.brij`), "its feat, by name, opening in the reader");

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { katyPage, page, RICH, TOAST, TOAST_MS } from "./page.ts";
+import { suggestName } from "./agents.ts";
+import { KATY_JS, katyPage, page, RICH, TOAST, TOAST_MS } from "./page.ts";
 
 // Ported from team-nosedive's bridge cape (capes/bridge/src/i01a242fb…test.ts, frozen 2026-12-09) with brij's names.
 
@@ -88,7 +89,7 @@ test("page: a hero .md in the chat links to the reader, /read/<path>, bare, quot
 	assert.deepEqual(readLinks("```\nkb/a.md\n```"), [], "fenced code stays text");
 	const html = page("n", "", { hero: "/h</script>" });
 	assert.ok(html.includes('var HERO = "/h\\u003c/script>"'), "the hero path is escaped into the script");
-	assert.ok(html.includes("window.brijOpenRead = function (u) { setLeft(u); };") && html.includes("window.brijLeftAt = function (u)"), "a reader link opens in the left frame, and the frame reports where it moved");
+	assert.ok(html.includes("window.brijOpenRead = function (u) { setLeft(u); if (narrow()) sheet(true); };") && html.includes("window.brijLeftAt = function (u)"), "a reader link opens in the left frame, and the frame reports where it moved");
 	assert.ok(html.includes("if (!/^[a-z][a-z0-9+.-]*:/i.test(u) && u.charAt(0) !== \"/\" && heroMd(u)) u = heroMd(u);"), "the URL bar takes /read/… and bare hero paths");
 });
 
@@ -177,7 +178,7 @@ test("page keeps the chat in a resizable right panel, with a URL-driven frame on
 	assert.ok(html.includes("Math.max(340, Math.min(window.innerWidth * 0.75, window.innerWidth - e.clientX))"), "between 340 px and 75%");
 	assert.ok(html.includes('grip.addEventListener("dblclick"'), "a double-click resets it");
 	assert.ok(html.includes("#panel{width:var(--panel-w,560px);min-width:340px;max-width:75vw;"), "560 px by default");
-	assert.ok(html.includes("@media (max-width:900px){#main,#grip,#leftkaty{display:none}#panel{width:100%;max-width:none}}"), "below 900 px only the chat");
+	assert.ok(html.includes("@media (max-width:900px){#main,#grip{display:none}#panel{width:100%;max-width:none}}"), "below 900 px only the chat, and the Katy button");
 	// Dan Stace, 2026-12-07: "lets move the Agents button to the top bar and make it an icon. and the open button should be an icon as well".
 	const header = html.match(/<header id="bar">[\s\S]*?<\/header>/)![0];
 	assert.match(header, /<button type="button" class="glyph" id="leftkaty" data-testid="left-katy" title="Katy" aria-label="Katy"><svg [^>]*aria-hidden="true"[^>]*>[\s\S]*?<\/svg><\/button>/, "Katy is a people icon in the header");
@@ -185,7 +186,7 @@ test("page keeps the chat in a resizable right panel, with a URL-driven frame on
 	assert.ok(!bar.includes("leftkaty") && !/>Katy</.test(bar), "no Katy in the URL bar");
 	assert.match(bar, /<button type="submit" data-testid="left-go">Go<\/button>/);
 	assert.match(bar, /<a id="leftopen" class="glyph" data-testid="left-open" target="_blank" rel="noopener noreferrer" title="Open in a new tab" aria-label="Open in a new tab"><svg [^>]*>[\s\S]*?<\/svg><\/a>/, "Open is the external-link icon");
-	assert.ok(html.includes('$("leftkaty").onclick = function () { setLeft("/katy"); };'), "Katy loads /katy on the left");
+	assert.ok(html.includes('$("leftkaty").onclick = function () { setLeft("/katy"); if (narrow()) sheet(true); };'), "Katy loads /katy on the left (a sheet on a phone)");
 	assert.ok(!html.includes("This space is kept"), "no placeholder");
 	assert.ok(html.includes(".threadbar{display:flex;gap:6px;align-items:center;justify-content:flex-end"), "thread buttons sit with their cards");
 	assert.ok(!html.includes('"/agents"'), "no /agents: its roster is /katy, its worktrees /overview");
@@ -541,7 +542,7 @@ test("the page carries the toast corner and routes every transient note through 
 	for (const text of ['id="banner"', '"New version"', "disconnected: commands won't be heard"]) assert.ok(html.includes(text), `banner stays: ${text}`);
 });
 
-test("/katy, the left frame's default, shows katy's agent pool: busy first with worktree, branch, feat and dive; idle after; no script", () => {
+test("/katy, the left frame's default, shows katy's agent pool: busy first with worktree, branch, feat and dive; idle after; one nonce'd script", () => {
 	const now = Date.parse("2026-12-09T22:30:00Z");
 	const html = katyPage({
 		why: null,
@@ -549,11 +550,11 @@ test("/katy, the left frame's default, shows katy's agent pool: busy first with 
 			{ name: "milo-hart", busy: true, worktree: "/w/feat-a", branch: "work/<a>", repo: null, pr: null, external: false, since: "2026-12-09T22:00:00Z", activeAt: "2026-12-09T22:25:00Z", feat: { id: "01a25ba0-0000-7000-8000-0000000000f1", name: "chat.brij", href: "/read/kb/01a25ba0-0000-7000-8000-0000000000f1.md" }, dive: { id: "01a25ba0-0000-7000-8000-0000000000d1", name: null, href: null } },
 			{ name: "ada-voss", busy: false, worktree: null, branch: null, repo: null, pr: null, external: false, since: null, activeAt: null, feat: null, dive: null },
 		],
-	}, now);
+	}, now, "N0NCE");
 	assert.ok(html.includes('data-testid="katy-pool"') && html.includes("<title>katy - Brij</title>"));
-	assert.ok(!html.includes("<script"), "no script");
-	assert.ok(html.includes('<meta http-equiv="refresh" content="10">'), "it reloads itself");
-	assert.ok(html.includes("1 of 2 busy."));
+	assert.deepEqual([...html.matchAll(/<script([^>]*)>/g)].map((m) => m[1]), [' nonce="N0NCE"'], "one script, with the response's nonce");
+	assert.ok(html.includes('<noscript><meta http-equiv="refresh" content="10"></noscript>') && html.includes("setInterval(function () { if (!busy && !(input && (document.activeElement === input || input.value !== input.defaultValue)) && !(say && say.textContent)) location.reload(); }, 10000);"), "it reloads itself, not while the pilot types a name or a request runs");
+	assert.ok(html.includes("2 agents, 1 busy: katy runs up to 2 at once"));
 	assert.ok(html.indexOf('data-agent="milo-hart" data-busy="true"') < html.indexOf('data-agent="ada-voss" data-busy="false"'), "katy's order kept");
 	assert.ok(html.includes("<code>/w/feat-a</code>") && html.includes("<code>work/&lt;a&gt;</code>"), "worktree and branch, escaped");
 	assert.ok(html.includes('<a href="/read/kb/01a25ba0-0000-7000-8000-0000000000f1.md" title="01a25ba0-0000-7000-8000-0000000000f1">chat.brij <code class="mute">0000f1</code></a>'), "the feat by name, linked");
@@ -986,17 +987,19 @@ test("page says how many threads the effort filter hides, with Show all, and kee
 	const src = html.slice(html.indexOf("function isApproval(t)"), html.indexOf("// Whether any of these threads is expanded"));
 	const dom = fakeDom();
 	const views = dom.el("div");
+	const note = dom.el("div");
 	const t = (id: string, effort: string, state = "open") => ({ id, state, effort, messages: [{ text: id }] });
 	const all = [t("a", "audit-log"), t("b", "reader-search"), t("c", "main"), t("d", "main", "resolved")];
 	const S: Record<string, unknown> = { view: "open", effort: null, approvals: [], closed: {}, decisions: [{ thread: "b" }, { thread: "c" }] };
 	const inEffort = (x: { effort: string }) => S.effort === "*" || x.effort === (S.effort ?? "audit-log");
 	let redraws = 0;
 	const deps: Record<string, unknown> = {
-		S, $: () => views, el: dom.el, isNew: () => false, threadList: () => all, inEffort, filterEffort: () => S.effort ?? "audit-log",
+		S, $: (id: string) => (id === "viewsnote" ? note : views), el: dom.el, isNew: () => false, threadList: () => all, inEffort, filterEffort: () => S.effort ?? "audit-log",
 		effortLabel: (k: string) => (k === "main" ? "No effort" : k === "*" ? "All" : k), anyExpanded: () => false, Fold: { setAll() {} }, stowThread() {}, renderFeed: () => redraws++, toBottomNext: false,
 	};
 	const renderViews = new Function(...Object.keys(deps), `${src}; return renderViews;`)(...Object.values(deps)) as (list: unknown[]) => void;
-	const draw = () => { views.textContent = ""; renderViews(all.filter(inEffort)); return views.childNodes; };
+	// The note is its own line under the tabs (#viewsnote), so the phone's one scrolling tab row can't hide it.
+	const draw = () => { views.textContent = ""; renderViews(all.filter(inEffort)); return [...views.childNodes, ...note.childNodes]; };
 	let kids = draw();
 	assert.deepEqual(kids.map((k) => k.textContent), ["Open (1)", "Closed (0)", "Decide (0 here, 2 in all)", "Expand all", "2 more threads are in other efforts or none, not shown under audit-log.Show all"]);
 	const hidden = kids.at(-1)!;
@@ -1017,6 +1020,48 @@ test("page says how many threads the effort filter hides, with Show all, and kee
 	kids = draw();
 	kids[2]!.onclick!();
 	assert.deepEqual([S.view, S.effort], ["decisions", "*"]);
+});
+
+// brij-ux-polish H6, H7 (goal 01a26054 in nosedive-dev), the minimum: on a phone the chrome took 40% of the screen, and
+// nothing reached the agent pool or the reader.
+test("page on a phone: a one-line header, the tabs in one scrolling row, and Katy and reader links opening the left frame as a sheet", () => {
+	const html = page("n");
+	const css = html.match(/<style>([\s\S]*?)<\/style>/)![1]!;
+	const phone = css.match(/@media \(max-width:900px\)\{header\{[^\n]*\n/)![0];
+	assert.ok(phone.includes("header{flex-wrap:nowrap;") && phone.includes("header:not(.bad) #conn{display:none}") && phone.includes("#session .mute{display:none}"), "one line; katy's status stays in the dot's label");
+	assert.ok(phone.includes("header.bad{flex-wrap:wrap}"), "disconnected: the header still shows why, and Retry");
+	assert.ok(phone.includes("#views{flex-wrap:nowrap;overflow-x:auto;"), "tabs and Collapse all in one row; the efforts are the View and Focus rows");
+	assert.ok(html.includes('<div id="views" role="toolbar" aria-label="Threads"></div>\n<div id="viewsnote" data-testid="views-note"></div>') && html.includes('renderHidden($("viewsnote"));'), "what the filter hides stays on its own line, not off screen in the row");
+	assert.ok(html.includes('if (!cards[a.id]) { cards[a.id] = approvalCard(a); sheet(false); }'), "a new approve card closes the sheet");
+	assert.ok(html.includes('window.matchMedia("(max-width:900px)").addEventListener("change", function (ev) { if (!ev.matches) sheet(false); });'), "so does a window widened past 900 px");
+	assert.ok(phone.includes("body.sheet #main{display:flex;position:fixed;inset:0;"), "the left frame as a full-screen sheet");
+	assert.ok(css.includes("#leftclose{display:none}") && phone.includes("body.sheet #leftclose{display:inline-flex}"), "Close only in the sheet");
+	assert.match(html.match(/<form id="leftbar"[\s\S]*?<\/form>/)![0], /<button type="button" id="leftclose" data-testid="left-close" title="Back to the chat">Close<\/button>/);
+	assert.ok(html.includes("window.brijOpenRead = function (u) { setLeft(u); if (narrow()) sheet(true); };"), "a reader link opens it too");
+	// sheet() itself, against a fake page.
+	const start = html.indexOf("function narrow() {");
+	const end = html.indexOf("$(\"leftclose\").onclick");
+	const classes = new Set<string>();
+	const els: Record<string, { inert?: boolean; attrs: Record<string, string>; focused?: boolean; setAttribute: (k: string, v: string) => void; focus: () => void }> = {};
+	let focused = "";
+	const $ = (id: string) => (els[id] ??= { attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, focus() { focused = id; } });
+	const document = { body: { classList: { contains: (c: string) => classes.has(c), toggle: (c: string, on: boolean) => (on ? classes.add(c) : classes.delete(c)) } } };
+	let wide = false;
+	const window = { matchMedia: () => ({ matches: !wide }) };
+	const api = new Function("$", "document", "window", `${html.slice(start, end)}; return { narrow: narrow, sheet: sheet };`)($, document, window) as { narrow: () => boolean; sheet: (on: boolean) => void };
+	assert.equal(api.narrow(), true);
+	api.sheet(true);
+	assert.ok(classes.has("sheet"));
+	assert.deepEqual([$("bar").inert, $("banner").inert, $("panel").inert], [true, true, true], "the chat behind it is inert");
+	assert.equal($("leftkaty").attrs["aria-expanded"], "true");
+	assert.equal(focused, "leftclose");
+	api.sheet(false);
+	assert.ok(!classes.has("sheet"));
+	assert.deepEqual([$("bar").inert, $("banner").inert, $("panel").inert], [false, false, false]);
+	assert.equal(focused, "leftkaty", "focus back on the Katy button");
+	wide = true;
+	assert.equal(api.narrow(), false, "on a desktop the frame is already there: no sheet");
+	assert.ok(html.includes('if (ev.key !== "Escape" || !document.body.classList.contains("sheet")) return;') && html.includes("}, true);"), "Esc closes it, before the page's other Esc handlers");
 });
 
 // brij-ux-polish H3, H4 (goal 01a26054 in nosedive-dev): text on the state fills and the state colours as text reach WCAG
@@ -1115,4 +1160,88 @@ test("page's recommended option is outlined and tagged, not filled", () => {
 	const box = html.slice(html.indexOf("function optionsBox(o) {"), html.indexOf("function proposalStatus(p) {"));
 	assert.ok(!box.includes('"primary"'), "no filled button among the options");
 	assert.ok(html.includes(".options button.rec{border-color:var(--accent)}.options button.rec.picked{border-color:var(--ok)}"), "picked, it looks like any picked one");
+});
+
+// Goal brij-hire-fire (nosedive-dev kb/01a26097-f08f-7c0b-b656-32893020e02b.md; Dan Stace, 2026-12-10: "i dont see a hire
+// button to get a new agent any more. nor can i fire idle ones").
+test("/katy offers Hire with a suggested name, and Fire on idle cards while more than one agent is left; both go through brij's page", () => {
+	const agent = (name: string, busy: boolean) => ({ name, busy, worktree: null, branch: null, repo: null, pr: null, external: false, since: null, activeAt: null, feat: null, dive: null });
+	const html = katyPage({ why: null, agents: [agent("milo-hart", true), agent("ada-voss", false), agent("bo-reed", false)] }, 0, "n");
+	assert.ok(html.includes('<form class="hire" id="hire" data-testid="katy-hire" novalidate>'), "the script checks the name, so its message shows");
+	const sugg = (names: string[]) => katyPage({ why: null, agents: names.map((n) => agent(n, false)) }).match(/id="hirename" name="name" value="([^"]*)"/)![1];
+	assert.equal(sugg(["ada-voss", "bo-reed"]), sugg(["ada-voss", "bo-reed"]), "the same roster suggests the same name, so a reload doesn't change it");
+	const value = html.match(/id="hirename" name="name" value="([^"]*)"/)![1]!;
+	assert.match(value, /^[a-z]+-[a-z]+$/, "a first-last suggestion");
+	assert.ok(!["milo-hart", "ada-voss", "bo-reed"].includes(value), "not one already on the roster");
+	const fires = [...html.matchAll(/data-testid="katy-fire" data-fire="([^"]+)"/g)].map((m) => m[1]);
+	assert.deepEqual(fires, ["ada-voss", "bo-reed"], "idle ones only");
+	assert.ok(html.includes("3 agents, 1 busy: katy runs up to 3 at once (hiring adds one, firing takes one off)."), "the roster's length is katy's limit");
+	const last = katyPage({ why: null, agents: [agent("ada-voss", false)] });
+	assert.ok(!last.includes('data-testid="katy-fire"'), "never the last one");
+	assert.ok(katyPage({ why: null, agents: [] }).includes('data-testid="katy-hire"'), "an empty roster can hire");
+	assert.ok(!katyPage({ agents: null, why: "no katy" }).includes('data-testid="katy-hire"'), "no katy: nothing to hire with");
+	assert.equal(suggestName(["ada-voss"], () => 0), "ada-hart", "a taken pick is skipped");
+	// The script: through the parent's brijHire and brijFire only; standalone, the controls hide.
+	assert.ok(KATY_JS.includes('typeof window.parent.brijHire === "function"') && KATY_JS.includes("host.brijHire(name)") && KATY_JS.includes("host.brijFire(name)"));
+	assert.ok(KATY_JS.includes('if (!confirm("Fire " + name + "?'), "Fire asks first");
+	assert.ok(!KATY_JS.includes("fetch(") && !KATY_JS.includes("APPROVER"), "no request of its own, no key");
+	assert.doesNotThrow(() => new Function(KATY_JS));
+	// brij's page: page-only posts with the approver key.
+	const p = page("n", "KEY");
+	const ros = p.slice(p.indexOf("function roster(path, name, verb) {"), p.indexOf("window.brijHire"));
+	assert.ok(ros.includes('notify((r.body && r.body.error) || "refused");'), "a refusal toasts too");
+	assert.ok(p.includes('return api(path, { name: name, key: APPROVER })') && p.includes('window.brijHire = function (name) { return roster("/api/hire", String(name || ""), "Hired"); };') && p.includes('window.brijFire = function (name) { return roster("/api/fire", String(name || ""), "Fired"); };'));
+});
+
+test("/katy's script: standalone it hides Hire and Fire; in brij's frame Hire calls the page and reloads, a refusal shows katy's reason", async () => {
+	type El = { hidden?: boolean; disabled?: boolean; value?: string; defaultValue?: string; className?: string; textContent?: string; attrs: Record<string, string>; on: Record<string, (ev?: unknown) => void>; addEventListener: (e: string, f: (ev?: unknown) => void) => void; getAttribute: (k: string) => string | null };
+	const mk = (attrs: Record<string, string> = {}): El => ({ attrs, on: {}, addEventListener(e, f) { this.on[e] = f; }, getAttribute(k) { return this.attrs[k] ?? null; } });
+	const run = (parent: unknown) => {
+		const els: Record<string, El> = { hire: mk(), hirename: { ...mk({ pattern: "^[a-z][a-z0-9]*(-[a-z0-9]+)+$" }), value: "ada-voss", defaultValue: "ada-voss" }, hiresay: { ...mk(), textContent: "" }, standalone: { ...mk(), hidden: true } };
+		const fire = mk({ "data-fire": "ada-voss" });
+		let reloads = 0;
+		const confirms: string[] = [];
+		const location = { origin: "http://localhost:1", reload: () => reloads++ };
+		const win: Record<string, unknown> = { parent: parent && { ...(parent as object), location } };
+		if (parent === undefined) win.parent = win;
+		const document = { getElementById: (id: string) => els[id] ?? null, querySelectorAll: () => [fire], activeElement: null as unknown };
+		let tick = () => {};
+		new Function("window", "document", "location", "setInterval", "confirm", KATY_JS)(win, document, location, (f: () => void) => (tick = f), (m: string) => (confirms.push(m), true));
+		return { els, fire, document, tick: () => tick(), reloads: () => reloads, confirms };
+	};
+	const lone = run(undefined);
+	assert.deepEqual([lone.els.hire!.hidden, lone.fire.hidden, lone.els.standalone!.hidden], [true, true, false], "standalone: no controls, and it says where they are");
+	const calls: string[] = [];
+	let answer: { ok: boolean; error?: string } = { ok: true };
+	const host = { brijHire: (n: string) => (calls.push(`hire ${n}`), Promise.resolve(answer)), brijFire: (n: string) => (calls.push(`fire ${n}`), Promise.resolve(answer)) };
+	const framed = run(host);
+	framed.tick();
+	assert.equal(framed.reloads(), 1, "idle: the 10 s reload runs");
+	framed.document.activeElement = framed.els.hirename;
+	framed.tick();
+	framed.document.activeElement = null;
+	framed.els.hirename!.value = "cy-mo";
+	framed.tick();
+	assert.equal(framed.reloads(), 1, "not while the pilot types a name, nor once they've changed it");
+	framed.els.hirename!.value = "Not A Name";
+	framed.els.hire!.on.submit!({ preventDefault() {} });
+	assert.match(framed.els.hiresay!.textContent!, /first-last/, "brij's own message for a bad name");
+	assert.deepEqual(calls, []);
+	framed.els.hiresay!.textContent = "";
+	framed.els.hirename!.value = " Cy-Moss ";
+	framed.els.hire!.on.submit!({ preventDefault() {} });
+	await new Promise((r) => setTimeout(r, 0));
+	assert.deepEqual(calls, ["hire cy-moss"]);
+	assert.equal(framed.reloads(), 2, "done: the frame reloads");
+	answer = { ok: false, error: "The roster keeps at least one subagent." };
+	framed.fire.on.click!();
+	await new Promise((r) => setTimeout(r, 0));
+	assert.deepEqual(calls, ["hire cy-moss", "fire ada-voss"]);
+	assert.match(framed.confirms[0]!, /^Fire ada-voss\?/);
+	assert.equal(framed.els.hiresay!.textContent, "The roster keeps at least one subagent.", "katy's reason, shown");
+	framed.els.hirename!.value = framed.els.hirename!.defaultValue!;
+	framed.tick();
+	assert.equal(framed.reloads(), 2, "and kept: no reload while it shows");
+	const old = run({});
+	assert.match(old.els.standalone!.textContent ?? "", /Reload brij/, "framed by a brij page from before Hire: reload it");
 });

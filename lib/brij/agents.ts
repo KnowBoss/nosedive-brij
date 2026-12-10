@@ -74,3 +74,27 @@ export function prLabel(url: string): string {
 	const n = /\/pull\/(\d+)(?:[/?#].*)?$/.exec(url)?.[1];
 	return n ? `#${n}` : url;
 }
+
+/** A roster name: lowercase `first-last`, as katy takes it. */
+export const AGENT_NAME = /^[a-z][a-z0-9]*(-[a-z0-9]+)+$/;
+const FIRST = ["ada", "milo", "iris", "otto", "nell", "felix", "june", "hugo", "mira", "theo", "cora", "ezra", "lena", "jasper", "ruby", "silas", "vera", "arlo", "maud", "rhys", "tess", "nico", "elsa", "bram", "ines", "leon", "wren", "oscar", "pia", "joel"];
+const LAST = ["voss", "hart", "quill", "marsh", "keane", "lund", "pryce", "rowe", "stroud", "vance", "wilde", "ashby", "brandt", "colt", "drake", "ellery", "frost", "garnet", "holm", "ivers", "lark", "moss", "north", "penn", "reyes", "sloane", "thorne", "vale", "wynn", "yates"];
+
+/**
+ * A first-last name not on the roster, for /katy's Hire field (the pilot may edit it, or clear it for katy to pick). The
+ * same roster gives the same suggestion, so the field doesn't change under the pilot on each reload.
+ */
+export function suggestName(taken: Iterable<string>, pick?: (n: number) => number): string {
+	const used = new Set(taken);
+	if (!pick) {
+		let h = 2166136261;
+		for (const ch of [...used].sort().join(",")) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
+		pick = (n) => { h = Math.imul(h ^ 0x9e3779b9, 16777619) >>> 0; return h % n; };
+	}
+	for (let i = 0; i < 100; i++) {
+		const n = `${FIRST[pick(FIRST.length)]}-${LAST[pick(LAST.length)]}`;
+		if (!used.has(n)) return n;
+	}
+	for (const f of FIRST) for (const l of LAST) if (!used.has(`${f}-${l}`)) return `${f}-${l}`;
+	return "";
+}
