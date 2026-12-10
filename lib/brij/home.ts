@@ -373,7 +373,7 @@ export type HomeView = {
 	previews: { agent: string; pr: string; branch: string | null }[];
 	previewing: { branch: string; sha: string } | null;
 	/** Worktrees marked ready for review (ready.ts), each with its running difit and agent, when brij finds them. */
-	ready?: (Ready & { difit: string | null; agent: string | null })[];
+	ready?: (Ready & { difit: string | null; agent: string | null; asked?: boolean })[];
 };
 
 const PRESENCE: Record<string, [string, string, string]> = {
@@ -456,7 +456,9 @@ function waiting(v: HomeView): string {
 	const ready = v.ready ?? [];
 	if (ready.length) rows.push(sub("home-ready", "Ready for review", ready.length, `<ul class="rows">${ready.map((r) => {
 		const what = r.dive?.name ?? r.dive?.id.slice(-6) ?? r.branch ?? r.worktree.split("/").pop() ?? r.worktree;
-		const act = r.changed
+		const act = r.asked && !r.changed
+			? `<span class="chip accent" title="You asked Katy to land this commit: its thread says how it goes">Land asked</span>`
+			: r.changed
 			? `<span class="chip warn" title="HEAD moved from ${esc(r.sha.slice(0, 7))} to ${esc(r.head?.slice(0, 7) ?? "?")} since it was marked ready">changed since review</span>`
 			: `<button type="button" class="land" data-land="${esc(r.worktree)}" data-sha="${esc(r.sha)}" data-what="${esc(what)}" aria-label="Land ${esc(what)} at ${esc(r.sha.slice(0, 7))}">Land</button>`;
 		return `<li class="row" data-testid="home-ready-row" data-changed="${r.changed}"><span class="chip ok">Ready</span><span class="grow"><b>${esc(what)}</b>${r.agent ? ` <span class="mute">${esc(r.agent)}</span>` : ""} <code class="mute" title="${esc(r.worktree)}">${esc(r.branch ?? "")} ${esc(r.sha.slice(0, 7))}</code></span>${r.difit ? left(r.difit, "Review", ` aria-label="Review the diff of ${esc(what)} in difit"`) : `<span class="mute">no difit running</span>`}${act}</li>`;
@@ -472,7 +474,7 @@ function waiting(v: HomeView): string {
 		: v.previews.length
 			? `<ul class="rows">${v.previews.map((x) => `<li class="row" data-testid="home-preview"><span class="chip">Preview</span><span class="grow">${x.branch ? `<code>${esc(x.branch)}</code>` : ""} <span class="mute">${esc(x.agent)}</span></span>${ext(x.pr, esc(prLabel(x.pr)), `${x.pr}: try it, then say merge`)}</li>`).join("")}</ul>`
 			: `<p class="mute">No brij PR is waiting on your preview.</p>`}`));
-	const total = (v.katy.serving ? d.length + v.previews.length : 0) + v.diffs.length + ready.filter((r) => !r.changed).length;
+	const total = (v.katy.serving ? d.length + v.previews.length : 0) + v.diffs.length + ready.filter((r) => !r.changed && !r.asked).length;
 	return `<section data-testid="home-waiting"><h2>Waiting on you <span class="n" data-testid="home-waiting-count">${total}</span></h2>${rows.join("")}</section>`;
 }
 

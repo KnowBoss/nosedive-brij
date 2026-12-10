@@ -654,6 +654,7 @@ test("Land: page-only; a worktree marked ready at its HEAD is recorded and sent 
 			assert.deepEqual([landed.body.record.sha, landed.body.record.worktree, landed.body.record.via], [head, wt, "card"]);
 			const recs = JSON.parse((await call(s.port, "GET", "/api/land-records", auth(s))).body);
 			assert.equal(recs.records.length, 1, "held in memory for the approve hook");
+			assert.ok((await call(s.port, "GET", "/brij", auth(s))).body.includes(">Land asked</span>"), "the card says it was asked");
 			const katy = await hooked(dir);
 			try {
 				const items = await katy.wait();

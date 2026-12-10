@@ -560,7 +560,8 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 		home.ready = readyDives(main, home.checkout.worktrees).map((r) => {
 			const d = home.diffs.find((x) => x.worktree === r.worktree || x.worktree.startsWith(r.worktree + "/"));
 			const a = agents.find((x) => x.worktree === r.worktree);
-			return { ...r, difit: d?.url ?? null, agent: a?.name ?? d?.agent ?? null };
+			const rec = lands.get(r.worktree);
+			return { ...r, difit: d?.url ?? null, agent: a?.name ?? d?.agent ?? null, asked: Boolean(rec && r.head && rec.sha === r.head) };
 		});
 		if (!serving || !pr) return home;
 		home.previews = brijRepo ? agents.flatMap((a) => (a.pr && a.pr.includes(`/${brijRepo}/pull/`) ? [{ agent: a.name, pr: a.pr, branch: a.branch }] : [])) : [];

@@ -63,5 +63,7 @@ test("/brij: Ready for review rows in Waiting on you, with the difit and Land; a
 	assert.ok(html.includes('<button type="button" class="land" data-land="/w/a" data-sha="1234567890abcdef" data-what="login.web" aria-label="Land login.web at 1234567">Land</button>'));
 	assert.ok(html.includes('<a href="http://localhost:4966/" data-left="1" aria-label="Review the diff of login.web in difit">Review</a>'));
 	assert.ok(html.includes(">changed since review</span>") && !html.includes('data-land="/w/b"'));
+	const asked = homePage({ ...base, ready: [{ ...ready[0]!, asked: true }] }, Date.now(), "n");
+	assert.ok(asked.includes(">Land asked</span>") && !asked.includes('data-land="/w/a"'), "once asked, no second Land for that commit");
 	assert.ok(html.includes("host.brijLand(b.getAttribute(\"data-land\"), sha)") && html.includes("confirm(\"Land \""), "Land goes through brij's page, after a confirm");
 });
