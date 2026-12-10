@@ -1,0 +1,8 @@
+after 97 s of typing (48 characters, never sent; timer 60s, warn 30s): presence here, warning none
+composer holds 48 characters
+away, then one keystroke: here by auto
+warning: You look away: in 1 min I'll start shipping
+presence: away by timeout
+banner: You're away.katy is shipping: 2 PRs for you so far, 1 decision waiting. (Your idle timer ran out.) Do anything here to come back.
+after typing: here by auto
+katy heard: away (from here), here (from away)
