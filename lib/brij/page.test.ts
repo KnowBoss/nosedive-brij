@@ -944,7 +944,7 @@ test("page's colours reach WCAG AA: text on every state fill, and every state co
 	// The effort picker's line is left as it was (the picker is being reworked apart from this); the last line overrides it.
 	assert.ok(css.includes("#efforts button.on,#efforts button.on .cur{color:var(--on)}#efforts .badge{background:var(--new);color:var(--on)}#efforts .where{color:var(--mute)}"));
 	assert.ok(!/color:#fff\b/.test(css.replace(/^#efforts\{display:flex;[^\n]*\n/m, "")), "text on fills is var(--on)");
-	assert.ok(!/\.thread\.(resolved|closing)\{[^}]*opacity/.test(css), "closed and closing threads keep full contrast");
+	assert.ok(!/\.(thread|msg)[.a-z]*\{[^}]*opacity/.test(css), "closed, closing, queued and retracted threads and messages keep full contrast");
 	const pool = katyPage({ agents: [], why: null });
 	const pl = tokens(pool.match(/:root\{([^}]*)\}/)![1]!);
 	const pd = { ...pl, ...tokens(pool.match(/@media \(prefers-color-scheme:dark\)\{:root\{([^}]*)\}\}/)![1]!) };
@@ -982,22 +982,24 @@ test("page reads katy's new words once each through a small live region, not the
 // brij-ux-polish H5: the last thread's menu fell behind the composer, hiding Close anyway.
 test("page's thread menu opens upward when the feed has more room above its button, and scrolls into view", () => {
 	const html = page("n");
-	assert.ok(html.includes("requestAnimationFrame(function () { placeMenu(m); });"), "placed before it is painted");
+	assert.ok(html.includes("requestAnimationFrame(function () { placeMenu(m, first); });"), "placed before it is painted");
+	assert.ok(html.includes("var first = menuShown !== id;") && html.includes("menuShown = null; renderFeed();"), "scrolled to only when it opens, not on each redraw");
 	assert.ok(html.includes(".tmenuwrap .menu.up{top:auto;bottom:calc(100% + 4px)}"));
-	const start = html.indexOf("function placeMenu(m) {");
+	const start = html.indexOf("function placeMenu(m, scroll) {");
 	const fn = html.slice(start, html.indexOf("\n}\n", start) + 3);
 	const feed = { top: 100, bottom: 700 };
 	const $ = () => ({ getBoundingClientRect: () => feed });
-	const place = new Function("$", `${fn}; return placeMenu;`)($) as (m: unknown) => void;
-	const menu = (btnTop: number, menuBottom: number) => {
+	const place = new Function("$", `${fn}; return placeMenu;`)($) as (m: unknown, scroll: boolean) => void;
+	const menu = (btnTop: number, menuBottom: number, scroll = true) => {
 		const m = { isConnected: true, className: "menu", scrolled: null as unknown, parentNode: { getBoundingClientRect: () => ({ top: btnTop, bottom: btnTop + 24 }) }, getBoundingClientRect: () => ({ bottom: menuBottom }), scrollIntoView(o: unknown) { this.scrolled = o; } };
-		place(m);
+		place(m, scroll);
 		return m;
 	};
 	assert.equal(menu(660, 760).className, "menu up", "the last thread's: no room below, room above");
 	assert.equal(menu(300, 400).className, "menu", "room below: it opens down");
 	assert.equal(menu(130, 760).className, "menu", "a short feed with less room above: down, scrolled into view");
 	assert.deepEqual(menu(660, 760).scrolled, { block: "nearest" });
+	assert.equal(menu(660, 760, false).scrolled, null, "a redraw while open: flipped again, not scrolled");
 });
 
 // brij-ux-polish L5 (warden: a confirm or undo): Delete no longer sits beside Reopen.
@@ -1015,5 +1017,5 @@ test("page's recommended option is outlined and tagged, not filled", () => {
 	const html = page("n");
 	const box = html.slice(html.indexOf("function optionsBox(o) {"), html.indexOf("function proposalStatus(p) {"));
 	assert.ok(!box.includes('"primary"'), "no filled button among the options");
-	assert.ok(html.includes(".options button.rec{border-color:var(--accent)}"));
+	assert.ok(html.includes(".options button.rec{border-color:var(--accent)}.options button.rec.picked{border-color:var(--ok)}"), "picked, it looks like any picked one");
 });

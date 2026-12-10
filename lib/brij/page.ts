@@ -47,7 +47,7 @@ textarea.locked{border-style:dashed;border-color:var(--warn);background:var(--ch
 .cmd{display:flex;gap:10px;align-items:baseline;padding:5px 8px;border-radius:6px;cursor:pointer}.cmd.on,.cmd:hover{background:var(--chip)}.cmd b{font:600 12.5px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:nowrap}.cmd span{font-size:12px;color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.cmds .err{padding:5px 8px;font-size:12.5px;color:var(--bad)}
 .cool{font-size:12px;color:var(--warn)}.cool:empty{display:none}.cool b{font-variant-numeric:tabular-nums}
 .state.draft{color:var(--warn)}.state.active{color:var(--ok)}.state.queued{color:var(--warn)}
-.msg.queued{border-style:dotted;border-color:var(--warn);opacity:.85}
+.msg.queued{border-style:dotted;border-color:var(--warn)}
 #efforts{display:flex;gap:6px;padding:10px 12px 0;flex-wrap:wrap}#efforts[hidden]{display:none}#efforts button{display:inline-flex;gap:6px;align-items:center}#efforts button.on{background:var(--accent);color:#fff;border-color:var(--accent)}#efforts .cur{font-size:9px;color:var(--accent)}#efforts button.on .cur{color:#fff}#efforts .badge{background:#d9480f;color:#fff;border-radius:9px;padding:0 6px;font-size:11px}#efforts button.switch{border-style:dashed}#efforts button.switch:disabled{opacity:.7;cursor:progress}#efforts .where{flex-basis:100%;font-size:12px;color:var(--muted,#666)}
 #efforts .pills{display:flex;gap:6px;flex-wrap:wrap}#efforts .cur{font-size:11px;font-weight:600;text-transform:none;border:1px solid currentColor;border-radius:9px;padding:0 6px}#efforts button.here{box-shadow:inset 0 0 0 1px var(--accent)}#efforts .where{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12px;color:var(--mute)}#efforts .where .branch{display:inline-flex;gap:4px;align-items:center;padding:1px 8px;border-radius:999px;background:var(--chip);color:var(--ink);font-size:12px}#efforts .where .branch code{font-weight:600}#efforts button.checkout{margin-left:auto}#efforts .checkoutbox{flex-basis:100%;display:flex;flex-direction:column;gap:6px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}#efforts .checkoutbox .say{margin:0;font-size:12.5px}#efforts .checkoutbox .acts{display:flex;gap:6px}#efforts .checkoutbox select{font:inherit;padding:3px 6px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink);max-width:100%}#views .hidden-note{flex-basis:100%;display:flex;gap:8px;align-items:center;font-size:12px;color:var(--mute)}button.linkish{border:0;background:none;padding:0;white-space:nowrap;color:var(--accent);text-decoration:underline;cursor:pointer;font-size:inherit}.state.failed{color:var(--bad)}
 #views{display:flex;gap:6px;padding:10px 12px 0;flex-wrap:wrap}#views button.on{background:var(--accent);color:var(--on);border-color:var(--accent)}
@@ -83,7 +83,7 @@ form.drop{outline:2px dashed var(--accent);outline-offset:-4px}
 .msg{padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
 .msg.pilot{background:var(--mine)}
 .msg.held{border-style:dashed;border-color:var(--warn)}
-.msg.retracted{opacity:.6}.msg.retracted .text{text-decoration:line-through}
+.msg.retracted .text{text-decoration:line-through;color:var(--mute)}
 .text{overflow-wrap:anywhere}
 .text .p{white-space:pre-wrap;margin:0 0 6px}.text .p:last-child,.text ul:last-child,.text pre:last-child{margin-bottom:0}
 .text ul{margin:0 0 6px;padding-left:20px}.text li{white-space:pre-wrap}
@@ -121,7 +121,7 @@ button.approve{background:var(--ok);color:var(--on);border-color:var(--ok)}butto
 #feed{overflow-x:hidden}.thread,.msg{min-width:0}
 .reply.proposal{border-left-color:var(--warn)}
 .finding{box-shadow:0 0 0 2px var(--accent)}.state.kept{color:var(--warn)}
-.options{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px;font-size:12.5px}.options button.picked{border-color:var(--ok);color:var(--ok);opacity:1}.options button.rec{border-color:var(--accent)}.options .tag{margin-left:6px;padding:0 6px;border:1px solid currentColor;border-radius:999px;color:var(--accent);font-size:11px;font-weight:600}.options button.picked .tag{color:inherit}.options.superseded button{text-decoration:line-through}
+.options{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px;font-size:12.5px}.options button.picked{border-color:var(--ok);color:var(--ok);opacity:1}.options button.rec{border-color:var(--accent)}.options button.rec.picked{border-color:var(--ok)}.options .tag{margin-left:6px;padding:0 6px;border:1px solid currentColor;border-radius:999px;color:var(--accent);font-size:11px;font-weight:600}.options button.picked .tag{color:inherit}.options.superseded button{text-decoration:line-through}
 .propstat{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px;font-size:12.5px}
 .propstat.approved{color:var(--ok)}.propstat.declined{color:var(--bad)}.propstat.superseded{color:var(--mute)}
 #efforts button.on,#efforts button.on .cur{color:var(--on)}#efforts .badge{background:var(--new);color:var(--on)}#efforts .where{color:var(--mute)}
@@ -1793,7 +1793,7 @@ function threadMenu(id, closed) {
 	b.setAttribute("aria-haspopup", "menu");
 	b.setAttribute("aria-expanded", S.threadMenu === id ? "true" : "false");
 	b.setAttribute("data-testid", "thread-more");
-	b.onclick = function (ev) { ev.stopPropagation(); S.threadMenu = S.threadMenu === id ? null : id; renderFeed(); };
+	b.onclick = function (ev) { ev.stopPropagation(); S.threadMenu = S.threadMenu === id ? null : id; menuShown = null; renderFeed(); };
 	wrap.appendChild(b);
 	if (S.threadMenu === id) {
 		var m = el("div", "menu");
@@ -1822,18 +1822,22 @@ function threadMenu(id, closed) {
 			m.appendChild(ca);
 		}
 		wrap.appendChild(m);
-		requestAnimationFrame(function () { placeMenu(m); });
+		var first = menuShown !== id;
+		menuShown = id;
+		requestAnimationFrame(function () { placeMenu(m, first); });
 	}
 	return wrap;
 }
 // The menu opens below its \u22ef, or above it when the feed has more room there (the last thread's menu fell behind the
-// composer: brij-ux-polish H5); then the feed scrolls just enough to show all of it. Runs before the menu is painted.
-function placeMenu(m) {
+// composer: brij-ux-polish H5); when it opens, the feed scrolls just enough to show all of it, and not on each redraw
+// after, so the pilot can scroll away. Runs before the menu is painted.
+var menuShown = null;
+function placeMenu(m, scroll) {
 	if (!m.isConnected) return;
 	var feed = $("feed").getBoundingClientRect();
 	var at = m.parentNode.getBoundingClientRect();
 	if (m.getBoundingClientRect().bottom > feed.bottom && at.top - feed.top > feed.bottom - at.bottom) m.className += " up";
-	if (m.scrollIntoView) m.scrollIntoView({ block: "nearest" });
+	if (scroll && m.scrollIntoView) m.scrollIntoView({ block: "nearest" });
 }
 document.addEventListener("click", function (ev) {
 	if (S.threadMenu === null || (ev.target.closest && ev.target.closest(".tmenuwrap"))) return;
