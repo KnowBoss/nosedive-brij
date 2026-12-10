@@ -47,6 +47,7 @@ textarea.locked{border-style:dashed;border-color:var(--warn);background:var(--ch
 .cool{font-size:12px;color:var(--warn)}.cool:empty{display:none}.cool b{font-variant-numeric:tabular-nums}
 .state.draft{color:var(--warn)}.state.active{color:var(--ok)}.state.queued{color:var(--warn)}
 .msg.queued{border-style:dotted;border-color:var(--warn);opacity:.85}
+#efforts{display:flex;gap:6px;padding:10px 12px 0;flex-wrap:wrap}#efforts[hidden]{display:none}#efforts button{display:inline-flex;gap:6px;align-items:center}#efforts button.on{background:var(--accent);color:#fff;border-color:var(--accent)}#efforts .cur{font-size:9px;color:var(--accent)}#efforts button.on .cur{color:#fff}#efforts .badge{background:#d9480f;color:#fff;border-radius:9px;padding:0 6px;font-size:11px}#efforts button.switch{border-style:dashed}#efforts button.switch:disabled{opacity:.7;cursor:progress}#efforts .where{flex-basis:100%;font-size:12px;color:var(--muted,#666)}
 #views{display:flex;gap:6px;padding:10px 12px 0;flex-wrap:wrap}#views button.on{background:var(--accent);color:#fff;border-color:var(--accent)}
 .thread{display:flex;flex-direction:column;gap:6px;padding:8px;border:1px solid var(--line);border-radius:12px}
 .thread.resolved{opacity:.8}
@@ -362,7 +363,7 @@ const JS = String.raw`
 // Connection: "connecting", "connected", or "disconnected" (retrying with backoff). Messages typed while disconnected
 // wait in this browser's outbox (localStorage) and send, in order, once brij is back.
 var KEY = "brij-outbox-" + location.port;
-var S = { cool: {}, closing: {}, closed: {}, requesting: {}, threadMenu: null, approvals: [], deciding: {}, brij: null, messages: [], threads: {}, view: "open", replyTo: null, lastSent: {}, inflight: {}, attach: {}, lastAck: null, decisions: [], conn: "connecting", attempt: 0, nextAt: 0, lastPing: 0, why: "", authLost: false, outbox: loadOutbox(), flushing: false };
+var S = { cool: {}, closing: {}, closed: {}, requesting: {}, threadMenu: null, approvals: [], deciding: {}, brij: null, messages: [], threads: {}, newByEffort: {}, effort: null, effortFollow: undefined, switchSeen: undefined, switchAsking: false, view: "open", replyTo: null, lastSent: {}, inflight: {}, attach: {}, lastAck: null, decisions: [], conn: "connecting", attempt: 0, nextAt: 0, lastPing: 0, why: "", authLost: false, outbox: loadOutbox(), flushing: false };
 var es = null;
 var retryTimer = null;
 var $ = function (id) { return document.getElementById(id); };
@@ -556,6 +557,121 @@ function threadList() {
 		by[t].push(m);
 	});
 	return order.map(function (t) { return { id: t, state: threadState(t), messages: by[t] }; });
+}
+// Threads by effort (katy-rpc 1.3.0): each thread belongs to an effort, or to main. The picker's selected effort filters
+// the chat; it follows katy's current effort until the pilot picks another, and again whenever katy switches.
+function effortsInfo() { return (S.brij && S.brij.efforts) || null; }
+function katyEffort() { var e = effortsInfo(); return (e && e.current) || "main"; }
+// Where katy has the checkout for the ● and Switch: an effort, "main", or null on a branch no effort records to (a feat
+// branch, a detached HEAD), where "Switch to main" is offered too.
+function katyAt() { var e = effortsInfo(); return e && e.mode === "none" ? null : katyEffort(); }
+function selectedEffort() { return S.effort || katyEffort(); }
+function threadEffort(id) { return (S.threads[id] && S.threads[id].effort) || "main"; }
+// The filter needs the picker: with katy's efforts unread (not yet, or the read failed) or none, every thread shows.
+function filtering() { var e = effortsInfo(); return Boolean(e && e.efforts && e.efforts.length); }
+// A switch's own thread ("Switching to <to>", tagged with its target) shows in every effort, as approvals do, while it is
+// open and katy isn't on its target: in flight or failed, the pilot sees katy's word wherever the picker is.
+function isSwitchThread(t) { return Boolean(t.messages[0] && t.messages[0].request === "effort-switch"); }
+function switchPending(t) { return isSwitchThread(t) && t.state !== "resolved" && threadEffort(t.id) !== katyAt(); }
+function inEffort(t) { return !filtering() || isApproval(t) || switchPending(t) || threadEffort(t.id) === selectedEffort(); }
+function followEffort() {
+	var cur = katyEffort();
+	if (S.effortFollow !== undefined && S.effortFollow !== cur) S.effort = null;
+	S.effortFollow = cur;
+}
+function renderEfforts() {
+	var box = $("efforts");
+	var info = effortsInfo();
+	box.textContent = "";
+	var names = info ? info.efforts.map(function (e) { return e.name; }) : [];
+	noteSwitch(switching());
+	// No picker, yet threads carry efforts: say why every thread shows.
+	if (!names.length && threadList().some(function (t) { return S.threads[t.id] && S.threads[t.id].effort; })) {
+		box.hidden = false;
+		var why = el("span", "where", info ? "No effort roots in katy's efforts: every thread shows." : "katy's efforts aren't read (yet, or the read failed): every thread shows, whatever its effort.");
+		why.setAttribute("data-testid", "effort-unfiltered");
+		box.appendChild(why);
+		return;
+	}
+	box.hidden = !names.length;
+	if (!names.length) return;
+	var sel = selectedEffort();
+	var items = [{ key: "main", label: "main", stage: null }].concat(info.efforts.map(function (e) { return { key: e.name, label: e.name, stage: e.stage }; }));
+	items.forEach(function (it) {
+		var b = el("button", sel === it.key ? "on" : "");
+		b.type = "button";
+		b.setAttribute("data-testid", "effort-" + it.key);
+		b.setAttribute("aria-pressed", sel === it.key ? "true" : "false");
+		b.appendChild(el("span", "name", it.label + (it.stage ? " \u00b7 " + it.stage : "")));
+		if (it.key === katyAt()) { var d = el("span", "cur", "\u25cf"); d.title = "katy's current effort"; b.appendChild(d); }
+		var n = (S.newByEffort || {})[it.key] || 0;
+		if (n && it.key !== sel) { var c = el("span", "badge", n + " new"); c.setAttribute("data-testid", "effort-new-" + it.key); b.appendChild(c); }
+		b.title = (it.key === "main" ? "Threads in no effort" : "Threads in the " + it.label + " effort") + (n ? ": " + n + " new" : "");
+		b.onclick = function () { S.effort = it.key === katyEffort() ? null : it.key; S.replyTo = null; renderFeed(); };
+		box.appendChild(b);
+	});
+	renderSwitch(box, info, sel);
+}
+// The switchover (goal brij-effort-switchover): brij never switches. Off katy's current effort, Switch asks katy
+// (effort-switch over katy:rpc); katy opens a "Switching to <effort>" thread, says stand by, prepares the git environment
+// and says ready, and brij follows katy's effort-switch and effort events. The bar says where katy is: effort, branch, PR.
+function switching() { return (S.brij && S.brij.switching) || null; }
+function renderSwitch(box, info, sel) {
+	var sw = switching();
+	var busy = sw && sw.state === "preparing";
+	if (sel !== katyAt() || busy) {
+		var to = busy ? sw.to : sel;
+		var b = el("button", "switch", busy ? "Switching to " + to + "\u2026" : "Switch to " + to);
+		b.type = "button";
+		b.setAttribute("data-testid", "effort-switch");
+		b.disabled = !!busy || !!S.switchAsking;
+		b.title = busy ? "katy is preparing your environment for " + to + ": see its thread" : !conversationReady() ? "katy isn't serving brij: run nosedive katy:effort-switch " + to + " --pilot " + ((S.brij && S.brij.pilot) || "<you>") + ", or, while a session holds katy, ask katy there" : "Ask katy to switch your checkout to " + (to === "main" ? "main (no effort, no PR)" : "the " + to + " effort") + "; katy prepares your git environment in a thread of its own";
+		b.onclick = function () { switchTo(to); };
+		box.appendChild(b);
+	}
+	var cur = katyAt();
+	var e = info.efforts.filter(function (x) { return x.name === cur; })[0];
+	var bar = el("span", "where", "");
+	bar.setAttribute("data-testid", "effort-where");
+	bar.textContent = cur === null
+		? "\u25cf no effort \u00b7 " + (info.branch || "detached HEAD") + " \u00b7 no PR (a branch no effort records to)"
+		: "\u25cf " + cur + (info.branch ? " \u00b7 " + info.branch : "") + (cur === "main" ? " \u00b7 no PR" : e && e.heroPr ? " \u00b7 PR #" + e.heroPr : " \u00b7 no PR yet");
+	bar.title = "Where katy has your checkout: its effort, the branch it is on, and the effort's PR";
+	box.appendChild(bar);
+}
+// Says once how a switchover ended: ready fades; failed stays until dismissed (the thread says what to do). The first
+// state brij sends (none, preparing, or an ending from before this page loaded) only sets what this page has seen, so an
+// old ending isn't said again and the first switch after a load is.
+function noteSwitch(sw) {
+	if (!S.brij) return;
+	var seen = sw ? sw.thread + ":" + sw.state : "";
+	if (S.switchSeen === seen) return;
+	var first = S.switchSeen === undefined;
+	S.switchSeen = seen;
+	if (first || !sw || sw.state === "preparing") return;
+	// A failed switch puts the picker back on katy's effort (Switch had selected the target).
+	if (sw.state === "failed" && S.effort === sw.to) S.effort = null;
+	if (sw.state === "ready") toast("Switched to " + sw.to + (sw.branch ? " (" + sw.branch + ")" : ""), "info");
+	else notify("katy couldn't switch to " + sw.to + ": " + (sw.error || "see its thread"));
+}
+function switchTo(to) {
+	// One request at a time: a second click before katy answers would only meet katy's 409.
+	if (S.switchAsking) return;
+	S.switchAsking = true;
+	renderEfforts();
+	var done = function () { S.switchAsking = false; renderEfforts(); };
+	var idem = "sw" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+	api("/api/effort-switch", { to: to, idem: idem, key: APPROVER }).then(function (r) {
+		done();
+		if (!r.ok) { notify((r.body && r.body.error) || "katy didn't take the switch"); return; }
+		S.effort = to === katyEffort() ? null : to;
+		S.view = "open";
+		S.replyTo = null;
+		var t = r.body.thread;
+		if (t && typeof Fold !== "undefined" && Fold.folded(t)) Fold.set(t, false);
+		renderFeed();
+		if (t) setTimeout(function () { var n = document.querySelector('[data-thread="' + t + '"]'); if (n) n.scrollIntoView({ block: "start", behavior: "smooth" }); }, 50);
+	}, function () { done(); notify("brij isn't answering: the switch wasn't sent"); });
 }
 // A transient note is a toast (TOAST): an error (the default here: a refusal, brij not answering) stays until
 // dismissed; "info" (guidance, a done thing) fades.
@@ -1061,7 +1177,9 @@ function renderViews(list) {
 	var fresh = list.filter(function (t) { return inView(t, "open") && isNew(t); }).length;
 	var views = [["open", "Open (" + open + (fresh ? ", " + fresh + " new" : "") + ")"], ["resolved", "Closed (" + done + ")"]];
 	var decs = list.filter(function (t) { return inView(t, "decisions"); }).length;
-	if (decs) views.push(["decisions", "Decide (" + decs + ")"]);
+	// The Away banner counts every effort's Decides; this tab, the selected effort's: say both when they differ.
+	var allDecs = threadList().filter(function (t) { return inView(t, "decisions"); }).length;
+	if (decs) views.push(["decisions", "Decide (" + decs + (allDecs > decs ? " of " + allDecs + " in all efforts" : "") + ")"]);
 	else if (S.view === "decisions") S.view = "open";
 	if (aps) views.push(["approvals", "Approvals (" + aps + (S.approvals.length ? ", " + S.approvals.length + " waiting" : "") + ")"]);
 	else if (S.view === "approvals") S.view = "open";
@@ -1163,7 +1281,9 @@ function renderFeed() {
 	var typing = document.activeElement === replyText;
 	var caret = [replyText.selectionStart, replyText.selectionEnd];
 	sessionKept();
-	var list = threadList();
+	followEffort();
+	renderEfforts();
+	var list = threadList().filter(inEffort);
 	renderViews(list);
 	feed.textContent = "";
 	var shown = list.filter(function (t) { return inView(t, S.view); });
@@ -1734,7 +1854,7 @@ setLeft(leftUrl());
 })();
 function render() { renderHeader(); renderApprovals(); renderFeed(); }
 function queue(text, thread, images, id) {
-	S.outbox.push({ id: id || "q" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), text: text, thread: thread || null, images: images || [], at: new Date().toISOString() });
+	S.outbox.push({ id: id || "q" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), text: text, thread: thread || null, images: images || [], at: new Date().toISOString(), effort: thread ? null : selectedEffort() });
 	saveOutbox();
 	render();
 }
@@ -1746,6 +1866,7 @@ function flush() {
 	// Its outbox id is its key: a resend after a lost answer is stored once (katy's idempotency key).
 	var body = { text: q.text, images: q.images || [], idem: q.id };
 	if (q.thread) body.thread = q.thread;
+	else body.effort = q.effort || selectedEffort();
 	api("/api/message", body).then(function (r) {
 		S.flushing = false;
 		if (r.ok || r.status === 400 || r.status === 404) {
@@ -1837,6 +1958,7 @@ function deliver(text, pics, thread) {
 	if (!connected() || S.outbox.length) { queue(text, thread, images); flush(); return; }
 	var body = { text: text, images: images, idem: "d" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8) };
 	if (thread) body.thread = thread;
+	else body.effort = selectedEffort();
 	var p = api("/api/message", body).then(function (r) {
 		if (r.ok) S.lastSent[key] = r.body.id;
 		else { putBack(text, thread, images); notify((r.body && r.body.error) || "not sent"); }
@@ -1934,7 +2056,7 @@ function connect() {
 	es = src;
 	src.onopen = function () { if (es === src) { up(); renderHeader(); } };
 	src.addEventListener("state", function (ev) { if (es !== src) return; S.brij = JSON.parse(ev.data).brij; up(); render(); });
-	src.addEventListener("messages", function (ev) { if (es !== src) return; var d = JSON.parse(ev.data); var before = {}; threadList().forEach(function (t) { before[t.id] = t.state; }); S.messages = d.messages; S.threads = d.threads || {}; S.lastAck = d.lastAck; S.decisions = d.decisions || []; sessionClosed(before); up(); render(); showClosed(); });
+	src.addEventListener("messages", function (ev) { if (es !== src) return; var d = JSON.parse(ev.data); var before = {}; threadList().forEach(function (t) { before[t.id] = t.state; }); S.messages = d.messages; S.threads = d.threads || {}; S.newByEffort = d.newByEffort || {}; S.lastAck = d.lastAck; S.decisions = d.decisions || []; sessionClosed(before); up(); render(); showClosed(); });
 	src.addEventListener("approvals", function (ev) { if (es !== src) return; S.approvals = JSON.parse(ev.data).approvals || []; up(); renderApprovals(); renderFeed(); });
 	src.addEventListener("ping", function () { if (es !== src) return; up(); renderHeader(); });
 	src.addEventListener("bye", function (ev) {
@@ -2011,6 +2133,7 @@ export function page(nonce: string, approverKey = "", meta: { boot?: string; ver
 <div id="grip" role="separator" aria-orientation="vertical" aria-label="Resize the chat (double-click resets)" title="Drag to resize the chat; double-click resets"></div>
 <aside id="panel" aria-label="Chat">
 <div id="approvals" aria-live="assertive"></div>
+<div id="efforts" role="toolbar" aria-label="Efforts" data-testid="efforts" hidden></div>
 <div id="views" role="toolbar" aria-label="Threads"></div>
 <div id="feed" aria-live="polite"></div>
 <form id="composer"><div class="box"><div class="cmds" id="cmds" role="listbox" aria-label="Commands" data-testid="commands" hidden></div><div class="attach" id="attach"></div><textarea id="text" rows="2" placeholder="New thread: Enter sends, Shift+Enter for a new line" title="Enter sends after a 10 s countdown (Enter again hurries it, Esc stops it to edit); the Send button sends at once. Shift+Enter adds a line. Paste or drop a screenshot to attach it." autofocus></textarea><div class="cool" id="cool" aria-live="polite"></div></div><button class="primary" id="send" type="submit" title="Send now, no countdown">Send</button></form>

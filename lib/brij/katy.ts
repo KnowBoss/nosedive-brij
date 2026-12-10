@@ -75,7 +75,10 @@ type Pending = { method: string; params: Record<string, unknown>; resolve: (v: R
  * brij's katy:rpc: started at once, restarted with backoff (1, 2, 4, 8, then every 15 s; 30 s while the cape is missing),
  * ended by `stop`. `call` waits for `ready` (up to `waitMs`) and resends a write once after a restart, with its key.
  */
-export function startKaty(main: string, opts: { launch?: KatyLaunch; onChange?: () => void; onLink?: (link: KatyLink) => void; err?: (line: string) => void; waitMs?: number } = {}) {
+/** katy-rpc 1.11.0's `effort-switch` event: how a switchover `effort-switch` started is going. */
+export type SwitchEvent = { thread: string; to: string; from: string | null; state: "preparing" | "ready" | "failed"; branch?: string; error?: string; code?: string };
+
+export function startKaty(main: string, opts: { launch?: KatyLaunch; onChange?: () => void; onLink?: (link: KatyLink) => void; onEffort?: (e: { effort: string | null; branch: string | null; via?: string }) => void; onSwitch?: (e: SwitchEvent) => void; err?: (line: string) => void; waitMs?: number } = {}) {
 	const launch = opts.launch ?? defaultLaunch();
 	const err = opts.err ?? (() => {});
 	const link: KatyLink = { state: "starting", why: null, presence: null, version: null, hero: null, pilot: null };
@@ -125,6 +128,14 @@ export function startKaty(main: string, opts: { launch?: KatyLaunch; onChange?: 
 			} else if (m.event === "changed") {
 				if (m.katy) setLink({ presence: m.katy });
 				opts.onChange?.();
+			} else if (m.event === "effort") {
+				// katy-rpc 1.3.0: the main checkout's effort may have changed (a switch through katy, or HEAD moving).
+				opts.onEffort?.({ effort: typeof m.effort === "string" ? m.effort : null, branch: typeof m.branch === "string" ? m.branch : null, via: m.via });
+			} else if (m.event === "effort-switch") {
+				// katy-rpc 1.11.0: the switchover an effort-switch started (preparing, then ready or failed).
+				if (typeof m.thread === "string" && typeof m.to === "string" && ["preparing", "ready", "failed"].includes(m.state)) {
+					opts.onSwitch?.({ thread: m.thread, to: m.to, from: typeof m.from === "string" ? m.from : null, state: m.state, ...(typeof m.branch === "string" ? { branch: m.branch } : {}), ...(typeof m.error === "string" ? { error: m.error } : {}), ...(typeof m.code === "string" ? { code: m.code } : {}) });
+				}
 			} else if (m.event === "presence") {
 				if (m.presence) setLink({ pilot: { presence: m.presence, since: m.since ?? null, by: m.by ?? null, from: m.from ?? null } });
 				opts.onChange?.();
