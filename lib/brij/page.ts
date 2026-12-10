@@ -2027,6 +2027,7 @@ window.brijOpenRead = function (u) { setLeft(u); };
 function roster(path, name, verb) {
 	return api(path, { name: name, key: APPROVER }).then(function (r) {
 		if (r.ok) { toast(verb + " " + r.body.name + ".", "info"); return { ok: true, name: r.body.name }; }
+		notify((r.body && r.body.error) || "refused");
 		if (r.body && r.body.reload) { notify("this page is older than brij: reloading", "info"); setTimeout(function () { location.reload(); }, 800); }
 		return { ok: false, error: (r.body && r.body.error) || "refused" };
 	}).catch(function () { return { ok: false, error: "brij isn't answering" }; });
@@ -2383,7 +2384,7 @@ section{padding:10px 16px}.mute{color:var(--mute)}a{color:var(--accent)}
 .hire{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 10px}.hire label{font-weight:600}
 .hire input{flex:1 1 12em;min-width:0;max-width:20em;padding:4px 8px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:13px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 button{font:inherit;font-size:13px;padding:3px 12px;border-radius:7px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}button:hover{border-color:var(--accent)}button:disabled{opacity:.5;cursor:default}
-button.fire{margin-left:8px;padding:0 10px;font-size:12px;color:var(--bad);border-color:var(--bad)}
+button.fire{margin-left:8px;padding:0 10px;font-size:12px;color:var(--bad);border-color:var(--bad)}@media (pointer:coarse){button.fire,.hire button{min-height:32px;min-width:44px}}
 .hire .say{flex-basis:100%;font-size:12.5px}.hire .say.err{color:var(--bad)}.hire .say:empty{display:none}
 [hidden]{display:none!important}
 `;
@@ -2392,18 +2393,20 @@ button.fire{margin-left:8px;padding:0 10px;font-size:12px;color:var(--bad);borde
 export const KATY_JS = String.raw`
 (function () {
 	var host = null;
-	try { if (window.parent !== window && typeof window.parent.brijHire === "function") host = window.parent; } catch (e) {}
+	var framed = false;
+	try { framed = window.parent !== window && window.parent.location.origin === location.origin; if (framed && typeof window.parent.brijHire === "function") host = window.parent; } catch (e) {}
 	var form = document.getElementById("hire");
 	var input = document.getElementById("hirename");
 	var say = document.getElementById("hiresay");
 	var fires = document.querySelectorAll("[data-fire]");
 	var busy = false;
-	setInterval(function () { if (!busy && document.activeElement !== input) location.reload(); }, 10000);
+	// Not while the pilot types or has typed a name, a request runs, or katy's refusal is showing.
+	setInterval(function () { if (!busy && !(input && (document.activeElement === input || input.value !== input.defaultValue)) && !(say && say.textContent)) location.reload(); }, 10000);
 	if (!host) {
 		if (form) form.hidden = true;
 		fires.forEach(function (b) { b.hidden = true; });
 		var lone = document.getElementById("standalone");
-		if (lone) lone.hidden = false;
+		if (lone) { lone.hidden = false; if (framed) lone.textContent = "Reload brij to hire or fire here: its page is older than this view."; }
 		return;
 	}
 	function done(r) {
@@ -2420,7 +2423,7 @@ export const KATY_JS = String.raw`
 	if (form) form.addEventListener("submit", function (ev) {
 		ev.preventDefault();
 		var name = input.value.trim().toLowerCase();
-		if (name && !input.checkValidity()) { if (say) { say.className = "say err"; say.textContent = "A name is first-last, like ada-voss: lowercase letters and digits, joined by dashes."; } return; }
+		if (name && !new RegExp(input.getAttribute("pattern")).test(name)) { if (say) { say.className = "say err"; say.textContent = "A name is first-last, like ada-voss: lowercase letters and digits, joined by dashes."; } return; }
 		start();
 		host.brijHire(name).then(done, function () { done(null); });
 	});
@@ -2474,10 +2477,10 @@ export function katyPage(pool: Pool = { agents: null, why: "brij hasn't read kat
 	let body: string;
 	const names = pool.agents?.map((a) => a.name) ?? [];
 	const hire = pool.agents
-		? `<form class="hire" id="hire" data-testid="katy-hire"><label for="hirename">Hire an agent</label><input id="hirename" name="name" value="${esc(suggestName(names))}" placeholder="first-last, or empty for katy to pick" pattern="${AGENT_NAME.source}" autocomplete="off" spellcheck="false" aria-describedby="hiresay"><button type="submit">Hire</button><span class="say" id="hiresay" role="status"></span></form><p class="mute" id="standalone" hidden>Open this in brij's left frame to hire or fire.</p>`
+		? `<form class="hire" id="hire" data-testid="katy-hire" novalidate><label for="hirename">Hire an agent</label><input id="hirename" name="name" value="${esc(suggestName(names))}" placeholder="first-last, or empty for katy to pick" pattern="${AGENT_NAME.source}" autocomplete="off" spellcheck="false" aria-describedby="hiresay"><button type="submit">Hire</button><span class="say" id="hiresay" role="status"></span></form><p class="mute" id="standalone" hidden>Open this in brij's left frame to hire or fire.</p>`
 		: "";
 	if (!pool.agents) body = `<p class="mute" data-testid="katy-pool-why">Katy's agent pool: ${esc(pool.why)}.</p>`;
-	else if (!pool.agents.length) body = `${hire}<p class="mute">Katy's roster is empty: hire an agent.</p>`;
+	else if (!pool.agents.length) body = `${hire}<p class="mute">Katy's roster is empty: the first hire also fills katy's default roster.</p>`;
 	else {
 		const busy = pool.agents.filter((a) => a.busy).length;
 		const n = pool.agents.length;

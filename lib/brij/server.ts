@@ -622,6 +622,8 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 				return json(res, 200, { name: typeof r.name === "string" ? r.name : name });
 			} catch (e) {
 				const x = e as BrijError;
+				// A katy from before hire and fire over the rpc: say so, not its whole command list.
+				if (x.code === "unknown-command") return json(res, 409, { error: `this katy can't ${hiring ? "hire" : "fire"} over brij's rpc: update nosedive-katy, or run nosedive katy:${hiring ? "hire" : "fire"} --pilot ${pilot.user}`, code: "katy-version" });
 				return json(res, typeof x.status === "number" && x.status >= 400 && x.status < 600 ? x.status : 500, { error: x.message ?? String(e), code: x.code ?? "failed" });
 			}
 		}

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { imagesDir, pruneImages } from "./chat.ts";
@@ -416,4 +416,34 @@ test("Hire and Fire: page-only; katy's hire adds a name (given or katy's), fire 
 		assert.match(last.body.error, /at least one/);
 		assert.equal((await page("/api/fire", {})).status, 400, "fire names an agent");
 	});
+});
+
+test("Fire refuses a busy agent with katy's reason; an older katy's unknown command reads as an update hint", async () => {
+	let wt = "";
+	await withServer(
+		async (s, _t, dir) => {
+			await ready(s);
+			const session = katyClient(dir);
+			try {
+				await session.call("agent", { name: "bo-reed", worktree: wt });
+			} finally {
+				await session.close();
+			}
+			const page = await pageOf(s);
+			const busy = await page("/api/fire", { name: "bo-reed" });
+			assert.deepEqual([busy.status, busy.body.code], [409, "busy"]);
+			assert.match(busy.body.error, /bo-reed is busy/);
+			assert.equal((await page("/api/fire", { name: "ada-ash" })).status, 200, "an idle one goes");
+		},
+		{},
+		(dir) => {
+			spawnSync("git", ["-C", dir, "config", "extensions.worktreeConfig", "true"]);
+			spawnSync("git", ["-C", dir, "-c", "user.email=t@example.test", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "init"]);
+			wt = `${dir}-wt`;
+			spawnSync("git", ["-C", dir, "worktree", "add", "-q", "-b", "work/b", wt]);
+		},
+	);
+	rmSync(wt, { recursive: true, force: true });
+	const src = readFileSync(new URL("./server.ts", import.meta.url), "utf8");
+	assert.ok(src.includes('if (x.code === "unknown-command") return json(res, 409, { error: `this katy can\'t ${hiring ? "hire" : "fire"} over brij\'s rpc: update nosedive-katy'), "an older katy: an update hint, not its command list");
 });

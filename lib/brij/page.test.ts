@@ -553,7 +553,7 @@ test("/katy, the left frame's default, shows katy's agent pool: busy first with 
 	}, now, "N0NCE");
 	assert.ok(html.includes('data-testid="katy-pool"') && html.includes("<title>katy - Brij</title>"));
 	assert.deepEqual([...html.matchAll(/<script([^>]*)>/g)].map((m) => m[1]), [' nonce="N0NCE"'], "one script, with the response's nonce");
-	assert.ok(html.includes('<noscript><meta http-equiv="refresh" content="10"></noscript>') && html.includes("setInterval(function () { if (!busy && document.activeElement !== input) location.reload(); }, 10000);"), "it reloads itself, not while the pilot types a name or a request runs");
+	assert.ok(html.includes('<noscript><meta http-equiv="refresh" content="10"></noscript>') && html.includes("setInterval(function () { if (!busy && !(input && (document.activeElement === input || input.value !== input.defaultValue)) && !(say && say.textContent)) location.reload(); }, 10000);"), "it reloads itself, not while the pilot types a name or a request runs");
 	assert.ok(html.includes("2 agents, 1 busy: katy runs up to 2 at once"));
 	assert.ok(html.indexOf('data-agent="milo-hart" data-busy="true"') < html.indexOf('data-agent="ada-voss" data-busy="false"'), "katy's order kept");
 	assert.ok(html.includes("<code>/w/feat-a</code>") && html.includes("<code>work/&lt;a&gt;</code>"), "worktree and branch, escaped");
@@ -1026,7 +1026,9 @@ test("page's recommended option is outlined and tagged, not filled", () => {
 test("/katy offers Hire with a suggested name, and Fire on idle cards while more than one agent is left; both go through brij's page", () => {
 	const agent = (name: string, busy: boolean) => ({ name, busy, worktree: null, branch: null, repo: null, pr: null, external: false, since: null, activeAt: null, feat: null, dive: null });
 	const html = katyPage({ why: null, agents: [agent("milo-hart", true), agent("ada-voss", false), agent("bo-reed", false)] }, 0, "n");
-	assert.ok(html.includes('<form class="hire" id="hire" data-testid="katy-hire">'));
+	assert.ok(html.includes('<form class="hire" id="hire" data-testid="katy-hire" novalidate>'), "the script checks the name, so its message shows");
+	const sugg = (names: string[]) => katyPage({ why: null, agents: names.map((n) => agent(n, false)) }).match(/id="hirename" name="name" value="([^"]*)"/)![1];
+	assert.equal(sugg(["ada-voss", "bo-reed"]), sugg(["ada-voss", "bo-reed"]), "the same roster suggests the same name, so a reload doesn't change it");
 	const value = html.match(/id="hirename" name="name" value="([^"]*)"/)![1]!;
 	assert.match(value, /^[a-z]+-[a-z]+$/, "a first-last suggestion");
 	assert.ok(!["milo-hart", "ada-voss", "bo-reed"].includes(value), "not one already on the roster");
@@ -1045,22 +1047,26 @@ test("/katy offers Hire with a suggested name, and Fire on idle cards while more
 	assert.doesNotThrow(() => new Function(KATY_JS));
 	// brij's page: page-only posts with the approver key.
 	const p = page("n", "KEY");
+	const ros = p.slice(p.indexOf("function roster(path, name, verb) {"), p.indexOf("window.brijHire"));
+	assert.ok(ros.includes('notify((r.body && r.body.error) || "refused");'), "a refusal toasts too");
 	assert.ok(p.includes('return api(path, { name: name, key: APPROVER })') && p.includes('window.brijHire = function (name) { return roster("/api/hire", String(name || ""), "Hired"); };') && p.includes('window.brijFire = function (name) { return roster("/api/fire", String(name || ""), "Fired"); };'));
 });
 
 test("/katy's script: standalone it hides Hire and Fire; in brij's frame Hire calls the page and reloads, a refusal shows katy's reason", async () => {
-	type El = { hidden?: boolean; disabled?: boolean; value?: string; className?: string; textContent?: string; attrs: Record<string, string>; on: Record<string, (ev?: unknown) => void>; addEventListener: (e: string, f: (ev?: unknown) => void) => void; getAttribute: (k: string) => string | null; checkValidity?: () => boolean };
+	type El = { hidden?: boolean; disabled?: boolean; value?: string; defaultValue?: string; className?: string; textContent?: string; attrs: Record<string, string>; on: Record<string, (ev?: unknown) => void>; addEventListener: (e: string, f: (ev?: unknown) => void) => void; getAttribute: (k: string) => string | null };
 	const mk = (attrs: Record<string, string> = {}): El => ({ attrs, on: {}, addEventListener(e, f) { this.on[e] = f; }, getAttribute(k) { return this.attrs[k] ?? null; } });
 	const run = (parent: unknown) => {
-		const els: Record<string, El> = { hire: mk(), hirename: { ...mk(), value: "", checkValidity: () => true }, hiresay: mk(), standalone: { ...mk(), hidden: true } };
+		const els: Record<string, El> = { hire: mk(), hirename: { ...mk({ pattern: "^[a-z][a-z0-9]*(-[a-z0-9]+)+$" }), value: "ada-voss", defaultValue: "ada-voss" }, hiresay: { ...mk(), textContent: "" }, standalone: { ...mk(), hidden: true } };
 		const fire = mk({ "data-fire": "ada-voss" });
 		let reloads = 0;
 		const confirms: string[] = [];
-		const win: Record<string, unknown> = { parent };
+		const location = { origin: "http://localhost:1", reload: () => reloads++ };
+		const win: Record<string, unknown> = { parent: parent && { ...(parent as object), location } };
 		if (parent === undefined) win.parent = win;
-		const document = { getElementById: (id: string) => els[id] ?? null, querySelectorAll: (q: string) => (q === "[data-fire]" ? [fire] : [fire]), activeElement: null };
-		new Function("window", "document", "location", "setInterval", "confirm", KATY_JS)(win, document, { reload: () => reloads++ }, () => 0, (m: string) => (confirms.push(m), true));
-		return { els, fire, reloads: () => reloads, confirms };
+		const document = { getElementById: (id: string) => els[id] ?? null, querySelectorAll: () => [fire], activeElement: null as unknown };
+		let tick = () => {};
+		new Function("window", "document", "location", "setInterval", "confirm", KATY_JS)(win, document, location, (f: () => void) => (tick = f), (m: string) => (confirms.push(m), true));
+		return { els, fire, document, tick: () => tick(), reloads: () => reloads, confirms };
 	};
 	const lone = run(undefined);
 	assert.deepEqual([lone.els.hire!.hidden, lone.fire.hidden, lone.els.standalone!.hidden], [true, true, false], "standalone: no controls, and it says where they are");
@@ -1068,16 +1074,33 @@ test("/katy's script: standalone it hides Hire and Fire; in brij's frame Hire ca
 	let answer: { ok: boolean; error?: string } = { ok: true };
 	const host = { brijHire: (n: string) => (calls.push(`hire ${n}`), Promise.resolve(answer)), brijFire: (n: string) => (calls.push(`fire ${n}`), Promise.resolve(answer)) };
 	const framed = run(host);
+	framed.tick();
+	assert.equal(framed.reloads(), 1, "idle: the 10 s reload runs");
+	framed.document.activeElement = framed.els.hirename;
+	framed.tick();
+	framed.document.activeElement = null;
+	framed.els.hirename!.value = "cy-mo";
+	framed.tick();
+	assert.equal(framed.reloads(), 1, "not while the pilot types a name, nor once they've changed it");
+	framed.els.hirename!.value = "Not A Name";
+	framed.els.hire!.on.submit!({ preventDefault() {} });
+	assert.match(framed.els.hiresay!.textContent!, /first-last/, "brij's own message for a bad name");
+	assert.deepEqual(calls, []);
+	framed.els.hiresay!.textContent = "";
 	framed.els.hirename!.value = " Cy-Moss ";
 	framed.els.hire!.on.submit!({ preventDefault() {} });
 	await new Promise((r) => setTimeout(r, 0));
 	assert.deepEqual(calls, ["hire cy-moss"]);
-	assert.equal(framed.reloads(), 1, "done: the frame reloads");
+	assert.equal(framed.reloads(), 2, "done: the frame reloads");
 	answer = { ok: false, error: "The roster keeps at least one subagent." };
 	framed.fire.on.click!();
 	await new Promise((r) => setTimeout(r, 0));
 	assert.deepEqual(calls, ["hire cy-moss", "fire ada-voss"]);
 	assert.match(framed.confirms[0]!, /^Fire ada-voss\?/);
 	assert.equal(framed.els.hiresay!.textContent, "The roster keeps at least one subagent.", "katy's reason, shown");
-	assert.equal(framed.reloads(), 1);
+	framed.els.hirename!.value = framed.els.hirename!.defaultValue!;
+	framed.tick();
+	assert.equal(framed.reloads(), 2, "and kept: no reload while it shows");
+	const old = run({});
+	assert.match(old.els.standalone!.textContent ?? "", /Reload brij/, "framed by a brij page from before Hire: reload it");
 });
