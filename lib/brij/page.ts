@@ -1789,6 +1789,8 @@ function renderFeed() {
 			box.className += " closing";
 		} else if (t.state === "resolved") {
 			bar.appendChild(el("span", "state resolved", "closed " + clock(S.threads[t.id] && S.threads[t.id].resolvedAt)));
+			// Help on a closed thread is answered in it, and it stays closed (katy-rpc 1.18.1).
+			askedNote(bar, t.id);
 			var ro = el("button", "", "Reopen");
 			ro.onclick = function () { act("/api/reopen", { thread: t.id }); };
 			bar.appendChild(ro);
@@ -1818,15 +1820,7 @@ function renderFeed() {
 				ck.title = "You asked to wrap it up: its finding comes in this thread, then it closes if it's done";
 				bar.appendChild(ck);
 			}
-			var asked = (S.threads[t.id] && S.threads[t.id].asked) || S.asking[t.id] || (Object.keys(S.helping).some(function (k) { return k.indexOf(t.id + ":") === 0; }) ? "help" : null);
-			if (asked && ASKED[asked]) {
-				var ex = el("span", "checking", katyName() + ASKED[asked]);
-				ex.setAttribute("data-testid", "asked");
-				ex.setAttribute("data-asked", asked);
-				ex.setAttribute("role", "status");
-				ex.title = "You asked " + katyName() + ": the answer comes in this thread";
-				bar.appendChild(ex);
-			}
+			askedNote(bar, t.id);
 			var snoozed = S.threads[t.id] && S.threads[t.id].snoozed;
 			if (snoozed && Date.parse(snoozed) > Date.now()) {
 				var zz = el("span", "state", "snoozed until " + snoozeWhen(snoozed));
@@ -2115,6 +2109,17 @@ document.addEventListener("keydown", function (ev) {
 // popover or something that lets me pick, in two clicks, some way i want you to engage with this thread"). Close anyway and
 // its countdown are gone ("btw, i have literally never clicked close anyway. lets kill that"); Close is Wrap up. Each item
 // says what it does on a line of its own, so it reads on keyboard focus and on a phone, not only on hover.
+// What the pilot asked katy in a thread that katy hasn't answered yet, said on its bar ("katy is explaining…").
+function askedNote(bar, id) {
+	var asked = (S.threads[id] && S.threads[id].asked) || S.asking[id] || (Object.keys(S.helping).some(function (k) { return k.indexOf(id + ":") === 0; }) ? "help" : null);
+	if (!asked || !ASKED[asked]) return;
+	var ex = el("span", "checking", katyName() + ASKED[asked]);
+	ex.setAttribute("data-testid", "asked");
+	ex.setAttribute("data-asked", asked);
+	ex.setAttribute("role", "status");
+	ex.title = "You asked " + katyName() + ": the answer comes in this thread";
+	bar.appendChild(ex);
+}
 var ASKED = { help: " is explaining\u2026", status: " is checking where it's at\u2026", proceed: " is going ahead\u2026", drop: " is dropping it\u2026" };
 function snoozeWhen(iso) {
 	var d = new Date(iso);

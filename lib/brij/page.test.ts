@@ -1266,7 +1266,9 @@ test("page: a labelled ? Help button on katy's messages, questions and each thre
 	assert.ok(html.includes("@media (pointer:coarse){button.help{min-width:44px;min-height:44px}}"), "a 44 px target on touch");
 	assert.ok(html.includes('api("/api/help-request", id ? { thread: thread, message: id, key: APPROVER } : { thread: thread, key: APPROVER })'), "page-only, with the approver key");
 	assert.ok(html.includes('help: " is explaining\\u2026"') && html.includes('ex.setAttribute("role", "status");'));
-	assert.ok(html.includes("(S.threads[t.id] && S.threads[t.id].asked)"), "what katy owes comes from katy's thread state");
+	assert.ok(html.includes("(S.threads[id] && S.threads[id].asked)"), "what katy owes comes from katy's thread state");
+	const closed = html.slice(html.indexOf('} else if (t.state === "resolved") {'), html.indexOf("} else {", html.indexOf('} else if (t.state === "resolved") {')));
+	assert.ok(closed.includes("askedNote(bar, t.id);"), "a closed thread says so too: Help there leaves it closed");
 });
 
 // Dan Stace, 2026-12-10: "the original button should probably get marked as though it was clicked if you functionally have
