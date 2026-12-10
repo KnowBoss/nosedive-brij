@@ -389,3 +389,31 @@ test("typing is activity: the page's /api/active (page-only) keeps the idle time
 		else process.env.KATY_TAKEOVER_TICK_MS = was;
 	}
 });
+
+// Goal brij-hire-fire (Dan Stace, 2026-12-10: "i dont see a hire button to get a new agent any more. nor can i fire idle
+// ones"): /katy's Hire and Fire reach katy's pilot-side hire and fire over brij's rpc, page-only.
+test("Hire and Fire: page-only; katy's hire adds a name (given or katy's), fire takes an idle one off, never the last; katy's refusals come back", async () => {
+	await withServer(async (s, _t, dir) => {
+		await ready(s);
+		const page = await pageOf(s);
+		const roster = () => readFileSync(join(dir, ".nosedive", "local", "config.yaml"), "utf8");
+		assert.equal((await post(s, "/api/hire", { name: "cy-moss" })).status, 403, "the token alone can't hire");
+		assert.equal((await post(s, "/api/fire", { name: "ada-ash" })).status, 403, "nor fire");
+		assert.equal((await page("/api/hire", { name: "Not A Name" })).status, 400);
+		const hired = await page("/api/hire", { name: "Cy-Moss" });
+		assert.deepEqual([hired.status, hired.body.name], [200, "cy-moss"]);
+		assert.match(roster(), /cy-moss/);
+		const taken = await page("/api/hire", { name: "cy-moss" });
+		assert.equal(taken.status, 409, "katy refuses a name already on the roster");
+		assert.match(taken.body.error, /already on the roster/);
+		const picked = await page("/api/hire", {});
+		assert.equal(picked.status, 200);
+		assert.match(picked.body.name, /^[a-z]+-[a-z]+$/, "no name: katy picks one");
+		for (const n of ["ada-ash", "bo-reed", "cy-moss"]) assert.equal((await page("/api/fire", { name: n })).status, 200, `fired ${n}`);
+		assert.ok(!/ada-ash|bo-reed|cy-moss/.test(roster()));
+		const last = await page("/api/fire", { name: picked.body.name });
+		assert.deepEqual([last.status, last.body.code], [409, "last"], "never the last one");
+		assert.match(last.body.error, /at least one/);
+		assert.equal((await page("/api/fire", {})).status, 400, "fire names an agent");
+	});
+});

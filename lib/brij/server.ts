@@ -9,7 +9,7 @@ import { body, chatFeed, chatRoute, imageRoute, katyView, pruneImages } from "./
 import { BrijError, brijDir, mainCheckout, pidAlive, readText } from "./hero.ts";
 import { type KatyLaunch, type SwitchEvent, startKaty } from "./katy.ts";
 import { katyPage, page } from "./page.ts";
-import { type Pool, poolView } from "./agents.ts";
+import { AGENT_NAME, type Pool, poolView } from "./agents.ts";
 import { docRegistry, findVendor, resolveRead, VENDOR } from "./read.ts";
 import { readMissing, readPage, type ReadVendor } from "./reader.ts";
 import { migrateBridgeChat } from "./migrate.ts";
@@ -502,8 +502,10 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 			}
 			if (url.pathname === "/katy") {
 				// The left frame's default: framable by this origin only (brij's page), and standalone too.
-				res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-frame-options": "SAMEORIGIN", "referrer-policy": "no-referrer", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'" });
-				return res.end(katyPage(await readPool()));
+				// Its one script (Hire, Fire, the reload) carries this response's nonce; it posts nothing itself (brij's page does).
+				const kn = randomBytes(16).toString("base64");
+				res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-frame-options": "SAMEORIGIN", "referrer-policy": "no-referrer", "content-security-policy": `default-src 'none'; script-src 'nonce-${kn}'; style-src 'unsafe-inline'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'` });
+				return res.end(katyPage(await readPool(), Date.now(), kn));
 			}
 			const nonce = randomBytes(16).toString("base64");
 			if (reading) return readRoute(res, url, nonce);
@@ -601,6 +603,23 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 				wrote();
 				refresh();
 				return json(res, 200, { thread, to, state: switching?.thread === thread ? switching.state : "preparing" });
+			} catch (e) {
+				const x = e as BrijError;
+				return json(res, typeof x.status === "number" && x.status >= 400 && x.status < 600 ? x.status : 500, { error: x.message ?? String(e), code: x.code ?? "failed" });
+			}
+		}
+		if (url.pathname === "/api/hire" || url.pathname === "/api/fire") {
+			// /katy's Hire and Fire (goal brij-hire-fire): katy's pilot-side hire and fire over brij's rpc, the pilot's own
+			// word, so page-only, as switching is. katy refuses a taken name, a busy agent and the last one, and says why.
+			const hiring = url.pathname === "/api/hire";
+			if (!pageOnly) return json(res, 403, { error: `only brij's page can ${hiring ? "hire" : "fire"} an agent: reload it`, reload: true });
+			const name = typeof b.name === "string" ? b.name.trim().toLowerCase() : "";
+			if (name && (name.length > 64 || !AGENT_NAME.test(name))) return json(res, 400, { error: `an agent is a first-last name, like ada-voss, not ${JSON.stringify(name.slice(0, 64))}`, code: "invalid" });
+			if (!hiring && !name) return json(res, 400, { error: "say which agent to fire", code: "invalid" });
+			if (katy.link().state !== "ready") return json(res, 503, { error: `katy isn't serving brij (${katy.link().why ?? katy.link().state}): run nosedive katy:${hiring ? "hire" : "fire"}${name ? (hiring ? ` --name ${name}` : ` ${name}`) : ""} --pilot ${pilot.user}`, code: "no-katy" });
+			try {
+				const r = await katy.call(hiring ? "hire" : "fire", { ...(name ? { name } : {}), pilot: pilot.user, ...(pilot.device ? { device: pilot.device } : {}), via: "brij" });
+				return json(res, 200, { name: typeof r.name === "string" ? r.name : name });
 			} catch (e) {
 				const x = e as BrijError;
 				return json(res, typeof x.status === "number" && x.status >= 400 && x.status < 600 ? x.status : 500, { error: x.message ?? String(e), code: x.code ?? "failed" });

@@ -2,7 +2,7 @@
 // CSS and JS, no build step and no dependencies: a header, a left frame and the chat in a right-hand panel. The client builds its DOM with createElement (text, never HTML).
 // Kept as String.raw so the client's regexes stay as written; the client avoids backticks and "${".
 
-import { prLabel, repoName, type Pool, type PoolAgent, type PoolDoc } from "./agents.ts";
+import { AGENT_NAME, prLabel, repoName, suggestName, type Pool, type PoolAgent, type PoolDoc } from "./agents.ts";
 
 const CSS = String.raw`
 :root{--bg:#f7f7f5;--panel:#fff;--ink:#1d1f23;--mute:#666b75;--line:#e3e3df;--accent:#2a63cc;--ok:#17703d;--warn:#8a5a00;--bad:#c53030;--chip:#eef0f3;--mine:#e6f0ff;--new:#b33c00;--on:#fff;color-scheme:light}
@@ -2022,6 +2022,17 @@ function setLeft(u) {
 // The reader (Dan Stace, 2026-12-08): a hero .md link in the chat or a framed view opens in this frame, and the reader
 // reports the doc it moved to (a link followed inside it), so the bar and the kept URL follow.
 window.brijOpenRead = function (u) { setLeft(u); };
+// /katy's Hire and Fire (goal brij-hire-fire): the frame calls these, which carry the approver key, so a token alone (a
+// session's curl) can't hire or fire. Each resolves { ok, error, name }; a toast says what happened.
+function roster(path, name, verb) {
+	return api(path, { name: name, key: APPROVER }).then(function (r) {
+		if (r.ok) { toast(verb + " " + r.body.name + ".", "info"); return { ok: true, name: r.body.name }; }
+		if (r.body && r.body.reload) { notify("this page is older than brij: reloading", "info"); setTimeout(function () { location.reload(); }, 800); }
+		return { ok: false, error: (r.body && r.body.error) || "refused" };
+	}).catch(function () { return { ok: false, error: "brij isn't answering" }; });
+}
+window.brijHire = function (name) { return roster("/api/hire", String(name || ""), "Hired"); };
+window.brijFire = function (name) { return roster("/api/fire", String(name || ""), "Fired"); };
 window.brijLeftAt = function (u) {
 	if (typeof u !== "string" || u.charAt(0) !== "/") return;
 	if (!leftPending && leftCur !== null && leftCur !== u) leftBack.push(leftCur);
@@ -2356,8 +2367,8 @@ export function page(nonce: string, approverKey = "", meta: { boot?: string; ver
 }
 
 const KATY_CSS = String.raw`
-:root{--bg:#f7f7f5;--panel:#fff;--ink:#1d1f23;--mute:#666b75;--line:#e3e3df;--busy:#1f7a3d;--accent:#2563eb;--on:#fff;color-scheme:light}
-@media (prefers-color-scheme:dark){:root{--bg:#111316;--panel:#191c21;--ink:#e4e6ea;--mute:#9aa1ad;--line:#2a2e35;--busy:#4cc07a;--accent:#7aa7ff;--on:#111316;color-scheme:dark}}
+:root{--bg:#f7f7f5;--panel:#fff;--ink:#1d1f23;--mute:#666b75;--line:#e3e3df;--busy:#1f7a3d;--accent:#2563eb;--bad:#c53030;--on:#fff;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#111316;--panel:#191c21;--ink:#e4e6ea;--mute:#9aa1ad;--line:#2a2e35;--busy:#4cc07a;--accent:#7aa7ff;--bad:#f06a6a;--on:#111316;color-scheme:dark}}
 body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,Segoe UI,sans-serif}
 #top{padding:10px 16px;border-bottom:1px solid var(--line);background:var(--panel)}#top h1{font-size:15px;margin:0}
 section{padding:10px 16px}.mute{color:var(--mute)}a{color:var(--accent)}
@@ -2369,6 +2380,59 @@ section{padding:10px 16px}.mute{color:var(--mute)}a{color:var(--accent)}
 .agent .when{margin-left:auto;font-size:12px;color:var(--mute)}
 .agent dl{display:grid;grid-template-columns:max-content 1fr;gap:2px 10px;margin:6px 0 0;font-size:13px}
 .agent dt{color:var(--mute)}.agent dd{margin:0;overflow-wrap:anywhere}.agent code{font-size:12px}
+.hire{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 10px}.hire label{font-weight:600}
+.hire input{flex:1 1 12em;min-width:0;max-width:20em;padding:4px 8px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:13px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+button{font:inherit;font-size:13px;padding:3px 12px;border-radius:7px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}button:hover{border-color:var(--accent)}button:disabled{opacity:.5;cursor:default}
+button.fire{margin-left:8px;padding:0 10px;font-size:12px;color:var(--bad);border-color:var(--bad)}
+.hire .say{flex-basis:100%;font-size:12.5px}.hire .say.err{color:var(--bad)}.hire .say:empty{display:none}
+[hidden]{display:none!important}
+`;
+
+// /katy's script: Hire and Fire through brij's page (the frame's parent, same origin), and the 10 s reload.
+export const KATY_JS = String.raw`
+(function () {
+	var host = null;
+	try { if (window.parent !== window && typeof window.parent.brijHire === "function") host = window.parent; } catch (e) {}
+	var form = document.getElementById("hire");
+	var input = document.getElementById("hirename");
+	var say = document.getElementById("hiresay");
+	var fires = document.querySelectorAll("[data-fire]");
+	var busy = false;
+	setInterval(function () { if (!busy && document.activeElement !== input) location.reload(); }, 10000);
+	if (!host) {
+		if (form) form.hidden = true;
+		fires.forEach(function (b) { b.hidden = true; });
+		var lone = document.getElementById("standalone");
+		if (lone) lone.hidden = false;
+		return;
+	}
+	function done(r) {
+		busy = false;
+		if (r && r.ok) { location.reload(); return; }
+		if (say) { say.className = "say err"; say.textContent = (r && r.error) || "brij isn't answering"; }
+		document.querySelectorAll("button").forEach(function (b) { b.disabled = false; });
+	}
+	function start() {
+		busy = true;
+		if (say) { say.className = "say"; say.textContent = ""; }
+		document.querySelectorAll("button").forEach(function (b) { b.disabled = true; });
+	}
+	if (form) form.addEventListener("submit", function (ev) {
+		ev.preventDefault();
+		var name = input.value.trim().toLowerCase();
+		if (name && !input.checkValidity()) { if (say) { say.className = "say err"; say.textContent = "A name is first-last, like ada-voss: lowercase letters and digits, joined by dashes."; } return; }
+		start();
+		host.brijHire(name).then(done, function () { done(null); });
+	});
+	fires.forEach(function (b) {
+		b.addEventListener("click", function () {
+			var name = b.getAttribute("data-fire");
+			if (!confirm("Fire " + name + "? It leaves katy's roster, so katy runs one subagent fewer at once. Hire it again any time.")) return;
+			start();
+			host.brijFire(name).then(done, function () { done(null); });
+		});
+	});
+})();
 `;
 
 const esc = (v: string) => v.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -2383,7 +2447,7 @@ function poolDoc(d: PoolDoc): string {
 	const label = d.name ? `${esc(d.name)} <code class="mute">${esc(d.id.slice(-6))}</code>` : `<code>${esc(d.id)}</code>`;
 	return d.href ? `<a href="${esc(d.href)}" title="${esc(d.id)}">${label}</a>` : `<span title="${esc(d.id)}">${label}</span>`;
 }
-function poolAgent(a: PoolAgent, now: number): string {
+function poolAgent(a: PoolAgent, now: number, canFire = false): string {
 	const rows: string[] = [];
 	if (a.worktree) rows.push(`<dt>worktree</dt><dd><code>${esc(a.worktree)}</code></dd>`);
 	if (a.repo) rows.push(`<dt>repo</dt><dd><code title="${esc(a.repo)}">${esc(repoName(a.repo))}</code></dd>`);
@@ -2392,34 +2456,46 @@ function poolAgent(a: PoolAgent, now: number): string {
 	if (a.feat) rows.push(`<dt>feat</dt><dd>${poolDoc(a.feat)}</dd>`);
 	if (a.dive) rows.push(`<dt>dive</dt><dd>${poolDoc(a.dive)}</dd>`);
 	const when = a.busy ? [a.since ? `since ${ago(a.since, now)}` : "", a.activeAt ? `active ${ago(a.activeAt, now)}` : ""].filter(Boolean).join(", ") : "";
-	return `<li class="agent ${a.busy ? "busy" : "idle"}" data-testid="katy-agent" data-agent="${esc(a.name)}" data-busy="${a.busy}"><div class="head"><span class="name">${esc(a.name)}</span><span class="st">${a.busy ? "busy" : "idle"}</span>${when ? `<span class="when">${esc(when)}</span>` : ""}</div>${rows.length ? `<dl>${rows.join("")}</dl>` : ""}</li>`;
+	return `<li class="agent ${a.busy ? "busy" : "idle"}" data-testid="katy-agent" data-agent="${esc(a.name)}" data-busy="${a.busy}"><div class="head"><span class="name">${esc(a.name)}</span><span class="st">${a.busy ? "busy" : "idle"}</span>${!a.busy && canFire ? `<button type="button" class="fire" data-testid="katy-fire" data-fire="${esc(a.name)}" aria-label="Fire ${esc(a.name)}">Fire</button>` : ""}${when ? `<span class="when">${esc(when)}</span>` : ""}</div>${rows.length ? `<dl>${rows.join("")}</dl>` : ""}</li>`;
 }
 
 /**
  * `/katy`, the left frame's default: katy's agent pool, as brij read it from `katy:agents` (brij-katy-and-overview-views):
  * each roster name busy (its worktree, repo when outside the hero, branch, PR, feat and dive, since when, last activity)
- * or idle, busy first. It reloads itself every 10 s. Framable by brij's own page only, standalone too; no script.
+ * or idle, busy first. Framable by brij's own page only, standalone too.
+ *
+ * Hire and Fire (goal brij-hire-fire; Dan Stace, 2026-12-10: "i dont see a hire button to get a new agent any more. nor
+ * can i fire idle ones"): a Hire form with a suggested first-last name, and Fire on each idle card while more than one
+ * agent is left. They call brij's page (`brijHire`, `brijFire`), which holds the approver key, so they work in brij's
+ * left frame (and its phone sheet), not standalone. The roster's length is how many subagents katy runs at once. It
+ * reloads itself every 10 s, except while the pilot types a name or a request runs.
  */
-export function katyPage(pool: Pool = { agents: null, why: "brij hasn't read katy's agents yet" }, now = Date.now()): string {
+export function katyPage(pool: Pool = { agents: null, why: "brij hasn't read katy's agents yet" }, now = Date.now(), nonce = ""): string {
 	let body: string;
+	const names = pool.agents?.map((a) => a.name) ?? [];
+	const hire = pool.agents
+		? `<form class="hire" id="hire" data-testid="katy-hire"><label for="hirename">Hire an agent</label><input id="hirename" name="name" value="${esc(suggestName(names))}" placeholder="first-last, or empty for katy to pick" pattern="${AGENT_NAME.source}" autocomplete="off" spellcheck="false" aria-describedby="hiresay"><button type="submit">Hire</button><span class="say" id="hiresay" role="status"></span></form><p class="mute" id="standalone" hidden>Open this in brij's left frame to hire or fire.</p>`
+		: "";
 	if (!pool.agents) body = `<p class="mute" data-testid="katy-pool-why">Katy's agent pool: ${esc(pool.why)}.</p>`;
-	else if (!pool.agents.length) body = `<p class="mute">Katy's roster is empty: the pilot hires an agent (katy:hire).</p>`;
+	else if (!pool.agents.length) body = `${hire}<p class="mute">Katy's roster is empty: hire an agent.</p>`;
 	else {
 		const busy = pool.agents.filter((a) => a.busy).length;
-		body = `<p class="mute">${busy} of ${pool.agents.length} busy.</p><ul class="agents">${pool.agents.map((a) => poolAgent(a, now)).join("")}</ul>`;
+		const n = pool.agents.length;
+		body = `${hire}<p class="mute" data-testid="katy-limit">${n} ${n === 1 ? "agent" : "agents"}, ${busy} busy: katy runs up to ${n} at once (hiring adds one, firing takes one off).</p><ul class="agents">${pool.agents.map((a) => poolAgent(a, now, n > 1)).join("")}</ul>`;
 	}
 	return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="refresh" content="10">
+<noscript><meta http-equiv="refresh" content="10"></noscript>
 <title>katy - Brij</title>
 <style>${KATY_CSS}</style>
 </head>
 <body>
 <div id="top"><h1>Katy's agents</h1></div>
 <section data-testid="katy-pool">${body}</section>
+<script nonce="${esc(nonce)}">${KATY_JS}</script>
 </body>
 </html>
 `;

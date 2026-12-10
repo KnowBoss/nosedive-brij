@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { katyPage, page, RICH, TOAST, TOAST_MS } from "./page.ts";
+import { suggestName } from "./agents.ts";
+import { KATY_JS, katyPage, page, RICH, TOAST, TOAST_MS } from "./page.ts";
 
 // Ported from team-nosedive's bridge cape (capes/bridge/src/i01a242fb…test.ts, frozen 2026-12-09) with brij's names.
 
@@ -541,7 +542,7 @@ test("the page carries the toast corner and routes every transient note through 
 	for (const text of ['id="banner"', '"New version"', "disconnected: commands won't be heard"]) assert.ok(html.includes(text), `banner stays: ${text}`);
 });
 
-test("/katy, the left frame's default, shows katy's agent pool: busy first with worktree, branch, feat and dive; idle after; no script", () => {
+test("/katy, the left frame's default, shows katy's agent pool: busy first with worktree, branch, feat and dive; idle after; one nonce'd script", () => {
 	const now = Date.parse("2026-12-09T22:30:00Z");
 	const html = katyPage({
 		why: null,
@@ -549,11 +550,11 @@ test("/katy, the left frame's default, shows katy's agent pool: busy first with 
 			{ name: "milo-hart", busy: true, worktree: "/w/feat-a", branch: "work/<a>", repo: null, pr: null, external: false, since: "2026-12-09T22:00:00Z", activeAt: "2026-12-09T22:25:00Z", feat: { id: "01a25ba0-0000-7000-8000-0000000000f1", name: "chat.brij", href: "/read/kb/01a25ba0-0000-7000-8000-0000000000f1.md" }, dive: { id: "01a25ba0-0000-7000-8000-0000000000d1", name: null, href: null } },
 			{ name: "ada-voss", busy: false, worktree: null, branch: null, repo: null, pr: null, external: false, since: null, activeAt: null, feat: null, dive: null },
 		],
-	}, now);
+	}, now, "N0NCE");
 	assert.ok(html.includes('data-testid="katy-pool"') && html.includes("<title>katy - Brij</title>"));
-	assert.ok(!html.includes("<script"), "no script");
-	assert.ok(html.includes('<meta http-equiv="refresh" content="10">'), "it reloads itself");
-	assert.ok(html.includes("1 of 2 busy."));
+	assert.deepEqual([...html.matchAll(/<script([^>]*)>/g)].map((m) => m[1]), [' nonce="N0NCE"'], "one script, with the response's nonce");
+	assert.ok(html.includes('<noscript><meta http-equiv="refresh" content="10"></noscript>') && html.includes("setInterval(function () { if (!busy && document.activeElement !== input) location.reload(); }, 10000);"), "it reloads itself, not while the pilot types a name or a request runs");
+	assert.ok(html.includes("2 agents, 1 busy: katy runs up to 2 at once"));
 	assert.ok(html.indexOf('data-agent="milo-hart" data-busy="true"') < html.indexOf('data-agent="ada-voss" data-busy="false"'), "katy's order kept");
 	assert.ok(html.includes("<code>/w/feat-a</code>") && html.includes("<code>work/&lt;a&gt;</code>"), "worktree and branch, escaped");
 	assert.ok(html.includes('<a href="/read/kb/01a25ba0-0000-7000-8000-0000000000f1.md" title="01a25ba0-0000-7000-8000-0000000000f1">chat.brij <code class="mute">0000f1</code></a>'), "the feat by name, linked");
@@ -1018,4 +1019,65 @@ test("page's recommended option is outlined and tagged, not filled", () => {
 	const box = html.slice(html.indexOf("function optionsBox(o) {"), html.indexOf("function proposalStatus(p) {"));
 	assert.ok(!box.includes('"primary"'), "no filled button among the options");
 	assert.ok(html.includes(".options button.rec{border-color:var(--accent)}.options button.rec.picked{border-color:var(--ok)}"), "picked, it looks like any picked one");
+});
+
+// Goal brij-hire-fire (nosedive-dev kb/01a26097-f08f-7c0b-b656-32893020e02b.md; Dan Stace, 2026-12-10: "i dont see a hire
+// button to get a new agent any more. nor can i fire idle ones").
+test("/katy offers Hire with a suggested name, and Fire on idle cards while more than one agent is left; both go through brij's page", () => {
+	const agent = (name: string, busy: boolean) => ({ name, busy, worktree: null, branch: null, repo: null, pr: null, external: false, since: null, activeAt: null, feat: null, dive: null });
+	const html = katyPage({ why: null, agents: [agent("milo-hart", true), agent("ada-voss", false), agent("bo-reed", false)] }, 0, "n");
+	assert.ok(html.includes('<form class="hire" id="hire" data-testid="katy-hire">'));
+	const value = html.match(/id="hirename" name="name" value="([^"]*)"/)![1]!;
+	assert.match(value, /^[a-z]+-[a-z]+$/, "a first-last suggestion");
+	assert.ok(!["milo-hart", "ada-voss", "bo-reed"].includes(value), "not one already on the roster");
+	const fires = [...html.matchAll(/data-testid="katy-fire" data-fire="([^"]+)"/g)].map((m) => m[1]);
+	assert.deepEqual(fires, ["ada-voss", "bo-reed"], "idle ones only");
+	assert.ok(html.includes("3 agents, 1 busy: katy runs up to 3 at once (hiring adds one, firing takes one off)."), "the roster's length is katy's limit");
+	const last = katyPage({ why: null, agents: [agent("ada-voss", false)] });
+	assert.ok(!last.includes('data-testid="katy-fire"'), "never the last one");
+	assert.ok(katyPage({ why: null, agents: [] }).includes('data-testid="katy-hire"'), "an empty roster can hire");
+	assert.ok(!katyPage({ agents: null, why: "no katy" }).includes('data-testid="katy-hire"'), "no katy: nothing to hire with");
+	assert.equal(suggestName(["ada-voss"], () => 0), "ada-hart", "a taken pick is skipped");
+	// The script: through the parent's brijHire and brijFire only; standalone, the controls hide.
+	assert.ok(KATY_JS.includes('typeof window.parent.brijHire === "function"') && KATY_JS.includes("host.brijHire(name)") && KATY_JS.includes("host.brijFire(name)"));
+	assert.ok(KATY_JS.includes('if (!confirm("Fire " + name + "?'), "Fire asks first");
+	assert.ok(!KATY_JS.includes("fetch(") && !KATY_JS.includes("APPROVER"), "no request of its own, no key");
+	assert.doesNotThrow(() => new Function(KATY_JS));
+	// brij's page: page-only posts with the approver key.
+	const p = page("n", "KEY");
+	assert.ok(p.includes('return api(path, { name: name, key: APPROVER })') && p.includes('window.brijHire = function (name) { return roster("/api/hire", String(name || ""), "Hired"); };') && p.includes('window.brijFire = function (name) { return roster("/api/fire", String(name || ""), "Fired"); };'));
+});
+
+test("/katy's script: standalone it hides Hire and Fire; in brij's frame Hire calls the page and reloads, a refusal shows katy's reason", async () => {
+	type El = { hidden?: boolean; disabled?: boolean; value?: string; className?: string; textContent?: string; attrs: Record<string, string>; on: Record<string, (ev?: unknown) => void>; addEventListener: (e: string, f: (ev?: unknown) => void) => void; getAttribute: (k: string) => string | null; checkValidity?: () => boolean };
+	const mk = (attrs: Record<string, string> = {}): El => ({ attrs, on: {}, addEventListener(e, f) { this.on[e] = f; }, getAttribute(k) { return this.attrs[k] ?? null; } });
+	const run = (parent: unknown) => {
+		const els: Record<string, El> = { hire: mk(), hirename: { ...mk(), value: "", checkValidity: () => true }, hiresay: mk(), standalone: { ...mk(), hidden: true } };
+		const fire = mk({ "data-fire": "ada-voss" });
+		let reloads = 0;
+		const confirms: string[] = [];
+		const win: Record<string, unknown> = { parent };
+		if (parent === undefined) win.parent = win;
+		const document = { getElementById: (id: string) => els[id] ?? null, querySelectorAll: (q: string) => (q === "[data-fire]" ? [fire] : [fire]), activeElement: null };
+		new Function("window", "document", "location", "setInterval", "confirm", KATY_JS)(win, document, { reload: () => reloads++ }, () => 0, (m: string) => (confirms.push(m), true));
+		return { els, fire, reloads: () => reloads, confirms };
+	};
+	const lone = run(undefined);
+	assert.deepEqual([lone.els.hire!.hidden, lone.fire.hidden, lone.els.standalone!.hidden], [true, true, false], "standalone: no controls, and it says where they are");
+	const calls: string[] = [];
+	let answer: { ok: boolean; error?: string } = { ok: true };
+	const host = { brijHire: (n: string) => (calls.push(`hire ${n}`), Promise.resolve(answer)), brijFire: (n: string) => (calls.push(`fire ${n}`), Promise.resolve(answer)) };
+	const framed = run(host);
+	framed.els.hirename!.value = " Cy-Moss ";
+	framed.els.hire!.on.submit!({ preventDefault() {} });
+	await new Promise((r) => setTimeout(r, 0));
+	assert.deepEqual(calls, ["hire cy-moss"]);
+	assert.equal(framed.reloads(), 1, "done: the frame reloads");
+	answer = { ok: false, error: "The roster keeps at least one subagent." };
+	framed.fire.on.click!();
+	await new Promise((r) => setTimeout(r, 0));
+	assert.deepEqual(calls, ["hire cy-moss", "fire ada-voss"]);
+	assert.match(framed.confirms[0]!, /^Fire ada-voss\?/);
+	assert.equal(framed.els.hiresay!.textContent, "The roster keeps at least one subagent.", "katy's reason, shown");
+	assert.equal(framed.reloads(), 1);
 });
