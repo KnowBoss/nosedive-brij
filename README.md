@@ -39,6 +39,12 @@ the next katy in hook mode (`katy:connect <session> --mode hook`, then `katy:wai
 (`--reply-to`, `--thread`, `--title`) and `katy:ask`. A hero that doesn't wear katy gets no chat, and brij says so, apart
 from "no katy" (no session).
 
+katy's message, question or proposal hangs under a pilot message only when its `replyTo` names that message
+(`katy:say`, `katy:ask` and `katy:propose --reply-to`, katy-rpc 1.20.0 for the last two). One that names nothing, or a
+message brij doesn't have, is katy's own card at thread level, in time order: a question katy wrote before reading the
+pilot's newest message never reads as the answer to it (Dan Stace, 2026-12-10: "somehow an answer came in on the wrong
+message"; goal katy-ask-anchoring).
+
 Every chat feature of team-nosedive's bridge is one of katy's commands: a message (`tell`, with images pasted or
 dropped into katy's `images/` and `/katy:<name>` commands from the pilot doc's `meta.katy.commands`), Retract until
 katy heard it (`withdraw`), a thread's Actions (Where's this at?, Explain / help, Go with your recommendation, Snooze, Wrap up and Drop it,

@@ -1297,7 +1297,7 @@ function messageCard(m) {
 	var name = m.approval ? "brij approvals" : katyName();
 	if (m.approval) card.className += " approvalnote";
 	if (m.from === "session") {
-		var mw = el("div", "who", name);
+		var mw = el("div", "who", name + (m.proposal ? " proposes" : ""));
 		if (m.kind) mw.appendChild(kindChip(m.kind));
 		if (!m.approval) mw.appendChild(helpButton(threadOf(m), m.id, m.options ? "question" : "message"));
 		card.appendChild(mw);
@@ -1307,7 +1307,7 @@ function messageCard(m) {
 	if (m.text) card.appendChild(rich(m.text));
 	if (m.images && m.images.length) card.appendChild(imageStrip(m.images));
 	if (m.approval) card.appendChild(approvalStatus(m.approval));
-	// katy's question or proposal that started its own thread: its buttons under it.
+	// katy's question or proposal on a card of its own (it started the thread, or names no pilot message): its buttons under it.
 	if (m.options) card.appendChild(optionsBox(m.options));
 	if (m.proposal) card.appendChild(proposalStatus(m.proposal));
 	var meta = el("div", "meta");

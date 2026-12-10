@@ -91,7 +91,7 @@ const SESSION = "bridge";
 
 /**
  * The bridge's chat as katy events: each pilot message (an option's pick as katy's `answer`), each of the session's notes
- * and replies (options as a `question`, the first reply to an answered message as its reply), each closed or deleted
+ * and replies (options as a `question`; each reply under a pilot message names it, `replyTo`, so it stays nested there), each closed or deleted
  * thread, each pending close request. `heard`: what the bridge's session had heard; the rest (messages it never heard,
  * close requests it never answered) wait for the next katy. `images`: the bridge's image files the messages name.
  */
@@ -126,16 +126,17 @@ export function bridgeToKaty(chat: BridgeChat, user: string): { events: Record<s
 		} else {
 			events.push({ kind: "message", id, at: m.at, from: "katy", text: m.text?.trim() ? m.text : "(a note)", session: SESSION, ...inThread(m) });
 		}
+		// The bridge nested each reply under its message: katy's replyTo keeps it there (brij nests only what names its message).
+		const under = m.from === "pilot" ? { replyTo: id } : {};
 		(m.replies ?? []).forEach((r, i) => {
 			if (r.options?.id && r.options.items?.length) {
 				const o = r.options;
 				const rec = o.recommended && o.items.some((x) => x.key === o.recommended) ? { recommended: optionId(o, o.recommended) } : {};
-				events.push({ kind: "question", id: U(o.id), at: r.at, text: r.text?.trim() ? r.text : "Pick one", options: o.items.slice(0, 8).map((x) => ({ id: optionId(o, x.key), label: x.label, ...(x.hint ? { hint: x.hint } : {}) })), session: SESSION, thread: tid, ...rec });
+				events.push({ kind: "question", id: U(o.id), at: r.at, text: r.text?.trim() ? r.text : "Pick one", options: o.items.slice(0, 8).map((x) => ({ id: optionId(o, x.key), label: x.label, ...(x.hint ? { hint: x.hint } : {}) })), session: SESSION, thread: tid, ...under, ...rec });
 				return;
 			}
 			// A decided proposal becomes a plain note: its Approve or Decline was the bridge's, and katy's own record of one is a request.
-			const reply = { kind: "message", id: U(`${m.id}:r${i}`), at: r.at, from: "katy", text: r.text?.trim() ? r.text : "(a reply)", session: SESSION, thread: tid } as Record<string, unknown>;
-			if (i === 0 && m.from === "pilot" && m.state === "answered") reply.replyTo = id;
+			const reply = { kind: "message", id: U(`${m.id}:r${i}`), at: r.at, from: "katy", text: r.text?.trim() ? r.text : "(a reply)", session: SESSION, thread: tid, ...under } as Record<string, unknown>;
 			if (r.proposal && r.proposal.state === "pending") reply.proposal = true;
 			events.push(reply);
 		});
