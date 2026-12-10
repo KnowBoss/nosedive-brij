@@ -199,3 +199,13 @@ test("brij starts katy:rpc through the nosedive it runs in, else BRIJ_KATY_RPC, 
 	assert.throws(() => defaultLaunch({ BRIJ_KATY_RPC: "{}" }, []), /JSON list/);
 	assert.ok(!existsSync("/nonexistent-brij"));
 });
+
+test("sweepRequest: the pilot's line and Katy's instruction: numbered keep-or-close proposals, one Apply question, closes only on Apply, each with a finding", async () => {
+	const { sweepRequest } = await import("./chat.ts");
+	const r = sweepRequest([{ id: "t1", title: "is the\n deploy done?" }, { id: "t2", title: "x".repeat(200), state: "resolved" }], "open threads in launchpad");
+	assert.equal(r.text, "Sweep: review these 2 threads (open threads in launchpad) and propose keep or close for each");
+	assert.match(r.instruction, /^Sweep, from the pilot's Sweep button in brij\. Nothing closes until the pilot agrees\./);
+	assert.match(r.instruction, /katy:ask "Apply these closes\?" with the options "Apply as proposed" \(recommended\) and "Hold off"/);
+	assert.ok(r.instruction.includes("\n1. t1: is the deploy done?\n2. t2 (closed): " + "x".repeat(119) + "…"));
+	assert.equal(sweepRequest([{ id: "t1", title: "a" }], "s").text, "Sweep: review this thread (s) and propose keep or close for each");
+});

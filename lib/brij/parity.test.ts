@@ -591,3 +591,48 @@ test("katy's ask names the pilot's message it answers (--reply-to): brij hangs i
 		}
 	});
 });
+
+// Sweep (goal brij-sweep, nosedive-dev 01a2612c; Dan Stace, 2026-12-10: "ask Katy ... for her take on all open threads in
+// view ... with an opportunity to rebut before you clean house"; "maybe we call it Sweep (broom icon)").
+test("Sweep: page-only, one tell with command sweep naming the threads in view; Katy proposes, asks, and closes only what the pilot agreed, each with its finding", async () => {
+	await withServer(async (s, _t, dir) => {
+		await ready(s);
+		const page = await pageOf(s);
+		const a = (await post(s, "/api/message", { text: "is the deploy done?" })).body.thread;
+		const b = (await post(s, "/api/message", { text: "rename the reader?" })).body.thread;
+		const c = (await post(s, "/api/message", { text: "flaky test in CI" })).body.thread;
+		await until(() => state(s), (v) => [a, b, c].every((t) => thread(v, t)), 5000, "the threads");
+		assert.equal((await post(s, "/api/sweep", { threads: [a, b, c], scope: "open threads in All" })).status, 403, "the token alone can't");
+		assert.equal((await page("/api/sweep", { threads: ["nope"] })).status, 400, "only threads brij shows");
+		const swept = await page("/api/sweep", { threads: [a, b, c, "nope"], scope: "open threads in All" });
+		assert.equal(swept.status, 200);
+		assert.equal(swept.body.threads, 3);
+		const sweep = swept.body.thread;
+		assert.ok(sweep && ![a, b, c].includes(sweep), "a new thread");
+		const katy = await hooked(dir);
+		try {
+			const items = await katy.wait();
+			const req = items.find((i) => i.command?.name === "sweep");
+			assert.ok(req, JSON.stringify(items));
+			assert.equal(req.text, "Sweep: review these 3 threads (open threads in All) and propose keep or close for each");
+			for (const t of [a, b, c]) assert.ok(req.command.instruction.includes(t), `names ${t}`);
+			assert.match(req.command.instruction, /Nothing closes until the pilot agrees/);
+			// Katy follows it: the proposal, then the question; the pilot applies; she closes the agreed ones with a finding.
+			await katy.call("say", { session: "s1", thread: sweep, text: "1. is the deploy done?: close (it shipped at 14:02)\n2. rename the reader?: keep (waiting on your pick)\n3. flaky test in CI: close (fixed in #31)" });
+			const q = await katy.call("ask", { session: "s1", thread: sweep, question: "Apply these closes?", options: ["Apply as proposed", "Hold off"], recommended: "Apply as proposed" });
+			assert.equal((await page("/api/choose", { options: q.id, choice: q.options[0].id })).status, 200);
+			const heard = await katy.wait();
+			assert.deepEqual(heard.map((i) => [i.kind, i.label]), [["answer", "Apply as proposed"]]);
+			for (const [t, finding] of [[a, "Closed: it shipped at 14:02."], [c, "Closed: fixed in #31."]] as const) {
+				await katy.call("say", { session: "s1", thread: t, text: finding });
+				await katy.call("close", { session: "s1", thread: t });
+			}
+			await katy.call("say", { session: "s1", thread: sweep, text: "Swept: closed 2 (is the deploy done?, flaky test in CI), kept 1 (rename the reader?)." });
+			const st = await until(() => state(s), (v) => thread(v, a).state === "resolved" && thread(v, c).state === "resolved", 5000, "the closes");
+			assert.deepEqual([thread(st, b).state, thread(st, sweep).state], ["open", "open"], "the kept thread and the Sweep thread stay open");
+			assert.equal((await page("/api/reopen", { thread: a })).status, 200, "nothing is irreversible: a swept thread reopens");
+		} finally {
+			await katy.close();
+		}
+	});
+});

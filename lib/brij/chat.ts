@@ -199,6 +199,23 @@ export async function chatRoute(deps: ChatDeps & { feed: ChatFeed; json: Json; p
 		if (key) params.key = key;
 		return run("tell", params, (r) => ({ id: r.id, thread: r.thread ?? r.id, state: "queued", ...(r.duplicate ? { duplicate: true } : {}) }));
 	}
+	if (path === "/api/sweep") {
+		// Sweep (goal brij-sweep): the pilot asks Katy for her take on the threads in view. One pilot message, a new thread,
+		// with the structured command `sweep` whose instruction lists the threads and the protocol (katy-rpc 1.0.0's tell
+		// --command/--instruction: no katy change). Page-only: the pilot's own word.
+		if (!deps.pageOnly) return (json(res, 403, { error: "only brij's page can ask Katy to sweep: reload it", reload: true }), true);
+		const view = feed.view();
+		const ids = Array.isArray(b.threads) ? [...new Set(b.threads.map((x) => String(x).slice(0, 80)))] : [];
+		const threads = ids.filter((id) => view.threads[id]).slice(0, SWEEP_MAX).map((id) => ({ id, title: view.threads[id]!.title ?? view.messages.find((m) => m.thread === id)?.text ?? id, state: view.threads[id]!.state }));
+		if (!threads.length) return (json(res, 400, { error: "no threads to sweep: the ones in view are gone; reload", code: "invalid" }), true);
+		const scope = str(b.scope, 120).trim() || "the threads in view";
+		const effort = typeof b.effort === "string" && /^(main|[a-z0-9][a-z0-9-]{0,39})$/.test(b.effort) ? b.effort : undefined;
+		const req = sweepRequest(threads, scope);
+		const params: Record<string, unknown> = { text: req.text, ...who, ...(effort ? { effort } : {}), command: "sweep", instruction: req.instruction };
+		const key = keyOf(b.idem);
+		if (key) params.key = key;
+		return run("tell", params, (r) => ({ id: r.id, thread: r.thread ?? r.id, threads: threads.length, state: "queued" }));
+	}
 	if (path === "/api/retract" || path === "/api/undo") {
 		// Retract (or the bridge's Undo): until katy heard it. Not yet handed to katy, katy never sees it; handed over, katy's
 		// next wait gets a retract. Heard: too late (katy's code `read`).
@@ -426,4 +443,35 @@ export async function imageRoute(main: string, req: IncomingMessage, res: Server
 	mkdirSync(imagesDir(main), { recursive: true });
 	writeFileSync(join(imagesDir(main), name), data, { mode: 0o600 });
 	return (json(res, 200, { name, url: `/api/image/${name}`, bytes: data.length }), true);
+}
+
+/** At most this many threads in one Sweep (its instruction stays well under katy's 16 KB message cap). */
+export const SWEEP_MAX = 60;
+const oneLine = (t: string, n: number) => {
+	const g = t.replace(/\s+/g, " ").trim();
+	return g.length > n ? `${g.slice(0, n - 1)}\u2026` : g;
+};
+
+/**
+ * Sweep's message to Katy (goal brij-sweep; Dan Stace, 2026-12-10: "ask Katy ... for her take on all open threads in view.
+ * that will start a new thread ... with an opportunity to rebut before you clean house"; "maybe we call it Sweep (broom
+ * icon)"): the pilot's line, and the instruction Katy follows: propose keep or close per thread, ask before closing, close
+ * only what the pilot agreed, each with its finding, then sum up.
+ */
+export function sweepRequest(threads: { id: string; title: string; state?: string }[], scope: string): { text: string; instruction: string } {
+	const n = threads.length;
+	const text = `Sweep: review ${n === 1 ? "this thread" : `these ${n} threads`} (${oneLine(scope, 80)}) and propose keep or close for each`;
+	const instruction = [
+		"Sweep, from the pilot's Sweep button in brij. Nothing closes until the pilot agrees.",
+		"1. In this thread, post one message listing each thread below, numbered: `N. <title>: keep` or `N. <title>: close`, each with a one-line reason (for a close, the finding you would close it with).",
+		'2. Then, in this thread, katy:ask "Apply these closes?" with the options "Apply as proposed" (recommended) and "Hold off".',
+		"3. If the pilot replies to flip a row or push back, take it, restate the numbered list, and ask again.",
+		"4. Only on Apply (or Go with your recommendation): for each thread agreed to close, say its one-line finding in that thread, then close it. Close nothing else; a kept thread stays as it is.",
+		"5. Then post a summary in this thread: closed N, kept M, each by its title. On Hold off, close nothing and say so.",
+		"Never close this Sweep thread while its question is pending; the pilot can reopen any closed thread.",
+		"",
+		`Threads (${oneLine(scope, 80)}):`,
+		...threads.map((t, i) => `${i + 1}. ${t.id}${t.state === "resolved" ? " (closed)" : ""}: ${oneLine(t.title, 120)}`),
+	].join("\n");
+	return { text, instruction };
 }
