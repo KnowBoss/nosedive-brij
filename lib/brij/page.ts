@@ -779,7 +779,8 @@ function renderFocus(info) {
 	if (!names.length) { wrap.hidden = true; S.focusOpen = false; closeCheckout(); return; }
 	wrap.hidden = false;
 	var here = katyAt();
-	var name = here === null ? "no effort" : effortLabel(here === "main" ? "main" : here);
+	// "no effort" (grey: a branch no effort records to) and the trunk read apart in words, not only by colour and case.
+	var name = here === null ? "no effort" : here === "main" ? "trunk" : effortLabel(here);
 	var b = $("focus");
 	$("focusname").textContent = name;
 	var tip = here === null ? "Katy's focus: none. The main checkout is on " + (info.branch || "a detached HEAD") + ", which records to no effort" : focusTip(info, here);
@@ -852,7 +853,14 @@ function openFocus(on) {
 	else if ($("focus")) $("focus").focus();
 }
 if ($("focus")) $("focus").onclick = function () { openFocus(!S.focusOpen); };
-if ($("focuspop") && $("focuspop").addEventListener) $("focuspop").addEventListener("keydown", function (ev) { if (ev.key === "Escape" && !checkoutPanel) { ev.stopPropagation(); openFocus(false); } });
+// Esc anywhere in the chip or its popover (the new-effort field, the branch row, the chip) closes it, focus back on the
+// chip; inside the Focus on… confirm, Esc first cancels the confirm (its own handler), and the next one closes.
+if ($("focuswrap") && $("focuswrap").addEventListener) $("focuswrap").addEventListener("keydown", function (ev) {
+	if (ev.key !== "Escape" || !S.focusOpen) return;
+	ev.stopPropagation();
+	if (ev.preventDefault) ev.preventDefault();
+	openFocus(false);
+});
 // A click or tap outside the focus popover closes it, as the Threads menu closes.
 if (document.addEventListener) document.addEventListener("mousedown", function (ev) {
 	if (!S.focusOpen || !$("focuswrap") || $("focuswrap").contains(ev.target)) return;
@@ -1166,7 +1174,8 @@ function renderCheckout(box, info) {
 	if (why) go.title = why;
 	else if (!armed) go.title = "Shows the confirm: nothing moves yet";
 	go.onclick = function () {
-		if (!armed) { S.checkout.armed = Date.now(); S.checkout.armedFor = to.key; renderEfforts(); var y = document.querySelector('[data-testid="checkout-go"]'); if (y) y.focus(); return; }
+		// Arming puts the focus on Cancel, never on Yes, so a held Enter (key repeat) can't confirm what it armed.
+		if (!armed) { S.checkout.armed = Date.now(); S.checkout.armedFor = to.key; renderEfforts(); var c = document.querySelector('[data-testid="checkout-cancel"]'); if (c) c.focus(); return; }
 		if (Date.now() - S.checkout.armed < 500) return;
 		var k = to.key; closeCheckout(); S.focusOpen = false; switchTo(k);
 	};
@@ -1182,7 +1191,11 @@ function renderCheckout(box, info) {
 	no.type = "button";
 	no.setAttribute("data-testid", "checkout-cancel");
 	no.onclick = function () { closeCheckout(); renderEfforts(); var n = document.querySelector('[data-testid="checkout-open"]'); if (n) n.focus(); };
-	p.onkeydown = function (ev) { if (ev.key === "Escape") { ev.stopPropagation(); no.onclick(); } };
+	// A repeated key (Enter or Space held down) does nothing here: each step takes its own press.
+	p.onkeydown = function (ev) {
+		if (ev.repeat && (ev.key === "Enter" || ev.key === " ")) { if (ev.preventDefault) ev.preventDefault(); ev.stopPropagation(); return; }
+		if (ev.key === "Escape") { ev.stopPropagation(); no.onclick(); }
+	};
 	var row = el("div", "acts" + (armed ? " armed" : ""));
 	row.appendChild(no);
 	row.appendChild(go);

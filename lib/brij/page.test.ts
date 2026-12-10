@@ -633,7 +633,8 @@ test("page's approval card links the asker's feat, and a land's dive by its doc'
 type FakeEl = {
 	tagName: string; className: string; hidden: boolean; disabled: boolean; title: string; type: string; value: string; selected: boolean; id: string;
 	attrs: Record<string, string>; childNodes: FakeEl[]; parentNode: FakeEl | null; own: string;
-	onclick?: (ev?: unknown) => void; onchange?: () => void; oninput?: () => void; onkeydown?: (ev: { key: string; stopPropagation: () => void; preventDefault?: () => void }) => void;
+	onclick?: (ev?: unknown) => void; onchange?: () => void; oninput?: () => void; onkeydown?: (ev: { key: string; repeat?: boolean; stopPropagation: () => void; preventDefault?: () => void }) => void;
+	listeners: Record<string, (ev: unknown) => void>; addEventListener(type: string, f: (ev: unknown) => void): void;
 	textContent: string; setAttribute(k: string, v: string): void; getAttribute(k: string): string | null;
 	appendChild(c: FakeEl): FakeEl; insertBefore(c: FakeEl, ref: FakeEl): FakeEl; removeChild(c: FakeEl): FakeEl; focus(): void;
 };
@@ -649,16 +650,21 @@ function fakeDom() {
 			appendChild(c: FakeEl) { if (c.parentNode) c.parentNode.removeChild(c); e.childNodes.push(c); c.parentNode = e as FakeEl; return c; },
 			insertBefore(c: FakeEl, ref: FakeEl) { if (c.parentNode) c.parentNode.removeChild(c); e.childNodes.splice(e.childNodes.indexOf(ref), 0, c); c.parentNode = e as FakeEl; return c; },
 			removeChild(c: FakeEl) { e.childNodes.splice(e.childNodes.indexOf(c), 1); c.parentNode = null; return c; },
-			focus() {},
+			focus() { dom.focused = e as FakeEl; },
+			listeners: {} as Record<string, (ev: unknown) => void>,
+			addEventListener(type: string, f: (ev: unknown) => void) { e.listeners[type] = f; },
 		};
 		return e as FakeEl;
 	};
+	const dom = { focused: null as FakeEl | null };
 	const ids: Record<string, FakeEl> = { efforts: make("div"), newin: make("div"), focuswrap: make("span"), focus: make("button"), focusname: make("span"), focuspop: make("div") };
 	const all = (n: FakeEl): FakeEl[] => [n, ...n.childNodes.flatMap(all)];
 	// The panel's efforts box, then the header's focus popover (Focus moved there, Dan Stace, 2026-12-10 21:02 UTC).
 	const find = (id: string) => [...all(ids.efforts!), ...all(ids.focuspop!)].find((n) => n.attrs["data-testid"] === id);
 	const el = (tag: string, cls?: string, text?: string) => { const e = make(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
-	return { box: ids.efforts!, find, el, $: (id: string) => ids[id] ?? null, document: { querySelector: () => null, createElementNS: (_ns: string, tag: string) => make(tag) } };
+	// querySelector('[data-testid="x"]') finds by test id, so the page's focus moves can be checked.
+	const querySelector = (sel: string) => { const m = /^\[data-testid="([^"]+)"\]$/.exec(sel); return (m && find(m[1]!)) || null; };
+	return { box: ids.efforts!, find, el, $: (id: string) => ids[id] ?? null, focused: () => dom.focused, document: { querySelector, createElementNS: (_ns: string, tag: string) => make(tag) } };
 }
 /** The page's effort picker, Check out… and switch notes, run against the fake DOM. */
 function picker(S: Record<string, unknown>, o: { ready?: boolean } = {}) {
@@ -1589,6 +1595,52 @@ test("page: Focus is in the header beside Katy (focus ⌖ <effort>, icon only on
 	const q = picker({ brij: { efforts: { current: null, mode: "none", branch: "feat-x", efforts: EFFORTS } }, threads: {}, newByEffort: {}, effort: null, focusOpen: false });
 	q.renderEfforts();
 	assert.deepEqual([q.dom.$("focusname")!.textContent, q.dom.$("focus")!.className], ["no effort", "none"]);
+	// On the trunk it says so in words, not only by colour and case against "no effort".
+	const t = picker({ brij: { efforts: { current: null, mode: "main", branch: "main", efforts: EFFORTS } }, threads: {}, newByEffort: {}, effort: null, focusOpen: false });
+	t.renderEfforts();
+	assert.deepEqual([t.dom.$("focusname")!.textContent, t.dom.$("focus")!.className], ["trunk", ""]);
+	assert.match(t.dom.$("focus")!.attrs["aria-label"]!, /^Katy's focus: trunk\./);
+});
+
+test("page: a held Enter never confirms Focus on: arming puts the focus on Cancel, and a repeated key in the confirm does nothing", () => {
+	const S: Record<string, unknown> = { brij: { efforts: { current: "audit-log", mode: "effort", branch: "nosedive/effort/audit-log", efforts: EFFORTS }, pilot: "dan" }, threads: {}, effort: null };
+	const p = picker(S);
+	p.renderEfforts();
+	p.dom.find("checkout-open")!.onclick!();
+	p.dom.find("checkout-review")!.onclick!();
+	assert.ok(p.dom.find("checkout-go"), "armed");
+	assert.equal(p.dom.focused(), p.dom.find("checkout-cancel"), "the focus goes to Cancel, not Yes");
+	(S.checkout as { armed: number }).armed = Date.now() - 1000;
+	let prevented = false, stopped = false;
+	p.dom.find("checkout")!.onkeydown!({ key: "Enter", repeat: true, preventDefault: () => { prevented = true; }, stopPropagation: () => { stopped = true; } });
+	assert.deepEqual([prevented, stopped, p.asked.length], [true, true, 0], "a repeated Enter is swallowed past the half second");
+	assert.ok(p.dom.find("checkout-go"), "still armed: the repeat neither confirmed nor cancelled");
+	p.dom.find("checkout")!.onkeydown!({ key: " ", repeat: true, preventDefault: () => {}, stopPropagation: () => {} });
+	assert.equal(p.asked.length, 0);
+});
+
+test("page: Esc anywhere in the focus chip or its popover closes it, focus back on the chip", () => {
+	const S: Record<string, unknown> = { brij: { efforts: { current: "audit-log", mode: "effort", branch: "nosedive/effort/audit-log", efforts: EFFORTS }, pilot: "dan" }, threads: {}, effort: null, focusOpen: true };
+	const p = picker(S);
+	p.renderEfforts();
+	const esc = p.dom.$("focuswrap")!.listeners.keydown!;
+	assert.ok(esc, "the listener is on the wrap (the chip and the popover), not the popover alone");
+	let stopped = false;
+	// From the new-effort field, the branch row or the chip itself: the event reaches the wrap.
+	esc({ key: "Escape", stopPropagation: () => { stopped = true; }, preventDefault: () => {} });
+	assert.deepEqual([S.focusOpen, stopped, p.dom.focused()], [false, true, p.dom.$("focus")], "closed, focus on the chip");
+	assert.equal(p.dom.$("focuspop")!.hidden, true);
+	// Closed, Esc on the chip is left to the page.
+	stopped = false;
+	esc({ key: "Escape", stopPropagation: () => { stopped = true; }, preventDefault: () => {} });
+	assert.equal(stopped, false);
+	// Even with the Focus on… panel open, Esc from outside it (the new-effort field) closes the popover.
+	S.focusOpen = true;
+	p.renderEfforts();
+	p.dom.find("checkout-open")!.onclick!();
+	assert.ok(p.dom.find("checkout"));
+	esc({ key: "Escape", stopPropagation: () => {}, preventDefault: () => {} });
+	assert.deepEqual([S.focusOpen, p.dom.find("checkout"), p.asked.length], [false, undefined, 0]);
 });
 
 // Dan Stace, 2026-12-10 21:20 UTC: "chip to the right of katy ([katy] [katy's focus]) / message is "Focus on <effort>", not
