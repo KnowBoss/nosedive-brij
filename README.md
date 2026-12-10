@@ -66,9 +66,20 @@ approver key), and follows katy's `presence` event. katy's messages carry their 
 Decide, Look or FYI chips; the **Decide** view lists threads with an open Decide (a question not answered yet, or a
 message of kind decide with no answer of the pilot's after it), from the state's `decisions`.
 
+Presence is the pilot's: **Away** means the pilot is away from the keyboard and katy is shipping (Dan Stace, 2026-12-10:
+"it's the pilot who is away in that scenario, and katy is shipping"). The Away banner says so from their side: "You're
+away. katy is shipping: N PRs for you so far, M decisions waiting" (N: katy's Look messages since they left).
+**Auto-return** (Dan Stace, 2026-12-10: "detect when i am back from afk automatically? like when i click a button or
+type in chat?"): every write from brij's page carries its approver key, and while the pilot is away, their own action
+there (a send, an answer, a button, a retract, a close or reopen) brings them back first (`katy:presence here --auto`,
+`by: auto`). Opening a thread (seen), scrolling and reading do not, nor does a token-only caller; Stop never clears on its
+own. The **idle timer** is katy's (katy-rpc 1.11.0: the pilot's `.nosedive/local/KATY.md`, `- **Take over after**: 5m`,
+`- **Warn before**: 1m`): its clock runs in brij's katy:rpc, whose warning thread "You look away: in 1 min I'll start
+shipping" brij shows with its +15 min, +1 h and Not today buttons.
+
 brij starts katy:rpc through the nosedive it runs in (else `nosedive` on the PATH, or `BRIJ_KATY_RPC`, a JSON list of
-the command and its args). Its tests run katy from the `nosedive-katy` dev dependency (katy's main, katy-rpc 1.9.0 with the pilot's
-presence since KnowBoss/nosedive-katy#44).
+the command and its args). Its tests run katy from the `nosedive-katy` dev dependency (katy's `work/katy-presence-auto` branch, katy-rpc
+1.11.0, until it merges; then katy's main again).
 
 Brij keeps its token, `serve.json`, `migrated.json` and its UI state (`ui.json`: per device, the layout, drafts and
 when threads were last seen; the browser keeps a copy) in the hero's `.nosedive/local/brij/` (gitignored), never in the

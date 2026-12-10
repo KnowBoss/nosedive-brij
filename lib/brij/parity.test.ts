@@ -312,3 +312,50 @@ test("kinds and the Decide view: katy's Decide, Look and FYI show their kind; op
 		}
 	});
 });
+
+test("auto-return: while away, the pilot's own action in the page brings them back (by auto); a token-only write, opening a thread or stop does not", async () => {
+	await withServer(async (s) => {
+		await ready(s);
+		const page = await pageOf(s);
+		await page("/api/presence", { presence: "away" });
+		await until(() => state(s), (v) => v.brij.presence?.presence === "away", 5000, "away");
+		// A token-only caller (no page, no approver key) is no sign the pilot is at the keyboard.
+		const sent = await post(s, "/api/message", { text: "from a script" });
+		assert.equal(sent.status, 200);
+		assert.equal((await state(s)).brij.presence.presence, "away");
+		// Opening a thread is reading.
+		await page("/api/seen", { thread: sent.body.thread });
+		assert.equal((await state(s)).brij.presence.presence, "away");
+		// Typing in chat is acting.
+		await page("/api/message", { text: "back" });
+		const back = await until(() => state(s), (v) => v.brij.presence?.presence === "here", 5000, "here by auto");
+		assert.equal(back.brij.presence.by, "auto");
+		// Stop never clears on its own.
+		await page("/api/presence", { presence: "stop" });
+		await until(() => state(s), (v) => v.brij.presence?.presence === "stop", 5000, "stop");
+		await page("/api/message", { text: "still stopped?" });
+		assert.equal((await state(s)).brij.presence.presence, "stop");
+	});
+});
+
+test("idle timer: with the pilot's Take over after and no action, katy's clock in brij's rpc warns, then marks the pilot away (by timeout)", async () => {
+	const was = process.env.KATY_TAKEOVER_TICK_MS;
+	process.env.KATY_TAKEOVER_TICK_MS = "100";
+	try {
+		await withServer(async (s) => {
+			await ready(s);
+			const page = await pageOf(s);
+			await page("/api/message", { text: "hi" });
+			const shipped = (v: any) => v.messages.flatMap((m: any) => [m, ...m.replies]).some((m: any) => /^You're away; I'm shipping\./.test(m.text));
+			const st = await until(() => state(s), (v) => v.brij.presence?.presence === "away" && shipped(v), 10000, "away by timeout, said in the thread");
+			assert.equal(st.brij.presence.by, "timeout");
+			const titles = st.messages.map((m: any) => m.title).filter(Boolean);
+			assert.ok(titles.some((t: string) => /^You look away: in \d+ min I'll start shipping$/.test(t)), JSON.stringify(titles));
+			const notes = st.messages.flatMap((m: any) => [m, ...m.replies]).map((m: any) => m.text);
+			assert.ok(notes.some((t: string) => /^You're away; I'm shipping\./.test(t)));
+		}, {}, (dir) => writeFileSync(join(dir, ".nosedive", "local", "KATY.md"), "- **Take over after**: 2s\n- **Warn before**: 1s\n"));
+	} finally {
+		if (was === undefined) delete process.env.KATY_TAKEOVER_TICK_MS;
+		else process.env.KATY_TAKEOVER_TICK_MS = was;
+	}
+});

@@ -152,9 +152,22 @@ function refused(res: ServerResponse, json: Json, e: unknown) {
 export async function chatRoute(deps: ChatDeps & { feed: ChatFeed; json: Json; pageOnly?: boolean }, path: string, b: Record<string, unknown>, res: ServerResponse): Promise<boolean> {
 	const { katy, pilot, feed, json } = deps;
 	const who = { pilot: pilot.user, device: pilot.device, via: "brij" };
+	// The pilot acted in brij's page while away: they're back (by auto). Never out of stop; never for a token-only caller.
+	const back = async () => {
+		if (!deps.pageOnly || katy.link().pilot?.presence !== "away") return;
+		try {
+			const r = await katy.call("presence", { presence: "here", auto: true, via: "brij" });
+			const p = r.presence as { presence: "here" | "away" | "stop"; since: string | null; by: string | null; from?: string | null } | undefined;
+			if (p) katy.setPilot?.({ presence: p.presence, since: p.since, by: p.by, from: p.from ?? null });
+		} catch (e) {
+			deps.err(`brij: couldn't bring the pilot back from away: ${(e as Error).message}`);
+		}
+	};
 	const run = async (method: string, params: Record<string, unknown>, answer: (r: Record<string, any>) => unknown) => {
 		try {
 			const r = await katy.call(method, params);
+			// Opening a thread (seen) is reading, not acting.
+			if (method !== "seen") await back();
 			feed.refresh();
 			deps.wrote?.();
 			json(res, 200, answer(r));
@@ -190,6 +203,7 @@ export async function chatRoute(deps: ChatDeps & { feed: ChatFeed; json: Json; p
 		const m = feed.view().messages.find((x) => x.id === id && x.from === "pilot");
 		try {
 			const r = await katy.call("withdraw", { id });
+			await back();
 			feed.refresh();
 			deps.wrote?.();
 			if (path === "/api/undo") return (json(res, 200, { id, thread: m?.thread ?? id, text: m?.text ?? "", images: m?.images ?? [], undone: true }), true);
