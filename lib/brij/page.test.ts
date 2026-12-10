@@ -181,12 +181,13 @@ test("page keeps the chat in a resizable right panel, with a URL-driven frame on
 	assert.ok(html.includes("@media (max-width:900px){#main,#grip{display:none}#panel{width:100%;max-width:none}}"), "below 900 px only the chat, and the Katy button");
 	// Dan Stace, 2026-12-07: "lets move the Agents button to the top bar and make it an icon. and the open button should be an icon as well".
 	const header = html.match(/<header id="bar">[\s\S]*?<\/header>/)![0];
-	assert.match(header, /<button type="button" class="glyph" id="leftkaty" data-testid="left-katy" title="Katy" aria-label="Katy"><svg [^>]*aria-hidden="true"[^>]*>[\s\S]*?<\/svg><\/button>/, "Katy is a people icon in the header");
+	assert.match(header, /<button type="button" class="glyph" id="leftkaty" data-testid="left-katy" title="Katy: connecting\.\.\." aria-label="Katy \(connecting\.\.\.\)"><svg [^>]*aria-hidden="true"[^>]*>[\s\S]*?<\/svg><span class="dot" id="session" data-testid="katy-status"><\/span><\/button>/, "Katy is a people icon in the header, carrying katy's status dot");
 	const bar = html.match(/<form id="leftbar"[\s\S]*?<\/form>/)![0];
 	assert.ok(!bar.includes("leftkaty") && !/>Katy</.test(bar), "no Katy in the URL bar");
+	assert.match(bar, /<a id="lefthero" data-testid="left-hero" href="\/hero" title="The hero: hero\. Opens \/hero">hero<\/a>/, "the hero name, for the phone sheet's top line");
 	assert.match(bar, /<button type="submit" data-testid="left-go">Go<\/button>/);
 	assert.match(bar, /<a id="leftopen" class="glyph" data-testid="left-open" target="_blank" rel="noopener noreferrer" title="Open in a new tab" aria-label="Open in a new tab"><svg [^>]*>[\s\S]*?<\/svg><\/a>/, "Open is the external-link icon");
-	assert.ok(html.includes('$("leftkaty").onclick = function () { setLeft("/katy"); if (narrow()) sheet(true); };'), "Katy loads /katy on the left (a sheet on a phone)");
+	assert.ok(html.includes('$("leftkaty").onclick = function () { setLeft("/katy"); if (narrow()) sheet(true, "leftkaty"); };'), "Katy loads /katy on the left (a sheet on a phone)");
 	assert.ok(!html.includes("This space is kept"), "no placeholder");
 	assert.ok(html.includes(".threadbar{display:flex;gap:6px;align-items:center;justify-content:flex-end"), "thread buttons sit with their cards");
 	assert.ok(!html.includes('"/agents"'), "no /agents: its roster is /katy, its worktrees /overview");
@@ -260,7 +261,7 @@ test("page's header says Brij, and shows katy as a status dot with a tooltip: li
 	const html = page("n");
 	assert.ok(html.includes('<span class="brand">Brij</span>') && html.includes("<title>Brij</title>"));
 	assert.ok(!/>Bridge</.test(html), "never Bridge (the word is overloaded)");
-	assert.ok(html.includes('chip.title = status') && html.includes('dot.setAttribute("aria-label", status)'));
+	assert.ok(html.includes('$("leftkaty").title = "Katy: " + status') && html.includes('$("leftkaty").setAttribute("aria-label", "Katy: " + status);'), "katy's session in full is the Katy button's tooltip and label");
 	assert.ok(html.includes("if (!listening()) conn.appendChild(el(\"span\", \"\", katyText()));"), "no 'connected: listening' text when listening");
 	const start = html.indexOf("function katy() {");
 	const end = html.indexOf("function renderHeader() {", start);
@@ -654,7 +655,7 @@ function fakeDom() {
 	const all = (n: FakeEl): FakeEl[] => [n, ...n.childNodes.flatMap(all)];
 	const find = (id: string) => all(ids.efforts!).find((n) => n.attrs["data-testid"] === id);
 	const el = (tag: string, cls?: string, text?: string) => { const e = make(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
-	return { box: ids.efforts!, find, el, $: (id: string) => ids[id] ?? null, document: { querySelector: () => null } };
+	return { box: ids.efforts!, find, el, $: (id: string) => ids[id] ?? null, document: { querySelector: () => null, createElementNS: (_ns: string, tag: string) => make(tag) } };
 }
 /** The page's effort picker, Check out… and switch notes, run against the fake DOM. */
 function picker(S: Record<string, unknown>, o: { ready?: boolean } = {}) {
@@ -691,14 +692,14 @@ test("page's View menu filters the threads (No effort: untagged; All: every one)
 	const p = picker(S);
 	p.renderEfforts();
 	const view = p.dom.find("effort-view")!;
-	assert.equal(view.textContent, "audit-logfocused2 new▾", "View: what the chat shows, tagged focused, with the New threads elsewhere");
+	assert.equal(view.textContent, "audit-log2 new▾", "View: what the chat shows, tagged focused (an icon), with the New threads elsewhere");
 	assert.equal(view.attrs["aria-expanded"], "false");
 	assert.equal(p.dom.find("effort-menu")!.hidden, true);
 	assert.match(p.dom.find("effort-where")!.textContent, /^FocusOn audit-logeffort audit-log · no PR yetCheck out…$/, "Focus: its own label, the branch and Check out…");
 	view.onclick!();
 	assert.equal(view.attrs["aria-expanded"], "true");
 	assert.equal(p.dom.find("effort-menu")!.hidden, false);
-	assert.deepEqual(viewRows(p), ["# Focused", "audit-log · designfocused", "# Recent", "reader-search · design2 new", "# Everything", "All2 new", "No effort"], "the focused effort pinned, then recent, then All and No effort; each with its New count");
+	assert.deepEqual(viewRows(p), ["# Focused", "audit-log · design", "# Recent", "reader-search · design2 new", "# Everything", "All2 new", "No effort"], "the focused effort pinned, then recent, then All and No effort; each with its New count");
 	assert.equal(p.dom.find("effort-audit-log")!.attrs["aria-selected"], "true");
 	p.dom.find("effort-reader-search")!.onclick!();
 	assert.deepEqual([S.effort, S.viewOpen, p.asked.length], ["reader-search", false, 0], "a pick only filters: nothing asked of katy");
@@ -761,7 +762,7 @@ test("page's View menu with 12 efforts: focused pinned, the 3 most recent next, 
 	p.renderEfforts();
 	p.dom.find("effort-view")!.onclick!();
 	assert.deepEqual(viewRows(p), [
-		"# Focused", "katy-core · buildfocused",
+		"# Focused", "katy-core · build",
 		"# Recent", "perf · build1 new", "docs-site · build", "billing · build",
 		"# Everything", "All4 new", "No effort",
 		"# Efforts", "audit-log · build", "brij-ui · build", "mobile · build3 new", "onboarding · build", "reader-search · build", "search-index · build", "team-bridge · build", "web-shell · build",
@@ -1036,7 +1037,7 @@ test("page on a phone: a one-line header, the tabs in one scrolling row, and Kat
 	const html = page("n");
 	const css = html.match(/<style>([\s\S]*?)<\/style>/)![1]!;
 	const phone = css.match(/@media \(max-width:900px\)\{header\{[^\n]*\n/)![0];
-	assert.ok(phone.includes("header{flex-wrap:nowrap;") && phone.includes("header:not(.bad) #conn{display:none}") && phone.includes("#session .mute{display:none}"), "one line; katy's status stays in the dot's label");
+	assert.ok(phone.includes("header{flex-wrap:nowrap;") && phone.includes("header:not(.bad) #conn{display:none}") && phone.includes("#home .brand,header .sep,#heroname{display:none}"), "one line: the icon without the word, the hero name in the sheet; katy's status stays on the Katy button");
 	assert.ok(phone.includes("header.bad{flex-wrap:wrap}"), "disconnected: the header still shows why, and Retry");
 	assert.ok(phone.includes("#views{flex-wrap:nowrap;overflow-x:auto;"), "tabs and Collapse all in one row; the efforts are the View and Focus rows");
 	assert.ok(html.includes('<div id="views" role="toolbar" aria-label="Threads"></div>\n<div id="viewsnote" data-testid="views-note"></div>') && html.includes('renderHidden($("viewsnote"));'), "what the filter hides stays on its own line, not off screen in the row");
@@ -1279,4 +1280,118 @@ test("page: an answer katy settled from the pilot's message reads 'Picked by you
 	assert.ok(html.includes('a.href = "#m-" + o.settled.message;') && html.includes('card.id = "m-" + m.id;'), "the link finds the message's card");
 	assert.ok(html.includes('api("/api/unsettle", { options: o.id, key: APPROVER })'));
 	assert.doesNotThrow(() => new Function([...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)][0]![1]!));
+});
+
+// goal brij-bridge-icon (nosedive-dev 01a260c3): the header reads [bridge icon] Brij · <hero name>, and katy's status rides
+// the Katy button (Dan Stace, 2026-12-10: "de-emphasize the session info pill to get some space back, perhaps roll the
+// status indicator into the button that goes to /katy ?").
+test("page's header: the bridge icon and Brij are one Home button, then the hero name linking to /hero, then presence and Katy with katy's dot", () => {
+	const html = page("n", "", { heroName: "team-<x>" });
+	const header = html.match(/<header id="bar">[\s\S]*?<\/header>/)![0];
+	assert.match(header, /^<header id="bar"><button type="button" id="home" data-testid="home" aria-label="Brij home" title="Home: where things stand"><svg [^>]*stroke="currentColor"[^>]*aria-hidden="true" focusable="false">[\s\S]*?<\/svg><span class="brand">Brij<\/span><\/button>/, "icon and word, one button, drawn in currentColor");
+	assert.ok(header.includes('<a id="heroname" data-testid="hero-name" href="/hero" title="The hero: team-&lt;x&gt;. Opens /hero">team-&lt;x&gt;</a>'), "the hero name, escaped, linking to /hero");
+	assert.ok(header.indexOf('id="heroname"') < header.indexOf('id="presence"') && header.indexOf('id="presence"') < header.indexOf('id="leftkaty"'), "[icon] Brij · hero … [Here/Away/Stop] [katy●]");
+	assert.ok(!header.includes('class="pill"'), "no session pill: its text is the Katy button's tooltip, and /katy's top line");
+	assert.ok(html.includes("<title>Brij</title>"), "the page title keeps Brij");
+	assert.ok(!/<img|url\(http/.test(header), "no external asset (brij's CSP allows none)");
+	const css = html.match(/<style>([\s\S]*?)<\/style>/)![1]!;
+	assert.ok(css.includes("@media (pointer:coarse){#home{min-width:44px;min-height:44px;"), "a 44×44 target on touch");
+	assert.ok(css.includes("#home:focus-visible,#heroname:focus-visible"), "focus visible");
+	assert.ok(css.includes("#heroname{min-width:0;max-width:28ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"), "a long name is truncated (in full in its tooltip)");
+	assert.ok(html.includes('$("home").onclick = function () { setLeft("/home"); if (narrow()) sheet(true, "home"); };'), "the icon opens /home in the left frame, the sheet on a phone");
+	assert.ok(html.includes('$("heroname").onclick = function (ev) { if (!plainClick(ev)) return; ev.preventDefault(); setLeft("/hero");'), "the name opens /hero there; a modified click opens it as a page");
+	assert.ok(html.includes("body.sheet #lefthero{display:inline-block;"), "on a phone the name moves to the sheet's top line");
+});
+
+test("page: katy's status as the Katy button's dot: green listening, amber busy or starting, red stale or disconnected, grey with no session", () => {
+	const html = page("n");
+	const start = html.indexOf("function katy() {");
+	const end = html.indexOf("function renderHeader() {", start);
+	const S: { conn: string; brij: { katy: null | Record<string, string>; conversation: { state: string } } } = { conn: "connected", brij: { katy: null, conversation: { state: "ready" } } };
+	const f = new Function("S", "clock", `function connected() { return S.conn === "connected"; } ${html.slice(start, end)}; return { level: katyLevel, text: sessionText };`)(S, () => "15:40") as { level: () => string; text: () => string };
+	assert.deepEqual([f.level(), f.text()], ["off", "katy: not here (connected, no katy: messages wait for the next katy)"]);
+	S.brij.katy = { state: "listening", name: "katy", session: "abcdef0123", harness: "claude-code", since: "x" };
+	assert.deepEqual([f.level(), f.text()], ["ok", "katy · claude-code session abcdef01, since 15:40 (connected: listening)"], "the session in full, for the tooltip");
+	S.brij.katy = { state: "busy", name: "katy" };
+	assert.equal(f.level(), "warn");
+	S.brij.katy = { state: "stale", name: "katy" };
+	assert.equal(f.level(), "bad");
+	S.brij.conversation.state = "starting";
+	assert.equal(f.level(), "warn");
+	S.conn = "down";
+	assert.equal(f.level(), "bad");
+	assert.ok(html.includes('dot.className = "dot " + katyLevel();'));
+	const css = html.match(/<style>([\s\S]*?)<\/style>/)![1]!;
+	assert.ok(css.includes("#leftkaty .dot{position:absolute;"), "the dot sits on the button's corner");
+});
+
+test("page: a view in the frame opens a thread in the chat (brijOpenThread): every effort, the thread unfolded and scrolled to, the sheet closed", () => {
+	const html = page("n");
+	const start = html.indexOf("window.brijOpenThread = function (id) {");
+	const end = html.indexOf("};", start) + 2;
+	const S: Record<string, unknown> = { effort: "alpha", view: "resolved", replyTo: "m1" };
+	const unfolded: string[] = [];
+	let rendered = 0;
+	let closed = false;
+	const Fold = { folded: () => true, set: (id: string, on: boolean) => { if (!on) unfolded.push(id); } };
+	const window: Record<string, (id: unknown) => void> = {};
+	const document = { body: { classList: { contains: () => true } }, querySelector: () => null };
+	new Function("window", "document", "S", "Fold", "sheet", "renderFeed", "setTimeout", html.slice(start, end))(window, document, S, Fold, (on: boolean) => { closed = !on; }, () => rendered++, (fn: () => void) => fn());
+	window.brijOpenThread!("t-1");
+	assert.deepEqual([S.effort, S.view, S.replyTo, unfolded, rendered, closed], ["*", "open", null, ["t-1"], 1, true]);
+	window.brijOpenThread!('x"]{}');
+	assert.equal(rendered, 1, "only a thread id");
+});
+
+test("page: the sheet gives focus back to what opened it: the Home button, or Katy", () => {
+	const html = page("n");
+	const start = html.indexOf("function narrow() {");
+	const end = html.indexOf("$(\"leftclose\").onclick");
+	const classes = new Set<string>();
+	const els: Record<string, { inert?: boolean; attrs: Record<string, string>; setAttribute: (k: string, v: string) => void; focus: () => void }> = {};
+	let focused = "";
+	const $ = (id: string) => (els[id] ??= { attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, focus() { focused = id; } });
+	const document = { body: { classList: { contains: (c: string) => classes.has(c), toggle: (c: string, on: boolean) => (on ? classes.add(c) : classes.delete(c)) } } };
+	const api = new Function("$", "document", "window", `${html.slice(start, end)}; return { sheet: sheet };`)($, document, { matchMedia: () => ({ matches: true }) }) as { sheet: (on: boolean, from?: string) => void };
+	api.sheet(true, "home");
+	assert.equal($("home").attrs["aria-expanded"], "true");
+	api.sheet(false);
+	assert.equal(focused, "home");
+	api.sheet(true, "leftkaty");
+	api.sheet(false);
+	assert.equal(focused, "leftkaty");
+	api.sheet(true, "home");
+	api.sheet(false);
+	api.sheet(true);
+	api.sheet(false);
+	assert.equal(focused, "leftkaty", "a reader link's sheet goes back to Katy, not to whatever opened the last one");
+});
+
+test("/katy's top line says katy's session in full: who holds it, since when, its state; or that there is none", () => {
+	const now = Date.parse("2026-12-10T16:00:00Z");
+	const html = katyPage({ agents: [], why: null }, now, "n", { state: "listening", session: "abcdef0123456", harness: "claude-code", host: "devbox", since: "2026-12-10T15:00:00Z", mode: "hook" });
+	assert.ok(html.includes('<span class="st listening">listening</span> katy · claude-code session <code>abcdef01</code>, connected 1 h ago (hook mode)'));
+	assert.ok(katyPage({ agents: [], why: null }, now, "n", { state: "disconnected" }).includes("No katy session: messages wait for the next katy."));
+	assert.ok(katyPage({ agents: [], why: null }, now, "n", null).includes("katy:rpc isn't serving brij yet."));
+});
+
+// Dan Stace, 2026-12-10: "can we make the current pill an icon that shows this is the one katy has in focus right now? and
+// is this mechanical, based on the current git branch?"
+test("page marks katy's focused effort with a crosshair icon, named and titled with the checkout's branch and the effort's, and says it is mechanical", () => {
+	const S: Record<string, unknown> = { brij: { efforts: { current: "audit-log", mode: "effort", branch: "brij", efforts: EFFORTS } }, threads: {}, newByEffort: {}, effort: null };
+	const p = picker(S);
+	p.renderEfforts();
+	const icon = p.dom.find("effort-focus")!;
+	const tip = "katy's focus: the main checkout is on brij → nosedive/effort/audit-log. Mechanical: katy:efforts reads it from the main checkout's git branch";
+	assert.deepEqual([icon.className, icon.attrs.role, icon.attrs["aria-label"], icon.title, icon.textContent], ["cur", "img", tip, tip, ""], "an icon, no text pill");
+	const svg = icon.childNodes[0]!;
+	assert.deepEqual([svg.tagName, svg.attrs.stroke, svg.attrs["aria-hidden"]], ["SVG", "currentColor", "true"], "drawn in currentColor, hidden from the accessibility tree (the span names it)");
+	S.brij = { efforts: { current: "audit-log", mode: "effort", branch: "nosedive/effort/audit-log", efforts: EFFORTS } };
+	p.renderEfforts();
+	assert.equal(p.dom.find("effort-focus")!.attrs["aria-label"], "katy's focus: the main checkout is on nosedive/effort/audit-log. Mechanical: katy:efforts reads it from the main checkout's git branch", "no arrow when the branch is the effort's own");
+	S.brij = { efforts: { current: null, mode: "none", branch: "feat-x", efforts: EFFORTS } };
+	p.renderEfforts();
+	assert.equal(p.dom.find("effort-focus"), undefined, "on a branch no effort records to, nothing is focused");
+	const css = page("n").match(/<style>([\s\S]*?)<\/style>/)![1]!;
+	assert.ok(css.includes("#efforts .cur{display:inline-flex;align-items:center;flex:none;color:var(--accent);line-height:0}") && css.includes("#efforts button.on,#efforts button.on .cur{color:var(--on)}"), "accent, and --on on a selected button");
 });

@@ -1,8 +1,8 @@
 # [nosedive-brij](kb/01a25ba0-ea7a-710b-825b-db3b94cdf99a.md)
 
 Brij is the pilot's local web app for a [nosedive](https://nosedive.dev) hero: a token-guarded page on localhost with
-the chat with katy, approval cards, a left frame (katy's agent pool, the worktrees overview, a Markdown reader, any URL)
-and a header saying "Brij". It is a nosedive cape, split out of team-nosedive's local `bridge` cape with its behaviour
+the chat with katy, approval cards, a left frame (katy's agent pool, the worktrees overview, the pilot's home, the hero, a Markdown reader, any URL)
+and a header reading "[bridge icon] Brij · <hero name>". It is a nosedive cape, split out of team-nosedive's local `bridge` cape with its behaviour
 kept; it works without katy, and a katy in hook mode talks to the pilot through it, over katy's commands.
 
 ## Wear it
@@ -62,7 +62,9 @@ Threads by effort (katy-rpc 1.3.0): katy tags each thread with an effort, or non
 controls, each with its own indicator (goal brij-ux-polish, batch 2). **Focus** is where katy has the main checkout and
 what it ships: the real branch, its effort and PR, and **Check out…**, the only way to move it (after a confirm).
 **View** only filters the chat, with no side effects: one dropdown with a search, listing the focused effort first
-(tagged), then the 3 efforts with the latest thread activity, then All and No effort, then every other effort by name,
+(marked, on the View button too, with a crosshair icon, "katy's focus", whose name and tooltip say which branch the main
+checkout is on and the effort branch it records to: mechanical, katy:efforts reads it from the checkout's git branch),
+then the 3 efforts with the latest thread activity, then All and No effort, then every other effort by name,
 each with its New count (`newByEffort`); arrows, Home/End, Enter and Esc work it from the search box. The view filters
 the threads and the tabs' counts (No effort: untagged threads; approvals show in every effort). A new thread goes where
 the pilot is looking: the effort in view, or, under All or No effort, the focused one (`tell --effort`, `main` for
@@ -94,6 +96,28 @@ the state ref's `bridge-chat.json` and older `chat/messages.json` (read through 
 the bridge's ids turned into uuids that are the same on every machine, its images copied into katy's, imported with
 `katy:import` (what the bridge's session heard stays heard; the rest reaches the next katy), and katy's next save drops
 the old paths from the ref. `.nosedive/local/brij/migrated.json` records it.
+
+The header (goal brij-bridge-icon; Dan Stace, 2026-12-08: "can we turn the bridge word in the header into an icon
+reminiscent of a spaceship's bridge ... and have it render a new view in the iframe /bridge"; 2026-12-10: "consider if we
+should have <hero name katy is shipping from> in the header, after Brij, and clicking it goes to /hero") reads
+`[bridge icon] Brij · <hero name> … [Here/Away/Stop] [katy●]`:
+
+- **The bridge icon** (an inline SVG in `currentColor`: a viewscreen arc over a curved console, behind the captain's chair)
+  and "Brij" are one button, "Brij home", that opens **`/home`** in the left frame (on a phone, the word drops and it opens
+  the sheet). `/home` is the pilot's view of where things stand, from katy's commands: their presence and since when, the
+  focused effort with its PR, the open Decides counted across all efforts (each opening its thread in the chat), the
+  agents busy and idle with each busy one's feat, and the open PRs (`katy:pr --list`), the hero's first. It reloads its
+  content in place every 10 s while visible. With no katy it says katy is not here and shows only what brij reads itself:
+  the checkout's branch and its worktrees. `/bridge` and `/brij` redirect to it.
+- **The hero name**, the root `name` of the hero katy ships from (else the hero brij serves), links to **`/hero`**, the
+  team's view of the hero, read from its files (no katy needed): the root's name, title and gist; its effort roots, each
+  with its branch, PR and who's on it (`meta.pilots`, or `meta.pilot`); the implementation repos in `.nosedive/repos` and
+  the capes the root wears with their ref and commit; the `pilot` docs; the hero's `KATY.md`, rendered as the reader
+  renders it; and the newest `katy:assessment` quality report, when there is one. On a phone the name moves to the sheet's
+  top line.
+- **katy's status** is a dot on the Katy button: green listening, amber busy or starting, red stale or brij disconnected,
+  grey with no katy session. The session in full (harness, session, since when) is the button's tooltip and label, and
+  `/katy`'s top line; there is no session pill.
 
 The header's three-way switch sets the pilot's presence, which katy holds (katy-rpc 1.9.0, `katy:presence`; Dan Stace,
 2026-12-09: "i want an afk toggle", "a tri-state thing, or we need a katy kill-switch"): **Here** (katy serves Decides
