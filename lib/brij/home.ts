@@ -269,7 +269,7 @@ ul.rows{list-style:none;margin:0;padding:0;display:grid;gap:6px}ul.rows li{overf
 .row{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}.row .grow{flex:1 1 14em;min-width:0}
 .chip{display:inline-block;font-size:11.5px;font-weight:600;border-radius:999px;padding:0 8px;border:1px solid var(--line);color:var(--mute);white-space:nowrap}
 .chip.ok{background:var(--ok);border-color:var(--ok);color:var(--on)}.chip.warn{background:var(--warn);border-color:var(--warn);color:var(--on)}.chip.bad{background:var(--bad);border-color:var(--bad);color:var(--on)}.chip.accent{background:var(--accent);border-color:var(--accent);color:var(--on)}
-.big{font-size:22px;font-weight:700;line-height:1}li.offmain{border-left:3px solid var(--bad);padding-left:6px}
+.big{font-size:22px;font-weight:700;line-height:1}li.offmain{border-left:3px solid var(--bad);padding-left:6px}.chip.wrap{white-space:normal;overflow-wrap:anywhere;max-width:100%}
 code{font:12.5px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow-wrap:anywhere}
 dl.facts{display:grid;grid-template-columns:max-content 1fr;gap:2px 12px;margin:0}dl.facts dt{color:var(--mute)}dl.facts dd{margin:0;overflow-wrap:anywhere}
 #rules{overflow-wrap:break-word}#rules h1{font-size:1.2em}#rules h2{font-size:1.08em;margin:1em 0 .4em;border-bottom:1px solid var(--line)}#rules h3{font-size:1em}#rules code{background:var(--chip);padding:1px 4px;border-radius:4px}#rules pre{white-space:pre-wrap}
@@ -444,7 +444,7 @@ function capesSection(rows: CapeRow[], previewing: { branch: string; sha: string
 	const li = rows.map((r) => {
 		const pin = `${r.ref ?? "pinned"}${r.commit ? ` @ ${r.commit.slice(0, 7)}` : ""}`;
 		const isBrij = r.name === "brij" || /\/nosedive-brij(\.git)?$/.test(r.origin ?? "");
-		const pv = isBrij && previewing ? `<span class="chip bad" data-testid="cape-preview">running preview <code>${esc(previewing.branch)}</code> ${esc(previewing.sha)}, pinned ${esc(r.commit?.slice(0, 7) ?? "nothing")}</span>` : "";
+		const pv = isBrij && previewing ? `<span class="chip bad wrap" data-testid="cape-preview">running preview <code>${esc(previewing.branch)}</code> ${esc(previewing.sha)}, pinned ${esc(r.commit?.slice(0, 7) ?? "nothing")}</span>` : "";
 		return `<li class="row${r.offMain ? " offmain" : ""}" data-testid="home-cape" data-cape="${esc(r.name)}" data-state="${esc(r.state.kind)}"><b>${esc(r.name)}</b><span class="chip${r.offMain ? " bad" : ""}"${r.offMain ? ' title="Pinned to a ref other than main"' : ""}>${esc(pin)}</span>${status(r)}${pv}<span class="grow"></span>${r.href ? ext(r.href, r.state.kind === "tip" || !r.tip ? "commit" : "compare", r.href) : ""}</li>`;
 	});
 	const off = rows.filter((r) => r.offMain).length;
