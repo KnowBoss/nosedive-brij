@@ -5,8 +5,8 @@
 import { prLabel, repoName, type Pool, type PoolAgent, type PoolDoc } from "./agents.ts";
 
 const CSS = String.raw`
-:root{--bg:#f7f7f5;--panel:#fff;--ink:#1d1f23;--mute:#666b75;--line:#e3e3df;--accent:#2f6fde;--ok:#1f8f4e;--warn:#b7791f;--bad:#c53030;--chip:#eef0f3;--mine:#e6f0ff;color-scheme:light}
-@media (prefers-color-scheme:dark){:root{--bg:#111316;--panel:#191c21;--ink:#e4e6ea;--mute:#9aa1ad;--line:#2a2e35;--accent:#6ea0ff;--ok:#3fbf73;--warn:#e0a640;--bad:#f06a6a;--chip:#252a31;--mine:#1f2b44;color-scheme:dark}}
+:root{--bg:#f7f7f5;--panel:#fff;--ink:#1d1f23;--mute:#666b75;--line:#e3e3df;--accent:#2a63cc;--ok:#17703d;--warn:#8a5a00;--bad:#c53030;--chip:#eef0f3;--mine:#e6f0ff;--new:#b33c00;--on:#fff;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#111316;--panel:#191c21;--ink:#e4e6ea;--mute:#9aa1ad;--line:#2a2e35;--accent:#6ea0ff;--ok:#3fbf73;--warn:#e0a640;--bad:#f06a6a;--chip:#252a31;--mine:#1f2b44;--new:#ff8a50;--on:#111316;color-scheme:dark}}
 *{box-sizing:border-box}
 html,body{height:100%}
 body{margin:0;display:flex;flex-direction:column;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,Segoe UI,sans-serif}
@@ -15,29 +15,30 @@ header{flex-wrap:wrap;border-bottom-width:3px}header.ok{border-bottom-color:var(
 header .brand{font-weight:700;letter-spacing:.02em}
 #presence{display:inline-flex;border:1px solid var(--line);border-radius:999px;overflow:hidden;margin-left:auto}#presence:empty{display:none}
 #presence button{border:0;border-radius:0;padding:3px 10px;background:none;font-size:12px;color:var(--mute)}#presence button+button{border-left:1px solid var(--line)}
-#presence button.on.here{background:var(--ok);color:#fff}#presence button.on.away{background:var(--warn);color:#fff}#presence button.on.stop{background:var(--bad);color:#fff;font-weight:700}
-.bannerline.stopped{background:var(--bad);color:#fff;margin:-8px -16px;padding:10px 16px;font-size:15px}.bannerline.away{color:var(--warn)}
-.kind{display:inline-block;flex:none;font-size:11px;font-weight:700;border-radius:999px;padding:0 7px;margin-left:6px;vertical-align:1px;color:#fff}button.line .kind{margin-left:0}.kind.decide{background:var(--bad)}.kind.look{background:var(--accent)}.kind.fyi{background:var(--mute)}
+#presence button.on.here{background:var(--ok);color:var(--on)}#presence button.on.away{background:var(--warn);color:var(--on)}#presence button.on.stop{background:var(--bad);color:var(--on);font-weight:700}
+.bannerline.stopped{background:var(--bad);color:var(--on);margin:-8px -16px;padding:10px 16px;font-size:15px}.bannerline.away{color:var(--warn)}
+.kind{display:inline-block;flex:none;font-size:11px;font-weight:700;border-radius:999px;padding:0 7px;margin-left:6px;vertical-align:1px;color:var(--on)}button.line .kind{margin-left:0}.kind.decide{background:var(--bad)}.kind.look{background:var(--accent)}.kind.fyi{background:var(--mute)}
 #session{cursor:default;min-width:0;max-width:100%;overflow:hidden}#session .dot{flex:none}#session .mute{overflow:hidden;text-overflow:ellipsis;min-width:0}.conn:empty{display:none}
 #banner:empty{display:none}#banner{display:flex;flex-direction:column;gap:4px;padding:8px 16px;background:var(--panel);border-bottom:1px solid var(--line)}
 .bannerline{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.bannerline.new{color:var(--accent)}.bannerline.update{color:var(--warn)}
 .bannerline ul{margin:0;padding-left:20px;color:var(--mute);font-size:12px;flex-basis:100%}
 button.keep{border-color:var(--warn);color:var(--warn);font-variant-numeric:tabular-nums}
-.thread.closing{opacity:.7;border-style:dashed}
+.thread.closing{border-style:dashed}
 .checking{color:var(--warn);font-style:italic}
 .tmenuwrap{position:relative;display:inline-flex}
 .tmenuwrap .menu{position:absolute;z-index:10;right:0;top:calc(100% + 4px);min-width:220px;padding:4px;border:1px solid var(--line);border-radius:8px;background:var(--panel);box-shadow:0 6px 24px rgba(0,0,0,.18)}
+.tmenuwrap .menu.up{top:auto;bottom:calc(100% + 4px)}
 .tmenuwrap .menu button{display:block;width:100%;text-align:left;border:0;border-radius:6px;padding:6px 8px;background:none;font-size:13px}
 .tmenuwrap .menu button:hover,.tmenuwrap .menu button:focus{background:var(--chip);outline:none}
 .tmenuwrap .menu .hint{display:block;font-size:12px;color:var(--mute);font-weight:400}
 #views .fold{margin-left:auto}
 .thread.folded{padding:0;border-radius:8px}
-.thread.asknew{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}.asked{display:inline-block;font-size:11px;font-weight:700;color:#fff;background:var(--warn);border-radius:999px;padding:0 7px;margin-bottom:4px}
+.thread.asknew{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}.asked{display:inline-block;font-size:11px;font-weight:700;color:var(--on);background:var(--warn);border-radius:999px;padding:0 7px;margin-bottom:4px}
 button.line{display:flex;gap:8px;align-items:center;width:100%;min-width:0;padding:6px 10px;border:0;border-radius:8px;background:var(--panel);text-align:left}
 button.line:hover{background:var(--chip)}
 button.line.head{padding:2px 4px;margin:-2px 0 6px;background:transparent;font-weight:600}button.line.head .gist{white-space:normal}button.line.head:hover{background:var(--chip)}
 button.line .gist{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-button.line .n,button.line time{font-size:12px;color:var(--mute);white-space:nowrap}button.line .new{font-size:11px;font-weight:700;color:#fff;background:var(--accent);border-radius:999px;padding:0 6px}
+button.line .n,button.line time{font-size:12px;color:var(--mute);white-space:nowrap}button.line .new{font-size:11px;font-weight:700;color:var(--on);background:var(--accent);border-radius:999px;padding:0 6px}
 button.small{padding:2px 8px;font-size:12px}
 .conn{display:inline-flex;gap:8px;align-items:center;flex-wrap:wrap}
 header.bad .conn b{color:var(--bad)}
@@ -46,12 +47,11 @@ textarea.locked{border-style:dashed;border-color:var(--warn);background:var(--ch
 .cmd{display:flex;gap:10px;align-items:baseline;padding:5px 8px;border-radius:6px;cursor:pointer}.cmd.on,.cmd:hover{background:var(--chip)}.cmd b{font:600 12.5px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:nowrap}.cmd span{font-size:12px;color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.cmds .err{padding:5px 8px;font-size:12.5px;color:var(--bad)}
 .cool{font-size:12px;color:var(--warn)}.cool:empty{display:none}.cool b{font-variant-numeric:tabular-nums}
 .state.draft{color:var(--warn)}.state.active{color:var(--ok)}.state.queued{color:var(--warn)}
-.msg.queued{border-style:dotted;border-color:var(--warn);opacity:.85}
+.msg.queued{border-style:dotted;border-color:var(--warn)}
 #efforts{display:flex;gap:6px;padding:10px 12px 0;flex-wrap:wrap}#efforts[hidden]{display:none}#efforts button{display:inline-flex;gap:6px;align-items:center}#efforts button.on{background:var(--accent);color:#fff;border-color:var(--accent)}#efforts .cur{font-size:9px;color:var(--accent)}#efforts button.on .cur{color:#fff}#efforts .badge{background:#d9480f;color:#fff;border-radius:9px;padding:0 6px;font-size:11px}#efforts button.switch{border-style:dashed}#efforts button.switch:disabled{opacity:.7;cursor:progress}#efforts .where{flex-basis:100%;font-size:12px;color:var(--muted,#666)}
 #efforts .pills{display:flex;gap:6px;flex-wrap:wrap}#efforts .cur{font-size:11px;font-weight:600;text-transform:none;border:1px solid currentColor;border-radius:9px;padding:0 6px}#efforts button.here{box-shadow:inset 0 0 0 1px var(--accent)}#efforts .where{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12px;color:var(--mute)}#efforts .where .branch{display:inline-flex;gap:4px;align-items:center;padding:1px 8px;border-radius:999px;background:var(--chip);color:var(--ink);font-size:12px}#efforts .where .branch code{font-weight:600}#efforts button.checkout{margin-left:auto}#efforts .checkoutbox{flex-basis:100%;display:flex;flex-direction:column;gap:6px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}#efforts .checkoutbox .say{margin:0;font-size:12.5px}#efforts .checkoutbox .acts{display:flex;gap:6px}#efforts .checkoutbox select{font:inherit;padding:3px 6px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink);max-width:100%}#views .hidden-note{flex-basis:100%;display:flex;gap:8px;align-items:center;font-size:12px;color:var(--mute)}button.linkish{border:0;background:none;padding:0;white-space:nowrap;color:var(--accent);text-decoration:underline;cursor:pointer;font-size:inherit}.state.failed{color:var(--bad)}
-#views{display:flex;gap:6px;padding:10px 12px 0;flex-wrap:wrap}#views button.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+#views{display:flex;gap:6px;padding:10px 12px 0;flex-wrap:wrap}#views button.on{background:var(--accent);color:var(--on);border-color:var(--accent)}
 .thread{display:flex;flex-direction:column;gap:6px;padding:8px;border:1px solid var(--line);border-radius:12px}
-.thread.resolved{opacity:.8}
 .threadbar{display:flex;gap:6px;align-items:center;justify-content:flex-end;font-size:12px}
 .state.resolved{color:var(--ok)}
 button.danger{color:var(--bad)}
@@ -83,7 +83,7 @@ form.drop{outline:2px dashed var(--accent);outline-offset:-4px}
 .msg{padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
 .msg.pilot{background:var(--mine)}
 .msg.held{border-style:dashed;border-color:var(--warn)}
-.msg.retracted{opacity:.6}.msg.retracted .text{text-decoration:line-through}
+.msg.retracted .text{text-decoration:line-through;color:var(--mute)}
 .text{overflow-wrap:anywhere}
 .text .p{white-space:pre-wrap;margin:0 0 6px}.text .p:last-child,.text ul:last-child,.text pre:last-child{margin-bottom:0}
 .text ul{margin:0 0 6px;padding-left:20px}.text li{white-space:pre-wrap}
@@ -94,12 +94,12 @@ form.drop{outline:2px dashed var(--accent);outline-offset:-4px}
 .who{font-size:12px;color:var(--mute);margin-bottom:2px}
 .meta{display:flex;gap:8px;align-items:center;margin-top:4px;font-size:12px;color:var(--mute)}
 .state{padding:0 8px;border-radius:999px;background:var(--chip)}
-.state.heard{color:var(--accent)}.state.answered{color:var(--ok)}.state.late{background:var(--warn);color:#fff}
+.state.heard{color:var(--accent)}.state.answered{color:var(--ok)}.state.late{background:var(--warn);color:var(--on)}
 .reply{margin:6px 0 0;padding:6px 10px;border-left:3px solid var(--ok);background:var(--panel);border-radius:6px;overflow-wrap:anywhere}
 form{display:flex;gap:8px;align-items:flex-end;padding:12px;background:var(--panel);border-top:1px solid var(--line)}
 textarea{flex:1;min-height:44px;max-height:30vh;resize:none;overflow-y:auto;padding:8px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:inherit}
 button{font:inherit;padding:5px 12px;border-radius:7px;border:1px solid var(--line);background:var(--chip);color:var(--ink);cursor:pointer}
-button:hover{border-color:var(--accent)}button.primary{background:var(--accent);color:#fff;border-color:var(--accent)}
+button:hover{border-color:var(--accent)}button.primary{background:var(--accent);color:var(--on);border-color:var(--accent)}
 button:disabled{opacity:.5;cursor:default}
 #approvals{display:flex;flex-direction:column;gap:4px;padding:8px 12px 0;max-height:45vh;overflow-y:auto;overflow-x:hidden}#approvals:empty{display:none}
 .approval{padding:5px 10px;border:2px solid var(--warn);border-radius:8px;background:var(--panel);min-width:0}
@@ -113,16 +113,18 @@ button:disabled{opacity:.5;cursor:default}
 .approval .hint{font-size:13px;margin:2px 0;overflow-wrap:anywhere}
 button.link{padding:0;border:0;background:none;color:var(--accent);font-size:12px;text-decoration:underline}
 .approval pre{margin:4px 0 2px;padding:6px 8px;background:var(--chip);border-radius:6px;overflow-x:hidden;overflow-y:auto;max-height:30vh;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
-button.approve{background:var(--ok);color:#fff;border-color:var(--ok)}button.deny{color:var(--bad);border-color:var(--bad)}
+button.approve{background:var(--ok);color:var(--on);border-color:var(--ok)}button.deny{color:var(--bad);border-color:var(--bad)}
 .msg.approvalnote{border-color:var(--warn);max-width:100%}
 .apstat{margin-top:6px;padding:4px 8px;border-radius:6px;background:var(--chip);font-size:12.5px}.apstat button.link{margin-left:6px}
 .apstat.pending{border:1px solid var(--warn)}.apstat.approved{color:var(--ok)}.apstat.denied{color:var(--bad)}.apstat.expired{color:var(--mute)}
+.sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
 #feed{overflow-x:hidden}.thread,.msg{min-width:0}
 .reply.proposal{border-left-color:var(--warn)}
 .finding{box-shadow:0 0 0 2px var(--accent)}.state.kept{color:var(--warn)}
-.options{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px;font-size:12.5px}.options button.picked{border-color:var(--ok);color:var(--ok);opacity:1}.options button.primary.picked{background:var(--ok);color:#fff}.options.superseded button{text-decoration:line-through}
+.options{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px;font-size:12.5px}.options button.picked{border-color:var(--ok);color:var(--ok);opacity:1}.options button.rec{border-color:var(--accent)}.options button.rec.picked{border-color:var(--ok)}.options .tag{margin-left:6px;padding:0 6px;border:1px solid currentColor;border-radius:999px;color:var(--accent);font-size:11px;font-weight:600}.options button.picked .tag{color:inherit}.options.superseded button{text-decoration:line-through}
 .propstat{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px;font-size:12.5px}
 .propstat.approved{color:var(--ok)}.propstat.declined{color:var(--bad)}.propstat.superseded{color:var(--mute)}
+#efforts button.on,#efforts button.on .cur{color:var(--on)}#efforts .badge{background:var(--new);color:var(--on)}#efforts .where{color:var(--mute)}
 `;
 
 /**
@@ -1096,6 +1098,21 @@ function messageCard(m) {
 // New (Dan Stace, 2026-12-09: "when you have a question for me, put it in a thraed. either a new one, or the most relevant
 // one, and mark it new"): a thread the session asked in (options, or "ask": true) shows New in its place (by activity, like the rest), the
 // tab counting them, until the pilot opens it here (expands it, or clicks in it: the page-only /api/seen) or answers it.
+// Screen readers (brij-ux-polish H8): the feed is no live region, or every redraw (each poll, fold and tab) would be read
+// again; katy's new words are read here instead, once each. The first list is only noted: nothing is new on load.
+var heardWords = null;
+function announceNew() {
+	var ids = {};
+	var fresh = [];
+	S.messages.forEach(function (m) {
+		if (m.from === "session" && !m.approval) { ids[m.id] = true; if (heardWords && !heardWords[m.id] && m.text) fresh.push(m.text); }
+		(m.replies || []).forEach(function (r) { ids[r.id] = true; if (heardWords && !heardWords[r.id] && r.text) fresh.push(r.text); });
+	});
+	heardWords = ids;
+	if (!fresh.length) return;
+	var last = fresh[fresh.length - 1];
+	$("announce").textContent = katyName() + ": " + (last.length > 200 ? last.slice(0, 200) + "\u2026" : last) + (fresh.length > 1 ? " (and " + (fresh.length - 1) + " more)" : "");
+}
 function isNew(t) { return Boolean(S.threads[t.id] && S.threads[t.id].new) && t.state !== "resolved"; }
 function askedBadge() {
 	var b = el("span", "asked", "New");
@@ -1110,7 +1127,7 @@ function seen(id) {
 	api("/api/seen", { thread: id, key: APPROVER }).then(function () { delete seeing[id]; }).catch(function () { delete seeing[id]; });
 }
 // A reply's options (Dan Stace, 2026-12-08: "when you have specific options for me, give me buttons i can click instead
-// of using the word"): a button each, the recommended one first and marked; a click (page-only, the approver key) sends
+// of using the word"): a button each, the recommended one first and tagged; a click (page-only, the approver key) sends
 // its label into the thread as your message. Then the buttons stay, disabled, the picked one marked; newer options in the
 // thread replace pending ones. The reply box still works for anything else.
 function optionsBox(o) {
@@ -1124,7 +1141,9 @@ function optionsBox(o) {
 	items.forEach(function (it) {
 		var rec = it.key === o.recommended;
 		var picked = o.state === "chosen" && it.key === o.chosen;
-		var b = el("button", (rec ? "primary" : "") + (picked ? " picked" : ""), (picked ? "\u2713 " : "") + it.label + (rec ? " (Recommended)" : ""));
+		// The recommended one is outlined and tagged, never filled: a fill reads as already picked (brij-ux-polish M3).
+		var b = el("button", (rec ? "rec" : "") + (picked ? " picked" : ""), (picked ? "\u2713 " : "") + it.label);
+		if (rec) b.appendChild(el("span", "tag", "Recommended"));
 		b.type = "button";
 		b.setAttribute("data-option", it.key);
 		b.title = it.hint || (rec ? "Recommended" : it.label);
@@ -1512,11 +1531,7 @@ function renderFeed() {
 			var ro = el("button", "", "Reopen");
 			ro.onclick = function () { act("/api/reopen", { thread: t.id }); };
 			bar.appendChild(ro);
-			var del = el("button", "danger", "Delete");
-			del.onclick = function () {
-				if (confirm("Delete this closed thread? It goes from the chat and the saved state for good.")) act("/api/delete", { thread: t.id });
-			};
-			bar.appendChild(del);
+			bar.appendChild(threadMenu(t.id, true));
 		} else {
 			if (keptShown(t.id)) {
 				var kn = el("span", "state kept", katyName() + " kept it open: why is above");
@@ -1767,8 +1782,9 @@ function requestClose(id) {
 		notify((r.body && r.body.error) || "not asked");
 	}).catch(function () { delete S.requesting[id]; renderFeed(); notify("brij isn't answering"); });
 }
-// The thread's "\u22ef" menu: Close anyway, the old Close (a 10 s countdown, kept by a click or Esc, then /api/resolve).
-function threadMenu(id) {
+// The thread's "\u22ef" menu: Close anyway, the old Close (a 10 s countdown, kept by a click or Esc, then /api/resolve);
+// on a closed thread, Delete, after a confirm (brij-ux-polish L5: no longer a button beside Reopen).
+function threadMenu(id, closed) {
 	var wrap = el("span", "tmenuwrap");
 	var b = el("button", "small", "\u22ef");
 	b.type = "button";
@@ -1777,22 +1793,51 @@ function threadMenu(id) {
 	b.setAttribute("aria-haspopup", "menu");
 	b.setAttribute("aria-expanded", S.threadMenu === id ? "true" : "false");
 	b.setAttribute("data-testid", "thread-more");
-	b.onclick = function (ev) { ev.stopPropagation(); S.threadMenu = S.threadMenu === id ? null : id; renderFeed(); };
+	b.onclick = function (ev) { ev.stopPropagation(); S.threadMenu = S.threadMenu === id ? null : id; menuShown = null; renderFeed(); };
 	wrap.appendChild(b);
 	if (S.threadMenu === id) {
 		var m = el("div", "menu");
 		m.setAttribute("role", "menu");
-		var ca = el("button", "", "Close anyway");
-		ca.type = "button";
-		ca.setAttribute("role", "menuitem");
-		ca.setAttribute("data-testid", "close-anyway");
-		ca.appendChild(el("span", "hint", "Close it now, without asking (10 s to keep it)"));
-		ca.disabled = Boolean(S.closing[id]);
-		ca.onclick = function (ev) { ev.stopPropagation(); S.threadMenu = null; startClose(id); };
-		m.appendChild(ca);
+		if (closed) {
+			var dl = el("button", "danger", "Delete");
+			dl.type = "button";
+			dl.setAttribute("role", "menuitem");
+			dl.setAttribute("data-testid", "thread-delete");
+			dl.appendChild(el("span", "hint", "Remove it and its images for good (asks first)"));
+			dl.onclick = function (ev) {
+				ev.stopPropagation();
+				S.threadMenu = null;
+				renderFeed();
+				if (confirm("Delete this closed thread? It goes from the chat and the saved state for good.")) act("/api/delete", { thread: id });
+			};
+			m.appendChild(dl);
+		} else {
+			var ca = el("button", "", "Close anyway");
+			ca.type = "button";
+			ca.setAttribute("role", "menuitem");
+			ca.setAttribute("data-testid", "close-anyway");
+			ca.appendChild(el("span", "hint", "Close it now, without asking (10 s to keep it)"));
+			ca.disabled = Boolean(S.closing[id]);
+			ca.onclick = function (ev) { ev.stopPropagation(); S.threadMenu = null; startClose(id); };
+			m.appendChild(ca);
+		}
 		wrap.appendChild(m);
+		var first = menuShown !== id;
+		menuShown = id;
+		requestAnimationFrame(function () { placeMenu(m, first); });
 	}
 	return wrap;
+}
+// The menu opens below its \u22ef, or above it when the feed has more room there (the last thread's menu fell behind the
+// composer: brij-ux-polish H5); when it opens, the feed scrolls just enough to show all of it, and not on each redraw
+// after, so the pilot can scroll away. Runs before the menu is painted.
+var menuShown = null;
+function placeMenu(m, scroll) {
+	if (!m.isConnected) return;
+	var feed = $("feed").getBoundingClientRect();
+	var at = m.parentNode.getBoundingClientRect();
+	if (m.getBoundingClientRect().bottom > feed.bottom && at.top - feed.top > feed.bottom - at.bottom) m.className += " up";
+	if (scroll && m.scrollIntoView) m.scrollIntoView({ block: "nearest" });
 }
 document.addEventListener("click", function (ev) {
 	if (S.threadMenu === null || (ev.target.closest && ev.target.closest(".tmenuwrap"))) return;
@@ -2219,7 +2264,7 @@ function connect() {
 	es = src;
 	src.onopen = function () { if (es === src) { up(); renderHeader(); } };
 	src.addEventListener("state", function (ev) { if (es !== src) return; S.brij = JSON.parse(ev.data).brij; up(); render(); });
-	src.addEventListener("messages", function (ev) { if (es !== src) return; var d = JSON.parse(ev.data); var before = {}; threadList().forEach(function (t) { before[t.id] = t.state; }); S.messages = d.messages; S.threads = d.threads || {}; S.newByEffort = d.newByEffort || {}; S.lastAck = d.lastAck; S.decisions = d.decisions || []; sessionClosed(before); up(); render(); showClosed(); });
+	src.addEventListener("messages", function (ev) { if (es !== src) return; var d = JSON.parse(ev.data); var before = {}; threadList().forEach(function (t) { before[t.id] = t.state; }); S.messages = d.messages; announceNew(); S.threads = d.threads || {}; S.newByEffort = d.newByEffort || {}; S.lastAck = d.lastAck; S.decisions = d.decisions || []; sessionClosed(before); up(); render(); showClosed(); });
 	src.addEventListener("approvals", function (ev) { if (es !== src) return; S.approvals = JSON.parse(ev.data).approvals || []; up(); renderApprovals(); renderFeed(); });
 	src.addEventListener("ping", function () { if (es !== src) return; up(); renderHeader(); });
 	src.addEventListener("bye", function (ev) {
@@ -2298,7 +2343,8 @@ export function page(nonce: string, approverKey = "", meta: { boot?: string; ver
 <div id="approvals" aria-live="assertive"></div>
 <div id="efforts" role="toolbar" aria-label="Efforts" data-testid="efforts" hidden></div>
 <div id="views" role="toolbar" aria-label="Threads"></div>
-<div id="feed" aria-live="polite"></div>
+<div id="announce" class="sr" role="status" aria-live="polite" data-testid="announce"></div>
+<div id="feed"></div>
 <form id="composer"><div class="box"><div class="cmds" id="cmds" role="listbox" aria-label="Commands" data-testid="commands" hidden></div><div class="attach" id="attach"></div><textarea id="text" rows="2" placeholder="New thread: Enter sends, Shift+Enter for a new line" title="Enter sends after a 10 s countdown (Enter again hurries it, Esc stops it to edit); the Send button sends at once. Shift+Enter adds a line. Paste or drop a screenshot to attach it." autofocus></textarea><div class="cool" id="cool" aria-live="polite"></div></div><button class="primary" id="send" type="submit" title="Send now, no countdown">Send</button></form>
 </aside>
 </div>
@@ -2310,8 +2356,8 @@ export function page(nonce: string, approverKey = "", meta: { boot?: string; ver
 }
 
 const KATY_CSS = String.raw`
-:root{--bg:#f7f7f5;--panel:#fff;--ink:#1d1f23;--mute:#666b75;--line:#e3e3df;--busy:#1f7a3d;--accent:#2563eb;color-scheme:light}
-@media (prefers-color-scheme:dark){:root{--bg:#111316;--panel:#191c21;--ink:#e4e6ea;--mute:#9aa1ad;--line:#2a2e35;--busy:#4cc07a;--accent:#7aa7ff;color-scheme:dark}}
+:root{--bg:#f7f7f5;--panel:#fff;--ink:#1d1f23;--mute:#666b75;--line:#e3e3df;--busy:#1f7a3d;--accent:#2563eb;--on:#fff;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#111316;--panel:#191c21;--ink:#e4e6ea;--mute:#9aa1ad;--line:#2a2e35;--busy:#4cc07a;--accent:#7aa7ff;--on:#111316;color-scheme:dark}}
 body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,Segoe UI,sans-serif}
 #top{padding:10px 16px;border-bottom:1px solid var(--line);background:var(--panel)}#top h1{font-size:15px;margin:0}
 section{padding:10px 16px}.mute{color:var(--mute)}a{color:var(--accent)}
@@ -2319,7 +2365,7 @@ section{padding:10px 16px}.mute{color:var(--mute)}a{color:var(--accent)}
 .agent{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 12px}
 .agent .head{display:flex;gap:8px;align-items:baseline}.agent .name{font-weight:600}
 .agent .st{font-size:12px;border-radius:9px;padding:0 7px;border:1px solid var(--line);color:var(--mute)}
-.agent.busy .st{color:#fff;background:var(--busy);border-color:var(--busy)}
+.agent.busy .st{color:var(--on);background:var(--busy);border-color:var(--busy)}
 .agent .when{margin-left:auto;font-size:12px;color:var(--mute)}
 .agent dl{display:grid;grid-template-columns:max-content 1fr;gap:2px 10px;margin:6px 0 0;font-size:13px}
 .agent dt{color:var(--mute)}.agent dd{margin:0;overflow-wrap:anywhere}.agent code{font-size:12px}
