@@ -122,7 +122,8 @@ export function chatView(result: KatyThreadResult): ChatView {
 				id: item.id!,
 				items: (item.options ?? []).map((o: { id: string; label: string; hint?: string }) => ({ key: o.id, label: o.label, ...(o.hint ? { hint: o.hint } : {}) })),
 				recommended: item.recommended ?? null,
-				state: item.answer ? "chosen" : "pending",
+				// The idle timer settled its warning (katy-rpc 1.11.0 `expired`): its buttons are spent.
+				state: item.answer ? "chosen" : item.expired ? "superseded" : "pending",
 				chosen: item.answer ?? null,
 				decidedAt: item.answeredAt ?? null,
 			};

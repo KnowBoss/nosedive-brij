@@ -349,6 +349,7 @@ test("idle timer: with the pilot's Take over after and no action, katy's clock i
 			const shipped = (v: any) => v.messages.flatMap((m: any) => [m, ...m.replies]).some((m: any) => /^You're away; I'm shipping\./.test(m.text));
 			const st = await until(() => state(s), (v) => v.brij.presence?.presence === "away" && shipped(v), 10000, "away by timeout, said in the thread");
 			assert.equal(st.brij.presence.by, "timeout");
+			assert.equal(st.decisions.length, 0, "the settled warning is no Decide waiting");
 			const titles = st.messages.map((m: any) => m.title).filter(Boolean);
 			assert.ok(titles.some((t: string) => /^You look away: in \d+ min I'll start shipping$/.test(t)), JSON.stringify(titles));
 			const notes = st.messages.flatMap((m: any) => [m, ...m.replies]).map((m: any) => m.text);
