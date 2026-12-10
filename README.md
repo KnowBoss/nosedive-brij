@@ -114,8 +114,8 @@ collapse that banner that would be nice"): brij run from a checkout of nosedive-
 the hero's cape build, is a preview: a banner says "Preview <branch> <sha>" and which pin it stands in for, and its version
 and updates are the checkout's own (a "Preview update" when the checkout moves), never "restart to update" from the hero's
 pin. The preview and update lines each collapse to one line, kept collapsed in this browser until a newer commit or update
-comes; the update line's **Ask Katy to restart** sends Katy a message asking her to restart brij on the same port and
-token, so the open page just reloads.
+comes; the update line's **Ask Katy to restart** sends Katy a message asking her to restart brij on the same port (the
+one brij listens on, even when the page comes through a forwarded port) and token, so the open page just reloads.
 
 The header (goal brij-bridge-icon; Dan Stace, 2026-12-08: "can we turn the bridge word in the header into an icon
 reminiscent of a spaceship's bridge ... and have it render a new view in the iframe /bridge"; 2026-12-10: "consider if we
@@ -168,8 +168,12 @@ only to a katy of 1.13.0 or later. The **idle timer** is katy's (katy-rpc 1.13.0
 shipping" brij shows with its +15 min, +1 h and Not today buttons.
 
 brij starts katy:rpc through the nosedive it runs in (else `nosedive` on the PATH, or `BRIJ_KATY_RPC`, a JSON list of
-the command and its args). Its tests run katy from the `nosedive-katy` dev dependency (katy's main, katy-rpc 1.13.0: the
-effort switchover since KnowBoss/nosedive-katy#39, auto-return and the idle timer since #46).
+the command and its args), in a process group of its own with `KATY_APP_PID` set to brij's pid. Stopping (brij:stop,
+SIGTERM, SIGINT, SIGHUP) ends its stdin, then signals the whole group after 2 s, so a launcher's layers (`npx` runs
+node, then `sh -c`, then katy) leave no rpc behind; a second signal signals it at once. Refused `rpc-running` (an earlier
+brij's rpc still holds the slot), brij tries again after 1, 2, 4, then every 5 s. Its tests run katy from the
+`nosedive-katy` dev dependency (katy's main, katy-rpc 1.13.0: the effort switchover since KnowBoss/nosedive-katy#39,
+auto-return and the idle timer since #46).
 
 Brij keeps its token, `serve.json`, `migrated.json` and its UI state (`ui.json`: per device, the layout, drafts and
 when threads were last seen; the browser keeps a copy) in the hero's `.nosedive/local/brij/` (gitignored), never in the

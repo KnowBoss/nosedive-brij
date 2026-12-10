@@ -776,7 +776,14 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 	const done = new Promise<void>((ok) => (finish = ok));
 	let stopped = false;
 	const timers: NodeJS.Timeout[] = [];
+	const SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 	const onSignal = () => stop("signal");
+	// A second signal while katy:rpc is still finishing: its group gets a SIGTERM now, and the signal takes effect.
+	const onSecond = (signal: NodeJS.Signals) => {
+		for (const s of SIGNALS) process.off(s, onSecond);
+		void katy.stop(0);
+		process.kill(process.pid, signal);
+	};
 	const stop = (why = "stopped") => {
 		if (stopped) return;
 		stopped = true;
@@ -788,7 +795,12 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 		if (timer) clearTimeout(timer);
 		feed.stop();
 		if (saveTimer) clearTimeout(saveTimer);
-		katy.stop();
+		// katy:rpc's whole process group goes too (a launcher like npx adds layers): brij stays until it closed.
+		for (const s of SIGNALS) process.off(s, onSignal);
+		for (const s of SIGNALS) process.on(s, onSecond);
+		void katy.stop().then(() => {
+			for (const s of SIGNALS) process.off(s, onSecond);
+		});
 		watcher?.close();
 		send("bye", { why });
 		for (const c of clients) c.end();
@@ -797,11 +809,10 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 				unlinkSync(holderFile(main));
 			} catch {}
 		}
-		for (const s of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.off(s, onSignal);
 		server.close(() => finish());
 		server.closeAllConnections();
 	};
-	for (const s of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(s, onSignal);
+	for (const s of SIGNALS) process.on(s, onSignal);
 	timers.push(setInterval(refresh, opts.pollMs ?? 5000));
 	timers.push(setInterval(() => send("ping", { at: now() }), 5000));
 	timers.push(setInterval(checkUpdate, opts.version?.checkMs ?? 60_000));
