@@ -622,7 +622,7 @@ test("page's effort picker filters the threads by the selected effort (main: unt
 	assert.ok(html.includes('<div id="efforts" role="toolbar" aria-label="Efforts" data-testid="efforts" hidden></div>'), "the picker, hidden with no efforts");
 	assert.ok(html.includes('function threadEffort(id) { return (S.threads[id] && S.threads[id].effort) || "main"; }'), "untagged is main");
 	assert.ok(html.includes("var list = threadList().filter(inEffort);"), "the chat and its tab counts show the selected effort only");
-	assert.ok(html.includes("function inEffort(t) { return isApproval(t) || threadEffort(t.id) === selectedEffort(); }"), "approvals show in every effort");
+	assert.ok(html.includes("function inEffort(t) { return !filtering() || isApproval(t) || switchPending(t) || threadEffort(t.id) === selectedEffort(); }"), "approvals (and a pending switch's thread) show in every effort");
 	assert.ok(html.includes("if (n && it.key !== sel)") && html.includes('n + " new"'), "each other effort's New count");
 	assert.ok(html.includes("S.newByEffort = d.newByEffort || {};"), "from katy's newByEffort");
 	assert.ok(html.includes("if (S.effortFollow !== undefined && S.effortFollow !== cur) S.effort = null;"), "a switch through katy moves the picker to it");
@@ -711,4 +711,28 @@ test("/katy shows the repo and PR of an agent working outside the hero, and a he
 	assert.equal(repoName("ssh://git@host:2222/team/app"), "team/app");
 	assert.equal(repoName("/srv/git/app.git"), "/srv/git/app.git");
 	assert.equal(prLabel("https://dev.azure.com/o/p/_git/r/pullrequest/7"), "https://dev.azure.com/o/p/_git/r/pullrequest/7");
+});
+
+// The check on #11: a failed switch's thread is tagged with its target, and the picker goes back to katy's effort, so the
+// pilot never saw katy's "Nothing moved… what you can do". A switch's open thread shows in every effort while katy isn't
+// on its target; and with no picker (efforts unread or none) nothing is filtered.
+test("a failed or in-flight switch's thread shows in every effort; without the picker every thread shows", () => {
+	const html = page("n");
+	const start = html.indexOf("function effortsInfo()");
+	const end = html.indexOf("function followEffort()");
+	const make = (S: Record<string, unknown>) =>
+		new Function("S", "isApproval", `${html.slice(start, end)}; return inEffort;`)(S, () => false) as (t: unknown) => boolean;
+	const efforts = { current: "brij-ui", mode: "effort", branch: "brij-ui", efforts: [{ name: "brij-ui" }, { name: "katy-core" }] };
+	const sw = { id: "t1", state: "open", messages: [{ request: "effort-switch", text: "Switching to katy-core" }] };
+	const plain = { id: "t2", state: "open", messages: [{ text: "a thread in katy-core" }] };
+	const threads = { t1: { effort: "katy-core" }, t2: { effort: "katy-core" } };
+	const inEffort = make({ brij: { efforts }, threads, effort: null });
+	assert.equal(inEffort(sw), true, "the failed switch's thread shows on brij-ui");
+	assert.equal(inEffort(plain), false, "other katy-core threads stay filtered");
+	assert.equal(inEffort({ ...sw, state: "resolved" }), false, "closed: back to its effort");
+	assert.equal(make({ brij: { efforts: { ...efforts, current: "katy-core", branch: "katy-core" } }, threads, effort: "brij-ui" })(sw), false, "ready (katy on its target): in its effort only");
+	assert.equal(make({ brij: { efforts: null }, threads, effort: null })(plain), true, "efforts unread: everything shows");
+	assert.equal(make({ brij: { efforts: { ...efforts, efforts: [] } }, threads, effort: null })(plain), true, "no effort roots: everything shows");
+	assert.ok(html.includes('why.setAttribute("data-testid", "effort-unfiltered");'), "the page says why it doesn't filter");
+	assert.ok(html.includes('" of " + allDecs + " in all efforts"'), "the Decide tab says when the banner counts more");
 });

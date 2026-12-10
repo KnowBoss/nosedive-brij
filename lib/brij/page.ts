@@ -556,7 +556,13 @@ function katyEffort() { var e = effortsInfo(); return (e && e.current) || "main"
 function katyAt() { var e = effortsInfo(); return e && e.mode === "none" ? null : katyEffort(); }
 function selectedEffort() { return S.effort || katyEffort(); }
 function threadEffort(id) { return (S.threads[id] && S.threads[id].effort) || "main"; }
-function inEffort(t) { return isApproval(t) || threadEffort(t.id) === selectedEffort(); }
+// The filter needs the picker: with katy's efforts unread (not yet, or the read failed) or none, every thread shows.
+function filtering() { var e = effortsInfo(); return Boolean(e && e.efforts && e.efforts.length); }
+// A switch's own thread ("Switching to <to>", tagged with its target) shows in every effort, as approvals do, while it is
+// open and katy isn't on its target: in flight or failed, the pilot sees katy's word wherever the picker is.
+function isSwitchThread(t) { return Boolean(t.messages[0] && t.messages[0].request === "effort-switch"); }
+function switchPending(t) { return isSwitchThread(t) && t.state !== "resolved" && threadEffort(t.id) !== katyAt(); }
+function inEffort(t) { return !filtering() || isApproval(t) || switchPending(t) || threadEffort(t.id) === selectedEffort(); }
 function followEffort() {
 	var cur = katyEffort();
 	if (S.effortFollow !== undefined && S.effortFollow !== cur) S.effort = null;
@@ -567,8 +573,16 @@ function renderEfforts() {
 	var info = effortsInfo();
 	box.textContent = "";
 	var names = info ? info.efforts.map(function (e) { return e.name; }) : [];
-	box.hidden = !names.length;
 	noteSwitch(switching());
+	// No picker, yet threads carry efforts: say why every thread shows.
+	if (!names.length && threadList().some(function (t) { return S.threads[t.id] && S.threads[t.id].effort; })) {
+		box.hidden = false;
+		var why = el("span", "where", info ? "No effort roots in katy's efforts: every thread shows." : "katy's efforts aren't read (yet, or the read failed): every thread shows, whatever its effort.");
+		why.setAttribute("data-testid", "effort-unfiltered");
+		box.appendChild(why);
+		return;
+	}
+	box.hidden = !names.length;
 	if (!names.length) return;
 	var sel = selectedEffort();
 	var items = [{ key: "main", label: "main", stage: null }].concat(info.efforts.map(function (e) { return { key: e.name, label: e.name, stage: e.stage }; }));
@@ -1143,7 +1157,9 @@ function renderViews(list) {
 	var fresh = list.filter(function (t) { return inView(t, "open") && isNew(t); }).length;
 	var views = [["open", "Open (" + open + (fresh ? ", " + fresh + " new" : "") + ")"], ["resolved", "Closed (" + done + ")"]];
 	var decs = list.filter(function (t) { return inView(t, "decisions"); }).length;
-	if (decs) views.push(["decisions", "Decide (" + decs + ")"]);
+	// The Away banner counts every effort's Decides; this tab, the selected effort's: say both when they differ.
+	var allDecs = threadList().filter(function (t) { return inView(t, "decisions"); }).length;
+	if (decs) views.push(["decisions", "Decide (" + decs + (allDecs > decs ? " of " + allDecs + " in all efforts" : "") + ")"]);
 	else if (S.view === "decisions") S.view = "open";
 	if (aps) views.push(["approvals", "Approvals (" + aps + (S.approvals.length ? ", " + S.approvals.length + " waiting" : "") + ")"]);
 	else if (S.view === "approvals") S.view = "open";

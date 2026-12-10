@@ -547,6 +547,8 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 			res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" });
 			res.write("retry: 2000\n\n");
 			clients.add(res);
+			// A page that (re)loads reads katy's efforts again: a failed first read, or a switch katy ran meanwhile, shows.
+			if (katy.link().state === "ready") effortsSoon();
 			req.on("close", () => clients.delete(res));
 			if (!stateJson) refresh();
 			res.write(`event: state\ndata: ${stateJson}\n\n`);
