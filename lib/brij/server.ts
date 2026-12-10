@@ -12,6 +12,7 @@ import { katyPage, page } from "./page.ts";
 import { checkoutFacts, heroFacts, heroName, heroPage, type HomeView, homePage, prRows, type PrRow, prUrl } from "./home.ts";
 import { AGENT_NAME, type Pool, poolView, repoName } from "./agents.ts";
 import { heroDifits } from "./difit.ts";
+import { capeRow, type CapeRow, lsRemoteMain } from "./capes.ts";
 import { docRegistry, findVendor, resolveRead, VENDOR } from "./read.ts";
 import { readMissing, readPage, type ReadVendor } from "./reader.ts";
 import { migrateBridgeChat } from "./migrate.ts";
@@ -526,6 +527,20 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 		const h = git(CAPE_DIR, "rev-parse", "--short", "HEAD");
 		return b.ok && h.ok ? { branch: b.out, sha: h.out } : null;
 	};
+	// The worn capes' pins against their repos' main for `/brij`: main's tips by git ls-remote, kept 5 minutes (as the PR
+	// list), read again in the background, waited on at most 4 s; offline, each cape's cached clone answers.
+	let tips: { at: number; sha: Record<string, string | null> } | null = null;
+	let tipsLoading: Promise<void> | null = null;
+	const readCapes = async (): Promise<CapeRow[]> => {
+		const capes = heroFacts(main, efforts).capes;
+		if (!tips || Date.now() - tips.at > 300_000) {
+			tipsLoading ??= Promise.all(capes.map(async (c) => [c.path, c.origin ? await lsRemoteMain(c.origin) : null] as const))
+				.then((all) => void (tips = { at: Date.now(), sha: Object.fromEntries(all) }))
+				.finally(() => (tipsLoading = null));
+			if (!tips) await Promise.race([tipsLoading, new Promise((ok) => setTimeout(ok, 4000).unref())]);
+		}
+		return capes.map((c) => capeRow(main, c, tips?.sha[c.path]));
+	};
 	/** `/brij`'s data: katy's where it serves brij, else brij's own (the checkout's branch and worktrees); difits are brij's own. */
 	const readHome = async (): Promise<HomeView> => {
 		const link = katy.link();
@@ -546,6 +561,7 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 			diffsWhy: process.platform === "linux" ? null : "brij finds running difits through /proc, which this system lacks: katy:agent --difit would name them",
 			previews: [],
 			previewing: previewing(),
+			capes: await readCapes().catch(() => null),
 		};
 		const [pool, pr] = serving ? await Promise.all([readPool(), readPrs()]) : [{ agents: null, why: "katy is not here" } as Pool, null];
 		const agents = pool.agents ?? [];
