@@ -251,7 +251,7 @@ export async function chatRoute(deps: ChatDeps & { feed: ChatFeed; json: Json; p
 		}
 		return true;
 	}
-	const PAGE_ONLY: Record<string, string> = { "/api/close-request": "ask to close a thread", "/api/seen": "mark a thread seen", "/api/choose": "pick an option", "/api/proposal": "approve a proposal" };
+	const PAGE_ONLY: Record<string, string> = { "/api/close-request": "ask to close a thread", "/api/help-request": "ask katy for help", "/api/thread-request": "ask katy about a thread", "/api/unsettle": "undo a settled answer", "/api/seen": "mark a thread seen", "/api/choose": "pick an option", "/api/proposal": "approve a proposal" };
 	if (PAGE_ONLY[path] && !deps.pageOnly) return (json(res, 403, { error: `only brij's page can ${PAGE_ONLY[path]}: reload it`, reload: true }), true);
 	let view = feed.view();
 	const thread = str(b.thread, 80);
@@ -268,6 +268,36 @@ export async function chatRoute(deps: ChatDeps & { feed: ChatFeed; json: Json; p
 		if (!known(thread)) return (json(res, 404, { error: `no thread ${thread}` }), true);
 		if (view.threads[thread]?.state === "resolved") return (json(res, 409, { error: "that thread is already closed", state: "resolved" }), true);
 		return run("close-request", { thread, ...who }, (r) => ({ thread, checking: view.threads[thread]?.checking ?? r.at ?? new Date().toISOString(), ...(r.already ? { already: true } : {}) }));
+	}
+	if (path === "/api/help-request") {
+		// Help (Dan Stace, 2026-12-10: "i think i need a help button on messages. that will have katy explain the thing and
+		// make a recommendation for how to proceed safely"): katy hears a help request about one of the thread's messages (or
+		// the thread); the thread is asked: help until katy says something in it. Asking again meanwhile asks nothing more.
+		if (!supports(katy.link().version, 1, 18)) return (json(res, 409, { error: "this katy predates Help (katy-rpc 1.18.0): update the katy cape", code: "unsupported" }), true);
+		if (!known(thread)) return (json(res, 404, { error: `no thread ${thread}` }), true);
+		const message = given(b.message) ? str(b.message, 80) : "";
+		return run("help-request", { thread, ...(message ? { message } : {}), ...who }, (r) => ({ id: r.id, thread, about: r.about ?? (message ? "message" : "thread"), ...(message ? { message } : {}), asked: "help", ...(r.already ? { already: true } : {}) }));
+	}
+	if (path === "/api/thread-request") {
+		// The thread's quick actions (Dan Stace, 2026-12-10: "i think we need a quick action picker where Close currently sits
+		// on a thread ... lets me pick, in two clicks, some way i want you to engage with this thread"): Where's this at?,
+		// Explain / help, Go with your recommendation, Snooze, Wrap up (the close request) and Drop it.
+		if (!supports(katy.link().version, 1, 18)) return (json(res, 409, { error: "this katy predates quick actions (katy-rpc 1.18.0): update the katy cape", code: "unsupported" }), true);
+		if (!known(thread)) return (json(res, 404, { error: `no thread ${thread}` }), true);
+		const kind = str(b.kind, 20);
+		if (!["status", "help", "proceed", "snooze", "close", "drop"].includes(kind)) return (json(res, 400, { error: 'kind is one of "status", "help", "proceed", "snooze", "close", "drop"' }), true);
+		if (view.threads[thread]?.state === "resolved" && kind !== "status" && kind !== "help") return (json(res, 409, { error: "that thread is already closed", state: "resolved" }), true);
+		const extra = { ...(given(b.message) ? { message: str(b.message, 80) } : {}), ...(kind === "snooze" ? { until: str(b.until, 40) } : {}) };
+		return run("thread-request", { thread, kind, ...extra, ...who }, (r) => ({ id: r.id, thread, kind, ...(r.until ? { until: r.until } : {}), ...(r.label ? { label: r.label } : {}), ...(r.already ? { already: true } : {}) }));
+	}
+	if (path === "/api/unsettle") {
+		// Undo an answer katy settled from the pilot's typed word: the question's buttons are live again; katy hears it.
+		if (!supports(katy.link().version, 1, 18)) return (json(res, 409, { error: "this katy predates settled answers (katy-rpc 1.18.0)", code: "unsupported" }), true);
+		const question = str(b.options, 80);
+		const o = view.messages.flatMap((m) => [...(m.options ? [m.options] : []), ...m.replies.flatMap((r) => (r.options ? [r.options] : []))]).find((x) => x.id === question);
+		if (!o) return (json(res, 404, { error: `no options ${question}` }), true);
+		if (o.state !== "chosen" || !o.settled) return (json(res, 409, { error: "only an answer katy settled from your message can be undone", state: o.state }), true);
+		return run("unsettle", { question, ...who }, (r) => ({ id: r.id, options: question, state: "pending" }));
 	}
 	if (path === "/api/seen") {
 		if (!known(thread)) return (json(res, 404, { error: `no thread ${thread}` }), true);

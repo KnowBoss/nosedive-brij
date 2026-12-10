@@ -43,7 +43,9 @@ Every chat feature of team-nosedive's bridge is one of katy's commands: a messag
 dropped into katy's `images/` and `/katy:<name>` commands from the pilot doc's `meta.katy.commands`), Retract until
 katy heard it (`withdraw`), Close as a close request ("katy is checking…", `close-request`, redelivered to the next katy),
 Close anyway after its 10 s Keep countdown (`close`), Reopen, Delete (closed only), an option's button (`answer`, hints
-and the recommended one shown), New cleared when the page opens the thread (`seen`), a find-work proposal's Approve or
+and the recommended one shown; one katy settled from the pilot's typed word reads "Picked by your message", linked, with
+Undo, `unsettle`), Help ("?" on katy's messages, questions and each thread's head: katy explains it and recommends a safe
+way on, "katy is explaining…" until it does, `help-request`, katy-rpc 1.18.0), New cleared when the page opens the thread (`seen`), a find-work proposal's Approve or
 Decline. The page keeps the bridge's send cooldown (Enter, Esc, Send now), collapse (Collapse all while any thread is
 open), katy's close counted down (from when its finding is on screen and the page visible; a declined close says
 katy kept it open), toasts and banners. The pilot's own word (an option, seen, a close request, a

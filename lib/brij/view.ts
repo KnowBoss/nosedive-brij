@@ -5,12 +5,16 @@
 
 /** katy's item shapes, as `katy:thread` returns them (katy-rpc 1.0.0). */
 export type KatyItem = { kind: string; id?: string; at: string; [key: string]: any };
-export type KatyThread = { id: string; title?: string; state: "open" | "resolved" | "deleted"; checking: boolean; new: boolean; at: string; updatedAt: string; effort?: string | null };
+export type KatyThread = { id: string; title?: string; state: "open" | "resolved" | "deleted"; checking: boolean; asked?: string | null; snoozed?: string | null; new: boolean; at: string; updatedAt: string; effort?: string | null };
 /** katy-rpc 1.3.0 adds each thread's `effort` (null: main) and `newByEffort` (New threads per effort, `main` for untagged). */
 export type KatyThreadResult = { katy?: unknown; threads: KatyThread[]; items: KatyItem[]; newByEffort?: Record<string, number> };
 
 export type Option = { key: string; label: string; hint?: string };
-export type Options = { id: string; items: Option[]; recommended: string | null; state: "pending" | "chosen" | "superseded"; chosen: string | null; decidedAt: string | null };
+/**
+ * `settled`: katy took the pick from the pilot's typed word (katy-rpc 1.18.0 `settle`): the answer, and the pilot's message
+ * it came from, which the page links; the pilot can undo it.
+ */
+export type Options = { id: string; items: Option[]; recommended: string | null; state: "pending" | "chosen" | "superseded"; chosen: string | null; decidedAt: string | null; settled?: { answer: string; message: string; via: string } };
 export type Proposal = { id: string; state: "pending" | "approved" | "declined" | "superseded"; decidedAt: string | null };
 /** What katy's message asks of the pilot (katy-rpc 1.9.0 `attention`, set by `--kind`): a decision, a look, or nothing. */
 export type Kind = "decide" | "look" | "fyi";
@@ -38,8 +42,12 @@ export type Message = {
 	/** The pilot's pick of a question's option: the question's id and the option's id; its text is the label. */
 	choice?: { reply: string; key: string };
 	findWork?: { agent: string; category: string; effort?: string | null };
-	/** A request besides find work (push, an effort switch): its action. */
+	/** A request besides find work (push, an effort switch, help): its action. */
 	request?: string;
+	/** The pilot's Help (katy-rpc 1.18.0): what it asked katy to explain, a message of the thread or the thread. */
+	help?: { about: string; message: string | null };
+	/** A snooze's end (katy-rpc 1.18.0), an ISO time the page shows in the pilot's clock. */
+	snooze?: string;
 	/**
 	 * An effort switch's request: its target and how katy's switchover went, from katy's `effort` items in its thread
 	 * (preparing until katy's outcome says ready or failed; `branch`: where the checkout is then).
@@ -58,6 +66,12 @@ export type ThreadView = {
 	/** Who closed it last: katy ("session", which a watching page counts down) or the pilot. */
 	closedBy?: "pilot" | "session";
 	checking: string | null;
+	/**
+	 * What the pilot asked katy there that katy hasn't answered yet (katy-rpc 1.18.0): help, status, proceed or drop; and
+	 * until when the pilot snoozed it (an ISO time).
+	 */
+	asked: string | null;
+	snoozed: string | null;
 	new: string | null;
 	title?: string;
 	/** The effort the thread belongs to (katy-rpc 1.3.0), null for main: the picker's selected effort filters by it. */
@@ -75,6 +89,7 @@ export function chatView(result: KatyThreadResult): ChatView {
 	const lastPilot = new Map<string, Message>();
 	const firstOf = new Map<string, Message>();
 	const questions = new Map<string, Options[]>();
+	const optionsById = new Map<string, Options>();
 	const proposals = new Map<string, Proposal[]>();
 	const closed = new Map<string, { by: "pilot" | "session"; at: string }>();
 	// Each thread's effort-switch request, settled by katy's word in it (goal brij-ux-polish, M10).
@@ -142,10 +157,15 @@ export function chatView(result: KatyThreadResult): ChatView {
 			};
 			list.push(options);
 			questions.set(thread, list);
+			optionsById.set(options.id, options);
 			// A question is a Decide unless katy said otherwise.
 			const kind = kindOf(item.attention) ?? "decide";
 			if (kind === "decide") decides.push({ id: item.id!, thread, at: item.at, text: item.text, options });
 			fromKaty(item, { id: item.id!, at: item.at, text: item.text, options, kind });
+		} else if (item.kind === "answer" && item.from) {
+			// katy settled it from the pilot's message: the buttons read picked, by that message; no bubble of its own.
+			const o = optionsById.get(item.question);
+			if (o && !item.undone) o.settled = { answer: item.id!, message: String(item.from), via: String(item.via ?? "text") };
 		} else if (item.kind === "answer") {
 			add(pilotMessage(item, { thread: item.thread ?? item.question, text: item.label, choice: { reply: item.question, key: item.option } }));
 		} else if (item.kind === "request") {
@@ -159,6 +179,22 @@ export function chatView(result: KatyThreadResult): ChatView {
 				}
 			} else if (data.action === "find-work") {
 				add(pilotMessage(item, { text: item.title ?? `Find work for ${data.agent}: ${data.category}`, findWork: { agent: data.agent ?? "", category: data.category ?? "", effort: data.effort ?? null } }));
+			} else if (data.action === "help") {
+				const about = data.about === "question" || data.about === "message" ? data.about : "thread";
+				const target = data.message ? byId.get(data.message) ?? messages.flatMap((m) => m.replies).find((r) => r.id === data.message) : undefined;
+				const gist = target ? String(target.text).replace(/\s+/g, " ").trim() : "";
+				const quote = gist ? ` \u201c${gist.length > 60 ? `${gist.slice(0, 59)}\u2026` : gist}\u201d` : "";
+				add(pilotMessage(item, { text: about === "thread" ? "Help: explain this thread and what's safe to do next" : `Help: explain${quote} and what's safe to do next`, request: "help", help: { about, message: data.message ?? null } }));
+			} else if (data.action === "status") {
+				add(pilotMessage(item, { text: "Where's this at?", request: "status" }));
+			} else if (data.action === "proceed") {
+				add(pilotMessage(item, { text: `Go with your recommendation${data.label ? `: ${data.label}` : ""}`, request: "proceed" }));
+			} else if (data.action === "snooze") {
+				add(pilotMessage(item, { text: "Snooze this thread", request: "snooze", ...(data.until ? { snooze: data.until } : {}) }));
+			} else if (data.action === "drop") {
+				add(pilotMessage(item, { text: "Drop it: stop the work this thread started, then close it", request: "drop" }));
+			} else if (data.action === "unsettle") {
+				add(pilotMessage(item, { text: `Undo: \u201c${data.label ?? "that pick"}\u201d wasn't my answer`, request: "unsettle" }));
 			} else if (data.action === "push") {
 				add(pilotMessage(item, { text: item.title ?? `Push ${data.branch ?? data.effort ?? "the effort's branch"}`, request: "push" }));
 			} else if (item.thread || item.title) {
@@ -196,6 +232,8 @@ export function chatView(result: KatyThreadResult): ChatView {
 			resolvedAt: t.state === "resolved" ? (c?.at ?? t.updatedAt) : null,
 			...(t.state === "resolved" && c ? { closedBy: c.by } : {}),
 			checking: t.checking ? t.updatedAt : null,
+			asked: typeof t.asked === "string" && t.asked ? t.asked : null,
+			snoozed: typeof t.snoozed === "string" && t.snoozed ? t.snoozed : null,
 			new: t.new ? t.updatedAt : null,
 			...(t.title ? { title: t.title } : {}),
 			effort: t.effort ?? null,

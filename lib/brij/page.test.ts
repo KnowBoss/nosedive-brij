@@ -40,7 +40,7 @@ test("page shows its connection plainly, reconnects with backoff, and queues mes
 test("page groups the chat into Open and Closed threads: reply within one, close it, reopen or delete it there", () => {
 	const html = page("n");
 	assert.ok(html.includes('id="views"'));
-	for (const text of ['"/api/resolve"', '"/api/reopen"', '"/api/delete"', '"Reply"', '"Close"', '"Reopen"', '"Delete"', "Open (", "Closed (", '"No closed threads."', "thread: thread", "confirm("]) assert.ok(html.includes(text), text);
+	for (const text of ['"/api/reopen"', '"/api/delete"', '"Reply"', '"Wrap up"', '"Reopen"', '"Delete"', "Open (", "Closed (", '"No closed threads."', "thread: thread", "confirm("]) assert.ok(html.includes(text), text);
 	for (const gone of ['"Resolve"', "Resolved (", '"No resolved threads."', '"resolved " +']) assert.ok(!html.includes(gone), `the page says closed, not resolved: ${gone}`);
 });
 
@@ -299,26 +299,32 @@ test("page carries its brij's boot and version, and shows New version, a restart
 });
 
 // Dan Stace, 2026-12-07: "clicking close should just issue a request for you to close the thing, but in terms of "close
-// this if it's done"".
-test("page's Close asks the session to close it if done (page-only, with the key), shows '<name> is checking…' and disables Close meanwhile", () => {
+// this if it's done"". Dan Stace, 2026-12-10: Close is Wrap up, in the thread's quick actions.
+test("page's Wrap up asks the session to close it if done (page-only, with the key), shows '<name> is checking…' and is disabled meanwhile", () => {
 	const html = page("n", "KEY");
-	assert.ok(html.includes("if (S.closing[t.id]) keepThread(t.id); else requestClose(t.id);"));
+	assert.ok(html.includes('add("wrap", "Wrap up", k + " gives its finding, then closes the thread; work it started carries on", function () { requestClose(id); }, checking);'));
 	assert.ok(html.includes('api("/api/close-request", { thread: id, key: APPROVER })'));
 	assert.ok(html.includes('" is checking\\u2026"'));
-	assert.ok(html.includes("if (checking && !S.closing[t.id]) rs.disabled = true;"));
 	assert.ok(html.includes("S.threads[t.id].checking"), "checking comes from the thread's stored state");
 });
 
-test("page's thread menu (⋯) has Close anyway: the old 10 s countdown as Keep (n); clicking Keep or Esc keeps it, and only the end posts /api/resolve", () => {
-	const html = page("n");
-	assert.ok(html.includes('"Close anyway"') && html.includes('"thread-more"'));
-	assert.ok(/ca\.onclick = function \(ev\) \{ ev\.stopPropagation\(\); S\.threadMenu = null; startClose\(id\); \}/.test(html));
-	assert.ok(html.includes('ev.key !== "Escape" || ev.defaultPrevented || S.threadMenu === null'), "Esc closes the menu");
-	assert.ok(html.includes("var CLOSE_MS = 10000;"));
-	assert.ok(html.includes('"Keep (" + Math.max(1, Math.ceil((c.endsAt - Date.now()) / 1000)) + ")"'));
-	assert.ok(html.includes('ev.key !== "Escape" || ev.defaultPrevented || !closeOrder.length'), "Esc keeps the most recent");
-	assert.equal(html.match(/act\("\/api\/resolve"/g)?.length, 1, "resolve is posted in one place: when a countdown ends");
-	assert.ok(/function tickClose\(\)[\s\S]*act\("\/api\/resolve"/.test(html));
+// Dan Stace, 2026-12-10: "i think we need a quick action picker where Close currently sits on a thread. i am finding myself
+// clicking it just to get you to remind me where the thread's at" and "btw, i have literally never clicked close anyway.
+// lets kill that".
+test("page's thread Actions popover: two clicks to Where's this at?, Explain / help, Go with your recommendation (only with one), Snooze, Wrap up or Drop it; keyboard and touch; no Close anyway", () => {
+	const html = page("n", "KEY");
+	for (const label of ['"Where\'s this at?"', '"Explain / help"', '"Go with your recommendation: " + rec.label', '"Snooze 1 hour"', '"Snooze until tomorrow"', '"Wrap up"', '"Drop it"']) assert.ok(html.includes(label), label);
+	assert.ok(html.includes('k + " stops the work this thread started (nothing is deleted), gives its finding, then closes the thread"'), "Drop it says what it does");
+	assert.ok(html.includes("if (rec) add(\"proceed\""), "only when katy's open question has a recommendation");
+	assert.ok(html.includes('api("/api/thread-request", body)') && html.includes("var body = { thread: id, kind: kind, key: APPROVER };"), "page-only, with the approver key");
+	assert.ok(html.includes('b.setAttribute("aria-haspopup", "menu");') && html.includes('m.setAttribute("role", "menu");') && html.includes('x.setAttribute("role", "menuitem");'));
+	assert.ok(html.includes('x.setAttribute("aria-describedby", h.id);') && html.includes('var h = el("span", "hint", hint);'), "each item's hint is a line of its own: on focus and on a phone, not hover only");
+	assert.ok(html.includes('ev.key === "ArrowDown" || ev.key === "ArrowUp"') && html.includes('ev.key !== "Escape" || ev.defaultPrevented || S.actions === null'), "arrows move, Esc closes and refocuses");
+	assert.ok(html.includes("@media (pointer:coarse){.tmenuwrap .menu button{min-height:44px}}"), "44 px items on touch");
+	assert.ok(html.includes("var first = actionsShown !== id;") && html.includes("requestAnimationFrame(function () { placeMenu(m, first); });"), "placed as the thread menu is: upward when there's no room below");
+	for (const gone of ['"Close anyway"', '"close-anyway"', "startClose(", "S.closing", 'act("/api/resolve"']) assert.ok(!html.includes(gone), `no ${gone}`);
+	assert.ok(html.includes("var ASKED = {") && html.includes('" is checking where it\'s at\\u2026"'), "what katy is doing meanwhile");
+	assert.ok(html.includes('"snoozed until " + snoozeWhen(snoozed)'));
 });
 
 // Dan Stace, 2026-12-08: "when you decide to close a thread, can we make it so that it closes after a countdown, so i can
@@ -327,10 +333,10 @@ test("page counts the session's close down: seen live, the thread stays open and
 	const html = page("n");
 	assert.ok(html.includes("var before = {}; threadList().forEach(function (t) { before[t.id] = t.state; });") && html.includes("sessionClosed(before); up(); render(); showClosed();"), "on each messages event, against the threads before it");
 	assert.ok(html.includes('if (S.closed[t.id]) return view === "open";'), "it stays in Open meanwhile");
-	assert.ok(html.includes("var c = S.closing[id] || S.closed[id];"), "the same Keep (n) button");
+	assert.ok(html.includes("var c = S.closed[id];"), "the Keep (n) button");
 	assert.ok(/if \(S\.closed\[id\]\) \{[\s\S]*?act\("\/api\/reopen", \{ thread: id \}\);/.test(html), "Keep (a click or Esc) reopens it on brij");
 	assert.ok(html.includes('bar.scrollIntoView({ block: "end", behavior: "smooth" })'), "scrolled to its latest reply");
-	assert.equal(html.match(/act\("\/api\/resolve"/g)?.length, 1, "the page never resolves it again");
+	assert.equal(html.match(/act\("\/api\/resolve"/g), null, "the page never resolves it again");
 	// sessionClosed itself: only a live open-to-closed change by the session starts a countdown.
 	const start = html.indexOf("function sessionClosed(before) {");
 	const end = html.indexOf("\n}\n", start) + 3;
@@ -601,7 +607,7 @@ test("page: an open thread is headed by its gist, a button: a click (or Enter, S
 	assert.ok(html.includes('h.setAttribute("aria-expanded", "true");') && html.includes('h.setAttribute("data-testid", "thread-head");'), "the open thread's head");
 	assert.ok(html.includes('var h = el("button", "line head");') && html.includes('h.type = "button";'), "a real button: Enter and Space work");
 	assert.ok(html.includes("h.onclick = function (ev) { ev.stopPropagation(); var f = document.activeElement === h; stowThread(t.id); Fold.set(t.id, true); seen(t.id); holdOn(t.id); renderFeed(); refocus(t.id, f); };"), "collapses in place, clears New, keeps the keyboard focus on the toggle");
-	assert.ok(html.includes('if (S.view !== "approvals") box.appendChild(threadHead(t));'), "every open thread but approval records");
+	assert.ok(html.includes('if (S.view !== "approvals") {') && html.includes("hr.appendChild(threadHead(t));"), "every open thread but approval records");
 	assert.ok(html.includes("var lastAt = activeAt(t);"), "the line's time is the same last word");
 	assert.ok(html.includes("(m.replies || []).forEach(function (r) { if (r.at > at) at = r.at; });"), "replies count");
 });
@@ -1018,4 +1024,29 @@ test("page's recommended option is outlined and tagged, not filled", () => {
 	const box = html.slice(html.indexOf("function optionsBox(o) {"), html.indexOf("function proposalStatus(p) {"));
 	assert.ok(!box.includes('"primary"'), "no filled button among the options");
 	assert.ok(html.includes(".options button.rec{border-color:var(--accent)}.options button.rec.picked{border-color:var(--ok)}"), "picked, it looks like any picked one");
+});
+
+// Dan Stace, 2026-12-10: "i think i need a help button on messages. that will have katy explain the thing and make a
+// recommendation for how to proceed safely".
+test("page: a labelled ? Help button on katy's messages, questions and each thread's head asks katy page-only, and the thread says '<name> is explaining…' meanwhile", () => {
+	const html = page("n", "KEY");
+	assert.ok(html.includes('mw.appendChild(helpButton(threadOf(m), m.id, m.options ? "question" : "message"))'), "katy's message or question card");
+	assert.ok(html.includes('who.appendChild(helpButton(threadOf(m), rp.id, rp.options ? "question" : "message"))'), "each katy reply, a question's included");
+	assert.ok(html.includes('hr.appendChild(helpButton(t.id, null, "thread"))'), "the thread's head");
+	assert.ok(html.includes('var b = el("button", "help", "?");') && html.includes('b.type = "button";'), "a real button, keyboard-usable");
+	assert.ok(html.includes('b.setAttribute("aria-label", "Help: explain " + what);'), "an accessible name");
+	assert.ok(html.includes("@media (pointer:coarse){button.help{min-width:44px;min-height:44px}}"), "a 44 px target on touch");
+	assert.ok(html.includes('api("/api/help-request", id ? { thread: thread, message: id, key: APPROVER } : { thread: thread, key: APPROVER })'), "page-only, with the approver key");
+	assert.ok(html.includes('help: " is explaining\\u2026"') && html.includes('ex.setAttribute("role", "status");'));
+	assert.ok(html.includes("(S.threads[t.id] && S.threads[t.id].asked)"), "what katy owes comes from katy's thread state");
+});
+
+// Dan Stace, 2026-12-10: "the original button should probably get marked as though it was clicked if you functionally have
+// a decision".
+test("page: an answer katy settled from the pilot's message reads 'Picked by your message' (linked), the other buttons spent, with Undo (page-only)", () => {
+	const html = page("n", "KEY");
+	assert.ok(html.includes('else if (o.state === "chosen" && o.settled) box.appendChild(settledNote(o));'));
+	assert.ok(html.includes('a.href = "#m-" + o.settled.message;') && html.includes('card.id = "m-" + m.id;'), "the link finds the message's card");
+	assert.ok(html.includes('api("/api/unsettle", { options: o.id, key: APPROVER })'));
+	assert.doesNotThrow(() => new Function([...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)][0]![1]!));
 });
