@@ -11,7 +11,7 @@ import { holderFile, serve } from "./server.ts";
 import { makeHero, opts, withServer } from "./test-hero.ts";
 
 // `brij: port N is taken` while `ss -ltnp` showed nothing on it: any TCP socket on 127.0.0.1:N blocks the bind, not only
-// a listener. These hold a port the way an outgoing connection does, and check brij says who.
+// a listener. These hold a port the way a loopback client connection does, and check brij says who.
 
 const linux = process.platform === "linux" && existsSync("/proc/net/tcp");
 const python = spawnSync("python3", ["-c", ""]).status === 0;
@@ -26,7 +26,7 @@ async function freePort(): Promise<number> {
 }
 
 /**
- * A process holding 127.0.0.1:<port> as an outgoing connection's local port: connected, never listening, without
+ * A process holding 127.0.0.1:<port> as a loopback client connection's local port: connected, never listening, without
  * SO_REUSEADDR (what the kernel's ephemeral pick gives a client). Node can't make one: libuv binds with SO_REUSEADDR.
  */
 async function holdAsClient(port: number): Promise<ChildProcess> {
@@ -36,6 +36,7 @@ c=socket.socket();c.bind(("127.0.0.1",${port}));c.connect(s.getsockname());a,_=s
 print("holding",flush=True);time.sleep(60)`;
 	const child = spawn("python3", ["-I", "-c", code], { stdio: ["ignore", "pipe", "inherit"] });
 	await new Promise<void>((ok, fail) => {
+		setTimeout(() => fail(new Error("python3 didn't hold the port within 10 s")), 10_000).unref();
 		createInterface({ input: child.stdout! }).once("line", () => ok());
 		child.once("exit", (c) => fail(new Error(`python3 exited ${c}`)));
 	});
@@ -108,7 +109,7 @@ test("a stale holder record is removed even when the port then turns out taken",
 		mkdirSync(join(dir, ".nosedive", "local", "brij"), { recursive: true });
 		writeFileSync(holderFile(dir), JSON.stringify({ pid: deadPid, port, since: "2026-12-01", version: null }));
 		const t = opts(dir, { port });
-		await assert.rejects(serve(t.opts), (e: Error & { code?: string }) => e.code === "port-taken" && !e.message.includes(String(deadPid)));
+		await assert.rejects(serve(t.opts), (e: Error & { code?: string }) => e.code === "port-taken" && !e.message.includes(`pid ${deadPid}`));
 		assert.ok(t.err.some((l) => l.includes(`stale holder record (pid ${deadPid} is gone)`)));
 		assert.equal(existsSync(holderFile(dir)), false, "the stale record is gone, not left to mislead the next start");
 	} finally {
@@ -122,13 +123,14 @@ test("describeTaken names a live record of the old team bridge on the port, and 
 	try {
 		const file = join(dir, ".nosedive", "local", "bridge.json");
 		writeFileSync(file, JSON.stringify({ pid: process.pid, port: 47999 }));
-		assert.equal(describeTaken(dir, 47999, []), `${file} records pid ${process.pid} on it`);
-		assert.equal(describeTaken(dir, 47998, []), "", "another port");
+		assert.equal(describeTaken(dir, 47999, [], false), `${file} records pid ${process.pid} on it`);
+		assert.equal(describeTaken(dir, 47998, [], false), "", "another port");
+		assert.match(describeTaken(dir, 47998, [], true), /^nothing in \/proc\/net\/tcp holds it: likely a socket bound but not yet listening/, "nothing found where /proc is readable");
 		writeFileSync(file, JSON.stringify({ pid: 2 ** 22 + 7, port: 47999 }));
-		assert.equal(describeTaken(dir, 47999, []), "", "a dead pid's record says nothing");
+		assert.equal(describeTaken(dir, 47999, [], false), "", "a dead pid's record says nothing");
 		assert.equal(
-			describeTaken(dir, 47999, [{ state: "TIME_WAIT", local: "127.0.0.1:47999", remote: "127.0.0.1:443" }]),
-			"nothing listens on it, but a TCP socket uses it as a local port (TIME_WAIT 127.0.0.1:47999 -> 127.0.0.1:443, no process this user can see): an outgoing connection the kernel gave it from its ephemeral range; it frees when that closes (TIME_WAIT: within 60 s)",
+			describeTaken(dir, 47999, [{ state: "TIME_WAIT", local: "127.0.0.1:47999", remote: "127.0.0.1:443" }], true),
+			"nothing listens on it, but a TCP socket uses it as a local port (TIME_WAIT 127.0.0.1:47999 -> 127.0.0.1:443, no process this user can see): likely a loopback client connection the kernel gave it from its ephemeral range; it frees when that closes (TIME_WAIT: within 60 s)",
 		);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });

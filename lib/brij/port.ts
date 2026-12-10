@@ -3,9 +3,10 @@ import { join } from "node:path";
 import { pidAlive, readText } from "./hero.ts";
 
 // Why a port brij can't bind is taken. A listen's EADDRINUSE is the only check (an actual bind); this only explains it.
-// `ss -ltn` shows listeners alone, but any TCP socket on 127.0.0.1:<port> blocks the bind: an outgoing connection the
+// `ss -ltn` shows listeners alone, but any TCP socket on 127.0.0.1:<port> blocks the bind: a loopback client connection the
 // kernel gave that port from its ephemeral range (Linux: 32768-60999, which holds every derived port, 47000-47999), or one
-// in TIME_WAIT after it closed. /proc names each (Linux only; elsewhere, or unreadable, nothing is named).
+// in TIME_WAIT after it closed (only loopback ones: one from the machine's own address doesn't block it). /proc names
+// each (Linux only; elsewhere, or unreadable, nothing is named).
 
 /** A TCP socket on the port: its state, ends, and, when this user can see it, its process. */
 export type PortHolder = { state: string; local: string; remote: string; pid?: number; command?: string };
@@ -110,7 +111,7 @@ const who = (h: PortHolder) => (h.pid ? `pid ${h.pid}${h.command ? ` (${h.comman
  * Why port <port> is taken, for brij's error: who holds it (a pid, or the record naming it) and, when nothing listens on
  * it, that a connection holds it and frees it when it closes. Empty when nothing is known.
  */
-export function describeTaken(main: string, port: number, holders: PortHolder[] = portHolders(port)): string {
+export function describeTaken(main: string, port: number, holders: PortHolder[] = portHolders(port), procReadable = readText("/proc/net/tcp") !== null): string {
 	const parts: string[] = [];
 	const rec = recordedHolder(main, port);
 	if (rec) parts.push(`${rec.file} records pid ${rec.pid} on it`);
@@ -120,8 +121,8 @@ export function describeTaken(main: string, port: number, holders: PortHolder[] 
 		const shown = holders.slice(0, 3).map((h) => `${h.state} ${h.local} -> ${h.remote}, ${who(h)}`);
 		parts.push(
 			`nothing listens on it, but ${holders.length === 1 ? "a TCP socket uses" : `${holders.length} TCP sockets use`} it as a local port (${shown.join("; ")}${holders.length > 3 ? "; ..." : ""}): ` +
-				"an outgoing connection the kernel gave it from its ephemeral range; it frees when that closes (TIME_WAIT: within 60 s)",
+				"likely a loopback client connection the kernel gave it from its ephemeral range; it frees when that closes (TIME_WAIT: within 60 s)",
 		);
-	}
+	} else if (!rec && procReadable) parts.push("nothing in /proc/net/tcp holds it: likely a socket bound but not yet listening or connected, or one in another network namespace");
 	return parts.join("; ");
 }
