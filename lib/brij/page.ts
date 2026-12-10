@@ -50,7 +50,7 @@ textarea.locked{border-style:dashed;border-color:var(--warn);background:var(--ch
 .msg.queued{border-style:dotted;border-color:var(--warn)}
 #efforts{display:flex;gap:6px;padding:10px 12px 0;flex-wrap:wrap}#efforts[hidden]{display:none}#efforts button{display:inline-flex;gap:6px;align-items:center}#efforts button.on{background:var(--accent);color:#fff;border-color:var(--accent)}#efforts .cur{font-size:9px;color:var(--accent)}#efforts button.on .cur{color:#fff}#efforts .badge{background:#d9480f;color:#fff;border-radius:9px;padding:0 6px;font-size:11px}#efforts button.switch{border-style:dashed}#efforts button.switch:disabled{opacity:.7;cursor:progress}#efforts .where{flex-basis:100%;font-size:12px;color:var(--muted,#666)}
 #efforts .pills{display:flex;gap:6px;flex-wrap:wrap}#efforts .cur{font-size:11px;font-weight:600;text-transform:none;border:1px solid currentColor;border-radius:9px;padding:0 6px}#efforts button.here{box-shadow:inset 0 0 0 1px var(--accent)}#efforts .where{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12px;color:var(--mute)}#efforts .where .branch{display:inline-flex;gap:4px;align-items:center;padding:1px 8px;border-radius:999px;background:var(--chip);color:var(--ink);font-size:12px}#efforts .where .branch code{font-weight:600}#efforts button.checkout{margin-left:auto}#efforts .checkoutbox{flex-basis:100%;display:flex;flex-direction:column;gap:6px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}#efforts .checkoutbox .say{margin:0;font-size:12.5px}#efforts .checkoutbox .acts{display:flex;gap:6px}#efforts .checkoutbox select{font:inherit;padding:3px 6px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink);max-width:100%}#views .hidden-note{flex-basis:100%;display:flex;gap:8px;align-items:center;font-size:12px;color:var(--mute)}button.linkish{border:0;background:none;padding:0;white-space:nowrap;color:var(--accent);text-decoration:underline;cursor:pointer;font-size:inherit}.state.failed{color:var(--bad)}
-#efforts{align-items:center}#efforts .lbl{font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--mute)}#efforts .viewpick{position:relative;display:flex;gap:6px;align-items:center;flex:none}#efforts .viewbtn{max-width:min(46vw,280px)}#efforts .viewbtn .name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}#efforts .viewbtn .caret{font-size:10px;color:var(--mute)}#efforts .viewmenu{position:absolute;left:0;top:100%;margin-top:4px;z-index:20;width:min(340px,calc(100vw - 24px));display:flex;flex-direction:column;gap:4px;padding:6px;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,.18)}#efforts .viewmenu[hidden]{display:none}#efforts .viewmenu input{font:inherit;font-size:16px;padding:6px 8px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}#efforts .opts{max-height:min(55vh,360px);overflow:auto;overscroll-behavior:contain}#efforts .opts .grp{padding:6px 8px 2px;font-size:11px;font-weight:600;color:var(--mute);text-transform:uppercase;letter-spacing:.04em}#efforts .opt{display:flex;gap:6px;align-items:center;min-height:34px;padding:4px 8px;border-radius:6px;cursor:pointer;font-size:13px}#efforts .opt .name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#efforts .opt:hover,#efforts .opt.active{background:var(--chip)}#efforts .opt.active{outline:2px solid var(--accent);outline-offset:-2px}#efforts .opt.on .name{font-weight:700}#efforts .opt.on .name::before{content:"\2713  "}#efforts .opts .none{padding:8px;font-size:12.5px;color:var(--mute)}#efforts .badge{white-space:nowrap}#efforts .where{flex:1 1 300px;min-width:0;flex-wrap:nowrap;white-space:nowrap}#efforts .where .branch{flex-shrink:0;max-width:55%;overflow:hidden}#efforts .where .branch code{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#efforts .where .about{min-width:0;overflow:hidden;text-overflow:ellipsis}#efforts .where button.checkout{flex:none}.newin{font-size:12px;color:var(--mute);padding:0 2px 4px}.newin[hidden]{display:none}.newin strong{color:var(--ink)}@media (max-width:600px){#efforts .viewbtn{max-width:calc(100vw - 80px)}}
+#efforts{align-items:center}#efforts .lbl{font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--mute)}#efforts .viewpick{position:relative;display:flex;gap:6px;align-items:center;flex:none}#efforts .viewbtn{max-width:min(46vw,280px)}#efforts .viewbtn .name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}#efforts .viewbtn .caret{font-size:10px;color:var(--mute)}#efforts .viewmenu{position:absolute;left:0;top:100%;margin-top:4px;z-index:20;width:min(340px,calc(100vw - 24px));display:flex;flex-direction:column;gap:4px;padding:6px;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,.18)}#efforts .viewmenu[hidden]{display:none}#efforts .viewmenu input{font:inherit;font-size:16px;padding:6px 8px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}#efforts .opts{max-height:min(55vh,360px);overflow:auto;overscroll-behavior:contain}#efforts .opts .grp{padding:6px 8px 2px;font-size:11px;font-weight:600;color:var(--mute);text-transform:uppercase;letter-spacing:.04em}#efforts .opt{display:flex;gap:6px;align-items:center;min-height:34px;padding:4px 8px;border-radius:6px;cursor:pointer;font-size:13px}#efforts .opt .name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#efforts .opt:hover,#efforts .opt.active{background:var(--chip)}#efforts .opt.active{outline:2px solid var(--accent);outline-offset:-2px}#efforts .opt.on .name{font-weight:700}#efforts .opt.on .name::before{content:"\2713  "}#efforts .opts .none{padding:8px;font-size:12.5px;color:var(--mute)}#efforts .badge{white-space:nowrap}#efforts .where{flex:1 1 100%;min-width:0;flex-wrap:nowrap;white-space:nowrap}#efforts .where .branch{flex-shrink:0;max-width:55%;overflow:hidden}#efforts .where .branch code{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#efforts .where .about{min-width:0;overflow:hidden;text-overflow:ellipsis}#efforts .where button.checkout{flex:none}.newin{font-size:12px;color:var(--mute);padding:0 2px 4px}.newin[hidden]{display:none}.newin strong{color:var(--ink)}@media (max-width:600px){#efforts .viewbtn{max-width:calc(100vw - 80px)}}
 #views{display:flex;gap:6px;padding:10px 12px 0;flex-wrap:wrap}#views button.on{background:var(--accent);color:var(--on);border-color:var(--accent)}
 .thread{display:flex;flex-direction:column;gap:6px;padding:8px;border:1px solid var(--line);border-radius:12px}
 .threadbar{display:flex;gap:6px;align-items:center;justify-content:flex-end;font-size:12px}
@@ -658,7 +658,7 @@ function renderNewIn() {
 	n.textContent = "";
 	n.appendChild(el("span", "", "New thread in "));
 	n.appendChild(el("strong", "", effortLabel(to)));
-	if (f !== to) n.appendChild(el("span", "mute", " (focused; you're viewing " + effortLabel(f) + ")"));
+	if (f !== to) n.appendChild(el("span", "mute", (katyAt() === null ? " (nothing is focused; you're viewing " : " (focused; you're viewing ") + effortLabel(f) + ")"));
 	n.title = "A new thread goes to the effort you're viewing; under All or No effort, to the focused one (" + effortLabel(katyEffort()) + "). Replies stay in their thread.";
 }
 // The View menu's entries: the focused effort pinned first, then recent ones (by their threads' last activity), All
@@ -693,6 +693,8 @@ function viewOptions(info, query) {
 	var q = (query || "").trim().toLowerCase();
 	return q ? out.filter(function (o) { return (o.label + " " + o.stage).toLowerCase().indexOf(q) >= 0; }) : out;
 }
+// An option's element id: All's can't clash with an effort's (effort names never hold "_").
+function optId(key) { return "effort-opt-" + (key === "*" ? "_all" : key === "main" ? "_none" : key); }
 function closeView(drop) {
 	S.viewOpen = false;
 	S.viewQuery = "";
@@ -796,7 +798,7 @@ function renderView(box, info) {
 	opts.forEach(function (o) {
 		if (o.group !== group) { group = o.group; var g = el("div", "grp", group); g.setAttribute("role", "presentation"); p.list.appendChild(g); }
 		var r = el("div", ["opt", o.key === S.viewActive ? "active" : "", o.key === sel ? "on" : ""].join(" ").trim());
-		r.id = "effort-opt-" + (o.key === "*" ? "all" : o.key);
+		r.id = optId(o.key);
 		r.setAttribute("role", "option");
 		r.setAttribute("aria-selected", o.key === sel ? "true" : "false");
 		r.setAttribute("data-testid", "effort-" + (o.key === "*" ? "all" : o.key));
@@ -810,14 +812,19 @@ function renderView(box, info) {
 	});
 	if (!opts.length) { var none = el("div", "none", "No effort matches \u201c" + S.viewQuery + "\u201d"); none.setAttribute("data-testid", "effort-nomatch"); p.list.appendChild(none); }
 	if (S.viewActive) {
-		p.search.setAttribute("aria-activedescendant", "effort-opt-" + (S.viewActive === "*" ? "all" : S.viewActive));
+		p.search.setAttribute("aria-activedescendant", optId(S.viewActive));
 		var act = p.list.querySelector ? p.list.querySelector(".opt.active") : null;
 		if (act && act.scrollIntoView) act.scrollIntoView({ block: "nearest" });
 	} else p.search.setAttribute("aria-activedescendant", "");
 }
-// A click or tap outside the View menu closes it.
+// A click or tap outside the View menu closes it; so does one in the left frame, which only blurs this window.
 if (document.addEventListener) document.addEventListener("mousedown", function (ev) {
 	if (!S.viewOpen || !viewPicker || viewPicker.contains(ev.target)) return;
+	closeView(false);
+	renderEfforts();
+});
+if (typeof window !== "undefined" && window.addEventListener) window.addEventListener("blur", function () {
+	if (!S.viewOpen) return;
 	closeView(false);
 	renderEfforts();
 });

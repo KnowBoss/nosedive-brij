@@ -726,7 +726,7 @@ test("page sends a new thread to the effort in view, or the focused one under Al
 	// Focused on the trunk (or a branch no effort records to), All and No effort file new threads under no effort.
 	S.brij = { efforts: { current: null, mode: "none", branch: "brij", efforts: EFFORTS } };
 	S.effort = "*";
-	assert.deepEqual([p.selectedEffort(), newIn()], ["main", "New thread in No effort (focused; you're viewing All)"]);
+	assert.deepEqual([p.selectedEffort(), newIn()], ["main", "New thread in No effort (nothing is focused; you're viewing All)"], "on a branch no effort records to, nothing is focused");
 	S.effort = "audit-log";
 	assert.deepEqual([p.selectedEffort(), newIn()], ["audit-log", "New thread in audit-log"]);
 	// No efforts: no filter, no line (katy files it under the checkout's effort).
@@ -768,6 +768,9 @@ test("page's View menu with 12 efforts: focused pinned, the 3 most recent next, 
 	assert.equal(search.attrs["aria-activedescendant"], "effort-opt-web-shell");
 	key("Home");
 	assert.equal(search.attrs["aria-activedescendant"], "effort-opt-katy-core");
+	for (let i = 0; i < 4; i++) key("ArrowDown");
+	assert.equal(search.attrs["aria-activedescendant"], "effort-opt-_all", "All's id can't clash with an effort named all");
+	key("Home");
 	search.value = "SEARCH";
 	search.oninput!();
 	assert.deepEqual(viewRows(p), ["# Efforts", "reader-search · build", "search-index · build"], "a search narrows every group, any case");
