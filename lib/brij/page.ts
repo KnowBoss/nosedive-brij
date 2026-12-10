@@ -537,7 +537,12 @@ function renderBanner() {
 			(m.replies || []).forEach(function (r) { if (r.kind === "look" && r.at >= since) prs++; });
 		});
 		al.appendChild(el("b", "", "You're away."));
-		al.appendChild(el("span", "", "katy is shipping: " + prs + (prs === 1 ? " PR" : " PRs") + " for you so far, " + S.decisions.length + (S.decisions.length === 1 ? " decision" : " decisions") + " waiting." + (S.brij.presence.by === "timeout" ? " (Your idle timer ran out.)" : "") + " Do anything here to come back."));
+		// Away by the End of day's Wrap up for me (katy-break-reminder, katy-rpc 1.26.0): Katy winds down, never ships, and
+		// an action here doesn't bring the pilot back that working day; their own Here does.
+		if (S.brij.presence.by === "wrap-up") {
+			al.setAttribute("data-wrap-up", "1");
+			al.appendChild(el("span", "", "You wrapped up for the day: Katy is winding down (what's left first, then packing, the pushes that need no ask, and saving state) and starts nothing new. Choose Here to come back."));
+		} else al.appendChild(el("span", "", "katy is shipping: " + prs + (prs === 1 ? " PR" : " PRs") + " for you so far, " + S.decisions.length + (S.decisions.length === 1 ? " decision" : " decisions") + " waiting." + (S.brij.presence.by === "timeout" ? " (Your idle timer ran out.)" : "") + " Do anything here to come back."));
 		box.appendChild(al);
 	}
 	if (stale()) {

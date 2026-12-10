@@ -1500,3 +1500,27 @@ test("page: Sweep, a broom button in the Comms header, covers the threads in vie
 	f.renderSweep();
 	assert.deepEqual([b.disabled, b.title, n.textContent], [true, "Sweep: Katy isn't serving the chat yet", ""]);
 });
+
+// katy-break-reminder (katy-rpc 1.26.0): away by the End of day's Wrap up for me is no shipping.
+test("page: an away by wrap-up says Katy is winding down and that Here brings them back, not 'katy is shipping'", () => {
+	const html = page("n");
+	const start = html.indexOf("function renderBanner() {");
+	const end = html.indexOf("// A preview", start) > 0 ? html.indexOf("// A preview", start) : html.indexOf("// A pilot message's state", start);
+	const kids: { cls: string; text: string; attrs: Record<string, string> }[] = [];
+	const mk = (tag: string, cls = "", text = "") => {
+		const n = { tag, cls, text, attrs: {} as Record<string, string>, children: [] as unknown[], setAttribute(k: string, v: string) { this.attrs[k] = v; }, appendChild(c: { text?: string; children?: unknown[] }) { this.children.push(c); this.text += c.text ?? ""; return c; } };
+		return n;
+	};
+	const box = { textContent: "", appendChild(c: { cls: string; text: string; attrs: Record<string, string> }) { kids.push(c); return c; } };
+	const S = { brij: { presence: { presence: "away", since: "2026-12-10T20:00:00Z", by: "wrap-up" } }, messages: [], decisions: [], approvals: [] };
+	const render = new Function("S", "$", "el", "stale", "newVersion", "presence", `${html.slice(start, end)}; return renderBanner;`)(S, () => box, mk, () => false, () => false, () => "away") as () => void;
+	render();
+	assert.equal(kids.length, 1);
+	assert.equal(kids[0]!.attrs["data-wrap-up"], "1");
+	assert.match(kids[0]!.text, /You wrapped up for the day: Katy is winding down/);
+	assert.doesNotMatch(kids[0]!.text, /shipping/);
+	S.brij.presence.by = "pilot";
+	kids.length = 0;
+	render();
+	assert.match(kids[0]!.text, /katy is shipping/);
+});
