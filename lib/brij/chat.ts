@@ -204,6 +204,10 @@ export async function chatRoute(deps: ChatDeps & { feed: ChatFeed; json: Json; p
 		// next wait gets a retract. Heard: too late (katy's code `read`).
 		const id = str(b.id, 80);
 		const m = feed.view().messages.find((x) => x.id === id && x.from === "pilot");
+		// A request (an effort switch, a push, find work) is katy's to run from the moment it is made, and an answered
+		// message is past retracting: refused here, whatever a page that hasn't redrawn yet still offers.
+		if (m && (m.request || m.findWork)) return (json(res, 409, { error: "katy has already started this request: it can't be retracted; say in its thread what you want instead", state: m.state, code: "started" }), true);
+		if (m && (m.state === "heard" || m.state === "answered")) return (json(res, 409, { error: "katy already heard it: too late to retract; send a correction instead", state: m.state }), true);
 		try {
 			const r = await katy.call("withdraw", { id });
 			await back();
