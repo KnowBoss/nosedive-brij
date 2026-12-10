@@ -2,7 +2,7 @@
 // CSS and JS, no build step and no dependencies: a header, a left frame and the chat in a right-hand panel. The client builds its DOM with createElement (text, never HTML).
 // Kept as String.raw so the client's regexes stay as written; the client avoids backticks and "${".
 
-import type { Pool, PoolAgent, PoolDoc } from "./agents.ts";
+import { prLabel, repoName, type Pool, type PoolAgent, type PoolDoc } from "./agents.ts";
 
 const CSS = String.raw`
 :root{--bg:#f7f7f5;--panel:#fff;--ink:#1d1f23;--mute:#666b75;--line:#e3e3df;--accent:#2f6fde;--ok:#1f8f4e;--warn:#b7791f;--bad:#c53030;--chip:#eef0f3;--mine:#e6f0ff;color-scheme:light}
@@ -2141,7 +2141,9 @@ function poolDoc(d: PoolDoc): string {
 function poolAgent(a: PoolAgent, now: number): string {
 	const rows: string[] = [];
 	if (a.worktree) rows.push(`<dt>worktree</dt><dd><code>${esc(a.worktree)}</code></dd>`);
+	if (a.repo) rows.push(`<dt>repo</dt><dd><code title="${esc(a.repo)}">${esc(repoName(a.repo))}</code></dd>`);
 	if (a.branch) rows.push(`<dt>branch</dt><dd><code>${esc(a.branch)}</code></dd>`);
+	if (a.pr) rows.push(`<dt>PR</dt><dd><a href="${esc(a.pr)}" target="_blank" rel="noopener noreferrer" title="${esc(a.pr)}">${esc(prLabel(a.pr))}</a></dd>`);
 	if (a.feat) rows.push(`<dt>feat</dt><dd>${poolDoc(a.feat)}</dd>`);
 	if (a.dive) rows.push(`<dt>dive</dt><dd>${poolDoc(a.dive)}</dd>`);
 	const when = a.busy ? [a.since ? `since ${ago(a.since, now)}` : "", a.activeAt ? `active ${ago(a.activeAt, now)}` : ""].filter(Boolean).join(", ") : "";
@@ -2150,8 +2152,8 @@ function poolAgent(a: PoolAgent, now: number): string {
 
 /**
  * `/katy`, the left frame's default: katy's agent pool, as brij read it from `katy:agents` (brij-katy-and-overview-views):
- * each roster name busy (its worktree, branch, feat and dive, since when, last activity) or idle, busy first. It reloads
- * itself every 10 s. Framable by brij's own page only, standalone too; no script.
+ * each roster name busy (its worktree, repo when outside the hero, branch, PR, feat and dive, since when, last activity)
+ * or idle, busy first. It reloads itself every 10 s. Framable by brij's own page only, standalone too; no script.
  */
 export function katyPage(pool: Pool = { agents: null, why: "brij hasn't read katy's agents yet" }, now = Date.now()): string {
 	let body: string;
