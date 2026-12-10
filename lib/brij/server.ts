@@ -14,6 +14,7 @@ import { docRegistry, findVendor, resolveRead, VENDOR } from "./read.ts";
 import { readMissing, readPage, type ReadVendor } from "./reader.ts";
 import { migrateBridgeChat } from "./migrate.ts";
 import { pilotCommands, resolvePilot } from "./pilot.ts";
+import { describeTaken } from "./port.ts";
 import { deviceUi, patchUi } from "./ui.ts";
 
 // brij:serve's server, ported from team-nosedive's bridge cape (`bridge --serve`, frozen 2026-12-09) with its behaviour
@@ -163,6 +164,25 @@ export function checkHold(main: string, err: (l: string) => void = () => {}): { 
 	return { stale: holder };
 }
 
+/**
+ * Removes a stale holder record that a start which then failed took over, so it doesn't outlive the attempt: only if the
+ * file still names that pid (another start may have bound since, and written its own).
+ */
+export function dropStale(main: string, stale: Holder | null): void {
+	if (!stale || stale.pid === process.pid || readHolder(main)?.pid !== stale.pid) return;
+	try {
+		unlinkSync(holderFile(main));
+	} catch {}
+}
+
+/**
+ * The `port-taken` error for a port whose bind failed (EADDRINUSE: the actual bind is the check), naming what holds it
+ * when that's known: a pid, a record naming the port, or a connection that has it as its local port.
+ */
+export function portTaken(main: string, port: number, why = describeTaken(main, port)): BrijError {
+	return new BrijError(`brij: port ${port} is taken${why ? ` (${why})` : ""}; set another with --port <n> or brij.port in .nosedive/local/config.yaml`, "port-taken", 409);
+}
+
 /** The hero's fixed brij port: `brij.port` in `.nosedive/local/config.yaml` or `.nosedive/config.yaml`, else one derived from the hero's id. */
 export function defaultPort(main: string): number {
 	const config = readText(join(main, ".nosedive", "config.yaml"));
@@ -212,7 +232,7 @@ const now = () => new Date().toISOString();
 export async function serve(opts: ServeOpts): Promise<Served> {
 	const { out, err } = opts;
 	const main = mainCheckout(opts.cwd);
-	checkHold(main, err);
+	const { stale } = checkHold(main, err);
 	const token = stableToken(main, err);
 	// The approver key: only the page has it (in its HTML), never on disk, stdout or any API answer, so the token alone
 	// (a curl) can't act as the pilot on page-only endpoints. New on every start.
@@ -465,8 +485,9 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 	const wanted = opts.port ?? defaultPort(main);
 	await new Promise<void>((ok, fail) => {
 		server.once("error", () => katy.stop());
+		server.once("error", () => dropStale(main, stale));
 		server.once("error", (e: NodeJS.ErrnoException) =>
-			fail(e.code === "EADDRINUSE" ? new BrijError(`brij: port ${wanted} is taken; set another with --port <n> or brij.port in .nosedive/local/config.yaml`, "port-taken", 409) : new BrijError(`brij: ${e.message}`, "failed", 500)),
+			fail(e.code === "EADDRINUSE" ? portTaken(main, wanted) : new BrijError(`brij: ${e.message}`, "failed", 500)),
 		);
 		server.listen(wanted, "127.0.0.1", () => ok());
 	});
