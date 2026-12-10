@@ -22,7 +22,7 @@ header .sep{color:var(--mute);margin:0 -6px}#heroname{min-width:0;max-width:28ch
 #presence button{border:0;border-radius:0;padding:3px 10px;background:none;font-size:12px;color:var(--mute)}#presence button+button{border-left:1px solid var(--line)}
 #presence button.on.here{background:var(--ok);color:var(--on)}#presence button.on.away{background:var(--warn);color:var(--on)}#presence button.on.stop{background:var(--bad);color:var(--on);font-weight:700}
 .bannerline.stopped{background:var(--bad);color:var(--on);margin:-8px -16px;padding:10px 16px;font-size:15px}.bannerline.away{color:var(--warn)}
-.kind{display:inline-block;flex:none;font-size:11px;font-weight:700;border-radius:999px;padding:0 7px;margin-left:6px;vertical-align:1px;color:var(--on)}button.line .kind{margin-left:0}.kind.decide{background:var(--bad)}.kind.look{background:var(--accent)}.kind.fyi{background:var(--mute)}
+.kind{display:inline-block;flex:none;font-size:11px;font-weight:700;border-radius:999px;padding:0 7px;margin-left:6px;vertical-align:1px;color:var(--on)}button.line .kind{margin-left:0}.kind.decide{background:var(--bad)}.kind.look{background:var(--accent)}.kind.fyi{background:var(--mute)}.kind.answered{background:none;color:var(--mute);font-weight:400;border:1px solid var(--line)}
 .conn:empty{display:none}
 #banner:empty{display:none}#banner{display:flex;flex-direction:column;gap:4px;padding:8px 16px;background:var(--panel);border-bottom:1px solid var(--line)}
 .bannerline{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.bannerline.new{color:var(--accent)}.bannerline.update{color:var(--warn)}.bannerline.preview{color:var(--ink)}.bannerline.preview b{color:var(--warn)}.bannerline button.fold{margin-left:auto}@media (pointer:coarse){.bannerline button{min-height:44px}}
@@ -84,6 +84,7 @@ body.dragging iframe{pointer-events:none}body.dragging{user-select:none;cursor:c
 #feed{flex:1;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:10px}
 .box{flex:1;display:flex;flex-direction:column;gap:6px;min-width:0}
 .attach{display:flex;gap:8px;flex-wrap:wrap}.attach:empty{display:none}
+.attachhint{font-size:12px;color:var(--mute)}textarea:disabled~.attachhint{display:none}
 .thumb{position:relative;display:inline-flex}.thumb img{height:56px;max-width:120px;object-fit:cover;border-radius:6px;border:1px solid var(--line)}
 .thumb button{position:absolute;top:-7px;right:-7px;padding:0 6px;line-height:18px;border-radius:50%}
 .imgs{display:flex;gap:6px;flex-wrap:wrap;margin:2px 0 4px}.imgs img{max-height:140px;max-width:100%;border-radius:6px;border:1px solid var(--line);display:block}
@@ -1314,6 +1315,10 @@ var replyBox = el("div", "box");
 var replyAttach = el("div", "attach");
 replyBox.appendChild(replyAttach);
 replyBox.appendChild(replyText);
+replyText.setAttribute("aria-describedby", "replyhint");
+var replyHint = el("div", "attachhint", $("texthint").textContent);
+replyHint.id = "replyhint";
+replyBox.appendChild(replyHint);
 var replyCool = el("div", "cool");
 replyCool.setAttribute("aria-live", "polite");
 replyBox.appendChild(replyCool);
@@ -1339,8 +1344,14 @@ function typing() {
 	lastActive = Date.now();
 	api("/api/active", {}).catch(function () { lastActive = 0; });
 }
-// What katy's message asks of the pilot (katy:say/ask --kind): Decide, Look or FYI.
-function kindChip(k) {
+// What katy's message asks of the pilot (katy:say/ask --kind): Decide, Look or FYI. A Decide the pilot has answered
+// drops its chip for a quiet mark that keeps the choice: "Answered: <option>", or "Answered" when a message answered it.
+function kindChip(k, answered) {
+	if (k === "decide" && answered) {
+		var a = el("span", "kind answered", "Answered" + (answered.choice ? ": " + answered.choice : ""));
+		a.setAttribute("data-testid", "kind-answered");
+		return a;
+	}
 	var c = el("span", "kind " + k, k === "decide" ? "Decide" : k === "look" ? "Look" : "FYI");
 	c.setAttribute("data-testid", "kind-" + k);
 	return c;
@@ -1352,7 +1363,7 @@ function messageCard(m) {
 	if (m.approval) card.className += " approvalnote";
 	if (m.from === "session") {
 		var mw = el("div", "who", name + (m.proposal ? " proposes" : ""));
-		if (m.kind) mw.appendChild(kindChip(m.kind));
+		if (m.kind) mw.appendChild(kindChip(m.kind, m.answered));
 		if (!m.approval) mw.appendChild(helpButton(threadOf(m), m.id, m.options ? "question" : "message"));
 		card.appendChild(mw);
 		card.setAttribute("data-word", m.id);
@@ -1387,7 +1398,7 @@ function messageCard(m) {
 		r.setAttribute("data-word", rp.id);
 		var who = el("div", "who", name + (rp.proposal ? " proposes " : " "));
 		who.appendChild(when(rp.at));
-		if (rp.kind) who.appendChild(kindChip(rp.kind));
+		if (rp.kind) who.appendChild(kindChip(rp.kind, rp.answered));
 		if (!m.approval) who.appendChild(helpButton(threadOf(m), rp.id, rp.options ? "question" : "message"));
 		r.appendChild(who);
 		r.appendChild(rich(rp.text));
@@ -1617,9 +1628,10 @@ function foldedLine(t) {
 	line.setAttribute("data-testid", "thread-line");
 	line.title = "Expand this thread";
 	line.setAttribute("aria-expanded", "false");
-	// The kind of katy's latest message that asks something of the pilot: Decide first, then Look.
+	// The kind of katy's latest message that asks something of the pilot: Decide first, then Look. An answered Decide asks nothing.
 	var kinds = [];
-	t.messages.forEach(function (m) { if (m.kind) kinds.push(m.kind); (m.replies || []).forEach(function (r) { if (r.kind) kinds.push(r.kind); }); });
+	function asks(x) { if (x.kind && !(x.kind === "decide" && x.answered)) kinds.push(x.kind); }
+	t.messages.forEach(function (m) { asks(m); (m.replies || []).forEach(asks); });
 	var kind = kinds.indexOf("decide") >= 0 && (S.decisions || []).some(function (d) { return d.thread === t.id; }) ? "decide" : kinds.length ? kinds[kinds.length - 1] : null;
 	if (kind) line.appendChild(kindChip(kind));
 	
@@ -2908,7 +2920,7 @@ export function page(nonce: string, approverKey = "", meta: { boot?: string; ver
 <div id="viewsnote" data-testid="views-note"></div>
 <div id="announce" class="sr" role="status" aria-live="polite" data-testid="announce"></div>
 <div id="feed"></div>
-<form id="composer"><div class="box"><div class="newin" id="newin" data-testid="new-thread-in" aria-live="polite" hidden></div><div class="cmds" id="cmds" role="listbox" aria-label="Commands" data-testid="commands" hidden></div><div class="attach" id="attach"></div><textarea id="text" rows="2" placeholder="New thread: Enter sends, Shift+Enter for a new line" title="Enter sends after a 10 s countdown (Enter again hurries it, Esc stops it to edit); the Send button sends at once. Shift+Enter adds a line. Paste or drop a screenshot to attach it." autofocus></textarea><div class="cool" id="cool" aria-live="polite"></div></div><button class="primary" id="send" type="submit" title="Send now, no countdown">Send</button></form>
+<form id="composer"><div class="box"><div class="newin" id="newin" data-testid="new-thread-in" aria-live="polite" hidden></div><div class="cmds" id="cmds" role="listbox" aria-label="Commands" data-testid="commands" hidden></div><div class="attach" id="attach"></div><textarea id="text" rows="2" placeholder="New thread: Enter sends, Shift+Enter for a new line" title="Enter sends after a 10 s countdown (Enter again hurries it, Esc stops it to edit); the Send button sends at once. Shift+Enter adds a line. Paste or drop a screenshot to attach it." aria-describedby="texthint" autofocus></textarea><div class="attachhint" id="texthint" data-testid="attach-hint">Paste or drop a screenshot or image (PNG, JPEG, GIF or WebP, up to 10 MB)</div><div class="cool" id="cool" aria-live="polite"></div></div><button class="primary" id="send" type="submit" title="Send now, no countdown">Send</button></form>
 </aside>
 </div>
 <div id="toasts" data-testid="toasts"></div>

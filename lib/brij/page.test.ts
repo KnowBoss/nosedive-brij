@@ -659,6 +659,30 @@ function fakeDom() {
 	const el = (tag: string, cls?: string, text?: string) => { const e = make(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
 	return { box: ids.efforts!, find, el, $: (id: string) => ids[id] ?? null, document: { querySelector: () => null, createElementNS: (_ns: string, tag: string) => make(tag) } };
 }
+// The pilot asked for a Decide's chip to go once it is answered, and for the composer to say what it takes on paste.
+test("page drops an answered Decide's chip for a quiet Answered mark with the choice, and an answered Decide marks no folded line", () => {
+	const html = page("n");
+	const src = html.slice(html.indexOf("function kindChip(k, answered)"), html.indexOf("function messageCard(m)"));
+	const dom = fakeDom();
+	const kindChip = new Function("el", `${src}; return kindChip;`)(dom.el) as (k: string, a?: unknown) => { className: string; textContent: string; attrs: Record<string, string> };
+	const open = kindChip("decide");
+	assert.deepEqual([open.className, open.textContent, open.attrs["data-testid"]], ["kind decide", "Decide", "kind-decide"]);
+	const picked = kindChip("decide", { choice: "Merge" });
+	assert.deepEqual([picked.className, picked.textContent, picked.attrs["data-testid"]], ["kind answered", "Answered: Merge", "kind-answered"]);
+	assert.equal(kindChip("decide", { choice: null }).textContent, "Answered", "a message answered it: no option to name");
+	assert.equal(kindChip("look", { choice: "x" }).textContent, "Look", "only a Decide is answered");
+	assert.ok(html.includes("if (m.kind) mw.appendChild(kindChip(m.kind, m.answered));") && html.includes("if (rp.kind) who.appendChild(kindChip(rp.kind, rp.answered));"), "katy's cards and replies");
+	assert.ok(html.includes('function asks(x) { if (x.kind && !(x.kind === "decide" && x.answered)) kinds.push(x.kind); }'), "the folded line skips an answered Decide");
+	assert.ok(html.includes(".kind.answered{background:none;color:var(--mute)"), "quiet: no fill");
+});
+
+test("page's composer and reply box say what paste and drop attach, tied to the box by aria-describedby", () => {
+	const html = page("n");
+	assert.ok(html.includes('aria-describedby="texthint"') && html.includes('<div class="attachhint" id="texthint" data-testid="attach-hint">Paste or drop a screenshot or image (PNG, JPEG, GIF or WebP, up to 10 MB)</div>'));
+	assert.ok(html.includes('replyText.setAttribute("aria-describedby", "replyhint");') && html.includes('replyHint.id = "replyhint";'), "the reply box too");
+	assert.ok(html.includes('var IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];'), "the hint names what attachFiles takes");
+});
+
 /** The page's effort picker, Check out… and switch notes, run against the fake DOM. */
 function picker(S: Record<string, unknown>, o: { ready?: boolean } = {}) {
 	const html = page("n");

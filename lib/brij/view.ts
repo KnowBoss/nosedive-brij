@@ -18,7 +18,9 @@ export type Options = { id: string; items: Option[]; recommended: string | null;
 export type Proposal = { id: string; state: "pending" | "approved" | "declined" | "superseded"; decidedAt: string | null };
 /** What katy's message asks of the pilot (katy-rpc 1.9.0 `attention`, set by `--kind`): a decision, a look, or nothing. */
 export type Kind = "decide" | "look" | "fyi";
-export type Reply = { id: string; at: string; text: string; proposal?: Proposal; options?: Options; kind?: Kind };
+/** A Decide the pilot has answered: the option picked, or null when a later message of theirs answered it. */
+export type Answered = { choice: string | null };
+export type Reply = { id: string; at: string; text: string; proposal?: Proposal; options?: Options; kind?: Kind; answered?: Answered };
 /** An open Decide: katy's question not answered yet, or a message of kind decide the pilot hasn't answered in its open thread. */
 export type Decision = { id: string; thread: string; at: string; text: string; title?: string };
 /**
@@ -57,6 +59,7 @@ export type Message = {
 	options?: Options;
 	proposal?: Proposal;
 	kind?: Kind;
+	answered?: Answered;
 };
 export type SwitchView = { to: string; state: "preparing" | "ready" | "failed"; branch?: string; error?: string; code?: string };
 export type ThreadView = {
@@ -249,6 +252,23 @@ export function chatView(result: KatyThreadResult): ChatView {
 		const last = lastPilotAt.get(d.thread);
 		return !last || last < d.at;
 	}).map(({ options: _o, ...d }) => ({ ...d, ...(threads[d.thread]?.title && !d.title ? { title: threads[d.thread]!.title } : {}) }));
+	// A Decide the pilot answered (a pick, or a later message of theirs in its thread) says so instead of asking again.
+	const answered = new Map<string, Answered>();
+	for (const d of decides) {
+		if (d.options) {
+			const o = d.options;
+			if (o.state === "chosen") answered.set(d.id, { choice: o.items.find((x) => x.key === o.chosen)?.label ?? null });
+		} else {
+			const last = lastPilotAt.get(d.thread);
+			if (last && last >= d.at) answered.set(d.id, { choice: null });
+		}
+	}
+	for (const m of messages) {
+		for (const r of [m, ...m.replies]) {
+			const a = r.kind === "decide" ? answered.get(r.id) : undefined;
+			if (a) r.answered = a;
+		}
+	}
 	return { messages, threads, lastAck: null, decisions, newByEffort: { ...(result.newByEffort ?? {}) } };
 }
 
