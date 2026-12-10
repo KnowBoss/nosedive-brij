@@ -2,6 +2,8 @@
 // CSS and JS, no build step and no dependencies: a header, a left frame and the chat in a right-hand panel. The client builds its DOM with createElement (text, never HTML).
 // Kept as String.raw so the client's regexes stay as written; the client avoids backticks and "${".
 
+import type { Pool, PoolAgent, PoolDoc } from "./agents.ts";
+
 const CSS = String.raw`
 :root{--bg:#f7f7f5;--panel:#fff;--ink:#1d1f23;--mute:#666b75;--line:#e3e3df;--accent:#2f6fde;--ok:#1f8f4e;--warn:#b7791f;--bad:#c53030;--chip:#eef0f3;--mine:#e6f0ff;color-scheme:light}
 @media (prefers-color-scheme:dark){:root{--bg:#111316;--panel:#191c21;--ink:#e4e6ea;--mute:#9aa1ad;--line:#2a2e35;--accent:#6ea0ff;--ok:#3fbf73;--warn:#e0a640;--bad:#f06a6a;--chip:#252a31;--mine:#1f2b44;color-scheme:dark}}
@@ -11,6 +13,11 @@ body{margin:0;display:flex;flex-direction:column;background:var(--bg);color:var(
 header{display:flex;gap:12px;align-items:center;padding:8px 16px;background:var(--panel);border-bottom:1px solid var(--line)}
 header{flex-wrap:wrap;border-bottom-width:3px}header.ok{border-bottom-color:var(--ok)}header.warn{border-bottom-color:var(--warn)}header.bad{border-bottom-color:var(--bad)}
 header .brand{font-weight:700;letter-spacing:.02em}
+#presence{display:inline-flex;border:1px solid var(--line);border-radius:999px;overflow:hidden;margin-left:auto}#presence:empty{display:none}
+#presence button{border:0;border-radius:0;padding:3px 10px;background:none;font-size:12px;color:var(--mute)}#presence button+button{border-left:1px solid var(--line)}
+#presence button.on.here{background:var(--ok);color:#fff}#presence button.on.away{background:var(--warn);color:#fff}#presence button.on.stop{background:var(--bad);color:#fff;font-weight:700}
+.bannerline.stopped{background:var(--bad);color:#fff;margin:-8px -16px;padding:10px 16px;font-size:15px}.bannerline.away{color:var(--warn)}
+.kind{display:inline-block;flex:none;font-size:11px;font-weight:700;border-radius:999px;padding:0 7px;margin-left:6px;vertical-align:1px;color:#fff}button.line .kind{margin-left:0}.kind.decide{background:var(--bad)}.kind.look{background:var(--accent)}.kind.fyi{background:var(--mute)}
 #session{cursor:default;min-width:0;max-width:100%;overflow:hidden}#session .dot{flex:none}#session .mute{overflow:hidden;text-overflow:ellipsis;min-width:0}.conn:empty{display:none}
 #banner:empty{display:none}#banner{display:flex;flex-direction:column;gap:4px;padding:8px 16px;background:var(--panel);border-bottom:1px solid var(--line)}
 .bannerline{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.bannerline.new{color:var(--accent)}.bannerline.update{color:var(--warn)}
@@ -28,6 +35,7 @@ button.keep{border-color:var(--warn);color:var(--warn);font-variant-numeric:tabu
 .thread.asknew{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}.asked{display:inline-block;font-size:11px;font-weight:700;color:#fff;background:var(--warn);border-radius:999px;padding:0 7px;margin-bottom:4px}
 button.line{display:flex;gap:8px;align-items:center;width:100%;min-width:0;padding:6px 10px;border:0;border-radius:8px;background:var(--panel);text-align:left}
 button.line:hover{background:var(--chip)}
+button.line.head{padding:2px 4px;margin:-2px 0 6px;background:transparent;font-weight:600}button.line.head .gist{white-space:normal}button.line.head:hover{background:var(--chip)}
 button.line .gist{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 button.line .n,button.line time{font-size:12px;color:var(--mute);white-space:nowrap}button.line .new{font-size:11px;font-weight:700;color:#fff;background:var(--accent);border-radius:999px;padding:0 6px}
 button.small{padding:2px 8px;font-size:12px}
@@ -110,6 +118,7 @@ button.approve{background:var(--ok);color:#fff;border-color:var(--ok)}button.den
 .apstat.pending{border:1px solid var(--warn)}.apstat.approved{color:var(--ok)}.apstat.denied{color:var(--bad)}.apstat.expired{color:var(--mute)}
 #feed{overflow-x:hidden}.thread,.msg{min-width:0}
 .reply.proposal{border-left-color:var(--warn)}
+.finding{box-shadow:0 0 0 2px var(--accent)}.state.kept{color:var(--warn)}
 .options{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px;font-size:12.5px}.options button.picked{border-color:var(--ok);color:var(--ok);opacity:1}.options button.primary.picked{background:var(--ok);color:#fff}.options.superseded button{text-decoration:line-through}
 .propstat{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px;font-size:12.5px}
 .propstat.approved{color:var(--ok)}.propstat.declined{color:var(--bad)}.propstat.superseded{color:var(--mute)}
@@ -354,7 +363,7 @@ const JS = String.raw`
 // Connection: "connecting", "connected", or "disconnected" (retrying with backoff). Messages typed while disconnected
 // wait in this browser's outbox (localStorage) and send, in order, once brij is back.
 var KEY = "brij-outbox-" + location.port;
-var S = { cool: {}, closing: {}, closed: {}, requesting: {}, threadMenu: null, approvals: [], deciding: {}, brij: null, messages: [], threads: {}, newByEffort: {}, effort: null, effortFollow: undefined, view: "open", replyTo: null, lastSent: {}, inflight: {}, attach: {}, lastAck: null, conn: "connecting", attempt: 0, nextAt: 0, lastPing: 0, why: "", authLost: false, outbox: loadOutbox(), flushing: false };
+var S = { cool: {}, closing: {}, closed: {}, requesting: {}, threadMenu: null, approvals: [], deciding: {}, brij: null, messages: [], threads: {}, newByEffort: {}, effort: null, effortFollow: undefined, view: "open", replyTo: null, lastSent: {}, inflight: {}, attach: {}, lastAck: null, decisions: [], conn: "connecting", attempt: 0, nextAt: 0, lastPing: 0, why: "", authLost: false, outbox: loadOutbox(), flushing: false };
 var es = null;
 var retryTimer = null;
 var $ = function (id) { return document.getElementById(id); };
@@ -440,7 +449,32 @@ function renderHeader() {
 		retry.onclick = retryNow;
 		conn.appendChild(retry);
 	}
+	renderPresence();
 	renderBanner();
+}
+// The pilot's presence, held by katy (Dan Stace, 2026-12-09: "i want an afk toggle", "a tri-state thing, or we need a katy
+// kill-switch"): Here, Away or Stop, set by this switch through katy; hidden until katy reports one.
+function presence() { return S.brij && S.brij.presence ? S.brij.presence.presence : null; }
+var PRESENCES = [["here", "Here", "You're here: katy serves Decides one at a time"], ["away", "Away", "AFK: katy works on within your rules, queues every Decide and interrupts only when blocked and urgent"], ["stop", "Stop", "Kill switch: katy starts no subagents and makes no pushes, merges, lands or PRs; running ones stop at a safe point. Only you leave Stop"]];
+function renderPresence() {
+	var box = $("presence");
+	box.textContent = "";
+	var now = presence();
+	if (!now) return;
+	PRESENCES.forEach(function (p) {
+		var b = el("button", p[0] + (now === p[0] ? " on" : ""), p[1]);
+		b.type = "button";
+		b.title = p[2];
+		b.setAttribute("role", "radio");
+		b.setAttribute("aria-checked", now === p[0] ? "true" : "false");
+		b.setAttribute("data-testid", "presence-" + p[0]);
+		b.onclick = function () {
+			if (presence() === p[0]) return;
+			if (p[0] === "stop" && !confirm("Stop katy? It starts nothing new, publishes nothing, and tells running subagents to stop at a safe point, until you leave Stop.")) return;
+			api("/api/presence", { presence: p[0], key: APPROVER }).then(function (r) { if (r && r.body && r.body.error && typeof toast === "function") toast(r.body.error, "error"); });
+		};
+		box.appendChild(b);
+	});
 }
 // This page's brij and version (from its HTML) against the server's: a page from before a restart has an old approver
 // key, so it must reload to approve; a newer version needs a reload to show.
@@ -450,6 +484,20 @@ function renderBanner() {
 	var box = $("banner");
 	box.textContent = "";
 	var b = S.brij;
+	if (presence() === "stop") {
+		var sl = el("div", "bannerline stopped");
+		sl.setAttribute("data-testid", "stop-banner");
+		sl.setAttribute("role", "alert");
+		sl.appendChild(el("b", "", "Stopped."));
+		sl.appendChild(el("span", "", "katy starts no subagents and makes no pushes, merges, lands or PRs; running subagents stop at a safe point. Reads go on. Choose Here or Away to resume."));
+		box.appendChild(sl);
+	} else if (presence() === "away") {
+		var al = el("div", "bannerline away");
+		al.setAttribute("data-testid", "away-banner");
+		al.appendChild(el("b", "", "Away."));
+		al.appendChild(el("span", "", "katy keeps working and queues its Decides" + (S.decisions.length ? " (" + S.decisions.length + " waiting)" : "") + "; back to Here, it posts a digest."));
+		box.appendChild(al);
+	}
 	if (stale()) {
 		var line = el("div", "bannerline new");
 		var v = b.version;
@@ -750,11 +798,23 @@ replyText.addEventListener("keydown", function (ev) {
 	}
 });
 replyText.addEventListener("input", function () { saveDraft(boxKey(S.replyTo), replyText.value); grow(replyText); });
+// What katy's message asks of the pilot (katy:say/ask --kind): Decide, Look or FYI.
+function kindChip(k) {
+	var c = el("span", "kind " + k, k === "decide" ? "Decide" : k === "look" ? "Look" : "FYI");
+	c.setAttribute("data-testid", "kind-" + k);
+	return c;
+}
 function messageCard(m) {
 	var card = el("div", "msg " + m.from + " " + m.state);
 	var name = m.approval ? "brij approvals" : katyName();
 	if (m.approval) card.className += " approvalnote";
-	if (m.from === "session") card.appendChild(el("div", "who", name));
+	if (m.from === "session") {
+		var mw = el("div", "who", name);
+		if (m.kind) mw.appendChild(kindChip(m.kind));
+		card.appendChild(mw);
+		card.setAttribute("data-word", m.id);
+		if (findingIn(threadOf(m)) === m.id) card.className += " finding";
+	}
 	if (m.text) card.appendChild(rich(m.text));
 	if (m.images && m.images.length) card.appendChild(imageStrip(m.images));
 	if (m.approval) card.appendChild(approvalStatus(m.approval));
@@ -779,9 +839,11 @@ function messageCard(m) {
 	meta.appendChild(when(m.at));
 	card.appendChild(meta);
 	(m.replies || []).forEach(function (rp) {
-		var r = el("div", "reply" + (rp.proposal ? " proposal" : ""));
+		var r = el("div", "reply" + (rp.proposal ? " proposal" : "") + (findingIn(threadOf(m)) === rp.id ? " finding" : ""));
+		r.setAttribute("data-word", rp.id);
 		var who = el("div", "who", name + (rp.proposal ? " proposes " : " "));
 		who.appendChild(when(rp.at));
+		if (rp.kind) who.appendChild(kindChip(rp.kind));
 		r.appendChild(who);
 		r.appendChild(rich(rp.text));
 		if (rp.proposal) r.appendChild(proposalStatus(rp.proposal));
@@ -791,7 +853,7 @@ function messageCard(m) {
 	return card;
 }
 // New (Dan Stace, 2026-12-09: "when you have a question for me, put it in a thraed. either a new one, or the most relevant
-// one, and mark it new"): a thread the session asked in (options, or "ask": true) shows New and comes first in Open, the
+// one, and mark it new"): a thread the session asked in (options, or "ask": true) shows New in its place (by activity, like the rest), the
 // tab counting them, until the pilot opens it here (expands it, or clicks in it: the page-only /api/seen) or answers it.
 function isNew(t) { return Boolean(S.threads[t.id] && S.threads[t.id].new) && t.state !== "resolved"; }
 function askedBadge() {
@@ -914,20 +976,40 @@ function stowThread(id) {
 	if (S.replyTo !== null && (id === null || S.replyTo === id)) { saveDraft(boxKey(S.replyTo), replyText.value); S.replyTo = null; }
 	if (id === null || S.threadMenu === id) S.threadMenu = null;
 }
+// A thread's last word: its newest message or reply. Open and Closed list threads by it, the newest last (by the composer,
+// where the feed opens), as each line's time shows it; New ones too.
+function activeAt(t) {
+	var at = "";
+	t.messages.forEach(function (m) {
+		if (m.at > at) at = m.at;
+		(m.replies || []).forEach(function (r) { if (r.at > at) at = r.at; });
+	});
+	return at;
+}
+function byActivity(a, b) { var x = activeAt(a), y = activeAt(b); return x < y ? -1 : x > y ? 1 : 0; }
 function firstLine(text) { return String(text || "").split("\n").map(function (l) { return l.replace(/^[#*\-\s]+|\*\*/g, "").trim(); }).filter(Boolean)[0] || "(an image)"; }
 function foldedLine(t) {
 	var first = t.messages[0];
 	var lead = t.messages.filter(function (m) { return m.from === "pilot"; })[0] || first;
 	var replies = t.messages.reduce(function (n, m) { return n + (m.replies || []).length; }, 0) + t.messages.length - 1;
-	var last = t.messages[t.messages.length - 1];
 	var line = el("button", "line");
 	line.type = "button";
 	line.setAttribute("data-testid", "thread-line");
 	line.title = "Expand this thread";
-	line.appendChild(el("span", "gist", firstLine(first.text)));
+	line.setAttribute("aria-expanded", "false");
+	// The kind of katy's latest message that asks something of the pilot: Decide first, then Look.
+	var kinds = [];
+	t.messages.forEach(function (m) { if (m.kind) kinds.push(m.kind); (m.replies || []).forEach(function (r) { if (r.kind) kinds.push(r.kind); }); });
+	var kind = kinds.indexOf("decide") >= 0 && (S.decisions || []).some(function (d) { return d.thread === t.id; }) ? "decide" : kinds.length ? kinds[kinds.length - 1] : null;
+	if (kind) line.appendChild(kindChip(kind));
+	
+	// A thread katy started with a title (katy:say --title) reads as its title, not its first line.
+	line.appendChild(el("span", "gist", first.title || firstLine(first.text)));
 	if (lead.from === "pilot") line.appendChild(stateChip(lead));
-	line.appendChild(el("span", "n", replies + (replies === 1 ? " reply" : " replies")));
-	var lastAt = last.replies && last.replies.length ? last.replies[last.replies.length - 1].at : last.at;
+	// katy's note with nothing after it says it's katy's, not "0 replies".
+	if (first.from === "session" && !replies) line.appendChild(el("span", "n from", "from " + katyName()));
+	else line.appendChild(el("span", "n", replies + (replies === 1 ? " reply" : " replies")));
+	var lastAt = activeAt(t);
 	var since = Fold.since(t.id);
 	if (since && lastAt && lastAt > since) {
 		var nw = el("span", "new", "new");
@@ -939,7 +1021,7 @@ function foldedLine(t) {
 	if (isNew(t)) line.insertBefore(askedBadge(), line.firstChild);
 	var tm = el("time", "", clock(lastAt));
 	line.appendChild(tm);
-	line.onclick = function () { Fold.set(t.id, false); seen(t.id); renderFeed(); };
+	line.onclick = function () { var f = document.activeElement === line; Fold.set(t.id, false); seen(t.id); holdOn(t.id); renderFeed(); refocus(t.id, f); };
 	return line;
 }
 // An approval note's live line: what to do while it's pending, the outcome after (approvals.bridge).
@@ -977,8 +1059,10 @@ function showCard(id) {
 	if (yes) yes.focus({ preventScroll: true });
 }
 function isApproval(t) { return Boolean(t.messages[0] && t.messages[0].approval); }
+function decisionThreads() { var o = {}; (S.decisions || []).forEach(function (d) { o[d.thread] = true; }); return o; }
 function inView(t, view) {
 	if (view === "approvals") return isApproval(t);
+	if (view === "decisions") return Boolean(decisionThreads()[t.id]) && t.state !== "resolved";
 	if (isApproval(t)) return false;
 	// A thread the session just closed counts as open until its countdown ends (sessionClosed).
 	if (S.closed[t.id]) return view === "open";
@@ -992,11 +1076,14 @@ function renderViews(list) {
 	var aps = list.filter(isApproval).length;
 	var fresh = list.filter(function (t) { return inView(t, "open") && isNew(t); }).length;
 	var views = [["open", "Open (" + open + (fresh ? ", " + fresh + " new" : "") + ")"], ["resolved", "Closed (" + done + ")"]];
+	var decs = list.filter(function (t) { return inView(t, "decisions"); }).length;
+	if (decs) views.push(["decisions", "Decide (" + decs + ")"]);
+	else if (S.view === "decisions") S.view = "open";
 	if (aps) views.push(["approvals", "Approvals (" + aps + (S.approvals.length ? ", " + S.approvals.length + " waiting" : "") + ")"]);
 	else if (S.view === "approvals") S.view = "open";
 	views.forEach(function (v) {
 		var b = el("button", S.view === v[0] ? "on" : "", v[1]);
-		b.onclick = function () { S.view = v[0]; S.replyTo = null; renderFeed(); };
+		b.onclick = function () { S.view = v[0]; S.replyTo = null; toBottomNext = true; renderFeed(); };
 		box.appendChild(b);
 	});
 	if (S.view !== "approvals") {
@@ -1024,21 +1111,86 @@ function syncComposer() {
 	$("send").disabled = !ready;
 	$("text").placeholder = ready ? COMPOSER_HINT : "The conversation comes from katy";
 }
+// The feed's scroll (Dan Stace, 2026-12-09: "when i click on a new issue it then jumps to the bottom on read. its
+// confusing"): a redraw keeps the view (the thread on top of it stays put; the one the pilot just opened or closed,
+// with its top in view); only new words (a message, a reply, a queued send) move it, to the bottom, and only while the
+// pilot follows it: at the bottom when they last scrolled, or at the start. Scrolling up stops following; back down
+// follows again. A tab switch goes to the bottom.
+var follow = true;
+var words = -1;
+var toBottomNext = false;
+var heldId = "";
+var heldAt = 0;
+var ourTop = -1;
+function holdOn(id) { heldId = id; heldAt = Date.now(); }
+function wordCount() { return S.messages.reduce(function (n, m) { return n + 1 + (m.replies || []).length; }, 0) + S.outbox.length; }
+// What a redraw does with the scroll: "bottom" (new words while following, or a tab switch), else "keep".
+function scrollPlan(grew, following, toBottom) { return toBottom || (grew && following) ? "bottom" : "keep"; }
+function feedScrolled() {
+	var feed = $("feed");
+	if (Math.abs(feed.scrollTop - ourTop) < 1) return; // where brij put it: not the pilot's scroll
+	follow = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 80;
+}
+function setScroll(feed, top) { feed.scrollTop = top; ourTop = feed.scrollTop; }
+// After a redraw, the focus goes back to the thread's toggle (Enter or Space on it), now its line or its head.
+function refocus(id, was) {
+	if (!was) return;
+	var n = document.querySelector('[data-thread="' + id + '"] [data-testid="thread-head"], [data-thread="' + id + '"] [data-testid="thread-line"]');
+	if (n) n.focus({ preventScroll: true });
+}
+function feedAnchor(feed) {
+	var top = feed.getBoundingClientRect().top;
+	var kids = feed.querySelectorAll("[data-thread]");
+	for (var i = 0; i < kids.length; i++) {
+		var r = kids[i].getBoundingClientRect();
+		if (r.bottom > top) return { id: kids[i].getAttribute("data-thread"), off: r.top - top };
+	}
+	return null;
+}
+// An open thread's gist heads it: a second click on it (or Enter, Space) collapses it again (Dan Stace, 2026-12-09: "i want
+// to be able to click on a thread's gist (what's shown in the collapsed view) a second time to collapse it").
+function threadHead(t) {
+	var first = t.messages[0];
+	var h = el("button", "line head");
+	h.type = "button";
+	h.setAttribute("data-testid", "thread-head");
+	h.setAttribute("aria-expanded", "true");
+	h.title = "Collapse this thread";
+	// A title (katy's) reads as the gist; an untitled thread's first line is right under it, so not again.
+	h.appendChild(el("span", "gist", first.title || ""));
+	h.appendChild(el("span", "n", "\u25be"));
+	h.onclick = function (ev) { ev.stopPropagation(); var f = document.activeElement === h; stowThread(t.id); Fold.set(t.id, true); seen(t.id); holdOn(t.id); renderFeed(); refocus(t.id, f); };
+	return h;
+}
 function renderFeed() {
 	var feed = $("feed");
-	var stick = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 80;
+	var n = wordCount();
+	var grew = n > words;
+	words = n;
+	var plan = scrollPlan(grew, follow, toBottomNext);
+	toBottomNext = false;
+	var anchor = feedAnchor(feed);
+	// The thread the pilot just opened or closed is the one that stays put, its top kept in view.
+	var mine = heldId && Date.now() - heldAt < 3000 ? feed.querySelector('[data-thread="' + heldId + '"]') : null;
+	if (mine) anchor = { id: heldId, off: Math.max(0, mine.getBoundingClientRect().top - feed.getBoundingClientRect().top) };
+	// A thread's toggle (its line or head) with the keyboard focus keeps it through the redraw.
+	var ae = document.activeElement;
+	var focusT = ae && ae.matches && ae.matches('[data-testid="thread-line"], [data-testid="thread-head"]') && ae.closest("[data-thread]") ? ae.closest("[data-thread]").getAttribute("data-thread") : "";
 	var typing = document.activeElement === replyText;
 	var caret = [replyText.selectionStart, replyText.selectionEnd];
+	sessionKept();
 	followEffort();
 	renderEfforts();
 	var list = threadList().filter(inEffort);
 	renderViews(list);
 	feed.textContent = "";
 	var shown = list.filter(function (t) { return inView(t, S.view); });
-	// Threads the session asked in come first, in their order.
-	if (S.view === "open") shown = shown.filter(isNew).concat(shown.filter(function (t) { return !isNew(t); }));
+	if (S.view !== "approvals") shown.sort(byActivity);
+	// New threads keep their place by activity (newest last, like the rest), marked New (Dan Stace, 2026-12-09: "new
+	// issues start at the top, which is actually confusing ... let's put new ones at the bottom of the list").
 	if (S.view === "approvals") shown.reverse();
 	if (!conversationReady()) {
+		words = -1;
 		var w = el("div", "mute", conversationWhy());
 		w.id = "empty";
 		w.setAttribute("data-testid", "conversation-katy");
@@ -1062,6 +1214,7 @@ function renderFeed() {
 		}
 		var box = el("div", "thread " + t.state + (isNew(t) ? " asknew" : ""));
 		box.setAttribute("data-thread", t.id);
+		if (S.view !== "approvals") box.appendChild(threadHead(t));
 		if (isNew(t)) {
 			// Opened: any click in it marks it seen.
 			box.appendChild(askedBadge());
@@ -1080,7 +1233,8 @@ function renderFeed() {
 			}
 		} else if (t.state === "resolved" && S.closed[t.id]) {
 			// The session just closed it: open until the countdown ends, so its closing reply can be read.
-			var cn = el("span", "state resolved", katyName() + " closed it: it collapses when this reaches 0");
+			var cw = S.closed[t.id];
+			var cn = el("span", "state resolved", katyName() + (!cw.endsAt ? " closed it: waiting for its finding" : cw.none ? " closed it, with no finding: it collapses when this reaches 0" : " closed it: its finding is above; it collapses when this reaches 0"));
 			cn.setAttribute("data-testid", "closed-countdown");
 			bar.appendChild(cn);
 			var kp = el("button", "", "Keep");
@@ -1099,8 +1253,15 @@ function renderFeed() {
 			};
 			bar.appendChild(del);
 		} else {
+			if (keptShown(t.id)) {
+				var kn = el("span", "state kept", katyName() + " kept it open: why is above");
+				kn.setAttribute("data-testid", "close-kept");
+				kn.title = "You asked to close it; " + katyName() + " found it isn't done";
+				bar.appendChild(kn);
+			}
 			var rp = el("button", "", "Reply");
 			rp.onclick = function () {
+				delete kept[t.id];
 				S.replyTo = t.id;
 				replyText.value = S.cool[t.id] ? S.cool[t.id].text : loadDraft(t.id);
 				renderFeed();
@@ -1128,7 +1289,7 @@ function renderFeed() {
 			var fo = el("button", "small", "Collapse");
 			fo.type = "button";
 			fo.title = "Show it as one line";
-			fo.onclick = function () { stowThread(t.id); Fold.set(t.id, true); renderFeed(); };
+			fo.onclick = function () { stowThread(t.id); Fold.set(t.id, true); seen(t.id); holdOn(t.id); renderFeed(); };
 			bar.insertBefore(fo, bar.firstChild);
 		}
 		box.appendChild(bar);
@@ -1147,7 +1308,13 @@ function renderFeed() {
 		replyText.focus();
 		try { replyText.setSelectionRange(caret[0], caret[1]); } catch (err) {}
 	}
-	if (stick) feed.scrollTop = feed.scrollHeight;
+	if (focusT) refocus(focusT, true);
+	if (plan === "bottom") { setScroll(feed, feed.scrollHeight); follow = true; }
+	else if (anchor) {
+		var back = feed.querySelector('[data-thread="' + anchor.id + '"]');
+		if (back) setScroll(feed, feed.scrollTop + back.getBoundingClientRect().top - feed.getBoundingClientRect().top - anchor.off);
+	}
+	armClosed();
 }
 function queuedCard(q) {
 	var card = el("div", "msg pilot queued");
@@ -1309,7 +1476,7 @@ var closeOrder = [];
 function closeButton(b, id) {
 	var c = S.closing[id] || S.closed[id];
 	if (c) {
-		b.textContent = "Keep (" + Math.max(1, Math.ceil((c.endsAt - Date.now()) / 1000)) + ")";
+		b.textContent = c.endsAt ? "Keep (" + Math.max(1, Math.ceil((c.endsAt - Date.now()) / 1000)) + ")" : "Keep";
 		b.className = "keep";
 		b.title = "Keep it open (Esc does the same): it closes when this reaches 0";
 	} else {
@@ -1323,6 +1490,7 @@ function closeButton(b, id) {
 // "close this if it's done""): a page-only request; the session answers in the thread and closes it only if it's done.
 function requestClose(id) {
 	if (S.requesting[id]) return;
+	delete kept[id];
 	if (S.replyTo === id) S.replyTo = null;
 	S.requesting[id] = true;
 	renderFeed();
@@ -1404,7 +1572,8 @@ function sessionClosed(before) {
 		var t = S.threads[id];
 		if (t.state !== "resolved") { if (S.closed[id]) { delete S.closed[id]; closeOrder = closeOrder.filter(function (x) { return x !== id; }); } return; }
 		if (t.closedBy !== "session" || S.closed[id] || before[id] !== "open") return;
-		S.closed[id] = { endsAt: Date.now() + CLOSE_MS, show: true };
+		// No clock yet: armClosed starts it once katy's finding is on screen.
+		S.closed[id] = { endsAt: 0, seenAt: Date.now(), show: true };
 		closeOrder.push(id);
 		Fold.set(id, false);
 		if (S.view === "approvals") S.view = "open";
@@ -1419,8 +1588,70 @@ function showClosed() {
 		if (bar) bar.scrollIntoView({ block: "end", behavior: "smooth" });
 	});
 }
+// Katy's finding (Dan Stace, 2026-12-09: "the timer should only start after you render your finding so i have time to
+// read it"): the thread's last word, when it is katy's (katy says it before it closes a thread the pilot asked it to).
+function katyFinding(t) {
+	var last = null;
+	t.messages.forEach(function (m) {
+		last = m.from === "session" ? { id: m.id, text: m.text || "" } : null;
+		(m.replies || []).forEach(function (r) { last = { id: r.id, text: r.text || "" }; });
+	});
+	return last;
+}
+var kept = {};
+var wasChecking = {};
+function findingIn(id) { var c = S.closed[id]; return (c && c.finding) || (keptShown(id) && kept[id].finding) || ""; }
+// Time to read it: 10 s, more for a long finding (40 ms a character), at most 30 s.
+function readMs(text) { return Math.min(30000, Math.max(CLOSE_MS, 4000 + String(text || "").length * 40)); }
+// Starts katy's close countdowns whose finding is on screen, the page visible; with no finding 30 s on, it starts anyway.
+function armClosed() {
+	if (document.visibilityState === "hidden") return;
+	var now = Date.now();
+	var armed = false;
+	Object.keys(S.closed).forEach(function (id) {
+		var c = S.closed[id];
+		if (c.endsAt) return;
+		var t = threadList().filter(function (x) { return x.id === id; })[0];
+		var f = t && katyFinding(t);
+		if (f && document.querySelector('[data-thread="' + id + '"] [data-word="' + f.id + '"]')) { c.finding = f.id; c.endsAt = now + readMs(f.text); armed = true; }
+		else if (now - c.seenAt > 30000) { c.none = true; c.endsAt = now + CLOSE_MS; armed = true; }
+	});
+	if (armed) renderFeed();
+}
+// A close request katy declined: katy has no decline signal, and its finding before a close clears checking too, so a
+// thread whose checking ended counts as kept open only once KEPT_MS pass with it still open (katy closes right after
+// its finding). A close, or a reopen after one, forgets it.
+var KEPT_MS = 60000;
+function sessionKept(now) {
+	now = now || Date.now();
+	Object.keys(S.threads).forEach(function (id) {
+		var th = S.threads[id];
+		var checking = Boolean(th.checking);
+		var was = wasChecking[id];
+		wasChecking[id] = checking;
+		if (th.state !== "open" || checking) { delete kept[id]; return; }
+		if (was) kept[id] = { since: now, finding: "", shown: false };
+		var k = kept[id];
+		if (!k || k.shown || now - k.since < KEPT_MS) return;
+		var t = threadList().filter(function (x) { return x.id === id; })[0];
+		var f = t && katyFinding(t);
+		k.shown = true;
+		k.finding = f ? f.id : "";
+		if (Fold.folded(id)) Fold.set(id, false);
+	});
+}
+function keptShown(id) { return Boolean(kept[id] && kept[id].shown); }
+var lastTick = 0;
 function tickClose() {
 	var now = Date.now();
+	// The pilot can't read a hidden page: katy's countdowns wait while it is.
+	var paused = now - (lastTick || now);
+	lastTick = now;
+	if (document.visibilityState === "hidden") {
+		Object.keys(S.closed).forEach(function (id) { if (S.closed[id].endsAt) S.closed[id].endsAt += paused; });
+		return;
+	}
+	armClosed();
 	Object.keys(S.closing).forEach(function (id) {
 		if (S.closing[id].endsAt > now) return;
 		delete S.closing[id];
@@ -1429,7 +1660,7 @@ function tickClose() {
 		renderFeed();
 	});
 	Object.keys(S.closed).forEach(function (id) {
-		if (S.closed[id].endsAt > now) return;
+		if (!S.closed[id].endsAt || S.closed[id].endsAt > now) return;
 		delete S.closed[id];
 		closeOrder = closeOrder.filter(function (x) { return x !== id; });
 		Fold.set(id, true);
@@ -1723,7 +1954,7 @@ function connect() {
 	es = src;
 	src.onopen = function () { if (es === src) { up(); renderHeader(); } };
 	src.addEventListener("state", function (ev) { if (es !== src) return; S.brij = JSON.parse(ev.data).brij; up(); render(); });
-	src.addEventListener("messages", function (ev) { if (es !== src) return; var d = JSON.parse(ev.data); var before = {}; threadList().forEach(function (t) { before[t.id] = t.state; }); S.messages = d.messages; S.threads = d.threads || {}; S.newByEffort = d.newByEffort || {}; S.lastAck = d.lastAck; sessionClosed(before); up(); render(); showClosed(); });
+	src.addEventListener("messages", function (ev) { if (es !== src) return; var d = JSON.parse(ev.data); var before = {}; threadList().forEach(function (t) { before[t.id] = t.state; }); S.messages = d.messages; S.threads = d.threads || {}; S.newByEffort = d.newByEffort || {}; S.lastAck = d.lastAck; S.decisions = d.decisions || []; sessionClosed(before); up(); render(); showClosed(); });
 	src.addEventListener("approvals", function (ev) { if (es !== src) return; S.approvals = JSON.parse(ev.data).approvals || []; up(); renderApprovals(); renderFeed(); });
 	src.addEventListener("ping", function () { if (es !== src) return; up(); renderHeader(); });
 	src.addEventListener("bye", function (ev) {
@@ -1758,8 +1989,10 @@ setInterval(function () {
 	if (!connected()) renderHeader();
 	if (S.approvals.length) renderApprovals();
 	if (S.messages.some(function (m) { return m.state === "held" || m.state === "sent" || m.state === "queued"; })) renderFeed();
+	else if (Object.keys(kept).some(function (id) { return !kept[id].shown && Date.now() - kept[id].since >= KEPT_MS; })) renderFeed();
 }, 1000);
 window.addEventListener("online", retryNow);
+$("feed").addEventListener("scroll", feedScrolled, { passive: true });
 render();
 connect();
 // brij's copy of this device's UI state fills in what this browser lost (a cleared browser): never over what it has.
@@ -1788,7 +2021,7 @@ export function page(nonce: string, approverKey = "", meta: { boot?: string; ver
 <style>${CSS}${TOAST_CSS}</style>
 </head>
 <body>
-<header id="bar"><span class="brand">Brij</span><button type="button" class="glyph" id="leftkaty" data-testid="left-katy" title="Katy" aria-label="Katy"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></button><span class="pill" id="session">connecting...</span><span id="conn" class="conn">connecting...</span></header>
+<header id="bar"><span class="brand">Brij</span><button type="button" class="glyph" id="leftkaty" data-testid="left-katy" title="Katy" aria-label="Katy"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></button><span class="pill" id="session">connecting...</span><span id="conn" class="conn">connecting...</span><span id="presence" role="radiogroup" aria-label="Your presence" data-testid="presence"></span></header>
 <div id="banner" role="status"></div>
 <div id="body">
 <main id="main" aria-label="View">
@@ -1812,29 +2045,68 @@ export function page(nonce: string, approverKey = "", meta: { boot?: string; ver
 }
 
 const KATY_CSS = String.raw`
-:root{--bg:#f7f7f5;--panel:#fff;--ink:#1d1f23;--mute:#666b75;--line:#e3e3df;color-scheme:light}
-@media (prefers-color-scheme:dark){:root{--bg:#111316;--panel:#191c21;--ink:#e4e6ea;--mute:#9aa1ad;--line:#2a2e35;color-scheme:dark}}
+:root{--bg:#f7f7f5;--panel:#fff;--ink:#1d1f23;--mute:#666b75;--line:#e3e3df;--busy:#1f7a3d;--accent:#2563eb;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#111316;--panel:#191c21;--ink:#e4e6ea;--mute:#9aa1ad;--line:#2a2e35;--busy:#4cc07a;--accent:#7aa7ff;color-scheme:dark}}
 body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,Segoe UI,sans-serif}
 #top{padding:10px 16px;border-bottom:1px solid var(--line);background:var(--panel)}#top h1{font-size:15px;margin:0}
-section{padding:10px 16px}.mute{color:var(--mute)}
+section{padding:10px 16px}.mute{color:var(--mute)}a{color:var(--accent)}
+.agents{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.agent{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 12px}
+.agent .head{display:flex;gap:8px;align-items:baseline}.agent .name{font-weight:600}
+.agent .st{font-size:12px;border-radius:9px;padding:0 7px;border:1px solid var(--line);color:var(--mute)}
+.agent.busy .st{color:#fff;background:var(--busy);border-color:var(--busy)}
+.agent .when{margin-left:auto;font-size:12px;color:var(--mute)}
+.agent dl{display:grid;grid-template-columns:max-content 1fr;gap:2px 10px;margin:6px 0 0;font-size:13px}
+.agent dt{color:var(--mute)}.agent dd{margin:0;overflow-wrap:anywhere}.agent code{font-size:12px}
 `;
 
+const esc = (v: string) => v.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+/** How long ago `iso` was, from `now`: "just now", "12 min ago", "3 h ago", "2 d ago" (the frame's clock may be elsewhere). */
+export function ago(iso: string | null, now: number): string {
+	const t = iso ? Date.parse(iso) : NaN;
+	if (!Number.isFinite(t)) return "";
+	const m = Math.max(0, Math.round((now - t) / 60_000));
+	return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 48 * 60 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`;
+}
+function poolDoc(d: PoolDoc): string {
+	const label = d.name ? `${esc(d.name)} <code class="mute">${esc(d.id.slice(-6))}</code>` : `<code>${esc(d.id)}</code>`;
+	return d.href ? `<a href="${esc(d.href)}" title="${esc(d.id)}">${label}</a>` : `<span title="${esc(d.id)}">${label}</span>`;
+}
+function poolAgent(a: PoolAgent, now: number): string {
+	const rows: string[] = [];
+	if (a.worktree) rows.push(`<dt>worktree</dt><dd><code>${esc(a.worktree)}</code></dd>`);
+	if (a.branch) rows.push(`<dt>branch</dt><dd><code>${esc(a.branch)}</code></dd>`);
+	if (a.feat) rows.push(`<dt>feat</dt><dd>${poolDoc(a.feat)}</dd>`);
+	if (a.dive) rows.push(`<dt>dive</dt><dd>${poolDoc(a.dive)}</dd>`);
+	const when = a.busy ? [a.since ? `since ${ago(a.since, now)}` : "", a.activeAt ? `active ${ago(a.activeAt, now)}` : ""].filter(Boolean).join(", ") : "";
+	return `<li class="agent ${a.busy ? "busy" : "idle"}" data-testid="katy-agent" data-agent="${esc(a.name)}" data-busy="${a.busy}"><div class="head"><span class="name">${esc(a.name)}</span><span class="st">${a.busy ? "busy" : "idle"}</span>${when ? `<span class="when">${esc(when)}</span>` : ""}</div>${rows.length ? `<dl>${rows.join("")}</dl>` : ""}</li>`;
+}
+
 /**
- * `/katy`, the left frame's default: katy's agent pool (the bridge's `/agents` roster). Until brij reads katy
- * (brij-katy-and-overview-views) it says so; framable by brij's own page only, standalone too.
+ * `/katy`, the left frame's default: katy's agent pool, as brij read it from `katy:agents` (brij-katy-and-overview-views):
+ * each roster name busy (its worktree, branch, feat and dive, since when, last activity) or idle, busy first. It reloads
+ * itself every 10 s. Framable by brij's own page only, standalone too; no script.
  */
-export function katyPage(): string {
+export function katyPage(pool: Pool = { agents: null, why: "brij hasn't read katy's agents yet" }, now = Date.now()): string {
+	let body: string;
+	if (!pool.agents) body = `<p class="mute" data-testid="katy-pool-why">Katy's agent pool: ${esc(pool.why)}.</p>`;
+	else if (!pool.agents.length) body = `<p class="mute">Katy's roster is empty: the pilot hires an agent (katy:hire).</p>`;
+	else {
+		const busy = pool.agents.filter((a) => a.busy).length;
+		body = `<p class="mute">${busy} of ${pool.agents.length} busy.</p><ul class="agents">${pool.agents.map((a) => poolAgent(a, now)).join("")}</ul>`;
+	}
 	return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="refresh" content="10">
 <title>katy - Brij</title>
 <style>${KATY_CSS}</style>
 </head>
 <body>
-<div id="top"><h1>Katy</h1></div>
-<section data-testid="katy-pool"><p class="mute">Katy's agent pool shows here once brij reads it from katy.</p></section>
+<div id="top"><h1>Katy's agents</h1></div>
+<section data-testid="katy-pool">${body}</section>
 </body>
 </html>
 `;
