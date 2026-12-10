@@ -566,8 +566,10 @@ test("/katy, the left frame's default, shows katy's agent pool: busy first with 
 	assert.ok(html.includes("2 agents, 1 busy: katy runs up to 2 at once"));
 	assert.ok(html.indexOf('data-agent="milo-hart" data-busy="true"') < html.indexOf('data-agent="ada-voss" data-busy="false"'), "katy's order kept");
 	assert.ok(html.includes("<code>/w/feat-a</code>") && html.includes("<code>work/&lt;a&gt;</code>"), "worktree and branch, escaped");
-	assert.ok(html.includes('<a href="/read/kb/01a25ba0-0000-7000-8000-0000000000f1.md" title="01a25ba0-0000-7000-8000-0000000000f1">chat.brij <code class="mute">0000f1</code></a>'), "the feat by name, linked");
-	assert.ok(html.includes("<code>01a25ba0-0000-7000-8000-0000000000d1</code>"), "an unresolved dive by its id");
+	assert.ok(html.includes(`<a href="/read/kb/01a25ba0-0000-7000-8000-0000000000f1.md" title="Open the feat's doc in the reader">chat.brij</a>`), "the feat by name (no title), linked");
+	assert.ok(html.includes('data-copy="01a25ba0-0000-7000-8000-0000000000f1" data-kind="feat"') && html.includes('aria-label="Copy feat quid"'), "its quid behind a copy button");
+	assert.ok(html.includes('title="brij finds no dive doc with this quid in this hero">not in this hero</span>') && html.includes('data-copy="01a25ba0-0000-7000-8000-0000000000d1" data-kind="dive"'), "an unresolved dive says so, its quid behind a copy button");
+	assert.ok(!html.includes(">01a25ba0-0000-7000-8000-0000000000d1<") && !html.includes(">0000f1<"), "no quid shown as text");
 	assert.ok(html.includes("since 30 min ago, active 5 min ago"));
 	const why = katyPage({ agents: null, why: "this hero doesn't wear the <katy> cape" });
 	assert.ok(why.includes('data-testid="katy-pool-why"') && why.includes("the &lt;katy&gt; cape"), "why it can't, escaped");
@@ -939,6 +941,64 @@ test("/katy shows the repo and PR of an agent working outside the hero, and a he
 	assert.equal(repoName("ssh://git@host:2222/team/app"), "team/app");
 	assert.equal(repoName("/srv/git/app.git"), "/srv/git/app.git");
 	assert.equal(prLabel("https://dev.azure.com/o/p/_git/r/pullrequest/7"), "https://dev.azure.com/o/p/_git/r/pullrequest/7");
+});
+
+// Goal brij-pool-task (nosedive-dev kb/01a26133-0b5f-76ac-9c22-13963940fec2.md; Dan Stace, 2026-12-10: "remy is busy but i
+// don't know on what?", "show what you think they are doing (or what you told them) and make it clear that more info will
+// trickle in when they report", "what i want is the feat title (fall back to name) as a link to open the doc").
+test("/katy says what a busy agent is on: Katy's task and its brief's line, expandable, a quiet note until it reports; feat and dive by title", async () => {
+	const { mkdtempSync, mkdirSync, writeFileSync } = await import("node:fs");
+	const { tmpdir } = await import("node:os");
+	const { join } = await import("node:path");
+	const { poolView } = await import("./agents.ts");
+	const main = mkdtempSync(join(tmpdir(), "brij-pool-"));
+	const clone = mkdtempSync(join(tmpdir(), "brij-clone-"));
+	mkdirSync(join(main, "kb"));
+	mkdirSync(join(clone, "kb"));
+	const FEAT = "01a26133-0000-7000-8000-0000000000f1", NAMED = "01a26133-0000-7000-8000-0000000000f2", OUT = "01a26133-0000-7000-8000-0000000000f3", NONE = "01a26133-0000-7000-8000-0000000000f4";
+	writeFileSync(join(main, "kb", `${FEAT}.md`), `---\nkind: goal\nid: ${FEAT}\nname: brij-pool-task\n---\n\n# Brij pool task\n\nBody.\n`);
+	writeFileSync(join(main, "kb", `${NAMED}.md`), `---\nkind: goal\nid: ${NAMED}\nname: no-title\n---\n\nNo heading.\n`);
+	writeFileSync(join(clone, "kb", `${OUT}.md`), `---\nkind: goal\nid: ${OUT}\nname: outside\n---\n\n# Outside <goal>\n`);
+	const link = (id: string) => (id === FEAT || id === NAMED ? `/read/kb/${id}.md` : null);
+	const now = Date.parse("2026-12-10T18:30:00Z");
+	const agents = poolView(main, {
+		roster: [
+			{ name: "remy-calder", busy: true, activeAt: null, worktree: null, started: { description: "Spec brij <sweep>", brief: "Your job: spec Sweep, then build it as draft PRs.", type: "general-purpose", agentId: "a1", since: "2026-12-10T18:20:00Z" } },
+			{ name: "nell-yates", busy: true, activeAt: null, worktree: { path: clone, branch: "work/x", repo: "https://github.com/o/r.git", external: true, feat: OUT, dive: NONE }, started: { description: "Old katy", type: "Explore", agentId: null, since: "2026-12-10T18:25:00Z" } },
+			{ name: "ada-voss", busy: true, activeAt: null, worktree: { path: "/w/feat-a", branch: "a", feat: FEAT, dive: NAMED, pr: "https://github.com/o/r/pull/9" }, started: null },
+			{ name: "milo-hart", busy: true, activeAt: null, worktree: null, started: null },
+			{ name: "bo-reed", busy: false, activeAt: null, worktree: null, started: null },
+		],
+	}, link);
+	assert.deepEqual(agents[0]!.task, { title: "Spec brij <sweep>", brief: "Your job: spec Sweep, then build it as draft PRs.", type: "general-purpose", since: "2026-12-10T18:20:00Z" });
+	assert.equal(agents[0]!.since, "2026-12-10T18:20:00Z", "no worktree: busy since Katy started it");
+	assert.equal(agents[1]!.task?.brief, "", "a Katy before 1.24.0: the title alone");
+	assert.deepEqual([agents[2]!.feat, agents[2]!.dive], [{ id: FEAT, name: "brij-pool-task", title: "Brij pool task", href: `/read/kb/${FEAT}.md` }, { id: NAMED, name: "no-title", title: null, href: `/read/kb/${NAMED}.md` }]);
+	assert.deepEqual([agents[1]!.feat, agents[1]!.dive], [{ id: OUT, name: "outside", title: "Outside <goal>", href: null }, { id: NONE, name: null, title: null, href: null }], "in the agent's own clone: titled, unlinked; nowhere: nothing");
+	assert.equal(agents[3]!.task, null);
+	const html = katyPage({ why: null, agents }, now, "n");
+	const card = (name: string) => html.slice(html.indexOf(`data-agent="${name}"`), html.indexOf("</li>", html.indexOf(`data-agent="${name}"`)));
+	const remy = card("remy-calder");
+	assert.ok(remy.includes('<details class="task" data-task="remy-calder" data-testid="katy-task"><summary><span class="ttl">Spec brij &lt;sweep&gt;</span><span class="brief" data-testid="katy-brief">Your job: spec Sweep, then build it as draft PRs.</span></summary>'), "the task's title and brief line, escaped, in a disclosure");
+	assert.ok(remy.includes("general-purpose subagent, started by Katy 10 min ago."), "expanded: its type and start");
+	assert.ok(remy.includes('<p class="note mute" data-testid="katy-note">Details arrive as it reports back.</p>'), "the quiet note, no worktree or PR yet");
+	assert.ok(remy.includes("since 10 min ago"));
+	const nell = card("nell-yates");
+	assert.ok(nell.includes('<span class="ttl">Old katy</span></summary>') && !nell.includes("katy-brief"), "no brief line: the title alone");
+	assert.ok(!nell.includes("katy-note"), "a worktree landed: no note");
+	assert.ok(nell.includes(`<span title="The doc is only in this agent's own clone, which brij's reader doesn't open">Outside &lt;goal&gt;</span>`), "an outside clone's doc by title, unlinked");
+	const ada = card("ada-voss");
+	assert.ok(ada.includes(`<a href="/read/kb/${FEAT}.md" title="Open the feat's doc in the reader">Brij pool task</a>`), "the feat by title, linked to the reader");
+	assert.ok(ada.includes(`<a href="/read/kb/${NAMED}.md" title="Open the dive's doc in the reader">no-title</a>`), "the dive by name when it has no title");
+	assert.ok(ada.includes(`title="Copy the quid ${FEAT}" aria-label="Copy feat quid"`) && ada.includes(`aria-label="Copy dive quid"`));
+	assert.ok(!ada.includes("katy-task") && !ada.includes("katy-note"), "no task held, a PR: neither");
+	assert.ok(card("milo-hart").includes("Katy hasn't said what it's on: details arrive as it reports back."), "busy with nothing known");
+	assert.ok(!card("bo-reed").includes("katy-note") && !card("bo-reed").includes("katy-task"), "idle: neither");
+	assert.ok(html.includes('<span class="sr" id="copysay" role="status" aria-live="polite"></span>'), "a copy is announced");
+	assert.ok(html.includes("@media (pointer:coarse){button.copy{width:44px;height:44px}}") && html.includes("button:focus-visible,summary:focus-visible,a:focus-visible{outline:2px solid var(--accent)"), "44 px on touch, a visible focus ring");
+	assert.ok(KATY_JS.includes("navigator.clipboard.writeText(id).then(ok, fallback)") && KATY_JS.includes('document.execCommand("copy")'), "copies, with a fallback off a secure origin");
+	assert.ok(KATY_JS.includes('var OPEN = "brij.katy.open";') && KATY_JS.indexOf("data-copy") < KATY_JS.indexOf("if (!host)"), "an expanded task stays open across reloads; copy works standalone too");
+	assert.doesNotThrow(() => new Function(KATY_JS));
 });
 
 // M10 (goal brij-ux-polish): a switch's thread is filed under its target. The latest one shows in every effort while it

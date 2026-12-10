@@ -73,7 +73,7 @@ test("brij serves /katy behind the token, framable by its own origin only, and o
 	});
 });
 
-test("/katy shows katy's agent pool as katy:agents reads it: a busy name with its worktree, branch, feat by name, and the idle ones", async () => {
+test("/katy shows katy's agent pool as katy:agents reads it: a busy name with its worktree, branch, feat by title, and the idle ones", async () => {
 	const FEAT = "01a25ba0-0000-7000-8000-0000000000f1";
 	let wt = "";
 	await withServer(
@@ -93,7 +93,8 @@ test("/katy shows katy's agent pool as katy:agents reads it: a busy name with it
 			assert.ok(a.body.includes(`<script nonce="${nonce}">`), "its one script carries the response's nonce");
 			assert.ok(a.body.indexOf('data-agent="milo-hart" data-busy="true"') < a.body.indexOf('data-agent="ada-voss" data-busy="false"'), "busy first");
 			assert.ok(a.body.includes(`<code>${wt}</code>`) && a.body.includes("<code>work/feat-a</code>"), "its worktree and branch");
-			assert.ok(a.body.includes(`<a href="/read/kb/${FEAT}.md" title="${FEAT}">chat.brij`), "its feat, by name, opening in the reader");
+			assert.ok(a.body.includes(`<a href="/read/kb/${FEAT}.md" title="Open the feat's doc in the reader">chat</a>`), "its feat, by title, opening in the reader");
+			assert.ok(a.body.includes(`data-copy="${FEAT}" data-kind="feat"`), "its quid behind a copy button");
 		},
 		{},
 		(dir) => {
