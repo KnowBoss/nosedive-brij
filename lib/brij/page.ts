@@ -25,12 +25,13 @@ header .brand{font-weight:700;letter-spacing:.02em}
 button.keep{border-color:var(--warn);color:var(--warn);font-variant-numeric:tabular-nums}
 .thread.closing{border-style:dashed}
 .checking{color:var(--warn);font-style:italic}
+button.help{float:right;margin-left:6px;padding:0 7px;min-width:22px;line-height:18px;border-radius:999px;font-size:12px;font-weight:700}button.help:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.headrow{display:flex;gap:6px;align-items:flex-start}.headrow>button.line.head{flex:1}.headrow>button.help{float:none;margin:0}.settled a{color:var(--accent)}@media (pointer:coarse){button.help{min-width:44px;min-height:44px}}
 .tmenuwrap{position:relative;display:inline-flex}
 .tmenuwrap .menu{position:absolute;z-index:10;right:0;top:calc(100% + 4px);min-width:220px;padding:4px;border:1px solid var(--line);border-radius:8px;background:var(--panel);box-shadow:0 6px 24px rgba(0,0,0,.18)}
 .tmenuwrap .menu.up{top:auto;bottom:calc(100% + 4px)}
 .tmenuwrap .menu button{display:block;width:100%;text-align:left;border:0;border-radius:6px;padding:6px 8px;background:none;font-size:13px}
 .tmenuwrap .menu button:hover,.tmenuwrap .menu button:focus{background:var(--chip);outline:none}
-.tmenuwrap .menu .hint{display:block;font-size:12px;color:var(--mute);font-weight:400}
+.tmenuwrap .menu .hint{display:block;font-size:12px;color:var(--mute);font-weight:400}.tmenuwrap .menu{max-width:min(320px,90vw)}.tmenuwrap .menu button.danger{color:var(--bad)}@media (pointer:coarse){.tmenuwrap .menu button{min-height:44px}}
 #views .fold{margin-left:auto}
 .thread.folded{padding:0;border-radius:8px}
 .thread.asknew{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}.asked{display:inline-block;font-size:11px;font-weight:700;color:var(--on);background:var(--warn);border-radius:999px;padding:0 7px;margin-bottom:4px}
@@ -369,7 +370,7 @@ const JS = String.raw`
 // Connection: "connecting", "connected", or "disconnected" (retrying with backoff). Messages typed while disconnected
 // wait in this browser's outbox (localStorage) and send, in order, once brij is back.
 var KEY = "brij-outbox-" + location.port;
-var S = { cool: {}, closing: {}, closed: {}, requesting: {}, threadMenu: null, approvals: [], deciding: {}, brij: null, messages: [], threads: {}, newByEffort: {}, effort: null, effortFollow: undefined, switchSeen: undefined, switchAsking: false, view: "open", replyTo: null, lastSent: {}, inflight: {}, attach: {}, lastAck: null, decisions: [], conn: "connecting", attempt: 0, nextAt: 0, lastPing: 0, why: "", authLost: false, outbox: loadOutbox(), flushing: false };
+var S = { cool: {}, closed: {}, requesting: {}, helping: {}, asking: {}, actions: null, threadMenu: null, approvals: [], deciding: {}, brij: null, messages: [], threads: {}, newByEffort: {}, effort: null, effortFollow: undefined, switchSeen: undefined, switchAsking: false, view: "open", replyTo: null, lastSent: {}, inflight: {}, attach: {}, lastAck: null, decisions: [], conn: "connecting", attempt: 0, nextAt: 0, lastPing: 0, why: "", authLost: false, outbox: loadOutbox(), flushing: false };
 var es = null;
 var retryTimer = null;
 var $ = function (id) { return document.getElementById(id); };
@@ -1239,11 +1240,13 @@ function kindChip(k) {
 }
 function messageCard(m) {
 	var card = el("div", "msg " + m.from + " " + m.state);
+	card.id = "m-" + m.id;
 	var name = m.approval ? "brij approvals" : katyName();
 	if (m.approval) card.className += " approvalnote";
 	if (m.from === "session") {
 		var mw = el("div", "who", name);
 		if (m.kind) mw.appendChild(kindChip(m.kind));
+		if (!m.approval) mw.appendChild(helpButton(threadOf(m), m.id, m.options ? "question" : "message"));
 		card.appendChild(mw);
 		card.setAttribute("data-word", m.id);
 		if (findingIn(threadOf(m)) === m.id) card.className += " finding";
@@ -1278,6 +1281,7 @@ function messageCard(m) {
 		var who = el("div", "who", name + (rp.proposal ? " proposes " : " "));
 		who.appendChild(when(rp.at));
 		if (rp.kind) who.appendChild(kindChip(rp.kind));
+		if (!m.approval) who.appendChild(helpButton(threadOf(m), rp.id, rp.options ? "question" : "message"));
 		r.appendChild(who);
 		r.appendChild(rich(rp.text));
 		if (rp.proposal) r.appendChild(proposalStatus(rp.proposal));
@@ -1352,9 +1356,66 @@ function optionsBox(o) {
 		box.appendChild(b);
 	});
 	if (o.state === "pending" && stale()) box.appendChild(el("span", "mute", "Reload to pick"));
+	else if (o.state === "chosen" && o.settled) box.appendChild(settledNote(o));
 	else if (o.state === "chosen") box.appendChild(el("span", "mute", "Picked at " + clock(o.decidedAt)));
 	else if (o.state === "superseded") box.appendChild(el("span", "mute", "Replaced by newer options"));
 	return box;
+}
+// An answer katy settled from the pilot's typed word (Dan Stace, 2026-12-10: "the original button should probably get
+// marked as though it was clicked if you functionally have a decision"): picked "by your message", linked, with Undo.
+function settledNote(o) {
+	var n = el("span", "mute settled");
+	n.setAttribute("data-testid", "settled");
+	n.appendChild(document.createTextNode("Picked by "));
+	var a = el("a", "", o.settled.via === "action" ? "your \u201cGo with your recommendation\u201d" : "your message");
+	a.href = "#m-" + o.settled.message;
+	a.onclick = function (ev) { var t = document.getElementById("m-" + o.settled.message); if (!t) return; ev.preventDefault(); t.scrollIntoView({ block: "center" }); };
+	n.appendChild(a);
+	n.appendChild(document.createTextNode(" at " + clock(o.decidedAt) + " "));
+	var u = el("button", "small", "Undo");
+	u.type = "button";
+	u.title = "That's not what I picked: make the buttons live again (" + katyName() + " hears it)";
+	u.disabled = stale();
+	u.onclick = function () {
+		u.disabled = true;
+		api("/api/unsettle", { options: o.id, key: APPROVER }).then(function (r) {
+			if (r.ok) return;
+			u.disabled = false;
+			notify((r.body && r.body.error) || "not undone");
+		}).catch(function () { u.disabled = false; notify("brij isn't answering"); });
+	};
+	n.appendChild(u);
+	return n;
+}
+// Help (Dan Stace, 2026-12-10: "i think i need a help button on messages. that will have katy explain the thing and make
+// a recommendation for how to proceed safely"): "?" on katy's messages, questions and each thread's head asks katy, page-only,
+// to explain it in the thread; the thread says "katy is explaining…" until katy says something there.
+function helpButton(thread, id, about) {
+	var what = about === "thread" ? "this thread" : about === "question" ? "this question" : "this message";
+	var b = el("button", "help", "?");
+	b.type = "button";
+	b.setAttribute("data-testid", "help");
+	b.setAttribute("data-about", about);
+	b.setAttribute("data-focus", "help:" + thread + ":" + (id || ""));
+	b.setAttribute("aria-label", "Help: explain " + what);
+	b.title = "Ask " + katyName() + " to explain " + what + " and recommend a safe way on";
+	b.disabled = stale();
+	if (S.helping[thread + ":" + (id || "")]) b.setAttribute("aria-busy", "true");
+	b.onclick = function (ev) { ev.stopPropagation(); askHelp(thread, id); };
+	return b;
+}
+function askHelp(thread, id) {
+	var k = thread + ":" + (id || "");
+	if (S.helping[k]) return;
+	S.helping[k] = true;
+	renderFeed();
+	api("/api/help-request", id ? { thread: thread, message: id, key: APPROVER } : { thread: thread, key: APPROVER }).then(function (r) {
+		delete S.helping[k];
+		if (r.ok) { if (S.threads[thread]) S.threads[thread].asked = S.threads[thread].asked || "help"; renderFeed(); return; }
+		renderFeed();
+		if (r.body && r.body.reload) { notify("this page is older than brij: reloading", "info"); setTimeout(function () { location.reload(); }, 800); return; }
+		notify((r.body && r.body.error) || "not asked");
+	}).catch(function () { delete S.helping[k]; renderFeed(); notify("brij isn't answering"); });
 }
 // A find-work proposal (Dan Stace, 2026-12-07: "i want to be able to approve the chosen thing in all cases before they
 // begin"): Approve or Decline while pending (page-only, the approver key), the outcome after.
@@ -1425,6 +1486,7 @@ var Fold = (function () {
 // Collapsing a thread puts away what was open in it: its reply box (the draft is kept) and its menu. null: every thread.
 function stowThread(id) {
 	if (S.replyTo !== null && (id === null || S.replyTo === id)) { saveDraft(boxKey(S.replyTo), replyText.value); S.replyTo = null; }
+	if (id === null || S.actions === id) S.actions = null;
 	if (id === null || S.threadMenu === id) S.threadMenu = null;
 }
 // A thread's last word: its newest message or reply. Open and Closed list threads by it, the newest last (by the composer,
@@ -1468,7 +1530,7 @@ function foldedLine(t) {
 		nw.title = "A reply came in since you collapsed it";
 		line.appendChild(nw);
 	}
-	if (S.closing[t.id] || S.closed[t.id]) line.appendChild(el("span", "n", "closing\u2026"));
+	if (S.closed[t.id]) line.appendChild(el("span", "n", "closing\u2026"));
 	if (isNew(t)) line.insertBefore(askedBadge(), line.firstChild);
 	var tm = el("time", "", clock(lastAt));
 	line.appendChild(tm);
@@ -1652,6 +1714,8 @@ function renderFeed() {
 	// A thread's toggle (its line or head) with the keyboard focus keeps it through the redraw.
 	var ae = document.activeElement;
 	var focusT = ae && ae.matches && ae.matches('[data-testid="thread-line"], [data-testid="thread-head"]') && ae.closest("[data-thread]") ? ae.closest("[data-thread]").getAttribute("data-thread") : "";
+	// A Help button, the Actions button or one of its items keeps the keyboard focus through the redraw too.
+	var focusK = ae && ae.getAttribute ? ae.getAttribute("data-focus") : null;
 	var typing = document.activeElement === replyText;
 	var caret = [replyText.selectionStart, replyText.selectionEnd];
 	sessionKept();
@@ -1690,7 +1754,12 @@ function renderFeed() {
 		}
 		var box = el("div", "thread " + t.state + (isNew(t) ? " asknew" : ""));
 		box.setAttribute("data-thread", t.id);
-		if (S.view !== "approvals") box.appendChild(threadHead(t));
+		if (S.view !== "approvals") {
+			var hr = el("div", "headrow");
+			hr.appendChild(threadHead(t));
+			if (!isApproval(t)) hr.appendChild(helpButton(t.id, null, "thread"));
+			box.appendChild(hr);
+		}
 		if (isNew(t)) {
 			// Opened: any click in it marks it seen.
 			box.appendChild(askedBadge());
@@ -1720,6 +1789,8 @@ function renderFeed() {
 			box.className += " closing";
 		} else if (t.state === "resolved") {
 			bar.appendChild(el("span", "state resolved", "closed " + clock(S.threads[t.id] && S.threads[t.id].resolvedAt)));
+			// Help on a closed thread is answered in it, and it stays closed (katy-rpc 1.18.1).
+			askedNote(bar, t.id);
 			var ro = el("button", "", "Reopen");
 			ro.onclick = function () { act("/api/reopen", { thread: t.id }); };
 			bar.appendChild(ro);
@@ -1746,16 +1817,17 @@ function renderFeed() {
 			if (checking) {
 				var ck = el("span", "checking", katyName() + " is checking\u2026");
 				ck.setAttribute("data-testid", "checking");
-				ck.title = "You asked to close it if it's done: the answer comes in this thread";
+				ck.title = "You asked to wrap it up: its finding comes in this thread, then it closes if it's done";
 				bar.appendChild(ck);
 			}
-			var rs = el("button", "", "Close");
-			closeButton(rs, t.id);
-			rs.onclick = function () { if (S.closing[t.id]) keepThread(t.id); else requestClose(t.id); };
-			if (checking && !S.closing[t.id]) rs.disabled = true;
-			bar.appendChild(rs);
-			bar.appendChild(threadMenu(t.id));
-			if (S.closing[t.id]) box.className += " closing";
+			askedNote(bar, t.id);
+			var snoozed = S.threads[t.id] && S.threads[t.id].snoozed;
+			if (snoozed && Date.parse(snoozed) > Date.now()) {
+				var zz = el("span", "state", "snoozed until " + snoozeWhen(snoozed));
+				zz.setAttribute("data-testid", "snoozed");
+				bar.appendChild(zz);
+			}
+			bar.appendChild(actionsMenu(t, checking));
 		}
 		if (S.view !== "approvals") {
 			var fo = el("button", "small", "Collapse");
@@ -1781,6 +1853,7 @@ function renderFeed() {
 		try { replyText.setSelectionRange(caret[0], caret[1]); } catch (err) {}
 	}
 	if (focusT) refocus(focusT, true);
+	if (focusK) { var fk = document.querySelector('[data-focus="' + focusK + '"]'); if (fk) fk.focus({ preventScroll: true }); }
 	if (plan === "bottom") { setScroll(feed, feed.scrollHeight); follow = true; }
 	else if (anchor) {
 		var back = feed.querySelector('[data-thread="' + anchor.id + '"]');
@@ -1946,15 +2019,15 @@ function renderApprovals() {
 var CLOSE_MS = 10000;
 var closeOrder = [];
 function closeButton(b, id) {
-	var c = S.closing[id] || S.closed[id];
+	var c = S.closed[id];
 	if (c) {
 		b.textContent = c.endsAt ? "Keep (" + Math.max(1, Math.ceil((c.endsAt - Date.now()) / 1000)) + ")" : "Keep";
 		b.className = "keep";
 		b.title = "Keep it open (Esc does the same): it closes when this reaches 0";
 	} else {
-		b.textContent = "Close";
+		b.textContent = "Wrap up";
 		b.className = "";
-		b.title = "Ask " + katyName() + " to close it if it's done: the analysis comes in this thread";
+		b.title = katyName() + " gives its finding, then closes the thread; work it started carries on";
 	}
 	b.setAttribute("data-close", id);
 }
@@ -1974,9 +2047,9 @@ function requestClose(id) {
 		notify((r.body && r.body.error) || "not asked");
 	}).catch(function () { delete S.requesting[id]; renderFeed(); notify("brij isn't answering"); });
 }
-// The thread's "\u22ef" menu: Close anyway, the old Close (a 10 s countdown, kept by a click or Esc, then /api/resolve);
-// on a closed thread, Delete, after a confirm (brij-ux-polish L5: no longer a button beside Reopen).
-function threadMenu(id, closed) {
+// A closed thread's "\u22ef" menu: Delete, after a confirm (brij-ux-polish L5: no longer a button beside Reopen). Close
+// anyway is gone (Dan Stace, 2026-12-10: "btw, i have literally never clicked close anyway. lets kill that").
+function threadMenu(id) {
 	var wrap = el("span", "tmenuwrap");
 	var b = el("button", "small", "\u22ef");
 	b.type = "button";
@@ -1990,29 +2063,18 @@ function threadMenu(id, closed) {
 	if (S.threadMenu === id) {
 		var m = el("div", "menu");
 		m.setAttribute("role", "menu");
-		if (closed) {
-			var dl = el("button", "danger", "Delete");
-			dl.type = "button";
-			dl.setAttribute("role", "menuitem");
-			dl.setAttribute("data-testid", "thread-delete");
-			dl.appendChild(el("span", "hint", "Remove it and its images for good (asks first)"));
-			dl.onclick = function (ev) {
-				ev.stopPropagation();
-				S.threadMenu = null;
-				renderFeed();
-				if (confirm("Delete this closed thread? It goes from the chat and the saved state for good.")) act("/api/delete", { thread: id });
-			};
-			m.appendChild(dl);
-		} else {
-			var ca = el("button", "", "Close anyway");
-			ca.type = "button";
-			ca.setAttribute("role", "menuitem");
-			ca.setAttribute("data-testid", "close-anyway");
-			ca.appendChild(el("span", "hint", "Close it now, without asking (10 s to keep it)"));
-			ca.disabled = Boolean(S.closing[id]);
-			ca.onclick = function (ev) { ev.stopPropagation(); S.threadMenu = null; startClose(id); };
-			m.appendChild(ca);
-		}
+		var dl = el("button", "danger", "Delete");
+		dl.type = "button";
+		dl.setAttribute("role", "menuitem");
+		dl.setAttribute("data-testid", "thread-delete");
+		dl.appendChild(el("span", "hint", "Remove it and its images for good (asks first)"));
+		dl.onclick = function (ev) {
+			ev.stopPropagation();
+			S.threadMenu = null;
+			renderFeed();
+			if (confirm("Delete this closed thread? It goes from the chat and the saved state for good.")) act("/api/delete", { thread: id });
+		};
+		m.appendChild(dl);
 		wrap.appendChild(m);
 		var first = menuShown !== id;
 		menuShown = id;
@@ -2042,12 +2104,143 @@ document.addEventListener("keydown", function (ev) {
 	S.threadMenu = null;
 	renderFeed();
 });
-function startClose(id) {
-	if (S.replyTo === id) S.replyTo = null;
-	S.closing[id] = { endsAt: Date.now() + CLOSE_MS };
-	closeOrder.push(id);
-	renderFeed();
+// The thread's quick actions, where Close was (Dan Stace, 2026-12-10: "i think we need a quick action picker where Close
+// currently sits on a thread. i am finding myself clicking it just to get you to remind me where the thread's at. consider a
+// popover or something that lets me pick, in two clicks, some way i want you to engage with this thread"). Close anyway and
+// its countdown are gone ("btw, i have literally never clicked close anyway. lets kill that"); Close is Wrap up. Each item
+// says what it does on a line of its own, so it reads on keyboard focus and on a phone, not only on hover.
+// What the pilot asked katy in a thread that katy hasn't answered yet, said on its bar ("katy is explaining…").
+function askedNote(bar, id) {
+	var asked = (S.threads[id] && S.threads[id].asked) || S.asking[id] || (Object.keys(S.helping).some(function (k) { return k.indexOf(id + ":") === 0; }) ? "help" : null);
+	if (!asked || !ASKED[asked]) return;
+	var ex = el("span", "checking", katyName() + ASKED[asked]);
+	ex.setAttribute("data-testid", "asked");
+	ex.setAttribute("data-asked", asked);
+	ex.setAttribute("role", "status");
+	ex.title = "You asked " + katyName() + ": the answer comes in this thread";
+	bar.appendChild(ex);
 }
+var ASKED = { help: " is explaining\u2026", status: " is checking where it's at\u2026", proceed: " is going ahead\u2026", drop: " is dropping it\u2026" };
+function snoozeWhen(iso) {
+	var d = new Date(iso);
+	var t = new Date();
+	return (d.toDateString() === t.toDateString() ? "" : d.toLocaleDateString([], { weekday: "short" }) + " ") + clock(iso);
+}
+function tomorrowAt9() { var d = new Date(); d.setDate(d.getDate() + 1); d.setHours(9, 0, 0, 0); return d; }
+/** The recommended option of the thread's open question, if katy has one: what "Go with your recommendation" picks. */
+function openRecommendation(t) {
+	var found = null;
+	t.messages.forEach(function (m) {
+		[m.options].concat((m.replies || []).map(function (r) { return r.options; })).forEach(function (o) {
+			if (o && o.state === "pending" && o.recommended) found = o;
+		});
+	});
+	if (!found) return null;
+	var it = found.items.filter(function (x) { return x.key === found.recommended; })[0];
+	return it ? { id: found.id, label: it.label } : null;
+}
+function actionsMenu(t, checking) {
+	var id = t.id;
+	var wrap = el("span", "tmenuwrap");
+	var b = el("button", "", "Actions \u25be");
+	b.type = "button";
+	b.title = "Ask " + katyName() + " about this thread: where it's at, explain, go ahead, snooze, wrap up or drop it";
+	b.setAttribute("aria-label", "Actions for this thread");
+	b.setAttribute("aria-haspopup", "menu");
+	b.setAttribute("aria-expanded", S.actions === id ? "true" : "false");
+	b.setAttribute("data-testid", "thread-actions");
+	b.setAttribute("data-actions", id);
+	b.setAttribute("data-focus", "actions:" + id);
+	b.onclick = function (ev) { ev.stopPropagation(); S.actions = S.actions === id ? null : id; actionsShown = null; actionsFocus = S.actions ? 0 : -1; renderFeed(); if (!S.actions) refocusActions(id); };
+	b.onkeydown = function (ev) { if (ev.key === "ArrowDown" || ev.key === "ArrowUp") { ev.preventDefault(); S.actions = id; actionsFocus = ev.key === "ArrowUp" ? -2 : 0; renderFeed(); } };
+	wrap.appendChild(b);
+	if (S.actions !== id) return wrap;
+	var m = el("div", "menu");
+	m.setAttribute("role", "menu");
+	m.setAttribute("aria-label", "Actions for this thread");
+	var items = [];
+	var add = function (key, label, hint, run, off, cls) {
+		var x = el("button", cls || "", label);
+		x.type = "button";
+		x.setAttribute("role", "menuitem");
+		x.setAttribute("data-action", key);
+		x.setAttribute("data-focus", "act:" + id + ":" + key);
+		x.title = hint;
+		var h = el("span", "hint", hint);
+		h.id = "act-" + key + "-" + id;
+		x.appendChild(h);
+		x.setAttribute("aria-describedby", h.id);
+		x.disabled = Boolean(off) || stale();
+		x.onclick = function (ev) { ev.stopPropagation(); S.actions = null; run(); refocusActions(id); };
+		items.push(x);
+		m.appendChild(x);
+	};
+	var k = katyName();
+	add("status", "Where's this at?", k + " recaps what's done, what's in flight and what's next, here", function () { threadAct(id, "status"); });
+	add("help", "Explain / help", k + " explains this thread in plain words and recommends a safe way on", function () { askHelp(id, null); });
+	var rec = openRecommendation(t);
+	if (rec) add("proceed", "Go with your recommendation: " + rec.label, "Picks " + rec.label + " as if you clicked it; " + k + " then acts on it (Undo on the question)", function () { threadAct(id, "proceed", { message: rec.id }); });
+	var hour = new Date(Date.now() + 3600000);
+	add("snooze-hour", "Snooze 1 hour", k + " raises nothing here until " + clock(hour.toISOString()) + "; your next word here wakes it", function () { threadAct(id, "snooze", { until: hour.toISOString() }); Fold.set(id, true); });
+	var morning = tomorrowAt9();
+	add("snooze-tomorrow", "Snooze until tomorrow", k + " raises nothing here until tomorrow " + clock(morning.toISOString()) + "; your next word here wakes it", function () { threadAct(id, "snooze", { until: morning.toISOString() }); Fold.set(id, true); });
+	add("wrap", "Wrap up", k + " gives its finding, then closes the thread; work it started carries on", function () { requestClose(id); }, checking);
+	add("drop", "Drop it", k + " stops the work this thread started (nothing is deleted), gives its finding, then closes the thread", function () { threadAct(id, "drop"); }, false, "danger");
+	m.onkeydown = function (ev) {
+		var live = items.filter(function (x) { return !x.disabled; });
+		var i = live.indexOf(document.activeElement);
+		if (ev.key === "ArrowDown" || ev.key === "ArrowUp") { ev.preventDefault(); var n = i < 0 ? live[ev.key === "ArrowDown" ? 0 : live.length - 1] : live[(i + (ev.key === "ArrowDown" ? 1 : live.length - 1)) % live.length]; if (n) n.focus(); }
+		else if (ev.key === "Home") { ev.preventDefault(); if (live[0]) live[0].focus(); }
+		else if (ev.key === "End") { ev.preventDefault(); if (live.length) live[live.length - 1].focus(); }
+		else if (ev.key === "Tab") { S.actions = null; renderFeed(); refocusActions(id); }
+	};
+	wrap.appendChild(m);
+	var first = actionsShown !== id;
+	actionsShown = id;
+	requestAnimationFrame(function () { placeMenu(m, first); });
+	setTimeout(function () {
+		var live = items.filter(function (x) { return !x.disabled; });
+		if (actionsFocus === -2 && live.length) live[live.length - 1].focus();
+		else if (actionsFocus >= 0 && live[actionsFocus]) live[actionsFocus].focus();
+		actionsFocus = -1;
+	}, 0);
+	return wrap;
+}
+var actionsFocus = -1;
+var actionsShown = null;
+function refocusActions(id) { setTimeout(function () { var b = document.querySelector('[data-actions="' + id + '"]') || document.querySelector('[data-thread="' + id + '"] [data-testid="thread-line"]'); if (b) b.focus(); }, 0); }
+function threadAct(id, kind, extra) {
+	if (S.replyTo === id) S.replyTo = null;
+	if (kind !== "snooze") S.asking[id] = kind;
+	renderFeed();
+	var body = { thread: id, kind: kind, key: APPROVER };
+	Object.keys(extra || {}).forEach(function (k) { body[k] = extra[k]; });
+	api("/api/thread-request", body).then(function (r) {
+		delete S.asking[id];
+		if (r.ok) {
+			if (S.threads[id] && kind === "snooze") S.threads[id].snoozed = r.body.until || null;
+			else if (S.threads[id]) S.threads[id].asked = S.threads[id].asked || kind;
+			renderFeed();
+			return;
+		}
+		renderFeed();
+		if (r.body && r.body.reload) { notify("this page is older than brij: reloading", "info"); setTimeout(function () { location.reload(); }, 800); return; }
+		notify((r.body && r.body.error) || "not asked");
+	}).catch(function () { delete S.asking[id]; renderFeed(); notify("brij isn't answering"); });
+}
+document.addEventListener("click", function (ev) {
+	if (S.actions === null || (ev.target.closest && ev.target.closest(".tmenuwrap"))) return;
+	S.actions = null;
+	renderFeed();
+});
+document.addEventListener("keydown", function (ev) {
+	if (ev.key !== "Escape" || ev.defaultPrevented || S.actions === null) return;
+	ev.preventDefault();
+	var id = S.actions;
+	S.actions = null;
+	renderFeed();
+	refocusActions(id);
+});
 function keepThread(id) {
 	if (S.closed[id]) {
 		// Kept after the session closed it: reopened on brij, as the thread's Reopen does.
@@ -2057,11 +2250,7 @@ function keepThread(id) {
 		renderFeed();
 		return true;
 	}
-	if (!S.closing[id]) return false;
-	delete S.closing[id];
-	closeOrder = closeOrder.filter(function (x) { return x !== id; });
-	renderFeed();
-	return true;
+	return false;
 }
 // The session's close, counted down (Dan Stace, 2026-12-08: "when you decide to close a thread, can we make it so that it
 // closes after a countdown, so i can see your closing notes?"). Brij marks the thread closed at once (closedBy
@@ -2154,13 +2343,6 @@ function tickClose() {
 		return;
 	}
 	armClosed();
-	Object.keys(S.closing).forEach(function (id) {
-		if (S.closing[id].endsAt > now) return;
-		delete S.closing[id];
-		closeOrder = closeOrder.filter(function (x) { return x !== id; });
-		act("/api/resolve", { thread: id });
-		renderFeed();
-	});
 	Object.keys(S.closed).forEach(function (id) {
 		if (!S.closed[id].endsAt || S.closed[id].endsAt > now) return;
 		delete S.closed[id];

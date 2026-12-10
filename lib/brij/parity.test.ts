@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync 
 import { join } from "node:path";
 import { test } from "node:test";
 import { imagesDir, pruneImages } from "./chat.ts";
-import { call, katyClient, until, withServer } from "./test-hero.ts";
+import { call, katyClient, katyDir, until, withServer } from "./test-hero.ts";
 
 // brij-chat-parity: the team bridge's chat tests (capes/bridge/src/i92dab55a…test.ts, frozen 2026-12-09) carried over to
 // brij over katy's commands. Where the bridge printed `bridge-request`, `bridge-resolve`, `bridge-message` with `choice` or
@@ -446,4 +446,117 @@ test("Fire refuses a busy agent with katy's reason; an older katy's unknown comm
 	rmSync(wt, { recursive: true, force: true });
 	const src = readFileSync(new URL("./server.ts", import.meta.url), "utf8");
 	assert.ok(src.includes('if (x.code === "unknown-command") return json(res, 409, { error: `this katy can\'t ${hiring ? "hire" : "fire"} over brij\'s rpc: update nosedive-katy'), "an older katy: an update hint, not its command list");
+});
+
+/** Whether the katy brij tests against speaks katy-rpc 1.18.0 (Help, settle): until katy's PR merges, these wait for it. */
+const katy118 = (() => {
+	try {
+		const m = /RPC_VERSION = "(\d+)\.(\d+)\./.exec(readFileSync(join(katyDir(), "lib", "katy", "rpc.ts"), "utf8"));
+		return Boolean(m) && (Number(m![1]) > 1 || Number(m![2]) >= 18);
+	} catch {
+		return false;
+	}
+})();
+const needs118 = katy118 ? {} : { skip: "brij's pinned katy predates katy-rpc 1.18.0 (Help, settle)" };
+
+// Dan Stace, 2026-12-10: "i think i need a help button on messages. that will have katy explain the thing and make a
+// recommendation for how to proceed safely".
+test("Help asks katy to explain a message: page-only, katy's wait gets it with the message's text, explaining until katy replies under it", needs118, async () => {
+	await withServer(async (s, _t, dir) => {
+		await ready(s);
+		const page = await pageOf(s);
+		const sent = await post(s, "/api/message", { text: "should we land 46dae7?" });
+		const t = sent.body.thread;
+		const katy = await hooked(dir);
+		try {
+			await katy.wait();
+			const asked = await katy.call("ask", { session: "s1", question: "Land 46dae7 now?", options: ["Land", "Wait"], thread: t, recommended: "Wait" });
+			assert.equal((await post(s, "/api/help-request", { thread: t, message: asked.id })).status, 403, "the token alone can't");
+			const help = await page("/api/help-request", { thread: t, message: asked.id });
+			assert.equal(help.status, 200);
+			assert.equal(help.body.about, "question");
+			assert.equal((await page("/api/help-request", { thread: t, message: asked.id })).body.already, true, "a second click asks nothing more");
+			await until(() => state(s), (v) => thread(v, t)?.asked === "help", 5000, "explaining");
+			const [got] = await katy.wait();
+			assert.deepEqual([got.kind, got.action, got.thread, got.message, got.text, got.recommended], ["request", "help", t, asked.id, "Land 46dae7 now?", "Wait"]);
+			await katy.call("say", { session: "s1", text: "This asks whether to land now. Wait is safe and changes nothing.", replyTo: help.body.id });
+			const st = await until(() => state(s), (v) => thread(v, t).asked === null, 5000, "katy's reply ends explaining");
+			const bubble = st.messages.find((m: any) => m.id === help.body.id);
+			assert.equal(bubble.request, "help");
+			assert.deepEqual(bubble.replies.map((r: any) => r.text), ["This asks whether to land now. Wait is safe and changes nothing."]);
+			assert.equal((await page("/api/help-request", { thread: "nope" })).status, 404);
+		} finally {
+			await katy.close();
+		}
+	});
+});
+
+// Dan Stace, 2026-12-10: "the original button should probably get marked as though it was clicked if you functionally have
+// a decision".
+test("katy settles its question from the pilot's typed answer: the option reads picked by that message; Undo (page-only) makes the buttons live again", needs118, async () => {
+	await withServer(async (s, _t, dir) => {
+		await ready(s);
+		const page = await pageOf(s);
+		const sent = await post(s, "/api/message", { text: "should we land 46dae7?" });
+		const t = sent.body.thread;
+		const katy = await hooked(dir);
+		try {
+			await katy.wait();
+			const asked = await katy.call("ask", { session: "s1", question: "Land 46dae7 now?", options: ["Land", "Wait"], thread: t, recommended: "Wait" });
+			const said = await post(s, "/api/message", { text: "your rec", thread: t });
+			await katy.wait();
+			await katy.call("settle", { session: "s1", question: asked.id, option: "Wait", from: said.body.id });
+			const options = (v: any) => v.messages.flatMap((m: any) => m.replies).find((r: any) => r.id === asked.id)?.options;
+			const st = await until(() => state(s), (v) => options(v)?.state === "chosen", 5000, "settled");
+			assert.deepEqual(options(st).settled.message, said.body.id);
+			assert.ok(!st.messages.some((m: any) => m.choice), "no pick bubble");
+			assert.equal((await post(s, "/api/unsettle", { options: asked.id })).status, 403, "the token alone can't");
+			assert.equal((await page("/api/unsettle", { options: asked.id })).status, 200);
+			const back = await until(() => state(s), (v) => options(v)?.state === "pending", 5000, "undone");
+			assert.equal(options(back).settled, undefined);
+			const [undo] = await katy.wait();
+			assert.deepEqual([undo.action, undo.label], ["unsettle", "Wait"]);
+			assert.equal((await page("/api/unsettle", { options: asked.id })).status, 409, "nothing settled to undo");
+		} finally {
+			await katy.close();
+		}
+	});
+});
+
+// Dan Stace, 2026-12-10: "i think we need a quick action picker where Close currently sits on a thread ... lets me pick, in
+// two clicks, some way i want you to engage with this thread".
+test("the thread's quick actions reach katy page-only: Where's this at?, Go with your recommendation (picked via action), Snooze and Drop it", needs118, async () => {
+	await withServer(async (s, _t, dir) => {
+		await ready(s);
+		const page = await pageOf(s);
+		const t = (await post(s, "/api/message", { text: "should we land 46dae7?" })).body.thread;
+		const katy = await hooked(dir);
+		try {
+			await katy.wait();
+			assert.equal((await post(s, "/api/thread-request", { thread: t, kind: "status" })).status, 403, "the token alone can't");
+			assert.equal((await page("/api/thread-request", { thread: t, kind: "nap" })).status, 400);
+			const status = await page("/api/thread-request", { thread: t, kind: "status" });
+			await until(() => state(s), (v) => thread(v, t)?.asked === "status", 5000, "asked: status");
+			const [got] = await katy.wait();
+			assert.deepEqual([got.action, got.id, got.history.length], ["status", status.body.id, 1]);
+			await katy.call("say", { session: "s1", text: "CI is green; it waits on your word.", replyTo: status.body.id });
+			await until(() => state(s), (v) => thread(v, t).asked === null, 5000, "answered");
+			assert.equal((await page("/api/thread-request", { thread: t, kind: "proceed" })).status, 409, "no open question to go with");
+			const asked = await katy.call("ask", { session: "s1", question: "Land 46dae7 now?", options: ["Land", "Wait"], thread: t, recommended: "Wait" });
+			assert.equal((await page("/api/thread-request", { thread: t, kind: "proceed", message: t })).status, 409, "not the question the pilot saw");
+			const go = await page("/api/thread-request", { thread: t, kind: "proceed", message: asked.id });
+			assert.equal(go.body.label, "Wait");
+			const options = (v: any) => v.messages.flatMap((m: any) => m.replies).find((r: any) => r.id === asked.id)?.options;
+			const picked = await until(() => state(s), (v) => options(v)?.state === "chosen", 5000, "picked");
+			assert.deepEqual([options(picked).settled.via, options(picked).settled.message], ["action", go.body.id]);
+			const until1 = new Date(Date.now() + 3_600_000).toISOString();
+			await page("/api/thread-request", { thread: t, kind: "snooze", until: until1 });
+			await until(() => state(s), (v) => thread(v, t).snoozed === until1, 5000, "snoozed");
+			await page("/api/thread-request", { thread: t, kind: "drop" });
+			await until(() => state(s), (v) => thread(v, t).asked === "drop", 5000, "asked: drop");
+			assert.deepEqual((await katy.wait()).map((i: any) => i.action), ["proceed", "snooze", "drop"]);
+		} finally {
+			await katy.close();
+		}
+	});
 });
