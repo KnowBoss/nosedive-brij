@@ -40,11 +40,17 @@ export type Message = {
 	findWork?: { agent: string; category: string; effort?: string | null };
 	/** A request besides find work (push, an effort switch): its action. */
 	request?: string;
+	/**
+	 * An effort switch's request: its target and how katy's switchover went, from katy's `effort` items in its thread
+	 * (preparing until katy's outcome says ready or failed; `branch`: where the checkout is then).
+	 */
+	switch?: SwitchView;
 	/** katy's question or proposal that starts a thread of its own (nothing of the pilot's to hang it under). */
 	options?: Options;
 	proposal?: Proposal;
 	kind?: Kind;
 };
+export type SwitchView = { to: string; state: "preparing" | "ready" | "failed"; branch?: string; error?: string; code?: string };
 export type ThreadView = {
 	state: "open" | "resolved" | "deleted";
 	updatedAt: string;
@@ -71,6 +77,8 @@ export function chatView(result: KatyThreadResult): ChatView {
 	const questions = new Map<string, Options[]>();
 	const proposals = new Map<string, Proposal[]>();
 	const closed = new Map<string, { by: "pilot" | "session"; at: string }>();
+	// Each thread's effort-switch request, settled by katy's word in it (goal brij-ux-polish, M10).
+	const switches = new Map<string, Message>();
 	const add = (m: Message) => {
 		messages.push(m);
 		byId.set(m.id, m);
@@ -91,6 +99,8 @@ export function chatView(result: KatyThreadResult): ChatView {
 	const fromKaty = (item: KatyItem, reply: Reply) => {
 		const thread = item.thread ?? item.id!;
 		const target = (item.replyTo ? byId.get(item.replyTo) : undefined) ?? lastPilot.get(thread) ?? firstOf.get(thread);
+		// katy's word under a switch request: katy has started it (no Retract, no "not heard yet").
+		if (target?.switch && (target.state === "queued" || target.state === "sent")) target.state = "heard";
 		if (target) target.replies.push(reply);
 		else add({ id: item.id!, thread, text: reply.text, at: item.at, from: "session", state: "heard", heardAt: null, replies: [], ...(reply.options ? { options: reply.options } : {}), ...(reply.proposal ? { proposal: reply.proposal } : {}), ...(item.title ? { title: item.title } : {}), ...(reply.kind ? { kind: reply.kind } : {}) });
 	};
@@ -157,7 +167,20 @@ export function chatView(result: KatyThreadResult): ChatView {
 		} else if (item.kind === "effort" && item.title) {
 			// katy-rpc 1.11.0: the pilot's effort-switch starts the switchover's thread ("Switching to <effort>"); its outcome
 			// (no title) is for katy's session, and katy says it in the thread.
-			add(pilotMessage(item, { text: item.title, request: "effort-switch" }));
+			const data = (item.data ?? {}) as Record<string, string>;
+			const to = typeof data.to === "string" && data.to ? data.to : item.title.replace(/^Switching to /, "");
+			const m = pilotMessage(item, { text: item.title, request: "effort-switch", switch: { to, state: "preparing" } });
+			add(m);
+			switches.set(m.thread, m);
+		} else if (item.kind === "effort" && item.thread && switches.has(item.thread)) {
+			// The switchover's outcome (katy-rpc 1.11.0, katy's events as they are recorded: no new schema): ready or failed
+			// settles the request, answered, so it stops reading "sent, not heard yet" and offers no Retract.
+			const data = (item.data ?? {}) as Record<string, string>;
+			const m = switches.get(item.thread)!;
+			if (data.state === "ready" || data.state === "failed") {
+				m.state = "answered";
+				m.switch = { to: m.switch!.to, state: data.state, ...(data.branch ? { branch: data.branch } : {}), ...(data.state === "failed" && data.error ? { error: data.error } : {}), ...(data.state === "failed" && data.code ? { code: data.code } : {}) };
+			}
 		} else if (item.kind === "thread" && item.action === "closed") {
 			closed.set(item.thread, { by: item.by === "katy" ? "session" : "pilot", at: item.at });
 		} else if (item.kind === "thread" && item.action === "reopened") {
