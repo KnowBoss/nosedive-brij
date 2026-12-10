@@ -821,6 +821,18 @@ function notify(text, kind) { toast(text, kind || "error"); }
 function act(path, body) {
 	api(path, body).then(function (r) { if (!r.ok) notify((r.body && r.body.error) || "refused"); }).catch(function () { notify("brij isn't answering"); });
 }
+// /katy's Hire and Fire (goal brij-hire-fire): the frame calls these, which carry the approver key, so a token alone (a
+// session's curl) can't hire or fire. Each resolves { ok, error, name }; a toast says what happened.
+function roster(path, name, verb) {
+	return api(path, { name: name, key: APPROVER }).then(function (r) {
+		if (r.ok) { toast(verb + " " + r.body.name + ".", "info"); return { ok: true, name: r.body.name }; }
+		notify((r.body && r.body.error) || "refused");
+		if (r.body && r.body.reload) { notify("this page is older than brij: reloading", "info"); setTimeout(function () { location.reload(); }, 800); }
+		return { ok: false, error: (r.body && r.body.error) || "refused" };
+	}).catch(function () { return { ok: false, error: "brij isn't answering" }; });
+}
+window.brijHire = function (name) { return roster("/api/hire", String(name || ""), "Hired"); };
+window.brijFire = function (name) { return roster("/api/fire", String(name || ""), "Fired"); };
 // This device's UI state (brij-chat-moves-to-katy): the browser keeps it (localStorage) and brij keeps a copy in
 // .nosedive/local/brij/ui.json (POST /api/ui, batched), never in the pilot's state, so a cleared browser on this device
 // gets its layout, drafts and collapse back. The conversation itself is katy's.
@@ -2022,18 +2034,6 @@ function setLeft(u) {
 // The reader (Dan Stace, 2026-12-08): a hero .md link in the chat or a framed view opens in this frame, and the reader
 // reports the doc it moved to (a link followed inside it), so the bar and the kept URL follow.
 window.brijOpenRead = function (u) { setLeft(u); };
-// /katy's Hire and Fire (goal brij-hire-fire): the frame calls these, which carry the approver key, so a token alone (a
-// session's curl) can't hire or fire. Each resolves { ok, error, name }; a toast says what happened.
-function roster(path, name, verb) {
-	return api(path, { name: name, key: APPROVER }).then(function (r) {
-		if (r.ok) { toast(verb + " " + r.body.name + ".", "info"); return { ok: true, name: r.body.name }; }
-		notify((r.body && r.body.error) || "refused");
-		if (r.body && r.body.reload) { notify("this page is older than brij: reloading", "info"); setTimeout(function () { location.reload(); }, 800); }
-		return { ok: false, error: (r.body && r.body.error) || "refused" };
-	}).catch(function () { return { ok: false, error: "brij isn't answering" }; });
-}
-window.brijHire = function (name) { return roster("/api/hire", String(name || ""), "Hired"); };
-window.brijFire = function (name) { return roster("/api/fire", String(name || ""), "Fired"); };
 window.brijLeftAt = function (u) {
 	if (typeof u !== "string" || u.charAt(0) !== "/") return;
 	if (!leftPending && leftCur !== null && leftCur !== u) leftBack.push(leftCur);
