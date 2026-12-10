@@ -889,17 +889,19 @@ test("page says how many threads the effort filter hides, with Show all, and kee
 	const src = html.slice(html.indexOf("function isApproval(t)"), html.indexOf("// Whether any of these threads is expanded"));
 	const dom = fakeDom();
 	const views = dom.el("div");
+	const note = dom.el("div");
 	const t = (id: string, effort: string, state = "open") => ({ id, state, effort, messages: [{ text: id }] });
 	const all = [t("a", "audit-log"), t("b", "reader-search"), t("c", "main"), t("d", "main", "resolved")];
 	const S: Record<string, unknown> = { view: "open", effort: null, approvals: [], closed: {}, decisions: [{ thread: "b" }, { thread: "c" }] };
 	const inEffort = (x: { effort: string }) => S.effort === "*" || x.effort === (S.effort ?? "audit-log");
 	let redraws = 0;
 	const deps: Record<string, unknown> = {
-		S, $: () => views, el: dom.el, isNew: () => false, threadList: () => all, inEffort, filterEffort: () => S.effort ?? "audit-log",
+		S, $: (id: string) => (id === "viewsnote" ? note : views), el: dom.el, isNew: () => false, threadList: () => all, inEffort, filterEffort: () => S.effort ?? "audit-log",
 		effortLabel: (k: string) => (k === "main" ? "No effort" : k === "*" ? "All" : k), anyExpanded: () => false, Fold: { setAll() {} }, stowThread() {}, renderFeed: () => redraws++, toBottomNext: false,
 	};
 	const renderViews = new Function(...Object.keys(deps), `${src}; return renderViews;`)(...Object.values(deps)) as (list: unknown[]) => void;
-	const draw = () => { views.textContent = ""; renderViews(all.filter(inEffort)); return views.childNodes; };
+	// The note is its own line under the tabs (#viewsnote), so the phone's one scrolling tab row can't hide it.
+	const draw = () => { views.textContent = ""; renderViews(all.filter(inEffort)); return [...views.childNodes, ...note.childNodes]; };
 	let kids = draw();
 	assert.deepEqual(kids.map((k) => k.textContent), ["Open (1)", "Closed (0)", "Decide (0 here, 2 in all)", "Expand all", "2 more threads are in other efforts or none, not shown under audit-log.Show all"]);
 	const hidden = kids.at(-1)!;
@@ -930,10 +932,13 @@ test("page on a phone: a one-line header, the tabs in one scrolling row, and Kat
 	const phone = css.match(/@media \(max-width:900px\)\{header\{[^\n]*\n/)![0];
 	assert.ok(phone.includes("header{flex-wrap:nowrap;") && phone.includes("header:not(.bad) #conn{display:none}") && phone.includes("#session .mute{display:none}"), "one line; katy's status stays in the dot's label");
 	assert.ok(phone.includes("header.bad{flex-wrap:wrap}"), "disconnected: the header still shows why, and Retry");
-	assert.ok(phone.includes("#views{flex-wrap:nowrap;overflow-x:auto;"), "tabs and Collapse all in one row");
+	assert.ok(phone.includes("#views,#efforts .pills{flex-wrap:nowrap;overflow-x:auto;"), "tabs and Collapse all in one row, the effort pills in another");
+	assert.ok(html.includes('<div id="views" role="toolbar" aria-label="Threads"></div>\n<div id="viewsnote" data-testid="views-note"></div>') && html.includes('renderHidden($("viewsnote"));'), "what the filter hides stays on its own line, not off screen in the row");
+	assert.ok(html.includes('if (!cards[a.id]) { cards[a.id] = approvalCard(a); sheet(false); }'), "a new approve card closes the sheet");
+	assert.ok(html.includes('window.matchMedia("(max-width:900px)").addEventListener("change", function (ev) { if (!ev.matches) sheet(false); });'), "so does a window widened past 900 px");
 	assert.ok(phone.includes("body.sheet #main{display:flex;position:fixed;inset:0;"), "the left frame as a full-screen sheet");
 	assert.ok(css.includes("#leftclose{display:none}") && phone.includes("body.sheet #leftclose{display:inline-flex}"), "Close only in the sheet");
-	assert.match(html.match(/<form id="leftbar"[\s\S]*?<\/form>/)![0], /<button type="button" id="leftclose" data-testid="left-close" title="Back to the chat \(Esc\)">Close<\/button>/);
+	assert.match(html.match(/<form id="leftbar"[\s\S]*?<\/form>/)![0], /<button type="button" id="leftclose" data-testid="left-close" title="Back to the chat">Close<\/button>/);
 	assert.ok(html.includes("window.brijOpenRead = function (u) { setLeft(u); if (narrow()) sheet(true); };"), "a reader link opens it too");
 	// sheet() itself, against a fake page.
 	const start = html.indexOf("function narrow() {");

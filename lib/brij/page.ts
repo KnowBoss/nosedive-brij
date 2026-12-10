@@ -48,7 +48,7 @@ textarea.locked{border-style:dashed;border-color:var(--warn);background:var(--ch
 .state.draft{color:var(--warn)}.state.active{color:var(--ok)}.state.queued{color:var(--warn)}
 .msg.queued{border-style:dotted;border-color:var(--warn);opacity:.85}
 #efforts{display:flex;gap:6px;padding:10px 12px 0;flex-wrap:wrap}#efforts[hidden]{display:none}#efforts button{display:inline-flex;gap:6px;align-items:center}#efforts button.on{background:var(--accent);color:#fff;border-color:var(--accent)}#efforts .cur{font-size:9px;color:var(--accent)}#efforts button.on .cur{color:#fff}#efforts .badge{background:#d9480f;color:#fff;border-radius:9px;padding:0 6px;font-size:11px}#efforts button.switch{border-style:dashed}#efforts button.switch:disabled{opacity:.7;cursor:progress}#efforts .where{flex-basis:100%;font-size:12px;color:var(--muted,#666)}
-#efforts .pills{display:flex;gap:6px;flex-wrap:wrap}#efforts .cur{font-size:11px;font-weight:600;text-transform:none;border:1px solid currentColor;border-radius:9px;padding:0 6px}#efforts button.here{box-shadow:inset 0 0 0 1px var(--accent)}#efforts .where{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12px;color:var(--mute)}#efforts .where .branch{display:inline-flex;gap:4px;align-items:center;padding:1px 8px;border-radius:999px;background:var(--chip);color:var(--ink);font-size:12px}#efforts .where .branch code{font-weight:600}#efforts button.checkout{margin-left:auto}#efforts .checkoutbox{flex-basis:100%;display:flex;flex-direction:column;gap:6px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}#efforts .checkoutbox .say{margin:0;font-size:12.5px}#efforts .checkoutbox .acts{display:flex;gap:6px}#efforts .checkoutbox select{font:inherit;padding:3px 6px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink);max-width:100%}#views .hidden-note{flex-basis:100%;display:flex;gap:8px;align-items:center;font-size:12px;color:var(--mute)}button.linkish{border:0;background:none;padding:0;white-space:nowrap;color:var(--accent);text-decoration:underline;cursor:pointer;font-size:inherit}.state.failed{color:var(--bad)}
+#efforts .pills{display:flex;gap:6px;flex-wrap:wrap}#efforts .cur{font-size:11px;font-weight:600;text-transform:none;border:1px solid currentColor;border-radius:9px;padding:0 6px}#efforts button.here{box-shadow:inset 0 0 0 1px var(--accent)}#efforts .where{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12px;color:var(--mute)}#efforts .where .branch{display:inline-flex;gap:4px;align-items:center;padding:1px 8px;border-radius:999px;background:var(--chip);color:var(--ink);font-size:12px}#efforts .where .branch code{font-weight:600}#efforts button.checkout{margin-left:auto}#efforts .checkoutbox{flex-basis:100%;display:flex;flex-direction:column;gap:6px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}#efforts .checkoutbox .say{margin:0;font-size:12.5px}#efforts .checkoutbox .acts{display:flex;gap:6px}#efforts .checkoutbox select{font:inherit;padding:3px 6px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink);max-width:100%}#viewsnote{padding:6px 12px 0}#viewsnote:empty{display:none}.hidden-note{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px;color:var(--mute)}button.linkish{border:0;background:none;padding:0;white-space:nowrap;color:var(--accent);text-decoration:underline;cursor:pointer;font-size:inherit}.state.failed{color:var(--bad)}
 #views{display:flex;gap:6px;padding:10px 12px 0;flex-wrap:wrap}#views button.on{background:var(--accent);color:#fff;border-color:var(--accent)}
 .thread{display:flex;flex-direction:column;gap:6px;padding:8px;border:1px solid var(--line);border-radius:12px}
 .thread.resolved{opacity:.8}
@@ -72,7 +72,7 @@ form#leftbar{display:flex;gap:6px;align-items:center;padding:6px 10px;border-top
 body.dragging iframe{pointer-events:none}body.dragging{user-select:none;cursor:col-resize}
 @media (max-width:900px){#main,#grip{display:none}#panel{width:100%;max-width:none}}
 #leftclose{display:none}
-@media (max-width:900px){header{flex-wrap:nowrap;gap:8px;padding:6px 10px}header.bad{flex-wrap:wrap}header:not(.bad) #conn{display:none}#session{flex:0 1 auto;padding:3px 8px}#session .mute{display:none}#presence button{padding:3px 8px}#views{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin;padding-bottom:4px}#views>*{flex:none}body.sheet #main{display:flex;position:fixed;inset:0;z-index:40;background:var(--bg)}body.sheet #leftclose{display:inline-flex}}
+@media (max-width:900px){header{flex-wrap:nowrap;gap:8px;padding:6px 10px}header.bad{flex-wrap:wrap}header:not(.bad) #conn{display:none}#session{flex:0 1 auto;padding:3px 8px}#session .mute{display:none}#presence button{padding:3px 8px}#views,#efforts .pills{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin;padding-bottom:4px}#views>*,#efforts .pills>*{flex:none}body.sheet #main{display:flex;position:fixed;inset:0;z-index:40;background:var(--bg)}body.sheet #leftclose{display:inline-flex}}
 #feed{flex:1;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:10px}
 .box{flex:1;display:flex;flex-direction:column;gap:6px;min-width:0}
 .attach{display:flex;gap:8px;flex-wrap:wrap}.attach:empty{display:none}
@@ -1346,12 +1346,13 @@ function renderViews(list) {
 		f.onclick = function () { if (open) stowThread(null); Fold.setAll(open); renderFeed(); };
 		box.appendChild(f);
 	}
-	renderHidden(box);
+	renderHidden($("viewsnote"));
 }
 // What the effort filter hides from this tab, said under the tabs with Show all (Dan Stace, 2026-12-10: "i just lost
-// all my threads. what happened?").
+// all my threads. what happened?"): its own line, out of the tab row, which scrolls sideways on a phone.
 function hiddenCount(view) { return threadList().filter(function (t) { return inView(t, view) && !inEffort(t); }).length; }
 function renderHidden(box) {
+	box.textContent = "";
 	if (S.view === "approvals") return;
 	var n = hiddenCount(S.view);
 	if (!n) return;
@@ -1726,7 +1727,7 @@ function renderApprovals() {
 	S.approvals.forEach(function (a) {
 		ids[a.id] = true;
 		if (cards[a.id] && Boolean(cards[a.id].stale) !== stale()) { cards[a.id].card.remove(); delete cards[a.id]; }
-		if (!cards[a.id]) cards[a.id] = approvalCard(a);
+		if (!cards[a.id]) { cards[a.id] = approvalCard(a); sheet(false); }
 		var c = cards[a.id];
 		c.left.textContent = leftText(a);
 		box.appendChild(c.card);
@@ -1991,7 +1992,8 @@ $("leftback").onclick = function () { if (leftBack.length) showLeft(leftBack.pop
 $("leftbar").addEventListener("submit", function (ev) { ev.preventDefault(); setLeft($("lefturl").value); });
 $("leftkaty").onclick = function () { setLeft("/katy"); if (narrow()) sheet(true); };
 // Below 900 px the left frame is hidden, so it opens as a full-screen sheet over the chat (brij-ux-polish H7): from the
-// header's Katy button or a reader link; Close or Esc goes back to the chat, which stays inert meanwhile.
+// header's Katy button or a reader link; Close or Esc goes back to the chat, which stays inert meanwhile. A new approve
+// card or a widened window closes it too.
 function narrow() { return Boolean(window.matchMedia && window.matchMedia("(max-width:900px)").matches); }
 function sheet(on) {
 	if (document.body.classList.contains("sheet") === on) return;
@@ -2001,6 +2003,7 @@ function sheet(on) {
 	(on ? $("leftclose") : $("leftkaty")).focus();
 }
 $("leftclose").onclick = function () { sheet(false); };
+if (window.matchMedia) window.matchMedia("(max-width:900px)").addEventListener("change", function (ev) { if (!ev.matches) sheet(false); });
 document.addEventListener("keydown", function (ev) {
 	if (ev.key !== "Escape" || !document.body.classList.contains("sheet")) return;
 	ev.preventDefault();
@@ -2308,7 +2311,7 @@ export function page(nonce: string, approverKey = "", meta: { boot?: string; ver
 <div id="banner" role="status"></div>
 <div id="body">
 <main id="main" aria-label="View">
-<form id="leftbar" data-testid="left-bar"><button type="button" id="leftclose" data-testid="left-close" title="Back to the chat (Esc)">Close</button><button type="button" id="leftback" data-testid="left-back" title="Back: what this frame showed before" aria-label="Back" disabled>\u2190</button><input id="lefturl" data-testid="left-url" aria-label="URL shown on the left" spellcheck="false"><button type="submit" data-testid="left-go">Go</button><a id="leftopen" class="glyph" data-testid="left-open" target="_blank" rel="noopener noreferrer" title="Open in a new tab" aria-label="Open in a new tab"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><path d="M15 3h6v6"/><path d="M10 14 21 3"/></svg></a></form>
+<form id="leftbar" data-testid="left-bar"><button type="button" id="leftclose" data-testid="left-close" title="Back to the chat">Close</button><button type="button" id="leftback" data-testid="left-back" title="Back: what this frame showed before" aria-label="Back" disabled>\u2190</button><input id="lefturl" data-testid="left-url" aria-label="URL shown on the left" spellcheck="false"><button type="submit" data-testid="left-go">Go</button><a id="leftopen" class="glyph" data-testid="left-open" target="_blank" rel="noopener noreferrer" title="Open in a new tab" aria-label="Open in a new tab"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><path d="M15 3h6v6"/><path d="M10 14 21 3"/></svg></a></form>
 <iframe id="left" data-testid="left-frame" title="View" referrerpolicy="no-referrer"></iframe>
 </main>
 <div id="grip" role="separator" aria-orientation="vertical" aria-label="Resize the chat (double-click resets)" title="Drag to resize the chat; double-click resets"></div>
@@ -2316,6 +2319,7 @@ export function page(nonce: string, approverKey = "", meta: { boot?: string; ver
 <div id="approvals" aria-live="assertive"></div>
 <div id="efforts" role="toolbar" aria-label="Efforts" data-testid="efforts" hidden></div>
 <div id="views" role="toolbar" aria-label="Threads"></div>
+<div id="viewsnote" data-testid="views-note"></div>
 <div id="feed" aria-live="polite"></div>
 <form id="composer"><div class="box"><div class="cmds" id="cmds" role="listbox" aria-label="Commands" data-testid="commands" hidden></div><div class="attach" id="attach"></div><textarea id="text" rows="2" placeholder="New thread: Enter sends, Shift+Enter for a new line" title="Enter sends after a 10 s countdown (Enter again hurries it, Esc stops it to edit); the Send button sends at once. Shift+Enter adds a line. Paste or drop a screenshot to attach it." autofocus></textarea><div class="cool" id="cool" aria-live="polite"></div></div><button class="primary" id="send" type="submit" title="Send now, no countdown">Send</button></form>
 </aside>
