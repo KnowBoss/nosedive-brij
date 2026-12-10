@@ -54,9 +54,25 @@ effort picker lists main and each effort root `katy:efforts` returns (with its s
 shows each other effort's New count (`newByEffort`). The selected effort filters the threads and the tabs' counts (main:
 untagged threads; approvals show in every effort), and a new thread the pilot starts carries it (`tell --effort`, `main`
 for none); a reply stays in its thread's effort. The picker follows katy's current effort, read again on katy's `effort`
-event, until the pilot picks another, and again whenever katy switches. It only filters: switching the checkout's effort
-is the header's (brij-header-effort-pr-push). With no effort roots, or a hero whose pilot katy can't name, there is no
-picker.
+event, until the pilot picks another, and again whenever katy switches. With no effort roots, or a hero whose pilot katy
+can't name, there is no picker.
+
+Switching (katy-rpc 1.11.0, goal brij-effort-switchover): picking only filters; brij never switches the checkout itself.
+Off katy's current effort the picker offers **Switch to <effort>**, which sends `effort-switch` to katy
+(`POST /api/effort-switch {to}`). Katy opens a "Switching to <effort>" thread, tells the pilot to stand by while their
+environment is prepared, sets up the git environment (the main checkout on the effort's branch, `nosedive.hero`, the
+brain and state) and says ready or what failed; the page opens that thread. Until katy's `effort-switch` event says ready
+or failed the button reads "Switching to <effort>…" and is disabled (`brij.switching` in the state). Ready: brij reads
+`katy:efforts` again on katy's `effort` event, and the bar under the picker shows katy's effort, the checkout's branch and
+the effort's PR. Failed: a toast says why, and the picker stays where it was. With no katy:rpc the button says what to
+run (`nosedive katy:effort-switch <effort> --pilot <you>`). Only brij's page may ask (the endpoint is page-only, as
+choosing and deciding are). A katy before katy-rpc 1.11.0 sends no `effort-switch` events, so brij refuses at once
+(`katy-version`) rather than wait forever. brij frees the picker itself when katy can't say how a switch ended: katy:rpc
+stopping mid-switch (`katy-gone`), or no word within 15 minutes (`timeout`, `switchTimeoutMs`); katy's thread says how far
+it got. On a branch no effort records to (a feat branch, a detached HEAD), the bar says "no effort" with the real branch,
+no effort has the ●, and Switch to main is offered; `from` is sent only when it is an effort or main. A switch katy runs
+without brij (katy's session's `katy:effort`, or one under way when brij restarted) shows as Switching too, from
+`katy:efforts`' `switching`. A failed switch puts the picker back on katy's effort.
 
 The conversation crosses machines through katy: brij asks katy to restore it from the pilot's state ref when it starts
 (`katy:restore-state`) and to save it after brij's writes (`katy:save-state`); brij has no state-ref code of its own.
@@ -76,8 +92,8 @@ Decide, Look or FYI chips; the **Decide** view lists threads with an open Decide
 message of kind decide with no answer of the pilot's after it), from the state's `decisions`.
 
 brij starts katy:rpc through the nosedive it runs in (else `nosedive` on the PATH, or `BRIJ_KATY_RPC`, a JSON list of
-the command and its args). Its tests run katy from the `nosedive-katy` dev dependency (katy's main, katy-rpc 1.9.0 with the pilot's
-presence since KnowBoss/nosedive-katy#44, and threads by effort).
+the command and its args). Its tests run katy from the `nosedive-katy` dev dependency (katy's main, katy-rpc 1.11.0 with the
+effort switchover since KnowBoss/nosedive-katy#39, the pilot's presence and threads by effort).
 
 Brij keeps its token, `serve.json`, `migrated.json` and its UI state (`ui.json`: per device, the layout, drafts and
 when threads were last seen; the browser keeps a copy) in the hero's `.nosedive/local/brij/` (gitignored), never in the

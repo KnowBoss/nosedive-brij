@@ -153,6 +153,10 @@ export function chatView(result: KatyThreadResult): ChatView {
 			} else if (item.thread || item.title) {
 				add(pilotMessage(item, { text: item.title ?? String(data.action ?? "a request"), request: String(data.action ?? "") }));
 			}
+		} else if (item.kind === "effort" && item.title) {
+			// katy-rpc 1.11.0: the pilot's effort-switch starts the switchover's thread ("Switching to <effort>"); its outcome
+			// (no title) is for katy's session, and katy says it in the thread.
+			add(pilotMessage(item, { text: item.title, request: "effort-switch" }));
 		} else if (item.kind === "thread" && item.action === "closed") {
 			closed.set(item.thread, { by: item.by === "katy" ? "session" : "pilot", at: item.at });
 		} else if (item.kind === "thread" && item.action === "reopened") {
@@ -183,8 +187,11 @@ export function chatView(result: KatyThreadResult): ChatView {
 	return { messages, threads, lastAck: null, decisions, newByEffort: { ...(result.newByEffort ?? {}) } };
 }
 
-/** The efforts as the picker shows them: main and each effort root with its stage, and katy's current one (null: main). */
-export type EffortsView = { current: string | null; mode: string; efforts: { name: string; stage: string | null; branch: string | null }[] };
+/**
+ * The efforts as the picker shows them: main and each effort root with its stage and PR, katy's current one (null:
+ * main), and the branch the main checkout is on (the bar under the picker: effort, branch, PR).
+ */
+export type EffortsView = { current: string | null; mode: string; branch: string | null; efforts: { name: string; stage: string | null; branch: string | null; heroPr: number | null }[] };
 
 /** `katy:efforts`'s answer as the picker reads it. */
 export function effortsView(result: Record<string, any>): EffortsView {
@@ -192,6 +199,7 @@ export function effortsView(result: Record<string, any>): EffortsView {
 	return {
 		current: typeof result?.effort === "string" && result.effort ? result.effort : null,
 		mode: String(result?.mode ?? "main"),
-		efforts: list.filter((e: any) => e && typeof e.name === "string").map((e: any) => ({ name: e.name, stage: typeof e.stage === "string" ? e.stage : null, branch: typeof e.branch === "string" ? e.branch : null })),
+		branch: typeof result?.branch === "string" && result.branch ? result.branch : null,
+		efforts: list.filter((e: any) => e && typeof e.name === "string").map((e: any) => ({ name: e.name, stage: typeof e.stage === "string" ? e.stage : null, branch: typeof e.branch === "string" ? e.branch : null, heroPr: Number.isInteger(e.heroPr) && e.heroPr > 0 ? e.heroPr : null })),
 	};
 }

@@ -622,11 +622,74 @@ test("page's effort picker filters the threads by the selected effort (main: unt
 	assert.ok(html.includes('<div id="efforts" role="toolbar" aria-label="Efforts" data-testid="efforts" hidden></div>'), "the picker, hidden with no efforts");
 	assert.ok(html.includes('function threadEffort(id) { return (S.threads[id] && S.threads[id].effort) || "main"; }'), "untagged is main");
 	assert.ok(html.includes("var list = threadList().filter(inEffort);"), "the chat and its tab counts show the selected effort only");
-	assert.ok(html.includes("function inEffort(t) { return isApproval(t) || threadEffort(t.id) === selectedEffort(); }"), "approvals show in every effort");
+	assert.ok(html.includes("function inEffort(t) { return !filtering() || isApproval(t) || switchPending(t) || threadEffort(t.id) === selectedEffort(); }"), "approvals (and a pending switch's thread) show in every effort");
 	assert.ok(html.includes("if (n && it.key !== sel)") && html.includes('n + " new"'), "each other effort's New count");
 	assert.ok(html.includes("S.newByEffort = d.newByEffort || {};"), "from katy's newByEffort");
 	assert.ok(html.includes("if (S.effortFollow !== undefined && S.effortFollow !== cur) S.effort = null;"), "a switch through katy moves the picker to it");
 	assert.ok(html.includes("else body.effort = selectedEffort();") && html.includes("else body.effort = q.effort || selectedEffort();"), "a new thread, sent or queued, carries the selected effort; a reply doesn't");
+});
+
+// The switchover (goal brij-effort-switchover): Switch asks katy; brij never switches.
+test("page's Switch shows off katy's current effort, asks katy, waits on its effort-switch events, and the bar shows effort, branch and PR", () => {
+	const html = page("n");
+	assert.ok(html.includes("if (sel !== katyAt() || busy) {"), "Switch only off where katy has the checkout (or while one runs)");
+	assert.ok(html.includes('busy ? "Switching to " + to + "\\u2026" : "Switch to " + to') && html.includes("b.disabled = !!busy || !!S.switchAsking;"), "disabled while katy prepares");
+	assert.ok(html.includes('api("/api/effort-switch", { to: to, idem: idem, key: APPROVER })'), "a request to katy through brij's server, page-only");
+	assert.ok(html.includes("var t = r.body.thread;") && html.includes("n.scrollIntoView({ block: \"start\", behavior: \"smooth\" })"), "opens katy's Switching thread");
+	assert.ok(html.includes('notify("katy couldn\'t switch to " + sw.to'), "a failure stays as a toast");
+	assert.ok(html.includes('toast("Switched to " + sw.to'), "ready says so");
+	assert.ok(html.includes('bar.setAttribute("data-testid", "effort-where");') && html.includes('" \\u00b7 PR #" + e.heroPr'), "the bar: effort, branch, PR");
+});
+
+// The moot of brij#11: the first switch after a page load said nothing when it ended.
+test("page says how the first switch after a load ended, and never again an ending from before the load", () => {
+	const html = page("n");
+	const start = html.indexOf("function noteSwitch(sw) {");
+	const end = html.indexOf("function switchTo(to) {");
+	const said: string[] = [];
+	const make = () => {
+		const S: Record<string, unknown> = { brij: null, switchSeen: undefined };
+		const note = new Function("S", "toast", "notify", `${html.slice(start, end)}; return noteSwitch;`)(S, (t: string) => said.push(`toast:${t}`), (t: string) => said.push(`notify:${t}`)) as (sw: unknown) => void;
+		return { S, note };
+	};
+	// Loaded with no switch, or mid-switch: the ending is said.
+	for (const first of [null, { thread: "t1", to: "katy-core", state: "preparing" }]) {
+		said.length = 0;
+		const { S, note } = make();
+		note(first); // before brij's state arrives
+		S.brij = {};
+		note(first);
+		note({ thread: "t1", to: "katy-core", state: "preparing" });
+		S.effort = "katy-core"; // Switch selected the target
+		note({ thread: "t1", to: "katy-core", state: "failed", error: "uncommitted changes" });
+		note({ thread: "t1", to: "katy-core", state: "failed", error: "uncommitted changes" });
+		assert.deepEqual(said, ["notify:katy couldn't switch to katy-core: uncommitted changes"], JSON.stringify(first));
+		assert.equal(S.effort, null, "a failed switch puts the picker back on katy's effort");
+	}
+	// A ready one, the first thing a page sees after a load with no switch.
+	said.length = 0;
+	const fresh = make();
+	fresh.S.brij = {};
+	fresh.note(null);
+	fresh.note({ thread: "t2", to: "brij-ui", state: "ready", branch: "effort/brij-ui" });
+	assert.deepEqual(said, ["toast:Switched to brij-ui (effort/brij-ui)"]);
+	// Loaded after a switch ended: not said again.
+	said.length = 0;
+	const late = make();
+	late.S.brij = {};
+	late.note({ thread: "t3", to: "brij-ui", state: "ready" });
+	assert.deepEqual(said, []);
+});
+
+// HEAD on a branch no effort records to (katy:efforts mode none): the ● is on no effort, the bar names the real branch,
+// and Switch to main is offered.
+test("page shows a checkout on no effort as it is, and offers Switch to main there", () => {
+	const html = page("n");
+	assert.ok(html.includes('function katyAt() { var e = effortsInfo(); return e && e.mode === "none" ? null : katyEffort(); }'));
+	assert.ok(html.includes("if (sel !== katyAt() || busy) {"), "Switch to main is offered off an effort");
+	assert.ok(html.includes("if (it.key === katyAt()) {"), "no ● on main when HEAD is on no effort");
+	assert.ok(html.includes('"\\u25cf no effort \\u00b7 " + (info.branch || "detached HEAD")'), "the bar names the real branch");
+	assert.ok(html.includes("katy isn't serving brij: run nosedive katy:effort-switch "), "with no katy, the button says what to run");
 });
 
 test("/katy shows the repo and PR of an agent working outside the hero, and a hero worktree's PR", async () => {
@@ -648,4 +711,28 @@ test("/katy shows the repo and PR of an agent working outside the hero, and a he
 	assert.equal(repoName("ssh://git@host:2222/team/app"), "team/app");
 	assert.equal(repoName("/srv/git/app.git"), "/srv/git/app.git");
 	assert.equal(prLabel("https://dev.azure.com/o/p/_git/r/pullrequest/7"), "https://dev.azure.com/o/p/_git/r/pullrequest/7");
+});
+
+// The check on #11: a failed switch's thread is tagged with its target, and the picker goes back to katy's effort, so the
+// pilot never saw katy's "Nothing moved… what you can do". A switch's open thread shows in every effort while katy isn't
+// on its target; and with no picker (efforts unread or none) nothing is filtered.
+test("a failed or in-flight switch's thread shows in every effort; without the picker every thread shows", () => {
+	const html = page("n");
+	const start = html.indexOf("function effortsInfo()");
+	const end = html.indexOf("function followEffort()");
+	const make = (S: Record<string, unknown>) =>
+		new Function("S", "isApproval", `${html.slice(start, end)}; return inEffort;`)(S, () => false) as (t: unknown) => boolean;
+	const efforts = { current: "brij-ui", mode: "effort", branch: "brij-ui", efforts: [{ name: "brij-ui" }, { name: "katy-core" }] };
+	const sw = { id: "t1", state: "open", messages: [{ request: "effort-switch", text: "Switching to katy-core" }] };
+	const plain = { id: "t2", state: "open", messages: [{ text: "a thread in katy-core" }] };
+	const threads = { t1: { effort: "katy-core" }, t2: { effort: "katy-core" } };
+	const inEffort = make({ brij: { efforts }, threads, effort: null });
+	assert.equal(inEffort(sw), true, "the failed switch's thread shows on brij-ui");
+	assert.equal(inEffort(plain), false, "other katy-core threads stay filtered");
+	assert.equal(inEffort({ ...sw, state: "resolved" }), false, "closed: back to its effort");
+	assert.equal(make({ brij: { efforts: { ...efforts, current: "katy-core", branch: "katy-core" } }, threads, effort: "brij-ui" })(sw), false, "ready (katy on its target): in its effort only");
+	assert.equal(make({ brij: { efforts: null }, threads, effort: null })(plain), true, "efforts unread: everything shows");
+	assert.equal(make({ brij: { efforts: { ...efforts, efforts: [] } }, threads, effort: null })(plain), true, "no effort roots: everything shows");
+	assert.ok(html.includes('why.setAttribute("data-testid", "effort-unfiltered");'), "the page says why it doesn't filter");
+	assert.ok(html.includes('" of " + allDecs + " in all efforts"'), "the Decide tab says when the banner counts more");
 });

@@ -7,7 +7,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { body, chatFeed, chatRoute, imageRoute, katyView, pruneImages } from "./chat.ts";
 import { BrijError, brijDir, mainCheckout, pidAlive, readText } from "./hero.ts";
-import { type KatyLaunch, startKaty } from "./katy.ts";
+import { type KatyLaunch, type SwitchEvent, startKaty } from "./katy.ts";
 import { katyPage, page } from "./page.ts";
 import { type Pool, poolView } from "./agents.ts";
 import { docRegistry, findVendor, resolveRead, VENDOR } from "./read.ts";
@@ -51,6 +51,13 @@ export type ServeOpts = {
 	 * in ms (default 10 s); false: never (and no restore on start either).
 	 */
 	syncMs?: number | false;
+	/**
+	 * How long a switchover may go without katy's word before brij calls it failed and frees the picker, in ms (default
+	 * 15 minutes, past a katy switch's worst case under its 60 s network deadlines (about 13), and under katy's 30-minute
+	 * stale record):
+	 * katy's ready or failed event, if it comes later, still wins.
+	 */
+	switchTimeoutMs?: number;
 };
 export type Served = {
 	url: string;
@@ -65,6 +72,17 @@ export type Served = {
 	stop: (why?: string) => void;
 	done: Promise<void>;
 };
+
+/** The katy-rpc version whose `effort-switch` events say how a switchover goes. */
+export const SWITCH_EVENTS = "1.11.0";
+/** Whether katy-rpc `version` sends `effort-switch` events (1.11.0 or later, within brij's protocol major). */
+export function switchEvents(version: string | null | undefined): boolean {
+	const m = /^(\d+)\.(\d+)\./.exec(String(version ?? "").trim());
+	if (!m) return false;
+	const [major, minor] = [Number(m[1]), Number(m[2])];
+	const [wantMajor, wantMinor] = SWITCH_EVENTS.split(".").map(Number) as [number, number];
+	return major > wantMajor || (major === wantMajor && minor >= wantMinor);
+}
 
 /** The checkout this code runs from (lib/brij/server.ts is two folders down). */
 export const CAPE_DIR = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
@@ -294,23 +312,93 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 	};
 	// The efforts the chat's picker offers (katy:efforts), read once katy serves and again on katy's `effort` event.
 	let efforts: EffortsView | null = null;
+	// A switch katy has in flight that brij didn't start (katy's session ran katy:effort, or brij restarted mid-switch),
+	// from katy:efforts: the page shows it as preparing too.
+	let katySwitching: { to: string; thread?: string; since?: string } | null = null;
+	let effortsTimer: NodeJS.Timeout | null = null;
+	const effortsSoon = () => {
+		if (effortsTimer) return;
+		effortsTimer = setTimeout(() => {
+			effortsTimer = null;
+			void loadEfforts();
+		}, 1_000);
+		effortsTimer.unref();
+	};
+	// While katy has a switch of its own in flight, look again every few seconds: a switch that dies says nothing.
+	const katyPoll = setInterval(() => {
+		if (katySwitching && !stopped) void loadEfforts();
+	}, 5_000);
+	katyPoll.unref();
 	const loadEfforts = async () => {
 		try {
-			efforts = effortsView(await katy.call("efforts", {}));
+			const r = await katy.call("efforts", {});
+			efforts = effortsView(r);
+			const sw = r?.switching;
+			katySwitching = sw && typeof sw.to === "string" ? { to: sw.to, ...(typeof sw.thread === "string" ? { thread: sw.thread } : {}), ...(typeof sw.since === "string" ? { since: sw.since } : {}) } : null;
+			// A switch katy runs on its own supersedes brij's ended one: never shown (or said) again once it is over.
+			if (katySwitching && switching && switching.state !== "preparing" && katySwitching.thread !== switching.thread) setSwitching(null);
 		} catch (e) {
 			err(`brij: couldn't read katy's efforts: ${(e as Error).message}`);
 		}
 		refresh();
 	};
+	// The switchover the pilot's Switch started (goal brij-effort-switchover): brij never switches; katy does, in a thread
+	// of its own, and says how it goes by its `effort-switch` events. Ready: the efforts are read again; failed: the page
+	// says why, the picker stays where it was.
+	// brij frees the picker itself when katy can't say how it ended: katy:rpc stopping mid-switch (the switch ran in it),
+	// or no word for switchTimeoutMs. Either way katy's thread says how far it got.
+	let switching: (SwitchEvent & { at: string }) | null = null;
+	let switchTimer: NodeJS.Timeout | null = null;
+	const switchTimeout = opts.switchTimeoutMs ?? 900_000;
+	const setSwitching = (next: (SwitchEvent & { at: string }) | null) => {
+		switching = next;
+		if (switchTimer) clearTimeout(switchTimer);
+		switchTimer = null;
+		if (next?.state !== "preparing") return;
+		const thread = next.thread;
+		switchTimer = setTimeout(() => {
+			if (switching?.thread !== thread || switching.state !== "preparing") return;
+			endSwitch(`no word from katy in ${Math.round(switchTimeout / 1000)} s: see its thread for how far it got, then ask again`, "timeout");
+		}, switchTimeout);
+		switchTimer.unref();
+	};
+	const endSwitch = (error: string, code: string) => {
+		if (switching?.state !== "preparing") return;
+		setSwitching({ ...switching, state: "failed", error, code, at: now() });
+		void loadEfforts();
+		feed.refresh();
+		refresh();
+	};
+	const onSwitch = (e: SwitchEvent) => {
+		// Ready: the efforts are read first, so the page never shows ready with the old effort (and Switch offered again).
+		if (e.state === "ready") {
+			void loadEfforts().finally(() => {
+				setSwitching({ ...e, at: now() });
+				feed.refresh();
+				refresh();
+			});
+			return;
+		}
+		setSwitching({ ...e, at: now() });
+		feed.refresh();
+		refresh();
+	};
 	const katy = startKaty(main, {
 		launch: opts.katy,
 		err,
-		onChange: () => feed.refresh(),
+		onChange: () => {
+			// A switch katy runs without brij (katy's session's katy:effort) opens its thread and ends with katy's notes
+			// there: every change in the conversation reads the efforts again (at most once a second), so it shows.
+			effortsSoon();
+			feed.refresh();
+		},
 		onEffort: () => {
 			void loadEfforts();
 			feed.refresh();
 		},
+		onSwitch,
 		onLink: (link) => {
+			if (link.state !== "ready") endSwitch(`katy:rpc stopped mid-switch (${link.why ?? link.state}): see katy's thread for how far it got, then ask again`, "katy-gone");
 			refresh();
 			if (link.state === "ready" && !started) {
 				started = true;
@@ -319,7 +407,9 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 		},
 	});
 	const feed = chatFeed({ katy, pilot, send: (event, data) => send(event, data), err });
-	const build = () => ({ brij: { pid: process.pid, port, since, boot, version, update, ...katyView(katy.link()), pilot: pilot.user, commands: pilotCommands(pilot), efforts } });
+	// brij's own switch while it prepares; else one katy runs without brij; else brij's last (ended) one.
+	const shownSwitching = () => (switching?.state === "preparing" || !katySwitching || katySwitching.thread === switching?.thread ? switching : { thread: katySwitching.thread ?? "", to: katySwitching.to, from: null, state: "preparing" as const, at: katySwitching.since ?? now(), byKaty: true });
+	const build = () => ({ brij: { pid: process.pid, port, since, boot, version, update, ...katyView(katy.link()), pilot: pilot.user, commands: pilotCommands(pilot), efforts, switching: shownSwitching() } });
 	const refresh = () => {
 		const j = JSON.stringify(build());
 		if (j === stateJson) return;
@@ -457,6 +547,8 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 			res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" });
 			res.write("retry: 2000\n\n");
 			clients.add(res);
+			// A page that (re)loads reads katy's efforts again: a failed first read, or a switch katy ran meanwhile, shows.
+			if (katy.link().state === "ready") effortsSoon();
 			req.on("close", () => clients.delete(res));
 			if (!stateJson) refresh();
 			res.write(`event: state\ndata: ${stateJson}\n\n`);
@@ -487,6 +579,33 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 			}
 		}
 		const pageOnly = fromPage(req) && eq(typeof b.key === "string" ? b.key.slice(0, 200) : "", approverKey);
+		if (url.pathname === "/api/effort-switch") {
+			// The picker's Switch: a request to katy, never a switch of brij's own. Katy answers with the thread it opened.
+			// The pilot's own word, so page-only, as choosing and deciding are: the token alone (a session's curl) can't.
+			if (!pageOnly) return json(res, 403, { error: "only brij's page can switch your effort: reload it", reload: true });
+			const to = typeof b.to === "string" && /^(main|[a-z0-9][a-z0-9-]{0,39})$/.test(b.to) ? b.to : null;
+			if (!to) return json(res, 400, { error: "say which effort to switch to (or main)" });
+			if (switching?.state === "preparing") return json(res, 409, { error: `katy is still switching to ${switching.to}`, code: "switching", thread: switching.thread });
+			if (katy.link().state !== "ready") return json(res, 503, { error: `katy isn't serving brij (${katy.link().why ?? katy.link().state}): run nosedive katy:effort-switch ${to} --pilot ${pilot.user}, or, while a session holds katy (the shell is refused then), ask katy there`, code: "no-katy" });
+			// An older katy (katy-rpc before 1.11.0) sends no effort-switch events: brij could never say how it ended.
+			if (!switchEvents(katy.link().version)) return json(res, 409, { error: `katy-rpc ${katy.link().version ?? "(unknown)"} can't run the switchover brij follows (it needs ${SWITCH_EVENTS}): update katy, or ask katy in a thread`, code: "katy-version" });
+			try {
+				const key = typeof b.idem === "string" && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$/.test(b.idem) ? `brij-${b.idem}` : undefined;
+				// `from` as it really is: the effort, main, or (on a branch no effort records to) left to katy, which says none.
+				const from = efforts?.mode === "effort" && efforts.current ? efforts.current : efforts?.mode === "main" ? "main" : null;
+				const r = await katy.call("effort-switch", { to, ...(from ? { from } : {}), pilot: pilot.user, ...(pilot.device ? { device: pilot.device } : {}), via: "brij", ...(key ? { key } : {}) });
+				const thread = typeof r.thread === "string" ? r.thread : null;
+				// katy's own events may come first (a quick switch): those win.
+				if (thread && !r.duplicate && switching?.thread !== thread) setSwitching({ thread, to, from, state: "preparing", at: now() });
+				feed.refresh();
+				wrote();
+				refresh();
+				return json(res, 200, { thread, to, state: switching?.thread === thread ? switching.state : "preparing" });
+			} catch (e) {
+				const x = e as BrijError;
+				return json(res, typeof x.status === "number" && x.status >= 400 && x.status < 600 ? x.status : 500, { error: x.message ?? String(e), code: x.code ?? "failed" });
+			}
+		}
 		if (await chatRoute({ katy, pilot, feed, json, send, err, wrote, pageOnly }, url.pathname, b, res)) return;
 		return deny(res, 404, "no such endpoint");
 	};
@@ -533,6 +652,9 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 		stopped = true;
 		err(`brij: stopping (${why})`);
 		for (const t of timers) clearInterval(t);
+		clearInterval(katyPoll);
+		if (effortsTimer) clearTimeout(effortsTimer);
+		if (switchTimer) clearTimeout(switchTimer);
 		if (timer) clearTimeout(timer);
 		feed.stop();
 		if (saveTimer) clearTimeout(saveTimer);
