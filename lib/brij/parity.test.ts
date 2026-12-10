@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync 
 import { join } from "node:path";
 import { test } from "node:test";
 import { imagesDir, pruneImages } from "./chat.ts";
-import { call, katyClient, katyDir, until, withServer } from "./test-hero.ts";
+import { call, katyClient, katyDir, katyRpcAtLeast, until, withServer } from "./test-hero.ts";
 
 // brij-chat-parity: the team bridge's chat tests (capes/bridge/src/i92dab55a…test.ts, frozen 2026-12-09) carried over to
 // brij over katy's commands. Where the bridge printed `bridge-request`, `bridge-resolve`, `bridge-message` with `choice` or
@@ -126,8 +126,11 @@ test("katy's options become buttons: hints, the recommended one; the page's clic
 			await katy.wait();
 			const old = await katy.call("ask", { session: "s1", question: "Which first?", options: ["A", "B"], thread: sent.body.thread });
 			const q = await katy.call("ask", { session: "s1", question: "Land it?", options: ["Land", "Not yet"], hints: { Land: "as shown in difit" }, recommended: "Land", thread: sent.body.thread });
-			const st = await until(() => state(s), (v) => v.messages[0].replies.length === 2, 5000, "the questions");
-			const [first, second] = st.messages[0].replies.map((r: any) => r.options);
+			// Asked with --thread alone, they name no message: each is katy's own card in the thread, not under "what next?" (katy-ask-anchoring).
+			const asked = (v: any) => v.messages.filter((m: any) => m.thread === sent.body.thread && m.from === "session");
+			const st = await until(() => state(s), (v) => asked(v).length === 2, 5000, "the questions");
+			assert.equal(st.messages[0].replies.length, 0, "nothing hangs under the pilot's message unless it names it");
+			const [first, second] = asked(st).map((m: any) => m.options);
 			assert.equal(first.state, "superseded", "newer options replace pending ones");
 			assert.equal(first.id, old.id);
 			assert.deepEqual(second.items, [{ key: q.options[0].id, label: "Land", hint: "as shown in difit" }, { key: q.options[1].id, label: "Not yet" }]);
@@ -140,7 +143,7 @@ test("katy's options become buttons: hints, the recommended one; the page's clic
 			assert.equal(picked.body.label, "Land");
 			const after = await until(() => state(s), (v) => v.messages.some((m: any) => m.choice), 5000, "the pick");
 			assert.deepEqual(after.messages.find((m: any) => m.choice).text, "Land", "the pick shows as the pilot's message");
-			assert.equal(after.messages[0].replies[1].options.state, "chosen");
+			assert.equal(asked(after)[1].options.state, "chosen");
 			assert.equal(thread(after, sent.body.thread).new, null, "answering clears New");
 			assert.equal((await page("/api/choose", { options: q.id, choice: q.options[1].id })).status, 409, "already picked");
 			const heard = await katy.wait();
@@ -248,13 +251,15 @@ test("a find-work proposal: Approve or Decline, page-only; katy hears the verdic
 			await katy.wait();
 			const first = await katy.call("propose", { session: "s1", text: "Tidy the README", thread: sent.body.thread });
 			const second = await katy.call("propose", { session: "s1", text: "Finish dive 0fd611", thread: sent.body.thread });
-			const st = await until(() => state(s), (v) => v.messages[0].replies.length === 2, 5000, "proposals");
+			// Proposed with --thread alone, they name no message: katy's own cards in the thread (katy-ask-anchoring).
+			const proposed = (v: any) => v.messages.filter((m: any) => m.thread === sent.body.thread && m.proposal);
+			const st = await until(() => state(s), (v) => proposed(v).length === 2, 5000, "proposals");
 			assert.equal(st.messages[0].findWork.agent, "ada-ash", "the find-work request starts the thread");
-			assert.deepEqual(st.messages[0].replies.map((r: any) => r.proposal.state), ["superseded", "pending"]);
+			assert.deepEqual(proposed(st).map((m: any) => [m.from, m.proposal.state]), [["session", "superseded"], ["session", "pending"]]);
 			assert.equal((await post(s, "/api/proposal", { id: second.id, decision: "approve" })).status, 403);
 			assert.equal((await page("/api/proposal", { id: first.id, decision: "approve" })).status, 409);
 			assert.equal((await page("/api/proposal", { id: second.id, decision: "approve" })).body.state, "approved");
-			await until(() => state(s), (v) => v.messages[0].replies[1].proposal.state === "approved", 5000, "approved");
+			await until(() => state(s), (v) => proposed(v)[1].proposal.state === "approved", 5000, "approved");
 			const heard = await katy.wait();
 			assert.deepEqual(heard.map((i) => [i.kind, i.action]), [["request", "find-work-approve"]]);
 		} finally {
@@ -506,7 +511,7 @@ test("katy settles its question from the pilot's typed answer: the option reads 
 			const said = await post(s, "/api/message", { text: "your rec", thread: t });
 			await katy.wait();
 			await katy.call("settle", { session: "s1", question: asked.id, option: "Wait", from: said.body.id });
-			const options = (v: any) => v.messages.flatMap((m: any) => m.replies).find((r: any) => r.id === asked.id)?.options;
+			const options = (v: any) => v.messages.flatMap((m: any) => [m, ...m.replies]).find((r: any) => r.id === asked.id)?.options;
 			const st = await until(() => state(s), (v) => options(v)?.state === "chosen", 5000, "settled");
 			assert.deepEqual(options(st).settled.message, said.body.id);
 			assert.ok(!st.messages.some((m: any) => m.choice), "no pick bubble");
@@ -546,7 +551,7 @@ test("the thread's quick actions reach katy page-only: Where's this at?, Go with
 			assert.equal((await page("/api/thread-request", { thread: t, kind: "proceed", message: t })).status, 409, "not the question the pilot saw");
 			const go = await page("/api/thread-request", { thread: t, kind: "proceed", message: asked.id });
 			assert.equal(go.body.label, "Wait");
-			const options = (v: any) => v.messages.flatMap((m: any) => m.replies).find((r: any) => r.id === asked.id)?.options;
+			const options = (v: any) => v.messages.flatMap((m: any) => [m, ...m.replies]).find((r: any) => r.id === asked.id)?.options;
 			const picked = await until(() => state(s), (v) => options(v)?.state === "chosen", 5000, "picked");
 			assert.deepEqual([options(picked).settled.via, options(picked).settled.message], ["action", go.body.id]);
 			const until1 = new Date(Date.now() + 3_600_000).toISOString();
@@ -555,6 +560,32 @@ test("the thread's quick actions reach katy page-only: Where's this at?, Go with
 			await page("/api/thread-request", { thread: t, kind: "drop" });
 			await until(() => state(s), (v) => thread(v, t).asked === "drop", 5000, "asked: drop");
 			assert.deepEqual((await katy.wait()).map((i: any) => i.action), ["proceed", "snooze", "drop"]);
+		} finally {
+			await katy.close();
+		}
+	});
+});
+
+// Dan Stace, 2026-12-10 16:41 UTC: "somehow an answer came in on the wrong message" (goal katy-ask-anchoring).
+const needs120 = katyRpcAtLeast(1, 20) ? {} : { skip: "brij's pinned katy predates katy-rpc 1.20.0 (ask and propose --reply-to)" };
+test("katy's ask names the pilot's message it answers (--reply-to): brij hangs it there, not under a newer message; one with --thread alone stands at thread level", needs120, async () => {
+	await withServer(async (s, _t, dir) => {
+		await ready(s);
+		const why = await post(s, "/api/message", { text: "i don't understand why the .pr branch" });
+		const t = why.body.thread;
+		const katy = await hooked(dir);
+		try {
+			await katy.wait();
+			const later = await post(s, "/api/message", { text: "also: who leads?", thread: t });
+			const q3 = await katy.call("ask", { session: "s1", question: "Question 3: rebase-only policy?", options: ["Ask the team first", "Set it now"], thread: t });
+			const asked = await katy.call("ask", { session: "s1", question: "Explain the .pr branch first?", options: ["Explain", "Skip"], "reply-to": why.body.id });
+			assert.equal(asked.replyTo, why.body.id);
+			const v = await until(() => state(s), (x) => x.messages.some((m: any) => m.id === q3.id) && x.messages.some((m: any) => m.replies.some((r: any) => r.id === asked.id)), 5000, "both questions");
+			assert.deepEqual(v.messages.filter((m: any) => m.thread === t).map((m: any) => [m.id, m.from, m.replies.map((r: any) => r.id)]), [
+				[why.body.id, "pilot", [asked.id]],
+				[later.body.id, "pilot", []],
+				[q3.id, "session", []],
+			]);
 		} finally {
 			await katy.close();
 		}

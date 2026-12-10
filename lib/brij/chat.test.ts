@@ -56,7 +56,7 @@ test("a message sent with no katy waits in katy's queue, shown as waiting; a hoo
 	});
 });
 
-test("katy's note starts a thread of its own; a reply in a thread hangs under the pilot's latest message there", async () => {
+test("katy's note starts a thread of its own; katy's reply hangs under the pilot's message only when it names it, else stands at thread level", async () => {
 	await withServer(async (s, _t, dir) => {
 		await ready(s);
 		const session = katyClient(dir);
@@ -68,11 +68,14 @@ test("katy's note starts a thread of its own; a reply in a thread hangs under th
 			assert.equal(shown.title, "Landed");
 			const sent = await post(s, "/api/message", { text: "thanks", thread: note.id });
 			await session.call("wait", { session: "s1", timeout: 5 });
-			await session.call("say", { session: "s1", text: "Welcome.", thread: note.id });
+			// Written in the thread, naming nothing (as katy:ask --thread was at 16:41 on 2026-12-10): it is no answer to "thanks".
+			await session.call("say", { session: "s1", text: "Also: 0fd612 is next.", thread: note.id });
+			await session.call("say", { session: "s1", text: "Welcome.", "reply-to": sent.body.id });
 			const v = await until(() => state(s), (x) => x.messages.some((m: any) => m.id === sent.body.id && m.replies.length === 1), 5000, "the reply under the pilot's message");
 			assert.deepEqual(v.messages.filter((m: any) => m.thread === note.id).map((m: any) => [m.from, m.text, m.replies.map((r: any) => r.text)]), [
 				["session", "Landed **0fd611**.", []],
 				["pilot", "thanks", ["Welcome."]],
+				["session", "Also: 0fd612 is next.", []],
 			]);
 		} finally {
 			await session.close();

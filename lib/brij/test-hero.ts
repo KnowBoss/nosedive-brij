@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -155,4 +155,14 @@ export async function gone(pid: number, ms = 10000) {
 	const until = Date.now() + ms;
 	while (pidAlive(pid) && Date.now() < until) await new Promise((r) => setTimeout(r, 100));
 	return !pidAlive(pid);
+}
+
+/** Whether the katy brij tests against speaks katy-rpc `major.minor` or later (a test waits for a katy PR until it merges). */
+export function katyRpcAtLeast(major: number, minor: number): boolean {
+	try {
+		const m = /RPC_VERSION = "(\d+)\.(\d+)\./.exec(readFileSync(join(katyDir(), "lib", "katy", "rpc.ts"), "utf8"));
+		return Boolean(m) && (Number(m![1]) > major || (Number(m![1]) === major && Number(m![2]) >= minor));
+	} catch {
+		return false;
+	}
 }

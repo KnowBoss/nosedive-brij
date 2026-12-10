@@ -9,7 +9,7 @@ const SAID = "33333333-3333-4333-8333-333333333333";
 const at = (n: number) => `2026-12-10T10:00:0${n}.000Z`;
 const base = [
 	{ kind: "message", id: T, at: at(0), from: "pilot", text: "should we land 46dae7?", status: "answered" },
-	{ kind: "question", id: Q, at: at(1), thread: T, text: "Land 46dae7 now?", options: [{ id: "o1", label: "Land" }, { id: "o2", label: "Wait" }], recommended: "o2" },
+	{ kind: "question", id: Q, at: at(1), thread: T, replyTo: T, text: "Land 46dae7 now?", options: [{ id: "o1", label: "Land" }, { id: "o2", label: "Wait" }], recommended: "o2" },
 ];
 const thread = (extra: Record<string, unknown> = {}) => ({ id: T, state: "open" as const, checking: false, new: false, at: at(0), updatedAt: at(5), ...extra });
 

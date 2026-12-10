@@ -111,11 +111,13 @@ test("chatView settles an effort switch's request: heard on katy's first word, a
 	];
 	const view = chatView({ threads: [thread("s1", "reader-search"), thread("s2", "billing-export"), thread("s3", "audit-log"), thread("s4", "main")], items });
 	const by = Object.fromEntries(view.messages.map((m) => [m.id, [m.state, m.switch, m.replies.length]]));
-	assert.deepEqual(by.s1, ["answered", { to: "reader-search", state: "ready", branch: "reader-search" }, 2], "ready: answered");
-	assert.deepEqual(by.s2, ["answered", { to: "billing-export", state: "failed", branch: "reader-search", error: "uncommitted changes", code: "dirty" }, 2], "failed: answered, with the branch the checkout is still on");
+	// katy's words name no message (--thread alone): they stand at thread level, and still settle the request (katy-ask-anchoring).
+	assert.deepEqual(by.s1, ["answered", { to: "reader-search", state: "ready", branch: "reader-search" }, 0], "ready: answered");
+	assert.deepEqual(by.s2, ["answered", { to: "billing-export", state: "failed", branch: "reader-search", error: "uncommitted changes", code: "dirty" }, 0], "failed: answered, with the branch the checkout is still on");
 	assert.deepEqual(by.s3, ["sent", { to: "audit-log", state: "preparing" }, 0], "no word from katy yet: as katy has it");
-	assert.deepEqual(by.s4, ["heard", { to: "main", state: "preparing" }, 1], "katy's stand-by: heard, katy has started");
-	assert.equal(view.messages.length, 4, "an outcome is no message of its own");
+	assert.deepEqual(by.s4, ["heard", { to: "main", state: "preparing" }, 0], "katy's stand-by: heard, katy has started");
+	assert.deepEqual(view.messages.filter((m) => m.from === "session").map((m) => [m.id, m.thread]), [["k1", "s1"], ["k2", "s1"], ["k3", "s2"], ["k4", "s2"], ["k5", "s4"]], "katy's words, each a card in its thread");
+	assert.ok(!view.messages.some((m) => m.id === "o1" || m.id === "o2"), "an outcome is no message of its own");
 });
 
 // The switchover (goal brij-effort-switchover; katy-rpc 1.11.0): Switch asks katy, which opens a "Switching to <effort>"

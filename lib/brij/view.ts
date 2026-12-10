@@ -86,8 +86,6 @@ const pilotState = (status: unknown): State => STATES[String(status)] ?? "sent";
 export function chatView(result: KatyThreadResult): ChatView {
 	const messages: Message[] = [];
 	const byId = new Map<string, Message>();
-	const lastPilot = new Map<string, Message>();
-	const firstOf = new Map<string, Message>();
 	const questions = new Map<string, Options[]>();
 	const optionsById = new Map<string, Options>();
 	const proposals = new Map<string, Proposal[]>();
@@ -97,8 +95,6 @@ export function chatView(result: KatyThreadResult): ChatView {
 	const add = (m: Message) => {
 		messages.push(m);
 		byId.set(m.id, m);
-		if (!firstOf.has(m.thread)) firstOf.set(m.thread, m);
-		if (m.from === "pilot") lastPilot.set(m.thread, m);
 	};
 	const pilotMessage = (item: KatyItem, extra: Partial<Message> & { text: string }): Message => ({
 		id: item.id!,
@@ -110,12 +106,17 @@ export function chatView(result: KatyThreadResult): ChatView {
 		replies: [],
 		...extra,
 	});
-	/** katy's message or question: a reply under the message it answers, else the thread's latest pilot message; else a message of its own. */
+	/**
+	 * katy's message, question or proposal: a reply under the message its `replyTo` names, else a card of its own at thread
+	 * level. Never under the thread's latest pilot message by default: katy may have written it before reading that message
+	 * (Dan Stace, 2026-12-10: "somehow an answer came in on the wrong message"; goal katy-ask-anchoring).
+	 */
 	const fromKaty = (item: KatyItem, reply: Reply) => {
 		const thread = item.thread ?? item.id!;
-		const target = (item.replyTo ? byId.get(item.replyTo) : undefined) ?? lastPilot.get(thread) ?? firstOf.get(thread);
-		// katy's word under a switch request: katy has started it (no Retract, no "not heard yet").
-		if (target?.switch && (target.state === "queued" || target.state === "sent")) target.state = "heard";
+		const target = item.replyTo ? byId.get(item.replyTo) : undefined;
+		// katy's word in a switch request's thread: katy has started it (no Retract, no "not heard yet").
+		const switched = target?.switch ? target : switches.get(thread);
+		if (switched && (switched.state === "queued" || switched.state === "sent")) switched.state = "heard";
 		if (target) target.replies.push(reply);
 		else add({ id: item.id!, thread, text: reply.text, at: item.at, from: "session", state: "heard", heardAt: null, replies: [], ...(reply.options ? { options: reply.options } : {}), ...(reply.proposal ? { proposal: reply.proposal } : {}), ...(item.title ? { title: item.title } : {}), ...(reply.kind ? { kind: reply.kind } : {}) });
 	};
