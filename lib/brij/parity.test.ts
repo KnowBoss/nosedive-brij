@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { imagesDir, pruneImages } from "./chat.ts";
@@ -388,4 +388,62 @@ test("typing is activity: the page's /api/active (page-only) keeps the idle time
 		if (was === undefined) delete process.env.KATY_TAKEOVER_TICK_MS;
 		else process.env.KATY_TAKEOVER_TICK_MS = was;
 	}
+});
+
+// Goal brij-hire-fire (Dan Stace, 2026-12-10: "i dont see a hire button to get a new agent any more. nor can i fire idle
+// ones"): /katy's Hire and Fire reach katy's pilot-side hire and fire over brij's rpc, page-only.
+test("Hire and Fire: page-only; katy's hire adds a name (given or katy's), fire takes an idle one off, never the last; katy's refusals come back", async () => {
+	await withServer(async (s, _t, dir) => {
+		await ready(s);
+		const page = await pageOf(s);
+		const roster = () => readFileSync(join(dir, ".nosedive", "local", "config.yaml"), "utf8");
+		assert.equal((await post(s, "/api/hire", { name: "cy-moss" })).status, 403, "the token alone can't hire");
+		assert.equal((await post(s, "/api/fire", { name: "ada-ash" })).status, 403, "nor fire");
+		assert.equal((await page("/api/hire", { name: "Not A Name" })).status, 400);
+		const hired = await page("/api/hire", { name: "Cy-Moss" });
+		assert.deepEqual([hired.status, hired.body.name], [200, "cy-moss"]);
+		assert.match(roster(), /cy-moss/);
+		const taken = await page("/api/hire", { name: "cy-moss" });
+		assert.equal(taken.status, 409, "katy refuses a name already on the roster");
+		assert.match(taken.body.error, /already on the roster/);
+		const picked = await page("/api/hire", {});
+		assert.equal(picked.status, 200);
+		assert.match(picked.body.name, /^[a-z]+-[a-z]+$/, "no name: katy picks one");
+		for (const n of ["ada-ash", "bo-reed", "cy-moss"]) assert.equal((await page("/api/fire", { name: n })).status, 200, `fired ${n}`);
+		assert.ok(!/ada-ash|bo-reed|cy-moss/.test(roster()));
+		const last = await page("/api/fire", { name: picked.body.name });
+		assert.deepEqual([last.status, last.body.code], [409, "last"], "never the last one");
+		assert.match(last.body.error, /at least one/);
+		assert.equal((await page("/api/fire", {})).status, 400, "fire names an agent");
+	});
+});
+
+test("Fire refuses a busy agent with katy's reason; an older katy's unknown command reads as an update hint", async () => {
+	let wt = "";
+	await withServer(
+		async (s, _t, dir) => {
+			await ready(s);
+			const session = katyClient(dir);
+			try {
+				await session.call("agent", { name: "bo-reed", worktree: wt });
+			} finally {
+				await session.close();
+			}
+			const page = await pageOf(s);
+			const busy = await page("/api/fire", { name: "bo-reed" });
+			assert.deepEqual([busy.status, busy.body.code], [409, "busy"]);
+			assert.match(busy.body.error, /bo-reed is busy/);
+			assert.equal((await page("/api/fire", { name: "ada-ash" })).status, 200, "an idle one goes");
+		},
+		{},
+		(dir) => {
+			spawnSync("git", ["-C", dir, "config", "extensions.worktreeConfig", "true"]);
+			spawnSync("git", ["-C", dir, "-c", "user.email=t@example.test", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "init"]);
+			wt = `${dir}-wt`;
+			spawnSync("git", ["-C", dir, "worktree", "add", "-q", "-b", "work/b", wt]);
+		},
+	);
+	rmSync(wt, { recursive: true, force: true });
+	const src = readFileSync(new URL("./server.ts", import.meta.url), "utf8");
+	assert.ok(src.includes('if (x.code === "unknown-command") return json(res, 409, { error: `this katy can\'t ${hiring ? "hire" : "fire"} over brij\'s rpc: update nosedive-katy'), "an older katy: an update hint, not its command list");
 });
