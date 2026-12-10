@@ -69,7 +69,9 @@ form#leftbar{display:flex;gap:6px;align-items:center;padding:6px 10px;border-top
 #grip{flex:none;width:6px;cursor:col-resize;background:var(--line);touch-action:none}#grip:hover,#grip.drag{background:var(--accent)}
 #panel{width:var(--panel-w,560px);min-width:340px;max-width:75vw;flex:none;display:flex;flex-direction:column;min-height:0;background:var(--bg)}
 body.dragging iframe{pointer-events:none}body.dragging{user-select:none;cursor:col-resize}
-@media (max-width:900px){#main,#grip,#leftkaty{display:none}#panel{width:100%;max-width:none}}
+@media (max-width:900px){#main,#grip{display:none}#panel{width:100%;max-width:none}}
+#leftclose{display:none}
+@media (max-width:900px){header{flex-wrap:nowrap;gap:8px;padding:6px 10px}header.bad{flex-wrap:wrap}header:not(.bad) #conn{display:none}#session{flex:0 1 auto;padding:3px 8px}#session .mute{display:none}#presence button{padding:3px 8px}#views{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin;padding-bottom:4px}#views>*{flex:none}body.sheet #main{display:flex;position:fixed;inset:0;z-index:40;background:var(--bg)}body.sheet #leftclose{display:inline-flex}}
 #feed{flex:1;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:10px}
 .box{flex:1;display:flex;flex-direction:column;gap:6px;min-width:0}
 .attach{display:flex;gap:8px;flex-wrap:wrap}.attach:empty{display:none}
@@ -1813,7 +1815,7 @@ function setLeft(u) {
 }
 // The reader (Dan Stace, 2026-12-08): a hero .md link in the chat or a framed view opens in this frame, and the reader
 // reports the doc it moved to (a link followed inside it), so the bar and the kept URL follow.
-window.brijOpenRead = function (u) { setLeft(u); };
+window.brijOpenRead = function (u) { setLeft(u); if (narrow()) sheet(true); };
 window.brijLeftAt = function (u) {
 	if (typeof u !== "string" || u.charAt(0) !== "/") return;
 	if (!leftPending && leftCur !== null && leftCur !== u) leftBack.push(leftCur);
@@ -1824,7 +1826,23 @@ window.brijLeftAt = function (u) {
 $("left").addEventListener("load", function () { leftPending = false; });
 $("leftback").onclick = function () { if (leftBack.length) showLeft(leftBack.pop()); };
 $("leftbar").addEventListener("submit", function (ev) { ev.preventDefault(); setLeft($("lefturl").value); });
-$("leftkaty").onclick = function () { setLeft("/katy"); };
+$("leftkaty").onclick = function () { setLeft("/katy"); if (narrow()) sheet(true); };
+// Below 900 px the left frame is hidden, so it opens as a full-screen sheet over the chat (brij-ux-polish H7): from the
+// header's Katy button or a reader link; Close or Esc goes back to the chat, which stays inert meanwhile.
+function narrow() { return Boolean(window.matchMedia && window.matchMedia("(max-width:900px)").matches); }
+function sheet(on) {
+	if (document.body.classList.contains("sheet") === on) return;
+	document.body.classList.toggle("sheet", on);
+	$("leftkaty").setAttribute("aria-expanded", on ? "true" : "false");
+	["bar", "banner", "panel"].forEach(function (id) { $(id).inert = on; });
+	(on ? $("leftclose") : $("leftkaty")).focus();
+}
+$("leftclose").onclick = function () { sheet(false); };
+document.addEventListener("keydown", function (ev) {
+	if (ev.key !== "Escape" || !document.body.classList.contains("sheet")) return;
+	ev.preventDefault();
+	sheet(false);
+}, true);
 setLeft(leftUrl());
 // The panel's width: drag the grip; kept in this browser.
 (function () {
@@ -2127,7 +2145,7 @@ export function page(nonce: string, approverKey = "", meta: { boot?: string; ver
 <div id="banner" role="status"></div>
 <div id="body">
 <main id="main" aria-label="View">
-<form id="leftbar" data-testid="left-bar"><button type="button" id="leftback" data-testid="left-back" title="Back: what this frame showed before" aria-label="Back" disabled>\u2190</button><input id="lefturl" data-testid="left-url" aria-label="URL shown on the left" spellcheck="false"><button type="submit" data-testid="left-go">Go</button><a id="leftopen" class="glyph" data-testid="left-open" target="_blank" rel="noopener noreferrer" title="Open in a new tab" aria-label="Open in a new tab"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><path d="M15 3h6v6"/><path d="M10 14 21 3"/></svg></a></form>
+<form id="leftbar" data-testid="left-bar"><button type="button" id="leftclose" data-testid="left-close" title="Back to the chat (Esc)">Close</button><button type="button" id="leftback" data-testid="left-back" title="Back: what this frame showed before" aria-label="Back" disabled>\u2190</button><input id="lefturl" data-testid="left-url" aria-label="URL shown on the left" spellcheck="false"><button type="submit" data-testid="left-go">Go</button><a id="leftopen" class="glyph" data-testid="left-open" target="_blank" rel="noopener noreferrer" title="Open in a new tab" aria-label="Open in a new tab"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><path d="M15 3h6v6"/><path d="M10 14 21 3"/></svg></a></form>
 <iframe id="left" data-testid="left-frame" title="View" referrerpolicy="no-referrer"></iframe>
 </main>
 <div id="grip" role="separator" aria-orientation="vertical" aria-label="Resize the chat (double-click resets)" title="Drag to resize the chat; double-click resets"></div>

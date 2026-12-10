@@ -88,7 +88,7 @@ test("page: a hero .md in the chat links to the reader, /read/<path>, bare, quot
 	assert.deepEqual(readLinks("```\nkb/a.md\n```"), [], "fenced code stays text");
 	const html = page("n", "", { hero: "/h</script>" });
 	assert.ok(html.includes('var HERO = "/h\\u003c/script>"'), "the hero path is escaped into the script");
-	assert.ok(html.includes("window.brijOpenRead = function (u) { setLeft(u); };") && html.includes("window.brijLeftAt = function (u)"), "a reader link opens in the left frame, and the frame reports where it moved");
+	assert.ok(html.includes("window.brijOpenRead = function (u) { setLeft(u); if (narrow()) sheet(true); };") && html.includes("window.brijLeftAt = function (u)"), "a reader link opens in the left frame, and the frame reports where it moved");
 	assert.ok(html.includes("if (!/^[a-z][a-z0-9+.-]*:/i.test(u) && u.charAt(0) !== \"/\" && heroMd(u)) u = heroMd(u);"), "the URL bar takes /read/… and bare hero paths");
 });
 
@@ -177,7 +177,7 @@ test("page keeps the chat in a resizable right panel, with a URL-driven frame on
 	assert.ok(html.includes("Math.max(340, Math.min(window.innerWidth * 0.75, window.innerWidth - e.clientX))"), "between 340 px and 75%");
 	assert.ok(html.includes('grip.addEventListener("dblclick"'), "a double-click resets it");
 	assert.ok(html.includes("#panel{width:var(--panel-w,560px);min-width:340px;max-width:75vw;"), "560 px by default");
-	assert.ok(html.includes("@media (max-width:900px){#main,#grip,#leftkaty{display:none}#panel{width:100%;max-width:none}}"), "below 900 px only the chat");
+	assert.ok(html.includes("@media (max-width:900px){#main,#grip{display:none}#panel{width:100%;max-width:none}}"), "below 900 px only the chat, and the Katy button");
 	// Dan Stace, 2026-12-07: "lets move the Agents button to the top bar and make it an icon. and the open button should be an icon as well".
 	const header = html.match(/<header id="bar">[\s\S]*?<\/header>/)![0];
 	assert.match(header, /<button type="button" class="glyph" id="leftkaty" data-testid="left-katy" title="Katy" aria-label="Katy"><svg [^>]*aria-hidden="true"[^>]*>[\s\S]*?<\/svg><\/button>/, "Katy is a people icon in the header");
@@ -185,7 +185,7 @@ test("page keeps the chat in a resizable right panel, with a URL-driven frame on
 	assert.ok(!bar.includes("leftkaty") && !/>Katy</.test(bar), "no Katy in the URL bar");
 	assert.match(bar, /<button type="submit" data-testid="left-go">Go<\/button>/);
 	assert.match(bar, /<a id="leftopen" class="glyph" data-testid="left-open" target="_blank" rel="noopener noreferrer" title="Open in a new tab" aria-label="Open in a new tab"><svg [^>]*>[\s\S]*?<\/svg><\/a>/, "Open is the external-link icon");
-	assert.ok(html.includes('$("leftkaty").onclick = function () { setLeft("/katy"); };'), "Katy loads /katy on the left");
+	assert.ok(html.includes('$("leftkaty").onclick = function () { setLeft("/katy"); if (narrow()) sheet(true); };'), "Katy loads /katy on the left (a sheet on a phone)");
 	assert.ok(!html.includes("This space is kept"), "no placeholder");
 	assert.ok(html.includes(".threadbar{display:flex;gap:6px;align-items:center;justify-content:flex-end"), "thread buttons sit with their cards");
 	assert.ok(!html.includes('"/agents"'), "no /agents: its roster is /katy, its worktrees /overview");
@@ -735,4 +735,43 @@ test("a failed or in-flight switch's thread shows in every effort; without the p
 	assert.equal(make({ brij: { efforts: { ...efforts, efforts: [] } }, threads, effort: null })(plain), true, "no effort roots: everything shows");
 	assert.ok(html.includes('why.setAttribute("data-testid", "effort-unfiltered");'), "the page says why it doesn't filter");
 	assert.ok(html.includes('" of " + allDecs + " in all efforts"'), "the Decide tab says when the banner counts more");
+});
+
+// brij-ux-polish H6, H7 (goal 01a26054 in nosedive-dev), the minimum: on a phone the chrome took 40% of the screen, and
+// nothing reached the agent pool or the reader.
+test("page on a phone: a one-line header, the tabs in one scrolling row, and Katy and reader links opening the left frame as a sheet", () => {
+	const html = page("n");
+	const css = html.match(/<style>([\s\S]*?)<\/style>/)![1]!;
+	const phone = css.match(/@media \(max-width:900px\)\{header\{[^\n]*\n/)![0];
+	assert.ok(phone.includes("header{flex-wrap:nowrap;") && phone.includes("header:not(.bad) #conn{display:none}") && phone.includes("#session .mute{display:none}"), "one line; katy's status stays in the dot's label");
+	assert.ok(phone.includes("header.bad{flex-wrap:wrap}"), "disconnected: the header still shows why, and Retry");
+	assert.ok(phone.includes("#views{flex-wrap:nowrap;overflow-x:auto;"), "tabs and Collapse all in one row");
+	assert.ok(phone.includes("body.sheet #main{display:flex;position:fixed;inset:0;"), "the left frame as a full-screen sheet");
+	assert.ok(css.includes("#leftclose{display:none}") && phone.includes("body.sheet #leftclose{display:inline-flex}"), "Close only in the sheet");
+	assert.match(html.match(/<form id="leftbar"[\s\S]*?<\/form>/)![0], /<button type="button" id="leftclose" data-testid="left-close" title="Back to the chat \(Esc\)">Close<\/button>/);
+	assert.ok(html.includes("window.brijOpenRead = function (u) { setLeft(u); if (narrow()) sheet(true); };"), "a reader link opens it too");
+	// sheet() itself, against a fake page.
+	const start = html.indexOf("function narrow() {");
+	const end = html.indexOf("$(\"leftclose\").onclick");
+	const classes = new Set<string>();
+	const els: Record<string, { inert?: boolean; attrs: Record<string, string>; focused?: boolean; setAttribute: (k: string, v: string) => void; focus: () => void }> = {};
+	let focused = "";
+	const $ = (id: string) => (els[id] ??= { attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, focus() { focused = id; } });
+	const document = { body: { classList: { contains: (c: string) => classes.has(c), toggle: (c: string, on: boolean) => (on ? classes.add(c) : classes.delete(c)) } } };
+	let wide = false;
+	const window = { matchMedia: () => ({ matches: !wide }) };
+	const api = new Function("$", "document", "window", `${html.slice(start, end)}; return { narrow: narrow, sheet: sheet };`)($, document, window) as { narrow: () => boolean; sheet: (on: boolean) => void };
+	assert.equal(api.narrow(), true);
+	api.sheet(true);
+	assert.ok(classes.has("sheet"));
+	assert.deepEqual([$("bar").inert, $("banner").inert, $("panel").inert], [true, true, true], "the chat behind it is inert");
+	assert.equal($("leftkaty").attrs["aria-expanded"], "true");
+	assert.equal(focused, "leftclose");
+	api.sheet(false);
+	assert.ok(!classes.has("sheet"));
+	assert.deepEqual([$("bar").inert, $("banner").inert, $("panel").inert], [false, false, false]);
+	assert.equal(focused, "leftkaty", "focus back on the Katy button");
+	wide = true;
+	assert.equal(api.narrow(), false, "on a desktop the frame is already there: no sheet");
+	assert.ok(html.includes('if (ev.key !== "Escape" || !document.body.classList.contains("sheet")) return;') && html.includes("}, true);"), "Esc closes it, before the page's other Esc handlers");
 });
