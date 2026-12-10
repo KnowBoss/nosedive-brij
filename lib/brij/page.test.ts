@@ -621,7 +621,7 @@ test("page's approval card links the asker's feat, and a land's dive by its doc'
 type FakeEl = {
 	tagName: string; className: string; hidden: boolean; disabled: boolean; title: string; type: string; value: string; selected: boolean; id: string;
 	attrs: Record<string, string>; childNodes: FakeEl[]; parentNode: FakeEl | null; own: string;
-	onclick?: (ev?: unknown) => void; onchange?: () => void; onkeydown?: (ev: { key: string; stopPropagation: () => void }) => void;
+	onclick?: (ev?: unknown) => void; onchange?: () => void; oninput?: () => void; onkeydown?: (ev: { key: string; stopPropagation: () => void; preventDefault?: () => void }) => void;
 	textContent: string; setAttribute(k: string, v: string): void; getAttribute(k: string): string | null;
 	appendChild(c: FakeEl): FakeEl; insertBefore(c: FakeEl, ref: FakeEl): FakeEl; removeChild(c: FakeEl): FakeEl; focus(): void;
 };
@@ -641,7 +641,7 @@ function fakeDom() {
 		};
 		return e as FakeEl;
 	};
-	const ids: Record<string, FakeEl> = { efforts: make("div") };
+	const ids: Record<string, FakeEl> = { efforts: make("div"), newin: make("div") };
 	const all = (n: FakeEl): FakeEl[] => [n, ...n.childNodes.flatMap(all)];
 	const find = (id: string) => all(ids.efforts!).find((n) => n.attrs["data-testid"] === id);
 	const el = (tag: string, cls?: string, text?: string) => { const e = make(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
@@ -665,51 +665,145 @@ function picker(S: Record<string, unknown>, o: { ready?: boolean } = {}) {
 	return { ...fns, dom, said, asked };
 }
 const EFFORTS = [{ name: "audit-log", stage: "design", branch: "nosedive/effort/audit-log", heroPr: null }, { name: "reader-search", stage: "design", branch: "nosedive/effort/reader-search", heroPr: 12 }];
+/** The View menu's rows: group headings as "# <group>", options by their text. */
+const viewRows = (p: ReturnType<typeof picker>) => p.dom.find("effort-options")!.childNodes.map((n) => (n.className === "grp" ? `# ${n.textContent}` : n.textContent));
 
-test("page's effort picker filters the threads (No effort: untagged; All: every one), shows each other effort's New count, and sends new threads under it", () => {
+// Batch 2 (goal brij-ux-polish; Dan Stace, 2026-12-10: "should there be a distinction between switching to focus on a
+// different effort and switching the chat only?"): Focus and View are two controls, each with its indicator.
+test("page's View menu filters the threads (No effort: untagged; All: every one), pins the focused effort with each New count, and never moves the checkout", () => {
 	const html = page("n");
-	assert.ok(html.includes('<div id="efforts" role="toolbar" aria-label="Efforts" data-testid="efforts" hidden></div>'), "the picker, hidden with no efforts");
+	assert.ok(html.includes('<div id="efforts" role="toolbar" aria-label="Efforts" data-testid="efforts" hidden></div>'), "the controls, hidden with no efforts");
 	assert.ok(html.includes("var list = threadList().filter(inEffort);"), "the chat and its tab counts show the filtered threads only");
 	assert.ok(html.includes("S.newByEffort = d.newByEffort || {};"), "from katy's newByEffort");
-	assert.ok(html.includes("else body.effort = selectedEffort();") && html.includes("else body.effort = q.effort || selectedEffort();"), "a new thread, sent or queued, carries the selected effort; a reply doesn't");
-	assert.ok(html.includes("var t = r.body.thread;") && html.includes('n.scrollIntoView({ block: "start", behavior: "smooth" })'), "Check out opens katy's Switching thread");
-	const S: Record<string, unknown> = { brij: { efforts: { current: "audit-log", mode: "effort", branch: "audit-log", efforts: EFFORTS } }, threads: { a: { effort: "reader-search" }, b: {} }, newByEffort: { "reader-search": 2 }, effort: null };
+	assert.ok(html.includes("else body.effort = selectedEffort();") && html.includes("else body.effort = q.effort || selectedEffort();"), "a new thread, sent or queued, carries its effort; a reply doesn't");
+	assert.ok(html.includes('<div class="newin" id="newin" data-testid="new-thread-in" aria-live="polite" hidden></div>'), "the composer says where a new thread goes");
+	assert.ok(!html.includes('el("div", "pills")'), "no pills: one dropdown");
+	const S: Record<string, unknown> = { brij: { efforts: { current: "audit-log", mode: "effort", branch: "audit-log", efforts: EFFORTS } }, threads: { a: { effort: "reader-search", updatedAt: "2026-12-10T10:00:00Z" }, b: {} }, newByEffort: { "reader-search": 2 }, effort: null };
 	const p = picker(S);
 	p.renderEfforts();
-	const names = p.dom.find("effort-all")!.parentNode!.childNodes.map((b) => b.textContent);
-	assert.deepEqual(names, ["All", "No effort", "audit-log · designcurrent", "reader-search · design2 new"], "All, No effort (not \"main\"), then each effort; the current one tagged, another's New count");
+	const view = p.dom.find("effort-view")!;
+	assert.equal(view.textContent, "audit-logfocused2 new▾", "View: what the chat shows, tagged focused, with the New threads elsewhere");
+	assert.equal(view.attrs["aria-expanded"], "false");
+	assert.equal(p.dom.find("effort-menu")!.hidden, true);
+	assert.match(p.dom.find("effort-where")!.textContent, /^FocusOn audit-logeffort audit-log · no PR yetCheck out…$/, "Focus: its own label, the branch and Check out…");
+	view.onclick!();
+	assert.equal(view.attrs["aria-expanded"], "true");
+	assert.equal(p.dom.find("effort-menu")!.hidden, false);
+	assert.deepEqual(viewRows(p), ["# Focused", "audit-log · designfocused", "# Recent", "reader-search · design2 new", "# Everything", "All2 new", "No effort"], "the focused effort pinned, then recent, then All and No effort; each with its New count");
+	assert.equal(p.dom.find("effort-audit-log")!.attrs["aria-selected"], "true");
+	p.dom.find("effort-reader-search")!.onclick!();
+	assert.deepEqual([S.effort, S.viewOpen, p.asked.length], ["reader-search", false, 0], "a pick only filters: nothing asked of katy");
+	p.renderEfforts();
+	assert.equal(p.dom.find("effort-view")!.textContent, "reader-search▾", "viewing another effort: no focused tag, its New not counted elsewhere");
+	assert.match(p.dom.find("effort-where")!.textContent, /^FocusOn audit-logeffort audit-log/, "the focus stays where it was");
 	const t = (id: string) => ({ id, state: "open", messages: [{ text: "x" }] });
+	S.effort = null;
 	assert.deepEqual([p.inEffort(t("a")), p.inEffort(t("b"))], [false, false], "on audit-log: neither");
 	S.effort = "main";
-	assert.deepEqual([p.inEffort(t("a")), p.inEffort(t("b")), p.selectedEffort()], [false, true, "main"], "No effort: the untagged thread");
+	assert.deepEqual([p.inEffort(t("a")), p.inEffort(t("b"))], [false, true], "No effort: the untagged thread");
 	S.effort = "*";
-	assert.deepEqual([p.inEffort(t("a")), p.inEffort(t("b")), p.selectedEffort()], [true, true, "audit-log"], "All: every thread; a new one goes under katy's effort");
-	p.renderEfforts();
-	assert.equal(p.dom.find("effort-all")!.className, "on", "All is the filter");
-	assert.equal(p.dom.find("effort-audit-log")!.className, "here", "the current effort keeps its tag and outline, not the fill");
-	// A switch (through brij or katy's session) moves the filter back to follow katy.
+	assert.deepEqual([p.inEffort(t("a")), p.inEffort(t("b"))], [true, true], "All: every thread");
+	// A switch (through brij or katy's session) moves the view back to follow katy.
 	p.followEffort();
 	S.brij = { efforts: { current: "reader-search", mode: "effort", branch: "reader-search", efforts: EFFORTS } };
 	p.followEffort();
-	assert.equal(S.effort, null, "katy moved: the filter follows it");
+	assert.equal(S.effort, null, "katy moved: the view follows it");
 	assert.equal(p.filterEffort(), "reader-search");
+});
+
+// Batch 2: "new threads go where you're looking": the effort in view; under All or No effort, the focused one.
+test("page sends a new thread to the effort in view, or the focused one under All or No effort, and the composer says which", () => {
+	const S: Record<string, unknown> = { brij: { efforts: { current: "audit-log", mode: "effort", branch: "audit-log", efforts: EFFORTS } }, threads: {}, effort: null };
+	const p = picker(S);
+	const newIn = () => { p.renderEfforts(); const n = p.dom.$("newin")!; return n.hidden ? null : n.textContent; };
+	assert.deepEqual([p.selectedEffort(), newIn()], ["audit-log", "New thread in audit-log"]);
+	S.effort = "reader-search";
+	assert.deepEqual([p.selectedEffort(), newIn()], ["reader-search", "New thread in reader-search"], "viewing an effort: there");
+	S.effort = "*";
+	assert.deepEqual([p.selectedEffort(), newIn()], ["audit-log", "New thread in audit-log (focused; you're viewing All)"], "All: the focused effort");
+	S.effort = "main";
+	assert.deepEqual([p.selectedEffort(), newIn()], ["audit-log", "New thread in audit-log (focused; you're viewing No effort)"], "No effort: the focused effort");
+	// Focused on the trunk (or a branch no effort records to), All and No effort file new threads under no effort.
+	S.brij = { efforts: { current: null, mode: "none", branch: "brij", efforts: EFFORTS } };
+	S.effort = "*";
+	assert.deepEqual([p.selectedEffort(), newIn()], ["main", "New thread in No effort (focused; you're viewing All)"]);
+	S.effort = "audit-log";
+	assert.deepEqual([p.selectedEffort(), newIn()], ["audit-log", "New thread in audit-log"]);
+	// No efforts: no filter, no line (katy files it under the checkout's effort).
+	S.brij = { efforts: { current: null, mode: "main", branch: "main", efforts: [] } };
+	assert.equal(newIn(), null);
+});
+
+// Batch 2: usable with 10 or more efforts: a search, recent ones near the top, every one reachable by keyboard.
+test("page's View menu with 12 efforts: focused pinned, the 3 most recent next, then the rest by name; a search narrows it; arrows, Enter and Esc work it", () => {
+	const names = ["web-shell", "audit-log", "reader-search", "katy-core", "brij-ui", "billing", "search-index", "mobile", "onboarding", "perf", "docs-site", "team-bridge"];
+	const efforts = names.map((name) => ({ name, stage: "build", branch: `nosedive/effort/${name}`, heroPr: null }));
+	const threads: Record<string, unknown> = {
+		t1: { effort: "billing", updatedAt: "2026-12-10T10:00:00Z", state: "open" },
+		t2: { effort: "perf", updatedAt: "2026-12-10T12:00:00Z", state: "open" },
+		t3: { effort: "docs-site", updatedAt: "2026-12-10T11:00:00Z", state: "resolved" },
+		t4: { effort: "mobile", updatedAt: "2026-12-10T09:00:00Z", state: "open" },
+		t5: { effort: "katy-core", updatedAt: "2026-12-10T13:00:00Z", state: "open" },
+		t6: { effort: "web-shell", updatedAt: "2026-12-10T14:00:00Z", state: "deleted" },
+		t7: { effort: null, updatedAt: "2026-12-10T15:00:00Z", state: "open" },
+	};
+	const S: Record<string, unknown> = { brij: { efforts: { current: "katy-core", mode: "effort", branch: "nosedive/effort/katy-core", efforts } }, threads, newByEffort: { mobile: 3, perf: 1 }, effort: null };
+	const p = picker(S);
+	p.renderEfforts();
+	p.dom.find("effort-view")!.onclick!();
+	assert.deepEqual(viewRows(p), [
+		"# Focused", "katy-core · buildfocused",
+		"# Recent", "perf · build1 new", "docs-site · build", "billing · build",
+		"# Everything", "All4 new", "No effort",
+		"# Efforts", "audit-log · build", "brij-ui · build", "mobile · build3 new", "onboarding · build", "reader-search · build", "search-index · build", "team-bridge · build", "web-shell · build",
+	], "every effort once; a deleted thread doesn't make one recent");
+	const search = p.dom.find("effort-search")!;
+	assert.equal(search.attrs.role, "combobox");
+	assert.equal(search.attrs["aria-activedescendant"], "effort-opt-katy-core", "the view starts active");
+	const key = (k: string) => search.onkeydown!({ key: k, preventDefault() {}, stopPropagation() {} });
+	key("ArrowDown");
+	key("ArrowDown");
+	assert.equal(search.attrs["aria-activedescendant"], "effort-opt-docs-site");
+	key("End");
+	assert.equal(search.attrs["aria-activedescendant"], "effort-opt-web-shell");
+	key("Home");
+	assert.equal(search.attrs["aria-activedescendant"], "effort-opt-katy-core");
+	search.value = "SEARCH";
+	search.oninput!();
+	assert.deepEqual(viewRows(p), ["# Efforts", "reader-search · build", "search-index · build"], "a search narrows every group, any case");
+	key("ArrowDown");
+	key("Enter");
+	assert.deepEqual([S.effort, S.viewOpen, S.viewQuery], ["search-index", false, ""], "Enter picks the active one and closes");
+	p.renderEfforts();
+	assert.equal(p.dom.find("effort-menu")!.hidden, true);
+	assert.equal(p.dom.find("effort-view")!.textContent, "search-index4 new▾");
+	p.dom.find("effort-view")!.onclick!();
+	search.value = "zzz";
+	search.oninput!();
+	assert.equal(p.dom.find("effort-nomatch")!.textContent, "No effort matches “zzz”");
+	key("Enter");
+	assert.equal(S.effort, "search-index", "Enter with no match picks nothing");
+	key("Escape");
+	assert.deepEqual([S.viewOpen, p.dom.find("effort-menu")!.hidden, S.effort], [false, true, "search-index"], "Esc closes, the view unchanged");
 });
 
 // H1 + M9 (goal brij-ux-polish; Dan Stace, 2026-12-10: "does this mean i am on main? i'm confused because git says my
 // branch is brij"): the filter never moves the checkout; the real branch is a chip; Check out… is apart and confirmed.
-test("page on a branch no effort records to: No effort is only the filter, the chip names the real branch, and no pill is current", () => {
+test("page on a branch no effort records to: No effort is only the view, the chip names the real branch, and no effort is focused", () => {
 	const S: Record<string, unknown> = { brij: { efforts: { current: null, mode: "none", branch: "brij", efforts: EFFORTS } }, threads: {}, effort: null };
 	const p = picker(S);
 	p.renderEfforts();
-	assert.equal(p.dom.find("effort-main")!.className, "on", "No effort is the filter (threads in no effort)");
-	assert.ok(!p.dom.box.textContent.includes("current"), "no pill claims the checkout");
+	assert.equal(p.dom.find("effort-view")!.textContent, "No effort\u25be", "No effort is the view (threads in no effort)");
+	p.dom.find("effort-view")!.onclick!();
+	assert.equal(p.dom.find("effort-main")!.className, "opt active on");
+	assert.ok(!p.dom.box.textContent.includes("focused") && !p.dom.box.textContent.includes("Focused"), "no effort claims the checkout");
 	assert.equal(p.dom.find("effort-branch")!.textContent, "On brij");
-	assert.match(p.dom.find("effort-where")!.textContent, /On brijno effort · no PR \(no effort records to this branch\)Check out…$/);
-	assert.ok(!/Switch to/.test(p.dom.box.textContent), "no Switch beside the filter");
-	// Picking a filter pill only filters: still no checkout action beside it.
-	S.effort = "reader-search";
+	assert.match(p.dom.find("effort-where")!.textContent, /^FocusOn brijno effort · no PR \(no effort records to this branch\)Check out…$/);
+	assert.ok(!/Switch to/.test(p.dom.box.textContent), "no Switch beside the view");
+	// Picking a view only filters: still no checkout action beside it.
+	p.dom.find("effort-reader-search")!.onclick!();
 	p.renderEfforts();
-	assert.equal(p.dom.find("effort-reader-search")!.className, "on");
+	assert.equal(p.dom.find("effort-view")!.textContent, "reader-search\u25be");
 	assert.ok(!/Switch to/.test(p.dom.box.textContent) && p.dom.find("checkout") === undefined, "filtering offers no checkout");
 });
 
@@ -747,7 +841,7 @@ test("page's Check out… names the branch it leaves and the one it goes to, ask
 	// On an effort: it isn't a target; the trunk is. With no katy serving, confirm is disabled and says what to run.
 	const r = picker({ brij: { efforts: { current: "audit-log", mode: "effort", branch: "nosedive/effort/audit-log", efforts: EFFORTS }, pilot: "dan" }, threads: {}, effort: null }, { ready: false });
 	r.renderEfforts();
-	assert.match(r.dom.find("effort-where")!.textContent, /^On nosedive\/effort\/audit-logeffort audit-log · no PR yet/);
+	assert.match(r.dom.find("effort-where")!.textContent, /^FocusOn nosedive\/effort\/audit-logeffort audit-log · no PR yet/);
 	r.dom.find("checkout-open")!.onclick!();
 	assert.deepEqual(r.dom.find("checkout-target")!.childNodes.map((o) => o.value), ["reader-search", "main"]);
 	assert.equal(r.dom.find("checkout-go")!.disabled, true);

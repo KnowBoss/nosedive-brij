@@ -50,6 +50,7 @@ textarea.locked{border-style:dashed;border-color:var(--warn);background:var(--ch
 .msg.queued{border-style:dotted;border-color:var(--warn)}
 #efforts{display:flex;gap:6px;padding:10px 12px 0;flex-wrap:wrap}#efforts[hidden]{display:none}#efforts button{display:inline-flex;gap:6px;align-items:center}#efforts button.on{background:var(--accent);color:#fff;border-color:var(--accent)}#efforts .cur{font-size:9px;color:var(--accent)}#efforts button.on .cur{color:#fff}#efforts .badge{background:#d9480f;color:#fff;border-radius:9px;padding:0 6px;font-size:11px}#efforts button.switch{border-style:dashed}#efforts button.switch:disabled{opacity:.7;cursor:progress}#efforts .where{flex-basis:100%;font-size:12px;color:var(--muted,#666)}
 #efforts .pills{display:flex;gap:6px;flex-wrap:wrap}#efforts .cur{font-size:11px;font-weight:600;text-transform:none;border:1px solid currentColor;border-radius:9px;padding:0 6px}#efforts button.here{box-shadow:inset 0 0 0 1px var(--accent)}#efforts .where{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12px;color:var(--mute)}#efforts .where .branch{display:inline-flex;gap:4px;align-items:center;padding:1px 8px;border-radius:999px;background:var(--chip);color:var(--ink);font-size:12px}#efforts .where .branch code{font-weight:600}#efforts button.checkout{margin-left:auto}#efforts .checkoutbox{flex-basis:100%;display:flex;flex-direction:column;gap:6px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}#efforts .checkoutbox .say{margin:0;font-size:12.5px}#efforts .checkoutbox .acts{display:flex;gap:6px}#efforts .checkoutbox select{font:inherit;padding:3px 6px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink);max-width:100%}#views .hidden-note{flex-basis:100%;display:flex;gap:8px;align-items:center;font-size:12px;color:var(--mute)}button.linkish{border:0;background:none;padding:0;white-space:nowrap;color:var(--accent);text-decoration:underline;cursor:pointer;font-size:inherit}.state.failed{color:var(--bad)}
+#efforts{align-items:center}#efforts .lbl{font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--mute)}#efforts .viewpick{position:relative;display:flex;gap:6px;align-items:center;flex:none}#efforts .viewbtn{max-width:min(46vw,280px)}#efforts .viewbtn .name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}#efforts .viewbtn .caret{font-size:10px;color:var(--mute)}#efforts .viewmenu{position:absolute;left:0;top:100%;margin-top:4px;z-index:20;width:min(340px,calc(100vw - 24px));display:flex;flex-direction:column;gap:4px;padding:6px;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,.18)}#efforts .viewmenu[hidden]{display:none}#efforts .viewmenu input{font:inherit;font-size:16px;padding:6px 8px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}#efforts .opts{max-height:min(55vh,360px);overflow:auto;overscroll-behavior:contain}#efforts .opts .grp{padding:6px 8px 2px;font-size:11px;font-weight:600;color:var(--mute);text-transform:uppercase;letter-spacing:.04em}#efforts .opt{display:flex;gap:6px;align-items:center;min-height:34px;padding:4px 8px;border-radius:6px;cursor:pointer;font-size:13px}#efforts .opt .name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#efforts .opt:hover,#efforts .opt.active{background:var(--chip)}#efforts .opt.active{outline:2px solid var(--accent);outline-offset:-2px}#efforts .opt.on .name{font-weight:700}#efforts .opt.on .name::before{content:"\2713  "}#efforts .opts .none{padding:8px;font-size:12.5px;color:var(--mute)}#efforts .badge{white-space:nowrap}#efforts .where{flex:1 1 300px;min-width:0;flex-wrap:nowrap;white-space:nowrap}#efforts .where .branch{flex-shrink:0;max-width:55%;overflow:hidden}#efforts .where .branch code{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#efforts .where .about{min-width:0;overflow:hidden;text-overflow:ellipsis}#efforts .where button.checkout{flex:none}.newin{font-size:12px;color:var(--mute);padding:0 2px 4px}.newin[hidden]{display:none}.newin strong{color:var(--ink)}@media (max-width:600px){#efforts .viewbtn{max-width:calc(100vw - 80px)}}
 #views{display:flex;gap:6px;padding:10px 12px 0;flex-wrap:wrap}#views button.on{background:var(--accent);color:var(--on);border-color:var(--accent)}
 .thread{display:flex;flex-direction:column;gap:6px;padding:8px;border:1px solid var(--line);border-radius:12px}
 .threadbar{display:flex;gap:6px;align-items:center;justify-content:flex-end;font-size:12px}
@@ -581,8 +582,9 @@ function katyEffort() { var e = effortsInfo(); return (e && e.current) || "main"
 function katyAt() { var e = effortsInfo(); return e && e.mode === "none" ? null : katyEffort(); }
 // The filter: an effort's name, "main" (No effort) or "*" (All).
 function filterEffort() { return S.effort || katyEffort(); }
-// The effort a new thread goes under: the filter's, or katy's current one under All.
-function selectedEffort() { var f = filterEffort(); return f === "*" ? katyEffort() : f; }
+// The effort a new thread goes under: the one in view, or, under All or No effort, the focused one (goal
+// brij-ux-polish, batch 2: "new threads go where you're looking"). A reply stays in its thread's.
+function selectedEffort() { var f = filterEffort(); return f === "*" || f === "main" ? katyEffort() : f; }
 function threadEffort(id) { return (S.threads[id] && S.threads[id].effort) || "main"; }
 // The filter needs the picker: with katy's efforts unread (not yet, or the read failed) or none, every thread shows.
 function filtering() { var e = effortsInfo(); return Boolean(e && e.efforts && e.efforts.length); }
@@ -614,50 +616,211 @@ function followEffort() {
 	S.effortFollow = cur;
 }
 function effortLabel(key) { return key === "main" ? "No effort" : key === "*" ? "All" : key; }
-// The Check out… panel stays one node across redraws, so a redraw never closes its select or takes its focus.
+// The Check out… panel and the View menu stay one node each across redraws, so a redraw never closes a select, clears
+// the menu's search or takes the focus.
 var checkoutPanel = null;
+var viewPicker = null;
+// Focus vs view (goal brij-ux-polish, batch 2; Dan Stace, 2026-12-10: "should there be a distinction between switching
+// to focus on a different effort and switching the chat only?"): two controls, each with its own indicator. Focus is
+// where katy has the checkout and what it ships, moved only by Check out… (its confirm); View only filters the chat.
 function renderEfforts() {
 	var box = $("efforts");
 	var info = effortsInfo();
-	Array.prototype.slice.call(box.childNodes).forEach(function (n) { if (n !== checkoutPanel) box.removeChild(n); });
+	Array.prototype.slice.call(box.childNodes).forEach(function (n) { if (n !== checkoutPanel && n !== viewPicker) box.removeChild(n); });
 	var put = function (n) { if (checkoutPanel && checkoutPanel.parentNode === box) box.insertBefore(n, checkoutPanel); else box.appendChild(n); };
 	var names = info ? info.efforts.map(function (e) { return e.name; }) : [];
 	noteSwitch(switching());
+	renderNewIn();
 	// No picker, yet threads carry efforts: say why every thread shows.
 	if (!names.length && threadList().some(function (t) { return S.threads[t.id] && S.threads[t.id].effort; })) {
 		box.hidden = false;
 		closeCheckout();
+		closeView(true);
 		var why = el("span", "where", info ? "No effort roots in katy's efforts: every thread shows." : "katy's efforts aren't read (yet, or the read failed): every thread shows, whatever its effort.");
 		why.setAttribute("data-testid", "effort-unfiltered");
 		put(why);
 		return;
 	}
 	box.hidden = !names.length;
-	if (!names.length) { closeCheckout(); return; }
-	var sel = filterEffort();
-	var here = katyAt();
-	var pills = el("div", "pills");
-	pills.setAttribute("role", "group");
-	pills.setAttribute("aria-label", "Show the threads of");
-	var items = [{ key: "*", stage: null }, { key: "main", stage: null }].concat(info.efforts.map(function (e) { return { key: e.name, stage: e.stage }; }));
-	items.forEach(function (it) {
-		var b = el("button", [sel === it.key ? "on" : "", it.key === here ? "here" : ""].join(" ").trim());
-		b.type = "button";
-		b.setAttribute("data-testid", it.key === "*" ? "effort-all" : "effort-" + it.key);
-		b.setAttribute("aria-pressed", sel === it.key ? "true" : "false");
-		b.appendChild(el("span", "name", effortLabel(it.key) + (it.stage ? " \u00b7 " + it.stage : "")));
-		// Current (where the checkout is) is a tag; the filter is the fill: the two never look alike.
-		if (it.key === here) { var d = el("span", "cur", "current"); d.title = "katy has your checkout on this effort"; b.appendChild(d); }
-		var n = it.key === "*" ? 0 : (S.newByEffort || {})[it.key] || 0;
-		if (n && it.key !== sel) { var c = el("span", "badge", n + " new"); c.setAttribute("data-testid", "effort-new-" + it.key); b.appendChild(c); }
-		b.title = (it.key === "*" ? "Every thread, whatever its effort" : it.key === "main" ? "Threads in no effort" : "Threads in the " + it.key + " effort") + (n ? ": " + n + " new" : "") + ". Shows threads only: Check out\u2026 moves the checkout";
-		b.onclick = function () { S.effort = it.key === katyEffort() ? null : it.key; S.replyTo = null; renderFeed(); };
-		pills.appendChild(b);
-	});
-	put(pills);
+	if (!names.length) { closeCheckout(); closeView(true); return; }
+	renderView(box, info);
 	renderWhere(put, info);
 	renderCheckout(box, info);
 }
+// The composer says where a new thread goes: the effort in view, or, under All or No effort, the focused one.
+function renderNewIn() {
+	var n = $("newin");
+	if (!n) return;
+	if (!filtering()) { n.hidden = true; n.textContent = ""; return; }
+	var to = selectedEffort();
+	var f = filterEffort();
+	n.hidden = false;
+	n.textContent = "";
+	n.appendChild(el("span", "", "New thread in "));
+	n.appendChild(el("strong", "", effortLabel(to)));
+	if (f !== to) n.appendChild(el("span", "mute", " (focused; you're viewing " + effortLabel(f) + ")"));
+	n.title = "A new thread goes to the effort you're viewing; under All or No effort, to the focused one (" + effortLabel(katyEffort()) + "). Replies stay in their thread.";
+}
+// The View menu's entries: the focused effort pinned first, then recent ones (by their threads' last activity), All
+// and No effort, then every other effort by name; each with its New count. A search narrows them all.
+var RECENT_EFFORTS = 3;
+function viewOptions(info, query) {
+	var here = katyAt();
+	var news = S.newByEffort || {};
+	var stage = {};
+	info.efforts.forEach(function (e) { stage[e.name] = e.stage || ""; });
+	var last = {};
+	Object.keys(S.threads || {}).forEach(function (id) {
+		var t = S.threads[id];
+		var k = (t && t.effort) || "main";
+		if (t && t.state !== "deleted" && stage[k] !== undefined && (!last[k] || t.updatedAt > last[k])) last[k] = t.updatedAt || "";
+	});
+	var used = {};
+	var out = [];
+	var add = function (key, group) {
+		if (used[key]) return;
+		used[key] = true;
+		var n = key === "*" ? Object.keys(news).reduce(function (s, k) { return s + (news[k] || 0); }, 0) : news[key] || 0;
+		out.push({ key: key, group: group, label: effortLabel(key), stage: stage[key] || "", n: n, focused: key === here });
+	};
+	if (here !== null) add(here, "Focused");
+	info.efforts.map(function (e) { return e.name; }).filter(function (k) { return last[k] && !used[k]; })
+		.sort(function (a, b) { return last[a] < last[b] ? 1 : last[a] > last[b] ? -1 : 0; })
+		.slice(0, RECENT_EFFORTS).forEach(function (k) { add(k, "Recent"); });
+	add("*", "Everything");
+	add("main", "Everything");
+	info.efforts.map(function (e) { return e.name; }).sort().forEach(function (k) { add(k, "Efforts"); });
+	var q = (query || "").trim().toLowerCase();
+	return q ? out.filter(function (o) { return (o.label + " " + o.stage).toLowerCase().indexOf(q) >= 0; }) : out;
+}
+function closeView(drop) {
+	S.viewOpen = false;
+	S.viewQuery = "";
+	if (drop && viewPicker && viewPicker.parentNode) viewPicker.parentNode.removeChild(viewPicker);
+	if (drop) viewPicker = null;
+}
+function pickView(key) {
+	S.effort = key === katyEffort() ? null : key;
+	S.replyTo = null;
+	closeView(false);
+	renderFeed();
+	var b = document.querySelector('[data-testid="effort-view"]');
+	if (b) b.focus();
+}
+function renderView(box, info) {
+	var sel = filterEffort();
+	var here = katyAt();
+	var p = viewPicker;
+	if (!p) {
+		p = el("div", "viewpick");
+		p.setAttribute("data-testid", "effort-viewpick");
+		var lab = el("span", "lbl", "View");
+		lab.id = "effort-view-label";
+		var btn = el("button", "viewbtn");
+		btn.type = "button";
+		btn.setAttribute("data-testid", "effort-view");
+		btn.setAttribute("aria-haspopup", "listbox");
+		btn.setAttribute("aria-labelledby", "effort-view-label effort-view-btn");
+		btn.id = "effort-view-btn";
+		btn.onclick = function () { if (S.viewOpen) closeView(false); else { S.viewOpen = true; S.viewQuery = ""; S.viewActive = filterEffort(); } renderEfforts(); if (S.viewOpen) p.search.focus(); };
+		btn.onkeydown = function (ev) { if ((ev.key === "ArrowDown" || ev.key === "ArrowUp") && !S.viewOpen) { ev.preventDefault(); btn.onclick(); } };
+		var menu = el("div", "viewmenu");
+		menu.setAttribute("data-testid", "effort-menu");
+		var search = el("input", "");
+		search.type = "search";
+		search.setAttribute("placeholder", "Find an effort");
+		search.setAttribute("aria-label", "Find an effort");
+		search.setAttribute("role", "combobox");
+		search.setAttribute("aria-autocomplete", "list");
+		search.setAttribute("aria-controls", "effort-options");
+		search.setAttribute("aria-expanded", "true");
+		search.setAttribute("autocomplete", "off");
+		search.setAttribute("data-testid", "effort-search");
+		search.oninput = function () { S.viewQuery = search.value; S.viewActive = null; renderEfforts(); };
+		search.onkeydown = function (ev) {
+			var opts = p.shown || [];
+			var at = opts.map(function (o) { return o.key; }).indexOf(S.viewActive);
+			if (ev.key === "ArrowDown" || ev.key === "ArrowUp" || ev.key === "Home" || ev.key === "End") {
+				ev.preventDefault();
+				if (!opts.length) return;
+				at = ev.key === "Home" ? 0 : ev.key === "End" ? opts.length - 1 : ev.key === "ArrowDown" ? Math.min(opts.length - 1, at + 1) : Math.max(0, at < 0 ? 0 : at - 1);
+				S.viewActive = opts[at].key;
+				renderEfforts();
+			} else if (ev.key === "Enter") {
+				ev.preventDefault();
+				var o = opts[at < 0 ? 0 : at];
+				if (o) pickView(o.key);
+			} else if (ev.key === "Escape") {
+				ev.preventDefault();
+				ev.stopPropagation();
+				closeView(false);
+				renderEfforts();
+				btn.focus();
+			} else if (ev.key === "Tab") { closeView(false); renderEfforts(); }
+		};
+		var list = el("div", "opts");
+		list.id = "effort-options";
+		list.setAttribute("role", "listbox");
+		list.setAttribute("aria-label", "Show the threads of");
+		list.setAttribute("data-testid", "effort-options");
+		menu.appendChild(search);
+		menu.appendChild(list);
+		p.appendChild(lab);
+		p.appendChild(btn);
+		p.appendChild(menu);
+		p.btn = btn; p.menu = menu; p.search = search; p.list = list;
+		viewPicker = p;
+	}
+	if (p.parentNode !== box) box.insertBefore(p, box.firstChild);
+	else if (box.firstChild !== p) box.insertBefore(p, box.firstChild);
+	// The button is the view's indicator: what the chat shows, tagged when it is the focused effort, with the New
+	// threads in every other view beside it.
+	var news = S.newByEffort || {};
+	var elsewhere = Object.keys(news).reduce(function (s, k) { return s + (k === sel || sel === "*" ? 0 : news[k] || 0); }, 0);
+	var b = p.btn;
+	b.textContent = "";
+	b.appendChild(el("span", "name", effortLabel(sel)));
+	if (sel === here) { var d = el("span", "cur", "focused"); d.title = "katy has your checkout on this effort"; b.appendChild(d); }
+	if (elsewhere) { var c = el("span", "badge", elsewhere + " new"); c.setAttribute("data-testid", "effort-view-new"); b.appendChild(c); }
+	b.appendChild(el("span", "caret", "\u25be"));
+	b.setAttribute("aria-expanded", S.viewOpen ? "true" : "false");
+	b.title = "Which threads the chat shows: " + (sel === "*" ? "every thread" : sel === "main" ? "threads in no effort" : "the " + sel + " effort's") + (elsewhere ? " (" + elsewhere + " new elsewhere)" : "") + ". Viewing never moves your checkout: Check out\u2026 does";
+	p.menu.hidden = !S.viewOpen;
+	if (!S.viewOpen) { p.shown = []; p.list.textContent = ""; return; }
+	if (p.search.value !== (S.viewQuery || "")) p.search.value = S.viewQuery || "";
+	var opts = viewOptions(info, S.viewQuery);
+	p.shown = opts;
+	if (!opts.some(function (o) { return o.key === S.viewActive; })) S.viewActive = opts.length ? opts[0].key : null;
+	p.list.textContent = "";
+	var group = "";
+	opts.forEach(function (o) {
+		if (o.group !== group) { group = o.group; var g = el("div", "grp", group); g.setAttribute("role", "presentation"); p.list.appendChild(g); }
+		var r = el("div", ["opt", o.key === S.viewActive ? "active" : "", o.key === sel ? "on" : ""].join(" ").trim());
+		r.id = "effort-opt-" + (o.key === "*" ? "all" : o.key);
+		r.setAttribute("role", "option");
+		r.setAttribute("aria-selected", o.key === sel ? "true" : "false");
+		r.setAttribute("data-testid", "effort-" + (o.key === "*" ? "all" : o.key));
+		r.appendChild(el("span", "name", o.label + (o.stage ? " \u00b7 " + o.stage : "")));
+		if (o.focused) { var f = el("span", "cur", "focused"); f.title = "katy has your checkout on this effort"; r.appendChild(f); }
+		if (o.n) { var nb = el("span", "badge", o.n + " new"); nb.setAttribute("data-testid", "effort-new-" + (o.key === "*" ? "all" : o.key)); r.appendChild(nb); }
+		r.title = (o.key === "*" ? "Every thread, whatever its effort" : o.key === "main" ? "Threads in no effort" : "Threads in the " + o.key + " effort") + (o.n ? ": " + o.n + " new" : "") + ". Shows threads only: Check out\u2026 moves the checkout";
+		r.onmousedown = function (ev) { if (ev && ev.preventDefault) ev.preventDefault(); };
+		r.onclick = function () { pickView(o.key); };
+		p.list.appendChild(r);
+	});
+	if (!opts.length) { var none = el("div", "none", "No effort matches \u201c" + S.viewQuery + "\u201d"); none.setAttribute("data-testid", "effort-nomatch"); p.list.appendChild(none); }
+	if (S.viewActive) {
+		p.search.setAttribute("aria-activedescendant", "effort-opt-" + (S.viewActive === "*" ? "all" : S.viewActive));
+		var act = p.list.querySelector ? p.list.querySelector(".opt.active") : null;
+		if (act && act.scrollIntoView) act.scrollIntoView({ block: "nearest" });
+	} else p.search.setAttribute("aria-activedescendant", "");
+}
+// A click or tap outside the View menu closes it.
+if (document.addEventListener) document.addEventListener("mousedown", function (ev) {
+	if (!S.viewOpen || !viewPicker || viewPicker.contains(ev.target)) return;
+	closeView(false);
+	renderEfforts();
+});
 // The switchover (goal brij-effort-switchover): brij never switches. Check out… asks katy (effort-switch over katy:rpc);
 // katy opens a "Switching to <effort>" thread, says stand by, prepares the git environment and says ready, and brij
 // follows katy's effort-switch and effort events.
@@ -669,16 +832,23 @@ function renderWhere(put, info) {
 	var e = info.efforts.filter(function (x) { return x.name === cur; })[0];
 	var row = el("div", "where");
 	row.setAttribute("data-testid", "effort-where");
+	row.setAttribute("role", "group");
+	row.setAttribute("aria-label", "Focus: where katy has your checkout");
+	var lab = el("span", "lbl", "Focus");
+	lab.title = "Focus: the effort your main checkout is on, and what katy ships. Only Check out\u2026 moves it";
+	row.appendChild(lab);
 	var chip = el("span", "branch");
 	chip.setAttribute("data-testid", "effort-branch");
 	chip.appendChild(el("span", "", "On "));
 	chip.appendChild(el("code", "", info.branch || "a detached HEAD"));
 	chip.title = "The branch your main checkout is on (git branch --show-current)";
 	row.appendChild(chip);
-	row.appendChild(el("span", "", cur === null
+	var about = el("span", "about", cur === null
 		? "no effort \u00b7 no PR (no effort records to this branch)"
 		: cur === "main" ? "the trunk \u00b7 no effort \u00b7 no PR"
-		: "effort " + cur + (e && e.heroPr ? " \u00b7 PR #" + e.heroPr : " \u00b7 no PR yet")));
+		: "effort " + cur + (e && e.heroPr ? " \u00b7 PR #" + e.heroPr : " \u00b7 no PR yet"));
+	about.title = about.textContent;
+	row.appendChild(about);
 	var sw = switching();
 	var busy = sw && sw.state === "preparing";
 	var b = el("button", "checkout", busy ? "Checking out " + effortLabel(sw.to) + "\u2026" : "Check out\u2026");
@@ -2345,7 +2515,7 @@ export function page(nonce: string, approverKey = "", meta: { boot?: string; ver
 <div id="views" role="toolbar" aria-label="Threads"></div>
 <div id="announce" class="sr" role="status" aria-live="polite" data-testid="announce"></div>
 <div id="feed"></div>
-<form id="composer"><div class="box"><div class="cmds" id="cmds" role="listbox" aria-label="Commands" data-testid="commands" hidden></div><div class="attach" id="attach"></div><textarea id="text" rows="2" placeholder="New thread: Enter sends, Shift+Enter for a new line" title="Enter sends after a 10 s countdown (Enter again hurries it, Esc stops it to edit); the Send button sends at once. Shift+Enter adds a line. Paste or drop a screenshot to attach it." autofocus></textarea><div class="cool" id="cool" aria-live="polite"></div></div><button class="primary" id="send" type="submit" title="Send now, no countdown">Send</button></form>
+<form id="composer"><div class="box"><div class="newin" id="newin" data-testid="new-thread-in" aria-live="polite" hidden></div><div class="cmds" id="cmds" role="listbox" aria-label="Commands" data-testid="commands" hidden></div><div class="attach" id="attach"></div><textarea id="text" rows="2" placeholder="New thread: Enter sends, Shift+Enter for a new line" title="Enter sends after a 10 s countdown (Enter again hurries it, Esc stops it to edit); the Send button sends at once. Shift+Enter adds a line. Paste or drop a screenshot to attach it." autofocus></textarea><div class="cool" id="cool" aria-live="polite"></div></div><button class="primary" id="send" type="submit" title="Send now, no countdown">Send</button></form>
 </aside>
 </div>
 <div id="toasts" data-testid="toasts"></div>
