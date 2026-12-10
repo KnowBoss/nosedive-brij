@@ -382,8 +382,13 @@ function loadOutbox() {
 function saveOutbox() {
 	try { localStorage.setItem(KEY, JSON.stringify(S.outbox)); } catch (e) {}
 }
+// Every write from this page carries its approver key: it proves the pilot acted here, which also brings them back from
+// away (auto-return; Dan Stace, 2026-12-10: "detect when i am back from afk automatically? like when i click a button or
+// type in chat?"). Scrolling and reading send nothing.
 function api(path, body) {
-	return fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body || {}) }).then(function (r) {
+	var b = body || {};
+	if (b.key === undefined) b.key = APPROVER;
+	return fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b) }).then(function (r) {
 		return r.json().then(function (j) { return { ok: r.ok, status: r.status, body: j }; });
 	});
 }
@@ -455,7 +460,7 @@ function renderHeader() {
 // The pilot's presence, held by katy (Dan Stace, 2026-12-09: "i want an afk toggle", "a tri-state thing, or we need a katy
 // kill-switch"): Here, Away or Stop, set by this switch through katy; hidden until katy reports one.
 function presence() { return S.brij && S.brij.presence ? S.brij.presence.presence : null; }
-var PRESENCES = [["here", "Here", "You're here: katy serves Decides one at a time"], ["away", "Away", "AFK: katy works on within your rules, queues every Decide and interrupts only when blocked and urgent"], ["stop", "Stop", "Kill switch: katy starts no subagents and makes no pushes, merges, lands or PRs; running ones stop at a safe point. Only you leave Stop"]];
+var PRESENCES = [["here", "Here", "You're at the keyboard: katy keeps working and serves Decides as they come"], ["away", "Away", "You're away from the keyboard: katy ships (finds work, builds it, lines up PRs for you to approve) and queues Decides; anything you do here brings you back"], ["stop", "Stop", "Kill switch: katy starts no subagents and makes no pushes, merges, lands or PRs; running ones stop at a safe point. Only you leave Stop"]];
 function renderPresence() {
 	var box = $("presence");
 	box.textContent = "";
@@ -494,8 +499,14 @@ function renderBanner() {
 	} else if (presence() === "away") {
 		var al = el("div", "bannerline away");
 		al.setAttribute("data-testid", "away-banner");
-		al.appendChild(el("b", "", "Away."));
-		al.appendChild(el("span", "", "katy keeps working and queues its Decides" + (S.decisions.length ? " (" + S.decisions.length + " waiting)" : "") + "; back to Here, it posts a digest."));
+		var since = S.brij.presence.since || "";
+		var prs = 0;
+		S.messages.forEach(function (m) {
+			if (m.from === "session" && m.kind === "look" && m.at >= since) prs++;
+			(m.replies || []).forEach(function (r) { if (r.kind === "look" && r.at >= since) prs++; });
+		});
+		al.appendChild(el("b", "", "You're away."));
+		al.appendChild(el("span", "", "katy is shipping: " + prs + (prs === 1 ? " PR" : " PRs") + " for you so far, " + S.decisions.length + (S.decisions.length === 1 ? " decision" : " decisions") + " waiting." + (S.brij.presence.by === "timeout" ? " (Your idle timer ran out.)" : "") + " Do anything here to come back."));
 		box.appendChild(al);
 	}
 	if (stale()) {
@@ -877,7 +888,16 @@ replyText.addEventListener("keydown", function (ev) {
 		else if (!escUndo(S.replyTo)) { S.replyTo = null; renderFeed(); $("text").focus(); }
 	}
 });
-replyText.addEventListener("input", function () { saveDraft(boxKey(S.replyTo), replyText.value); grow(replyText); });
+replyText.addEventListener("input", function () { saveDraft(boxKey(S.replyTo), replyText.value); grow(replyText); typing(); });
+// Typing is activity (a draft never reaches katy): at most one ping every 10 s, the first keystroke at once, so katy's idle
+// timer never marks the pilot away mid-sentence and an away pilot who starts typing is back. Focus, scrolling and reading
+// send nothing.
+var lastActive = 0;
+function typing() {
+	if (Date.now() - lastActive < 10000) return;
+	lastActive = Date.now();
+	api("/api/active", {}).catch(function () { lastActive = 0; });
+}
 // What katy's message asks of the pilot (katy:say/ask --kind): Decide, Look or FYI.
 function kindChip(k) {
 	var c = el("span", "kind " + k, k === "decide" ? "Decide" : k === "look" ? "Look" : "FYI");
@@ -2014,7 +2034,7 @@ $("text").addEventListener("keydown", function (ev) {
 	if (ev.key === "Escape" && S.cool.main) { ev.preventDefault(); cancelCool("main"); }
 	else if (ev.key === "Escape" && escUndo(null)) ev.preventDefault();
 });
-$("text").addEventListener("input", function () { saveDraft("main", $("text").value); grow($("text")); });
+$("text").addEventListener("input", function () { saveDraft("main", $("text").value); grow($("text")); typing(); });
 $("text").value = loadDraft("main");
 grow($("text"));
 acceptImages($("text"), $("composer"), function () { return "main"; });
