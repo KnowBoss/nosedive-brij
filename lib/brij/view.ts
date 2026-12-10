@@ -5,8 +5,9 @@
 
 /** katy's item shapes, as `katy:thread` returns them (katy-rpc 1.0.0). */
 export type KatyItem = { kind: string; id?: string; at: string; [key: string]: any };
-export type KatyThread = { id: string; title?: string; state: "open" | "resolved" | "deleted"; checking: boolean; new: boolean; at: string; updatedAt: string };
-export type KatyThreadResult = { katy?: unknown; threads: KatyThread[]; items: KatyItem[] };
+export type KatyThread = { id: string; title?: string; state: "open" | "resolved" | "deleted"; checking: boolean; new: boolean; at: string; updatedAt: string; effort?: string | null };
+/** katy-rpc 1.3.0 adds each thread's `effort` (null: main) and `newByEffort` (New threads per effort, `main` for untagged). */
+export type KatyThreadResult = { katy?: unknown; threads: KatyThread[]; items: KatyItem[]; newByEffort?: Record<string, number> };
 
 export type Option = { key: string; label: string; hint?: string };
 export type Options = { id: string; items: Option[]; recommended: string | null; state: "pending" | "chosen" | "superseded"; chosen: string | null; decidedAt: string | null };
@@ -53,8 +54,10 @@ export type ThreadView = {
 	checking: string | null;
 	new: string | null;
 	title?: string;
+	/** The effort the thread belongs to (katy-rpc 1.3.0), null for main: the picker's selected effort filters by it. */
+	effort: string | null;
 };
-export type ChatView = { messages: Message[]; threads: Record<string, ThreadView>; lastAck: null; decisions: Decision[] };
+export type ChatView = { messages: Message[]; threads: Record<string, ThreadView>; lastAck: null; decisions: Decision[]; newByEffort: Record<string, number> };
 
 const STATES: Record<string, State> = { queued: "queued", delivered: "sent", heard: "heard", answered: "answered", retracted: "retracted", withdrawn: "retracted" };
 const pilotState = (status: unknown): State => STATES[String(status)] ?? "sent";
@@ -167,6 +170,7 @@ export function chatView(result: KatyThreadResult): ChatView {
 			checking: t.checking ? t.updatedAt : null,
 			new: t.new ? t.updatedAt : null,
 			...(t.title ? { title: t.title } : {}),
+			effort: t.effort ?? null,
 		};
 	}
 	const decisions = decides.filter((d) => {
@@ -176,5 +180,18 @@ export function chatView(result: KatyThreadResult): ChatView {
 		const last = lastPilotAt.get(d.thread);
 		return !last || last < d.at;
 	}).map(({ options: _o, ...d }) => ({ ...d, ...(threads[d.thread]?.title && !d.title ? { title: threads[d.thread]!.title } : {}) }));
-	return { messages, threads, lastAck: null, decisions };
+	return { messages, threads, lastAck: null, decisions, newByEffort: { ...(result.newByEffort ?? {}) } };
+}
+
+/** The efforts as the picker shows them: main and each effort root with its stage, and katy's current one (null: main). */
+export type EffortsView = { current: string | null; mode: string; efforts: { name: string; stage: string | null; branch: string | null }[] };
+
+/** `katy:efforts`'s answer as the picker reads it. */
+export function effortsView(result: Record<string, any>): EffortsView {
+	const list = Array.isArray(result?.efforts) ? result.efforts : [];
+	return {
+		current: typeof result?.effort === "string" && result.effort ? result.effort : null,
+		mode: String(result?.mode ?? "main"),
+		efforts: list.filter((e: any) => e && typeof e.name === "string").map((e: any) => ({ name: e.name, stage: typeof e.stage === "string" ? e.stage : null, branch: typeof e.branch === "string" ? e.branch : null })),
+	};
 }

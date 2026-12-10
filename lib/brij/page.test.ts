@@ -616,6 +616,19 @@ test("page's approval card links the asker's feat, and a land's dive by its doc'
 	assert.ok(html.includes('data-testid", "approval-dive"'));
 });
 
+// The brij memo, Chat, "By effort" (2026-12-09, katy-efforts threads-by-effort).
+test("page's effort picker filters the threads by the selected effort (main: untagged), shows each other effort's New count, and sends new threads under it", () => {
+	const html = page("n");
+	assert.ok(html.includes('<div id="efforts" role="toolbar" aria-label="Efforts" data-testid="efforts" hidden></div>'), "the picker, hidden with no efforts");
+	assert.ok(html.includes('function threadEffort(id) { return (S.threads[id] && S.threads[id].effort) || "main"; }'), "untagged is main");
+	assert.ok(html.includes("var list = threadList().filter(inEffort);"), "the chat and its tab counts show the selected effort only");
+	assert.ok(html.includes("function inEffort(t) { return isApproval(t) || threadEffort(t.id) === selectedEffort(); }"), "approvals show in every effort");
+	assert.ok(html.includes("if (n && it.key !== sel)") && html.includes('n + " new"'), "each other effort's New count");
+	assert.ok(html.includes("S.newByEffort = d.newByEffort || {};"), "from katy's newByEffort");
+	assert.ok(html.includes("if (S.effortFollow !== undefined && S.effortFollow !== cur) S.effort = null;"), "a switch through katy moves the picker to it");
+	assert.ok(html.includes("else body.effort = selectedEffort();") && html.includes("else body.effort = q.effort || selectedEffort();"), "a new thread, sent or queued, carries the selected effort; a reply doesn't");
+});
+
 test("/katy shows the repo and PR of an agent working outside the hero, and a hero worktree's PR", async () => {
 	const { poolView, prLabel, repoName } = await import("./agents.ts");
 	const agents = poolView("/nowhere", {

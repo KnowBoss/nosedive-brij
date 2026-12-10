@@ -49,6 +49,15 @@ open), katy's close counted down (from when its finding is on screen and the pag
 katy kept it open), toasts and banners. The pilot's own word (an option, seen, a close request, a
 proposal's verdict) comes only from brij's page (a same-origin fetch with its approver key).
 
+Threads by effort (katy-rpc 1.3.0): katy tags each thread with an effort, or none (main). Above the chat's tabs, brij's
+effort picker lists main and each effort root `katy:efforts` returns (with its stage), marks katy's current one, and
+shows each other effort's New count (`newByEffort`). The selected effort filters the threads and the tabs' counts (main:
+untagged threads; approvals show in every effort), and a new thread the pilot starts carries it (`tell --effort`, `main`
+for none); a reply stays in its thread's effort. The picker follows katy's current effort, read again on katy's `effort`
+event, until the pilot picks another, and again whenever katy switches. It only filters: switching the checkout's effort
+is the header's (brij-header-effort-pr-push). With no effort roots, or a hero whose pilot katy can't name, there is no
+picker.
+
 The conversation crosses machines through katy: brij asks katy to restore it from the pilot's state ref when it starts
 (`katy:restore-state`) and to save it after brij's writes (`katy:save-state`); brij has no state-ref code of its own.
 Its first start moves team-nosedive's bridge chat into katy's conversation, once: `.nosedive/local/bridge-chat.json` and
@@ -68,7 +77,7 @@ message of kind decide with no answer of the pilot's after it), from the state's
 
 brij starts katy:rpc through the nosedive it runs in (else `nosedive` on the PATH, or `BRIJ_KATY_RPC`, a JSON list of
 the command and its args). Its tests run katy from the `nosedive-katy` dev dependency (katy's main, katy-rpc 1.9.0 with the pilot's
-presence since KnowBoss/nosedive-katy#44).
+presence since KnowBoss/nosedive-katy#44, and threads by effort).
 
 Brij keeps its token, `serve.json`, `migrated.json` and its UI state (`ui.json`: per device, the layout, drafts and
 when threads were last seen; the browser keeps a copy) in the hero's `.nosedive/local/brij/` (gitignored), never in the

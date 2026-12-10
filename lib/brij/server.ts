@@ -16,6 +16,7 @@ import { migrateBridgeChat } from "./migrate.ts";
 import { pilotCommands, resolvePilot } from "./pilot.ts";
 import { describeTaken } from "./port.ts";
 import { deviceUi, patchUi } from "./ui.ts";
+import { type EffortsView, effortsView } from "./view.ts";
 
 // brij:serve's server, ported from team-nosedive's bridge cape (`bridge --serve`, frozen 2026-12-09) with its behaviour
 // kept: a token-guarded page on 127.0.0.1, on the hero's fixed port, one per hero. What changed (the brij memo, "What
@@ -289,11 +290,26 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 		});
 		if (moved?.bridge === "done") wrote();
 		feed.refresh();
+		void loadEfforts();
+	};
+	// The efforts the chat's picker offers (katy:efforts), read once katy serves and again on katy's `effort` event.
+	let efforts: EffortsView | null = null;
+	const loadEfforts = async () => {
+		try {
+			efforts = effortsView(await katy.call("efforts", {}));
+		} catch (e) {
+			err(`brij: couldn't read katy's efforts: ${(e as Error).message}`);
+		}
+		refresh();
 	};
 	const katy = startKaty(main, {
 		launch: opts.katy,
 		err,
 		onChange: () => feed.refresh(),
+		onEffort: () => {
+			void loadEfforts();
+			feed.refresh();
+		},
 		onLink: (link) => {
 			refresh();
 			if (link.state === "ready" && !started) {
@@ -303,7 +319,7 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 		},
 	});
 	const feed = chatFeed({ katy, pilot, send: (event, data) => send(event, data), err });
-	const build = () => ({ brij: { pid: process.pid, port, since, boot, version, update, ...katyView(katy.link()), pilot: pilot.user, commands: pilotCommands(pilot) } });
+	const build = () => ({ brij: { pid: process.pid, port, since, boot, version, update, ...katyView(katy.link()), pilot: pilot.user, commands: pilotCommands(pilot), efforts } });
 	const refresh = () => {
 		const j = JSON.stringify(build());
 		if (j === stateJson) return;

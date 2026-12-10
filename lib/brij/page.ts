@@ -47,6 +47,7 @@ textarea.locked{border-style:dashed;border-color:var(--warn);background:var(--ch
 .cool{font-size:12px;color:var(--warn)}.cool:empty{display:none}.cool b{font-variant-numeric:tabular-nums}
 .state.draft{color:var(--warn)}.state.active{color:var(--ok)}.state.queued{color:var(--warn)}
 .msg.queued{border-style:dotted;border-color:var(--warn);opacity:.85}
+#efforts{display:flex;gap:6px;padding:10px 12px 0;flex-wrap:wrap}#efforts[hidden]{display:none}#efforts button{display:inline-flex;gap:6px;align-items:center}#efforts button.on{background:var(--accent);color:#fff;border-color:var(--accent)}#efforts .cur{font-size:9px;color:var(--accent)}#efforts button.on .cur{color:#fff}#efforts .badge{background:#d9480f;color:#fff;border-radius:9px;padding:0 6px;font-size:11px}
 #views{display:flex;gap:6px;padding:10px 12px 0;flex-wrap:wrap}#views button.on{background:var(--accent);color:#fff;border-color:var(--accent)}
 .thread{display:flex;flex-direction:column;gap:6px;padding:8px;border:1px solid var(--line);border-radius:12px}
 .thread.resolved{opacity:.8}
@@ -362,7 +363,7 @@ const JS = String.raw`
 // Connection: "connecting", "connected", or "disconnected" (retrying with backoff). Messages typed while disconnected
 // wait in this browser's outbox (localStorage) and send, in order, once brij is back.
 var KEY = "brij-outbox-" + location.port;
-var S = { cool: {}, closing: {}, closed: {}, requesting: {}, threadMenu: null, approvals: [], deciding: {}, brij: null, messages: [], threads: {}, view: "open", replyTo: null, lastSent: {}, inflight: {}, attach: {}, lastAck: null, decisions: [], conn: "connecting", attempt: 0, nextAt: 0, lastPing: 0, why: "", authLost: false, outbox: loadOutbox(), flushing: false };
+var S = { cool: {}, closing: {}, closed: {}, requesting: {}, threadMenu: null, approvals: [], deciding: {}, brij: null, messages: [], threads: {}, newByEffort: {}, effort: null, effortFollow: undefined, view: "open", replyTo: null, lastSent: {}, inflight: {}, attach: {}, lastAck: null, decisions: [], conn: "connecting", attempt: 0, nextAt: 0, lastPing: 0, why: "", authLost: false, outbox: loadOutbox(), flushing: false };
 var es = null;
 var retryTimer = null;
 var $ = function (id) { return document.getElementById(id); };
@@ -545,6 +546,41 @@ function threadList() {
 		by[t].push(m);
 	});
 	return order.map(function (t) { return { id: t, state: threadState(t), messages: by[t] }; });
+}
+// Threads by effort (katy-rpc 1.3.0): each thread belongs to an effort, or to main. The picker's selected effort filters
+// the chat; it follows katy's current effort until the pilot picks another, and again whenever katy switches.
+function effortsInfo() { return (S.brij && S.brij.efforts) || null; }
+function katyEffort() { var e = effortsInfo(); return (e && e.current) || "main"; }
+function selectedEffort() { return S.effort || katyEffort(); }
+function threadEffort(id) { return (S.threads[id] && S.threads[id].effort) || "main"; }
+function inEffort(t) { return isApproval(t) || threadEffort(t.id) === selectedEffort(); }
+function followEffort() {
+	var cur = katyEffort();
+	if (S.effortFollow !== undefined && S.effortFollow !== cur) S.effort = null;
+	S.effortFollow = cur;
+}
+function renderEfforts() {
+	var box = $("efforts");
+	var info = effortsInfo();
+	box.textContent = "";
+	var names = info ? info.efforts.map(function (e) { return e.name; }) : [];
+	box.hidden = !names.length;
+	if (!names.length) return;
+	var sel = selectedEffort();
+	var items = [{ key: "main", label: "main", stage: null }].concat(info.efforts.map(function (e) { return { key: e.name, label: e.name, stage: e.stage }; }));
+	items.forEach(function (it) {
+		var b = el("button", sel === it.key ? "on" : "");
+		b.type = "button";
+		b.setAttribute("data-testid", "effort-" + it.key);
+		b.setAttribute("aria-pressed", sel === it.key ? "true" : "false");
+		b.appendChild(el("span", "name", it.label + (it.stage ? " \u00b7 " + it.stage : "")));
+		if (it.key === katyEffort()) { var d = el("span", "cur", "\u25cf"); d.title = "katy's current effort"; b.appendChild(d); }
+		var n = (S.newByEffort || {})[it.key] || 0;
+		if (n && it.key !== sel) { var c = el("span", "badge", n + " new"); c.setAttribute("data-testid", "effort-new-" + it.key); b.appendChild(c); }
+		b.title = (it.key === "main" ? "Threads in no effort" : "Threads in the " + it.label + " effort") + (n ? ": " + n + " new" : "");
+		b.onclick = function () { S.effort = it.key === katyEffort() ? null : it.key; S.replyTo = null; renderFeed(); };
+		box.appendChild(b);
+	});
 }
 // A transient note is a toast (TOAST): an error (the default here: a refusal, brij not answering) stays until
 // dismissed; "info" (guidance, a done thing) fades.
@@ -1143,7 +1179,9 @@ function renderFeed() {
 	var typing = document.activeElement === replyText;
 	var caret = [replyText.selectionStart, replyText.selectionEnd];
 	sessionKept();
-	var list = threadList();
+	followEffort();
+	renderEfforts();
+	var list = threadList().filter(inEffort);
 	renderViews(list);
 	feed.textContent = "";
 	var shown = list.filter(function (t) { return inView(t, S.view); });
@@ -1714,7 +1752,7 @@ setLeft(leftUrl());
 })();
 function render() { renderHeader(); renderApprovals(); renderFeed(); }
 function queue(text, thread, images, id) {
-	S.outbox.push({ id: id || "q" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), text: text, thread: thread || null, images: images || [], at: new Date().toISOString() });
+	S.outbox.push({ id: id || "q" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), text: text, thread: thread || null, images: images || [], at: new Date().toISOString(), effort: thread ? null : selectedEffort() });
 	saveOutbox();
 	render();
 }
@@ -1726,6 +1764,7 @@ function flush() {
 	// Its outbox id is its key: a resend after a lost answer is stored once (katy's idempotency key).
 	var body = { text: q.text, images: q.images || [], idem: q.id };
 	if (q.thread) body.thread = q.thread;
+	else body.effort = q.effort || selectedEffort();
 	api("/api/message", body).then(function (r) {
 		S.flushing = false;
 		if (r.ok || r.status === 400 || r.status === 404) {
@@ -1817,6 +1856,7 @@ function deliver(text, pics, thread) {
 	if (!connected() || S.outbox.length) { queue(text, thread, images); flush(); return; }
 	var body = { text: text, images: images, idem: "d" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8) };
 	if (thread) body.thread = thread;
+	else body.effort = selectedEffort();
 	var p = api("/api/message", body).then(function (r) {
 		if (r.ok) S.lastSent[key] = r.body.id;
 		else { putBack(text, thread, images); notify((r.body && r.body.error) || "not sent"); }
@@ -1914,7 +1954,7 @@ function connect() {
 	es = src;
 	src.onopen = function () { if (es === src) { up(); renderHeader(); } };
 	src.addEventListener("state", function (ev) { if (es !== src) return; S.brij = JSON.parse(ev.data).brij; up(); render(); });
-	src.addEventListener("messages", function (ev) { if (es !== src) return; var d = JSON.parse(ev.data); var before = {}; threadList().forEach(function (t) { before[t.id] = t.state; }); S.messages = d.messages; S.threads = d.threads || {}; S.lastAck = d.lastAck; S.decisions = d.decisions || []; sessionClosed(before); up(); render(); showClosed(); });
+	src.addEventListener("messages", function (ev) { if (es !== src) return; var d = JSON.parse(ev.data); var before = {}; threadList().forEach(function (t) { before[t.id] = t.state; }); S.messages = d.messages; S.threads = d.threads || {}; S.newByEffort = d.newByEffort || {}; S.lastAck = d.lastAck; S.decisions = d.decisions || []; sessionClosed(before); up(); render(); showClosed(); });
 	src.addEventListener("approvals", function (ev) { if (es !== src) return; S.approvals = JSON.parse(ev.data).approvals || []; up(); renderApprovals(); renderFeed(); });
 	src.addEventListener("ping", function () { if (es !== src) return; up(); renderHeader(); });
 	src.addEventListener("bye", function (ev) {
@@ -1991,6 +2031,7 @@ export function page(nonce: string, approverKey = "", meta: { boot?: string; ver
 <div id="grip" role="separator" aria-orientation="vertical" aria-label="Resize the chat (double-click resets)" title="Drag to resize the chat; double-click resets"></div>
 <aside id="panel" aria-label="Chat">
 <div id="approvals" aria-live="assertive"></div>
+<div id="efforts" role="toolbar" aria-label="Efforts" data-testid="efforts" hidden></div>
 <div id="views" role="toolbar" aria-label="Threads"></div>
 <div id="feed" aria-live="polite"></div>
 <form id="composer"><div class="box"><div class="cmds" id="cmds" role="listbox" aria-label="Commands" data-testid="commands" hidden></div><div class="attach" id="attach"></div><textarea id="text" rows="2" placeholder="New thread: Enter sends, Shift+Enter for a new line" title="Enter sends after a 10 s countdown (Enter again hurries it, Esc stops it to edit); the Send button sends at once. Shift+Enter adds a line. Paste or drop a screenshot to attach it." autofocus></textarea><div class="cool" id="cool" aria-live="polite"></div></div><button class="primary" id="send" type="submit" title="Send now, no countdown">Send</button></form>

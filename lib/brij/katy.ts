@@ -75,7 +75,7 @@ type Pending = { method: string; params: Record<string, unknown>; resolve: (v: R
  * brij's katy:rpc: started at once, restarted with backoff (1, 2, 4, 8, then every 15 s; 30 s while the cape is missing),
  * ended by `stop`. `call` waits for `ready` (up to `waitMs`) and resends a write once after a restart, with its key.
  */
-export function startKaty(main: string, opts: { launch?: KatyLaunch; onChange?: () => void; onLink?: (link: KatyLink) => void; err?: (line: string) => void; waitMs?: number } = {}) {
+export function startKaty(main: string, opts: { launch?: KatyLaunch; onChange?: () => void; onLink?: (link: KatyLink) => void; onEffort?: (e: { effort: string | null; branch: string | null; via?: string }) => void; err?: (line: string) => void; waitMs?: number } = {}) {
 	const launch = opts.launch ?? defaultLaunch();
 	const err = opts.err ?? (() => {});
 	const link: KatyLink = { state: "starting", why: null, presence: null, version: null, hero: null, pilot: null };
@@ -125,6 +125,9 @@ export function startKaty(main: string, opts: { launch?: KatyLaunch; onChange?: 
 			} else if (m.event === "changed") {
 				if (m.katy) setLink({ presence: m.katy });
 				opts.onChange?.();
+			} else if (m.event === "effort") {
+				// katy-rpc 1.3.0: the main checkout's effort may have changed (a switch through katy, or HEAD moving).
+				opts.onEffort?.({ effort: typeof m.effort === "string" ? m.effort : null, branch: typeof m.branch === "string" ? m.branch : null, via: m.via });
 			} else if (m.event === "presence") {
 				if (m.presence) setLink({ pilot: { presence: m.presence, since: m.since ?? null, by: m.by ?? null, from: m.from ?? null } });
 				opts.onChange?.();
