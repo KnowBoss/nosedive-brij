@@ -55,8 +55,12 @@ min), katy's clock closes the thread (brij reads katy's log again at that moment
 running) and katy follows the plan: the thread is in Closed, "left to katy" ("katy is on it" until katy's finding),
 with no second close countdown. Open's tab counts the threads closing ("Open (n · m closing)"). A hold from a page
 that hadn't seen the window end gets katy's `too-late`: the thread says katy already closed it and is on it, with
-Reopen. Both are icon buttons: inline SVG, an accessible name and a tooltip saying the same, shown on hover and keyboard
-focus, 44 px on touch.
+Reopen. Both are icon buttons: inline SVG, an accessible name (the visible tooltip says the same and is hidden from
+screen readers, so it's read once), the tooltip shown on hover and keyboard focus and dismissed with Esc, 44 px on touch;
+the focus moves to the control that takes the clicked one's place. The live region says when katy's plan arrives and
+when katy closes a thread and is on it. The countdown reads katy's `holdUntil` against brij's server time (sent with
+each conversation update), not the device's clock. With a katy before 1.22.0 there is no ✓, and Actions keeps Wrap up
+(the close request).
 
 Every chat feature of team-nosedive's bridge is one of katy's commands: a message (`tell`, with images pasted or
 dropped into katy's `images/` and `/katy:<name>` commands from the pilot doc's `meta.katy.commands`), Retract until

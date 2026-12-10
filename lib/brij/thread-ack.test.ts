@@ -55,7 +55,9 @@ const fn = (name: string) => { const s = html.indexOf(`function ${name}(`); retu
 test("page: the ✓ and the hold are icon buttons: inline SVG, named and tooltipped alike, the tooltip on hover and keyboard focus, 44 px on touch", () => {
 	assert.ok(html.includes('var ACK_TIP = "Leave this to katy: it says what it will do, then closes this and does it; you can hold it until then";'));
 	assert.ok(html.includes('var HOLD_TIP = "Hold: keep this open; katy doesn\'t do its plan";'));
-	assert.ok(html.includes('b.setAttribute("aria-label", tip);') && html.includes('t.setAttribute("role", "tooltip");') && html.includes('b.setAttribute("aria-describedby", t.id);'), "its accessible name says what the tooltip says");
+	assert.ok(html.includes('b.setAttribute("aria-label", tip);') && html.includes('t.setAttribute("aria-hidden", "true");') && !html.includes('b.setAttribute("aria-describedby", t.id);'), "its accessible name says what the tooltip says, read once");
+	assert.ok(html.includes(".tipwrap.tipoff .tip{display:none!important}"), "Esc dismisses it");
+	assert.ok(html.includes("@media (max-width:600px){button.line.carried .gist{flex:1 0 100%}}"), "on a phone a closing thread's title gets a row of its own");
 	assert.ok(html.includes(".tipwrap:hover .tip,.tipwrap:focus-within .tip{display:block}"), "readable on focus, not hover only");
 	assert.ok(html.includes("@media (pointer:coarse){button.icon{width:44px;height:44px}"), "44 px on touch");
 	assert.ok(html.includes("button.icon:focus-visible{outline:2px solid var(--accent)"), "a visible focus ring");
@@ -80,21 +82,26 @@ function carry(S: Record<string, any>) {
 		return n;
 	};
 	const el = (tag: string, cls?: string, text?: string) => { const n = make(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
-	const document = { createElementNS: (_ns: string, tag: string) => make(tag), createTextNode: (t: string) => { const n = make("#text"); n.own = t; return n; } };
+	const focused: string[] = [];
+	const document = {
+		createElementNS: (_ns: string, tag: string) => make(tag), createTextNode: (t: string) => { const n = make("#text"); n.own = t; return n; },
+		querySelector: (sel: string) => { const m = /data-focus="([^"]+)"/.exec(sel); return m ? { focus: () => focused.push(m[1]!) } : null; },
+	};
+	const announce = make("div");
 	const calls: unknown[] = [];
 	const said: string[] = [];
 	const folds: [string, boolean][] = [];
 	let answer: { ok: boolean; body: Record<string, unknown> } = { ok: true, body: { id: "c1" } };
 	const deps: Record<string, unknown> = {
-		S, el, document, $: () => null, katyName: () => "katy", stale: () => false, firstLine: (t: string) => String(t).split("\n")[0], APPROVER: "KEY",
+		S, el, document, $: (id: string) => (id === "announce" ? announce : null), katyName: () => "katy", stale: () => false, firstLine: (t: string) => String(t).split("\n")[0], APPROVER: "KEY",
 		api: (path: string, body: unknown) => { calls.push([path, body]); return Promise.resolve(answer); },
 		act: (path: string, body: unknown) => calls.push([path, body]), notify: (t: string) => said.push(t), renderFeed() {}, holdOn() {},
 		Fold: { set: (id: string, v: boolean) => folds.push([id, v]) }, location: {}, setTimeout,
 	};
 	const src = html.slice(html.indexOf("var ACK_TIP"), html.indexOf("// The countdowns tick in place"));
 	const helpers = ["carriedOf", "leftOf", "closingSoon", "openLabel"].map(fn).join("\n");
-	const out = new Function(...Object.keys(deps), `${helpers}\n${src}; return { ackButton, holdButton, carryNote, heldNote, leftChip, tooLateNote, holdLeft, holdText, openLabel, closingSoon, carriedMoved };`)(...Object.values(deps)) as Record<string, (...a: any[]) => any>;
-	return { ...out, calls, said, folds, answer: (a: typeof answer) => { answer = a; } } as Record<string, any>;
+	const out = new Function(...Object.keys(deps), `${helpers}\n${src}; return { ackButton, holdButton, carryNote, heldNote, leftChip, tooLateNote, holdLeft, holdText, openLabel, closingSoon, carriedMoved, ackOn, noteServerTime };`)(...Object.values(deps)) as Record<string, (...a: any[]) => any>;
+	return { ...out, calls, said, folds, focused, announce, answer: (a: typeof answer) => { answer = a; } } as Record<string, any>;
 }
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -107,8 +114,16 @@ test("page: the ✓ folds the thread at once and asks katy page-only (carry-on, 
 	assert.equal(button.className, "icon ack");
 	assert.equal(button.attrs["aria-label"], "Leave this to katy: it says what it will do, then closes this and does it; you can hold it until then");
 	assert.equal(ack.kids[1].textContent, button.attrs["aria-label"], "the tooltip says the same");
-	assert.equal(ack.kids[1].attrs.role, "tooltip");
-	assert.equal(button.attrs["aria-describedby"], ack.kids[1].id);
+	assert.equal(ack.kids[1].attrs["aria-hidden"], "true", "read once, by its name");
+	assert.equal(button.attrs["aria-describedby"], undefined);
+	// Esc hides the tooltip (WCAG 1.4.13); leaving or blurring the button lets it show again.
+	let tipoff = false;
+	ack.classList = { contains: () => tipoff, add: () => { tipoff = true; }, remove: () => { tipoff = false; }, toggle() {} };
+	let stopped = false;
+	button.onkeydown!({ key: "Escape", preventDefault() {}, stopPropagation() { stopped = true; } });
+	assert.deepEqual([tipoff, stopped], [true, true]);
+	button.onblur!();
+	assert.equal(tipoff, false);
 	assert.equal(button.kids[0].tag, "svg");
 	button.onclick!({ stopPropagation() {} });
 	assert.deepEqual(c.folds, [[T, true]], "off the screen at once");
@@ -117,6 +132,8 @@ test("page: the ✓ folds the thread at once and asks katy page-only (carry-on, 
 	assert.deepEqual(c.calls, [["/api/thread-request", { thread: T, kind: "carry-on", key: "KEY" }]]);
 	await tick();
 	assert.deepEqual(S.threads[T].carried, { id: "c1", state: "planning" });
+	await new Promise((resolve) => setTimeout(resolve, 5));
+	assert.deepEqual(c.focused, [`hold:${T}`], "the focus goes to the hold that took the ✓'s place");
 
 	S.threads[T].carried = { id: "c1", state: "holding", plan: "Fix typos\nthen push", holdUntil: new Date(Date.now() + 90_500).toISOString() };
 	const note = c.carryNote(S.threads[T].carried);
@@ -130,6 +147,8 @@ test("page: the ✓ folds the thread at once and asks katy page-only (carry-on, 
 	assert.deepEqual(c.calls.at(-1), ["/api/thread-request", { thread: T, kind: "hold", key: "KEY" }]);
 	assert.equal(S.threads[T].carried.state, "held");
 	assert.deepEqual(c.folds.at(-1), [T, false], "held: open, the plan in view");
+	await new Promise((resolve) => setTimeout(resolve, 5));
+	assert.deepEqual(c.focused.at(-1), `ack:${T}`, "and back on the ✓");
 	assert.match(c.heldNote().textContent, /^held: katy does none of its plan/);
 
 	// A stale page: the window ran out before its hold arrived.
@@ -160,7 +179,27 @@ test("page: Open counts the threads closing ('Open (n · m closing)'); closed th
 	assert.equal(c.leftChip({ working: false }).textContent, "left to katy");
 	c.carriedMoved({ a: "holding", b: "planning", c: "holding", d: "going" });
 	assert.deepEqual(c.folds, [["c", false]], "a hold from another device opens the thread too");
+	// The live region says a plan arrived, and that katy closed a thread and is on it.
+	S.messages = [{ id: "a", thread: "a", text: "Tidy the notes" }, { id: "d", thread: "d", text: "Stale previews" }];
+	S.threads.a.carried = { state: "holding", holdUntil: new Date(Date.now() + 61_000).toISOString() };
+	S.threads.d.left = { working: true };
+	c.carriedMoved({ a: "planning", d: "holding" });
+	assert.match(c.announce.textContent, /^katy posted its plan for “Tidy the notes”: it closes in 1:0[01] unless you hold it\. katy closed “Stale previews” and is on it$/);
 	assert.ok(html.includes("var closing = list.filter(function (t) { return inView(t, \"open\") && closingSoon(t.id); }).length;"));
+});
+
+test("page: the countdown reads katy's holdUntil against brij's server time, not this device's clock; the ✓ needs katy-rpc 1.22.0, else Wrap up stays", () => {
+	const S: Record<string, any> = { threads: {}, asking: {}, tooLate: {} };
+	const c = carry(S);
+	// This device runs 60 s slow: the server's now is 60 s ahead of it.
+	c.noteServerTime(Date.now() + 60_000);
+	assert.match(c.holdText(new Date(Date.now() + 90_000).toISOString()), /^closes in 0:3[01]$/, "30 s by the server's clock, not 1:30");
+	assert.equal(c.ackOn(), false, "no word from katy yet");
+	S.brij = { conversation: { ready: true, ack: true } };
+	assert.equal(c.ackOn(), true);
+	assert.ok(html.includes("if (ackOn()) bar.appendChild(ackButton(t.id));"));
+	assert.ok(html.includes('if (!ackOn()) add("wrap", "Wrap up"') && html.includes("function requestClose("), "an older katy keeps Wrap up");
+	assert.ok(html.includes("noteServerTime(d.now);"));
 });
 
 test("page: the go's close isn't counted down again (the window was the reading time); a hold from a stale page keeps the thread in Open until read", () => {

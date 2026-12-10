@@ -31,6 +31,7 @@ button.keep{border-color:var(--warn);color:var(--warn);font-variant-numeric:tabu
 .thread.closing{border-style:dashed}
 .checking{color:var(--warn);font-style:italic}
 button.help{float:right;margin-left:6px;padding:0 7px;min-width:22px;line-height:18px;border-radius:999px;font-size:12px;font-weight:700}button.help:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.headrow{display:flex;gap:6px;align-items:flex-start}.headrow>button.line.head{flex:1}.headrow>button.help{float:none;margin:0}.settled a{color:var(--accent)}@media (pointer:coarse){button.help{min-width:44px;min-height:44px}}
+.tipwrap.tipoff .tip{display:none!important}@media (max-width:600px){button.line.carried .gist{flex:1 0 100%}}
 button.icon{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border-radius:8px;flex:none}button.icon svg{display:block;width:18px;height:18px;pointer-events:none}button.icon.ack{color:var(--ok)}button.icon.hold{color:var(--bad);border-color:var(--bad)}button.icon:focus-visible{outline:2px solid var(--accent);outline-offset:2px}@media (pointer:coarse){button.icon{width:44px;height:44px}button.icon svg{width:22px;height:22px}}
 .tipwrap{position:relative;display:inline-flex;flex:none}.tip{display:none;position:absolute;z-index:11;right:0;bottom:calc(100% + 6px);width:max-content;max-width:min(280px,80vw);padding:6px 8px;border-radius:6px;background:var(--ink);color:var(--bg);font-size:12px;font-weight:400;line-height:1.35;text-align:left;white-space:normal;pointer-events:none;box-shadow:0 4px 14px rgba(0,0,0,.2)}.tipwrap.down .tip{bottom:auto;top:calc(100% + 6px)}.tipwrap:hover .tip,.tipwrap:focus-within .tip{display:block}
 .foldrow{display:flex;align-items:center;gap:6px;padding-right:6px}.foldrow>button.line{flex:1}.carry{font-size:12px;color:var(--warn);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}.carry.plan{display:flex;gap:4px;align-items:baseline}.carry.plan b{flex:none}.carry.plan .what{min-width:0;overflow:hidden;text-overflow:ellipsis}.threadbar.carrying>.carry.plan{justify-content:flex-end}button.line.carried{flex-wrap:wrap;row-gap:2px}button.line.carried .carry{order:9;flex:1 0 100%}.threadbar.carrying{flex-wrap:wrap}.threadbar.carrying>.carry{order:-1;flex:1 0 100%;text-align:right}.carry b{font-variant-numeric:tabular-nums}.carry.left{color:var(--ok)}.carry.held{color:var(--bad)}.toolate{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:6px 10px;font-size:12px;color:var(--warn)}
@@ -1959,7 +1960,7 @@ function renderFeed() {
 				bar.appendChild(holdButton(t.id));
 			} else {
 				if (cr && cr.state === "held") { bar.appendChild(heldNote()); bar.className += " carrying"; }
-				bar.appendChild(ackButton(t.id));
+				if (ackOn()) bar.appendChild(ackButton(t.id));
 			}
 			bar.appendChild(actionsMenu(t, checking));
 		}
@@ -2165,6 +2166,23 @@ function closeButton(b, id) {
 	}
 	b.setAttribute("data-close", id);
 }
+// Wrap up, for a katy before the ✓ (Dan Stace, 2026-12-07: "clicking close should just issue a request for you to close the
+// thing, but in terms of "close this if it's done""): a page-only request; katy answers in the thread and closes it only if
+// it's done.
+function requestClose(id) {
+	if (S.requesting[id]) return;
+	delete kept[id];
+	if (S.replyTo === id) S.replyTo = null;
+	S.requesting[id] = true;
+	renderFeed();
+	api("/api/close-request", { thread: id, key: APPROVER }).then(function (r) {
+		delete S.requesting[id];
+		if (r.ok) { if (S.threads[id]) S.threads[id].checking = r.body.checking; else S.threads[id] = { state: "open", checking: r.body.checking }; renderFeed(); return; }
+		renderFeed();
+		if (r.body && r.body.reload) { notify("this page is older than brij: reloading", "info"); setTimeout(function () { location.reload(); }, 800); return; }
+		notify((r.body && r.body.error) || "not asked");
+	}).catch(function () { delete S.requesting[id]; renderFeed(); notify("brij isn't answering"); });
+}
 // A closed thread's "\u22ef" menu: Delete, after a confirm (brij-ux-polish L5: no longer a button beside Reopen). Close
 // anyway is gone (Dan Stace, 2026-12-10: "btw, i have literally never clicked close anyway. lets kill that").
 function threadMenu(id) {
@@ -2248,7 +2266,26 @@ var ACK_TIP = "Leave this to katy: it says what it will do, then closes this and
 var HOLD_TIP = "Hold: keep this open; katy doesn't do its plan";
 // m:ss left of a hold window.
 function holdLeft(ms) { var s = Math.max(0, Math.ceil(ms / 1000)); return Math.floor(s / 60) + ":" + (s % 60 < 10 ? "0" : "") + (s % 60); }
-function holdText(until) { var left = Date.parse(until) - Date.now(); return left > 0 ? "closes in " + holdLeft(left) : "closing\u2026"; }
+// katy's clock, as brij's server last said it (katy runs beside brij): the countdown reads holdUntil against that, not
+// against this device's clock, which may be off.
+function serverNow() { return Date.now() + (S.skew || 0); }
+function noteServerTime(now) { if (typeof now === "number" && isFinite(now)) S.skew = now - Date.now(); }
+function holdText(until) { var left = Date.parse(until) - serverNow(); return left > 0 ? "closes in " + holdLeft(left) : "closing\u2026"; }
+// The ✓ needs katy-rpc 1.22.0: an older katy keeps Wrap up (the close request) in Actions instead.
+function ackOn() { return Boolean(S.brij && S.brij.conversation && S.brij.conversation.ack); }
+// Where the keyboard focus goes after a ✓ or a hold: the control that took the clicked one's place, else the thread's line.
+function focusAfter(key, id) {
+	setTimeout(function () {
+		var n = document.querySelector('[data-focus="' + key + '"]') || document.querySelector('[data-thread="' + id + '"] [data-testid="thread-line"], [data-thread="' + id + '"] [data-testid="thread-head"]');
+		if (n) n.focus({ preventScroll: true });
+	}, 0);
+}
+function threadName(id) {
+	var t = S.threads[id];
+	if (t && t.title) return t.title;
+	var m = S.messages.filter(function (x) { return (x.thread || x.id) === id; })[0];
+	return m ? firstLine(m.text) : "a thread";
+}
 var SVGNS = "http://www.w3.org/2000/svg";
 function icon(kind) {
 	var s = document.createElementNS(SVGNS, "svg");
@@ -2275,15 +2312,19 @@ function iconButton(kind, tip, testid, focusKey, run) {
 	b.setAttribute("data-testid", testid);
 	b.setAttribute("data-focus", focusKey);
 	b.appendChild(icon(kind));
+	// The accessible name already says it: the visible tooltip is hidden from screen readers, so it isn't read twice.
 	var t = el("span", "tip", tip);
 	t.id = "tip-" + (++tipN);
-	t.setAttribute("role", "tooltip");
-	b.setAttribute("aria-describedby", t.id);
+	t.setAttribute("aria-hidden", "true");
 	b.disabled = stale();
 	b.onclick = function (ev) { ev.stopPropagation(); run(); };
 	var place = function () { var f = $("feed"); var r = wrap.getBoundingClientRect(); var top = f ? f.getBoundingClientRect().top : 0; wrap.classList.toggle("down", r.top - top < 90); };
 	wrap.onmouseenter = place;
 	b.onfocus = place;
+	// Esc dismisses the tooltip without moving the focus (WCAG 1.4.13); it shows again on the next hover or focus.
+	b.onkeydown = function (ev) { if (ev.key === "Escape" && !wrap.classList.contains("tipoff")) { ev.preventDefault(); ev.stopPropagation(); wrap.classList.add("tipoff"); } };
+	b.onblur = function () { wrap.classList.remove("tipoff"); };
+	wrap.onmouseleave = function () { wrap.classList.remove("tipoff"); };
 	wrap.appendChild(b);
 	wrap.appendChild(t);
 	return wrap;
@@ -2327,6 +2368,7 @@ function tooLateNote(id) {
 	box.appendChild(el("span", "", "Too late to hold: " + katyName() + " already closed it and is on it."));
 	var ro = el("button", "small", "Reopen");
 	ro.type = "button";
+	ro.setAttribute("data-focus", "toolate:" + id);
 	ro.onclick = function (ev) { ev.stopPropagation(); delete S.tooLate[id]; act("/api/reopen", { thread: id }); renderFeed(); };
 	box.appendChild(ro);
 	var ok = el("button", "small", "OK");
@@ -2348,6 +2390,7 @@ function carryOn(id) {
 		if (r.ok) {
 			if (S.threads[id] && !carriedOf(id)) S.threads[id].carried = { id: r.body.id, state: "planning" };
 			renderFeed();
+			focusAfter("hold:" + id, id);
 			return;
 		}
 		Fold.set(id, false);
@@ -2364,19 +2407,29 @@ function holdThread(id) {
 			Fold.set(id, false);
 			holdOn(id);
 			renderFeed();
+			focusAfter("ack:" + id, id);
 			return;
 		}
-		if (r.body && r.body.code === "too-late") { S.tooLate[id] = true; renderFeed(); return; }
+		if (r.body && r.body.code === "too-late") { S.tooLate[id] = true; renderFeed(); focusAfter("toolate:" + id, id); return; }
 		if (r.body && r.body.reload) { notify("this page is older than brij: reloading", "info"); setTimeout(function () { location.reload(); }, 800); return; }
 		notify((r.body && r.body.error) || "not held");
 	}).catch(function () { notify("brij isn't answering"); });
 }
-// A ✓ katy's thread says was held (here or on another device): open, so the pilot sees the plan they stopped.
+// A ✓ katy's thread says was held (here or on another device): open, so the pilot sees the plan they stopped. The
+// plan's arrival and the close are said through the live region too.
 function carriedMoved(before) {
+	var said = [];
 	Object.keys(S.threads).forEach(function (id) {
 		var c = carriedOf(id);
-		if (c && c.state === "held" && before[id] && before[id] !== "held") Fold.set(id, false);
+		var was = before[id];
+		if (c && c.state === "held" && was && was !== "held") Fold.set(id, false);
+		if (c && c.state === "holding" && was !== "holding" && c.holdUntil) said.push(katyName() + " posted its plan for \u201c" + threadName(id) + "\u201d: it " + holdText(c.holdUntil) + " unless you hold it");
+		var t = S.threads[id];
+		if (was === "holding" && t && t.state === "resolved" && t.left) said.push(katyName() + " closed \u201c" + threadName(id) + "\u201d and is on it");
 	});
+	if (!said.length) return;
+	var box = $("announce");
+	if (box) box.textContent = (box.textContent ? box.textContent + ". " : "") + said.join(". ");
 }
 // The countdowns tick in place; katy's clock closes the thread (brij reads again when a window runs out).
 setInterval(function () {
@@ -2446,6 +2499,8 @@ function actionsMenu(t, checking) {
 	add("snooze-hour", "Snooze 1 hour", k + " raises nothing here until " + clock(hour.toISOString()) + "; your next word here wakes it", function () { threadAct(id, "snooze", { until: hour.toISOString() }); Fold.set(id, true); });
 	var morning = tomorrowAt9();
 	add("snooze-tomorrow", "Snooze until tomorrow", k + " raises nothing here until tomorrow " + clock(morning.toISOString()) + "; your next word here wakes it", function () { threadAct(id, "snooze", { until: morning.toISOString() }); Fold.set(id, true); });
+	// An older katy (before katy-rpc 1.22.0) has no ✓: Wrap up stays, the close request.
+	if (!ackOn()) add("wrap", "Wrap up", k + " gives its finding, then closes the thread; work it started carries on", function () { requestClose(id); }, checking);
 	add("drop", "Drop it", k + " stops the work this thread started (nothing is deleted), gives its finding, then closes the thread", function () { threadAct(id, "drop"); }, false, "danger");
 	m.onkeydown = function (ev) {
 		var live = items.filter(function (x) { return !x.disabled; });
@@ -2939,7 +2994,7 @@ function connect() {
 	es = src;
 	src.onopen = function () { if (es === src) { up(); renderHeader(); } };
 	src.addEventListener("state", function (ev) { if (es !== src) return; S.brij = JSON.parse(ev.data).brij; up(); render(); });
-	src.addEventListener("messages", function (ev) { if (es !== src) return; var d = JSON.parse(ev.data); var before = {}; threadList().forEach(function (t) { before[t.id] = t.state; }); var carriedBefore = {}; Object.keys(S.threads).forEach(function (k) { carriedBefore[k] = S.threads[k].carried ? S.threads[k].carried.state : null; }); S.messages = d.messages; announceNew(); S.threads = d.threads || {}; carriedMoved(carriedBefore); S.newByEffort = d.newByEffort || {}; S.lastAck = d.lastAck; S.decisions = d.decisions || []; sessionClosed(before); up(); render(); showClosed(); });
+	src.addEventListener("messages", function (ev) { if (es !== src) return; var d = JSON.parse(ev.data); noteServerTime(d.now); var before = {}; threadList().forEach(function (t) { before[t.id] = t.state; }); var carriedBefore = {}; Object.keys(S.threads).forEach(function (k) { carriedBefore[k] = S.threads[k].carried ? S.threads[k].carried.state : null; }); S.messages = d.messages; announceNew(); S.threads = d.threads || {}; carriedMoved(carriedBefore); S.newByEffort = d.newByEffort || {}; S.lastAck = d.lastAck; S.decisions = d.decisions || []; sessionClosed(before); up(); render(); showClosed(); });
 	src.addEventListener("approvals", function (ev) { if (es !== src) return; S.approvals = JSON.parse(ev.data).approvals || []; up(); renderApprovals(); renderFeed(); });
 	src.addEventListener("ping", function () { if (es !== src) return; up(); renderHeader(); });
 	src.addEventListener("bye", function (ev) {

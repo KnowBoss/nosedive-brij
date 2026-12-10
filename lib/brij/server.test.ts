@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { pidAlive } from "./hero.ts";
 import { findDoc, findVendor, readFile, resolveRead, worktreeDoc } from "./read.ts";
 import { bridgeTokenFile, CAPE_DIR, capeSources, capeVersion, checkHold, defaultPort, holderFile, readHolder, serve, tokenFile, vendorDirs } from "./server.ts";
-import { call, katyClient, makeHero, opts, ROOT, SHAPED, until, withServer } from "./test-hero.ts";
+import { call, katyClient, katyRpcAtLeast, makeHero, opts, ROOT, SHAPED, until, withServer } from "./test-hero.ts";
 
 // Ported from team-nosedive's bridge cape (capes/bridge/src/i92dab55a…test.ts, frozen 2026-12-09): its serve, token,
 // origin, CSP and single-holder tests, with brij's names. The claim and session-lifetime tests stay behind: brij runs on
@@ -202,7 +202,7 @@ test("brij's state says the conversation is katy's, and who serves: its boot, ve
 		const get = async () => JSON.parse((await call(s.port, "GET", "/api/state", { "x-brij-token": s.token })).body);
 		const st = await until(get, (v) => v.brij.conversation.ready, 5000, "katy:rpc's ready");
 		assert.deepEqual(Object.keys(st), ["brij", "messages", "threads", "lastAck", "decisions", "newByEffort"], "brij's own state, then katy's conversation as the page shows it");
-		assert.deepEqual(st.brij.conversation, { from: "katy", ready: true, state: "ready", why: null });
+		assert.deepEqual(st.brij.conversation, { from: "katy", ready: true, state: "ready", why: null, ack: katyRpcAtLeast(1, 22) }, "ack: the ✓ needs katy-rpc 1.22.0");
 		assert.deepEqual(st.brij.katy, { state: "disconnected", name: "katy" }, "no katy session: the header says no katy");
 		assert.equal(st.brij.pid, process.pid);
 		assert.equal(st.brij.port, s.port);

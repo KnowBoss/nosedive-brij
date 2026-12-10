@@ -115,7 +115,7 @@ export function chatFeed(deps: ChatDeps) {
 					if (text !== json) {
 						json = text;
 						view = next;
-						deps.send("messages", view);
+						deps.send("messages", { ...view, now: Date.now() });
 						watchHolds();
 					}
 				} catch (e) {
@@ -142,7 +142,7 @@ export function chatFeed(deps: ChatDeps) {
 		if (text !== json) {
 			json = text;
 			view = next;
-			deps.send("messages", view);
+			deps.send("messages", { ...view, now: Date.now() });
 			watchHolds();
 		}
 		return view;
@@ -164,6 +164,8 @@ export function katyView(link: KatyLink) {
 			ready: link.state === "ready",
 			state: link.state,
 			why: link.state === "ready" ? null : link.why ?? "brij is starting katy:rpc, which serves the conversation",
+			// The ✓ and hold (katy-rpc 1.22.0): an older katy keeps Wrap up instead.
+			ack: link.state === "ready" && supports(link.version, 1, 22),
 		},
 	};
 }

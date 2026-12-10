@@ -303,10 +303,10 @@ test("page carries its brij's boot and version, and shows New version, a restart
 // Dan Stace, 2026-12-07: "clicking close should just issue a request for you to close the thing, but in terms of "close
 // this if it's done"". Dan Stace, 2026-12-10: Close was Wrap up, in the thread's quick actions; then the ✓ replaced it
 // (goal brij-thread-ack: "i wonder if "Close" on a thread is jsut an "Ack" message from me?").
-test("page's Wrap up is gone from Actions (the ✓ replaces it); a close request from elsewhere still shows '<name> is checking…'", () => {
+test("page's Wrap up leaves Actions for the ✓ (katy-rpc 1.22.0), and stays with an older katy; '<name> is checking…' meanwhile", () => {
 	const html = page("n", "KEY");
-	assert.ok(!html.includes('add("wrap"') && !html.includes("function requestClose("), "no Wrap up item");
-	assert.ok(!html.includes('api("/api/close-request"'), "the page asks no close request");
+	assert.ok(html.includes('if (!ackOn()) add("wrap", "Wrap up", k + " gives its finding, then closes the thread; work it started carries on", function () { requestClose(id); }, checking);'), "Wrap up only before the ✓");
+	assert.ok(html.includes('api("/api/close-request", { thread: id, key: APPROVER })'), "page-only, with the key");
 	assert.ok(html.includes('" is checking\\u2026"'));
 	assert.ok(html.includes("S.threads[t.id].checking"), "checking comes from the thread's stored state");
 });
