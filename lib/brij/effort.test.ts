@@ -130,6 +130,9 @@ test("Switch asks katy: a Switching thread with katy's stand-by, then ready, and
 			assert.equal(asked.status, 200, JSON.stringify(asked.body));
 			assert.equal(asked.body.to, "katy-core");
 			const thread = asked.body.thread as string;
+			// hitter: a request is katy's from the moment it is made: no retract, settled or not.
+			const reqId = (await until(() => state(s), (v) => v.messages.some((m: { thread: string; from: string }) => m.thread === thread && m.from === "pilot"), 5000, "the request")).messages.find((m: { thread: string; from: string }) => m.thread === thread && m.from === "pilot").id;
+			assert.deepEqual([(await post(s, "/api/retract", { id: reqId })).status], [409]);
 			const ready = await until(() => state(s), (v) => v.brij.switching?.state === "ready" && v.brij.efforts?.current === "katy-core", 15000, "katy's switch");
 			assert.deepEqual([ready.brij.switching.thread, ready.brij.switching.to, ready.brij.switching.branch, ready.brij.efforts.branch], [thread, "katy-core", "effort/katy-core", "effort/katy-core"]);
 			assert.equal(spawnSync("git", ["-C", dir, "branch", "--show-current"], { encoding: "utf8" }).stdout.trim(), "effort/katy-core");

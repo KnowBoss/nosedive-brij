@@ -659,8 +659,8 @@ function picker(S: Record<string, unknown>, o: { ready?: boolean } = {}) {
 		toast: (t: string) => said.push(`toast:${t}`), notify: (t: string) => said.push(`notify:${t}`),
 		api: (path: string, body: unknown) => { asked.push([path, body]); return new Promise(() => {}); }, APPROVER: "key", renderFeed: () => {}, Fold: undefined, setTimeout,
 	};
-	const fns = new Function(...Object.keys(deps), `${src}; return { inEffort, renderEfforts, noteSwitch, checkoutTargets, switchFailedText, filterEffort, selectedEffort };`)(...Object.values(deps)) as {
-		inEffort: (t: unknown) => boolean; renderEfforts: () => void; noteSwitch: (sw: unknown) => void; switchFailedText: (sw: unknown) => string; filterEffort: () => string; selectedEffort: () => string;
+	const fns = new Function(...Object.keys(deps), `${src}; return { inEffort, renderEfforts, noteSwitch, checkoutTargets, switchFailedText, filterEffort, selectedEffort, switchOf, followEffort };`)(...Object.values(deps)) as {
+		switchOf: (t: unknown) => unknown; followEffort: () => void; inEffort: (t: unknown) => boolean; renderEfforts: () => void; noteSwitch: (sw: unknown) => void; switchFailedText: (sw: unknown) => string; filterEffort: () => string; selectedEffort: () => string;
 	};
 	return { ...fns, dom, said, asked };
 }
@@ -672,6 +672,7 @@ test("page's effort picker filters the threads (No effort: untagged; All: every 
 	assert.ok(html.includes("var list = threadList().filter(inEffort);"), "the chat and its tab counts show the filtered threads only");
 	assert.ok(html.includes("S.newByEffort = d.newByEffort || {};"), "from katy's newByEffort");
 	assert.ok(html.includes("else body.effort = selectedEffort();") && html.includes("else body.effort = q.effort || selectedEffort();"), "a new thread, sent or queued, carries the selected effort; a reply doesn't");
+	assert.ok(html.includes("var t = r.body.thread;") && html.includes('n.scrollIntoView({ block: "start", behavior: "smooth" })'), "Check out opens katy's Switching thread");
 	const S: Record<string, unknown> = { brij: { efforts: { current: "audit-log", mode: "effort", branch: "audit-log", efforts: EFFORTS } }, threads: { a: { effort: "reader-search" }, b: {} }, newByEffort: { "reader-search": 2 }, effort: null };
 	const p = picker(S);
 	p.renderEfforts();
@@ -686,6 +687,12 @@ test("page's effort picker filters the threads (No effort: untagged; All: every 
 	p.renderEfforts();
 	assert.equal(p.dom.find("effort-all")!.className, "on", "All is the filter");
 	assert.equal(p.dom.find("effort-audit-log")!.className, "here", "the current effort keeps its tag and outline, not the fill");
+	// A switch (through brij or katy's session) moves the filter back to follow katy.
+	p.followEffort();
+	S.brij = { efforts: { current: "reader-search", mode: "effort", branch: "reader-search", efforts: EFFORTS } };
+	p.followEffort();
+	assert.equal(S.effort, null, "katy moved: the filter follows it");
+	assert.equal(p.filterEffort(), "reader-search");
 });
 
 // H1 + M9 (goal brij-ux-polish; Dan Stace, 2026-12-10: "does this mean i am on main? i'm confused because git says my
@@ -745,6 +752,25 @@ test("page's Check out… names the branch it leaves and the one it goes to, ask
 	assert.deepEqual(r.dom.find("checkout-target")!.childNodes.map((o) => o.value), ["reader-search", "main"]);
 	assert.equal(r.dom.find("checkout-go")!.disabled, true);
 	assert.match(r.dom.find("checkout-go")!.title, /^katy isn't serving brij: run nosedive katy:effort-switch reader-search --pilot dan/);
+	// The pick stops being a target (katy's session switched there meanwhile): the confirm closes, never names another.
+	const moved: Record<string, unknown> = { brij: { efforts: { current: null, mode: "none", branch: "brij", efforts: EFFORTS } }, threads: {}, effort: null };
+	const m2 = picker(moved);
+	m2.renderEfforts();
+	m2.dom.find("checkout-open")!.onclick!();
+	m2.dom.find("checkout-target")!.value = "reader-search";
+	m2.dom.find("checkout-target")!.onchange!();
+	moved.brij = { efforts: { current: "reader-search", mode: "effort", branch: "reader-search", efforts: EFFORTS } };
+	m2.renderEfforts();
+	assert.equal(m2.dom.find("checkout"), undefined);
+	// An open confirm while a switch katy runs starts: Check out is disabled there too.
+	const open: Record<string, unknown> = { brij: { efforts: { current: "audit-log", mode: "effort", branch: "audit-log", efforts: EFFORTS } }, threads: {}, effort: null };
+	const m3 = picker(open);
+	m3.renderEfforts();
+	m3.dom.find("checkout-open")!.onclick!();
+	(open.brij as Record<string, unknown>).switching = { thread: "tk", to: "main", state: "preparing" };
+	open.switchSeen = "tk:preparing";
+	m3.renderEfforts();
+	assert.deepEqual([m3.dom.find("checkout-go")!.disabled, m3.dom.find("checkout-go")!.title], [true, "katy is still switching to No effort: see its thread"]);
 	// While katy switches: Check out… says so, disabled.
 	const busy = picker({ brij: { efforts: { current: "audit-log", mode: "effort", branch: "audit-log", efforts: EFFORTS }, switching: { thread: "t1", to: "reader-search", state: "preparing" } }, threads: {}, effort: null, switchSeen: "t1:preparing" });
 	busy.renderEfforts();
@@ -784,6 +810,7 @@ test("page says how the first switch after a load ended, never again an ending f
 	const p = picker({ brij: { efforts: { current: "a", mode: "effort", branch: "effort/a", efforts: [] } } });
 	assert.equal(p.switchFailedText({ to: "main", state: "failed", error: "no word from katy in 900 s", code: "timeout" }), "Couldn't check out No effort: no word from katy in 900 s. You're still on effort/a. Next: katy's thread says what happened and what to do; then Check out… again.");
 	assert.match(picker({ brij: {} }).switchFailedText({ to: "x", state: "failed" }), /brij can't tell which branch is checked out: see katy's thread\./);
+	assert.match(picker({ brij: { efforts: { current: null, mode: "none", branch: null, efforts: [] } } }).switchFailedText({ to: "x", state: "failed", code: "dirty" }), /You're still on a detached HEAD\. Next: commit your changes on a detached HEAD/);
 });
 
 test("/katy shows the repo and PR of an agent working outside the hero, and a hero worktree's PR", async () => {
@@ -824,6 +851,19 @@ test("a switch's thread: the latest in flight or failed shows in every effort; a
 	assert.equal(at({ brij: { efforts } })(sw("t0", "preparing", "audit-log")), false, "an older one that never said: under its target only");
 	assert.equal(at({ brij: { efforts: { ...efforts, current: "audit-log" } } })(sw("t1", "ready")), false, "ready: under its target only, even once katy moved on (Dan's lost threads)");
 	assert.equal(at({ brij: { efforts: { ...efforts, current: "katy-core" } }, effort: "brij-ui" })(sw("t1", "failed")), false, "katy on its target: in its effort only");
+	// No katy outcome: brij's own ending (its timeout) settles it; a request nobody runs, after a minute, is stale.
+	const now = new Date().toISOString();
+	const old = "2026-12-01T00:00:00.000Z";
+	const pending = (when: string) => ({ id: "t1", state: "open", messages: [{ id: "t1", at: when, request: "effort-switch", switch: { to: "katy-core", state: "preparing" } }] });
+	const timedOut = picker({ brij: { efforts, switching: { thread: "t1", to: "katy-core", state: "failed", error: "no word from katy in 900 s", code: "timeout" } }, threads, effort: null, messages: messages(["t1"]) });
+	assert.deepEqual(timedOut.switchOf(pending(old)), { to: "katy-core", state: "failed", branch: undefined, error: "no word from katy in 900 s", code: "timeout" }, "brij's timeout: failed");
+	assert.equal(timedOut.inEffort(pending(old)), true, "the latest failed one shows everywhere, as katy's would");
+	const nobody = picker({ brij: { efforts, switching: null }, threads, effort: null, messages: messages(["t1"]) });
+	assert.equal((nobody.switchOf(pending(old)) as { state: string }).state, "stale");
+	assert.equal(nobody.inEffort(pending(old)), false, "stale: under its target only, never stuck everywhere");
+	assert.equal(nobody.inEffort(pending(now)), true, "just asked (brij's state not in yet): in flight");
+	const running = picker({ brij: { efforts, switching: { thread: "t1", to: "katy-core", state: "preparing" } }, threads, effort: null, messages: messages(["t1"]) });
+	assert.equal(running.inEffort(pending(old)), true, "a long switch katy still runs: in flight");
 	assert.equal(at({ brij: { efforts: null } })(plain), true, "efforts unread: everything shows");
 	assert.equal(at({ brij: { efforts: { ...efforts, efforts: [] } } })(plain), true, "no effort roots: everything shows");
 	const html = page("n");
@@ -831,12 +871,14 @@ test("a switch's thread: the latest in flight or failed shows in every effort; a
 	// A request has no Retract, and its chip reads as the switchover, never "sent, not heard yet".
 	assert.ok(html.includes('} else if ((m.state === "sent" || m.state === "queued") && !m.request && !m.findWork) {'));
 	const start = html.indexOf("function stateChip(m) {");
-	const chip = new Function("el", "katyHere", `${html.slice(start, html.indexOf("function threadOf(m)"))}; return stateChip;`)(
+	const chip = new Function("el", "katyHere", "switchOf", `${html.slice(start, html.indexOf("function threadOf(m)"))}; return stateChip;`)(
 		(tag: string, cls: string, text: string) => ({ tag, className: cls, textContent: text, setAttribute() {} }),
 		() => true,
+		running.switchOf,
 	) as (m: unknown) => { className: string; textContent: string };
-	const old = "2026-12-01T00:00:00.000Z";
-	assert.deepEqual(["preparing", "ready", "failed"].map((state) => chip({ state: "sent", at: old, switch: { to: "x", state } }).textContent), ["switching…", "ready", "failed"]);
+	assert.deepEqual(["preparing", "ready", "failed"].map((state) => chip({ id: "t1", request: "effort-switch", state: "sent", at: old, switch: { to: "x", state } }).textContent), ["switching…", "ready", "failed"]);
+	const chipNobody = new Function("el", "katyHere", "switchOf", `${html.slice(start, html.indexOf("function threadOf(m)"))}; return stateChip;`)((tag: string, cls: string, text: string) => ({ tag, className: cls, textContent: text, setAttribute() {} }), () => true, nobody.switchOf) as (m: unknown) => { textContent: string };
+	assert.equal(chipNobody({ id: "t1", request: "effort-switch", state: "sent", at: old, switch: { to: "x", state: "preparing" } }).textContent, "no word from katy", "never \"switching…\" forever");
 	assert.equal(chip({ state: "sent", at: old }).textContent, "sent, not heard yet", "a plain message still says so");
 });
 

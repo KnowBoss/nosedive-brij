@@ -542,10 +542,12 @@ function katyHere() { var k = katy(); return Boolean(k) && k.state !== "disconne
 function stateChip(m) {
 	// An effort switch's request reads as katy's switchover: switching, ready, or failed (M10: it settles).
 	if (m.switch) {
-		var sl = m.switch.state === "ready" ? "ready" : m.switch.state === "failed" ? "failed" : "switching\u2026";
-		var sc = el("span", "state " + (m.switch.state === "ready" ? "answered" : m.switch.state === "failed" ? "failed" : "heard"), sl);
+		var w = switchOf({ id: m.thread || m.id, messages: [m] });
+		var sl = w.state === "ready" ? "ready" : w.state === "failed" ? "failed" : w.state === "stale" ? "no word from katy" : "switching\u2026";
+		var sc = el("span", "state " + (w.state === "ready" ? "answered" : w.state === "failed" ? "failed" : w.state === "stale" ? "late" : "heard"), sl);
 		sc.setAttribute("data-testid", "switch-state");
-		if (m.switch.state === "failed") sc.title = "katy couldn't check out " + m.switch.to + (m.switch.branch ? ": you're still on " + m.switch.branch : "") + "; its thread says what to do";
+		if (w.state === "failed") sc.title = "katy couldn't check out " + w.to + (w.branch ? ": you're still on " + w.branch : "") + "; its thread says what to do";
+		if (w.state === "stale") sc.title = "Neither katy nor brij is running this switch, and katy never said how it ended: its thread says how far it got";
 		return sc;
 	}
 	var late = (m.state === "sent" || m.state === "queued") && katyHere() && Date.now() - Date.parse(m.at) > 60000;
@@ -586,13 +588,23 @@ function filtering() { var e = effortsInfo(); return Boolean(e && e.efforts && e
 // every effort while katy works on it or after it failed, so the pilot sees katy's word wherever the picker is; once
 // ready, or once a newer switch starts, only under its target (M10: settled switches don't leak into every effort).
 function isSwitchThread(t) { return Boolean(t.messages[0] && t.messages[0].request === "effort-switch"); }
-function switchOf(t) { return isSwitchThread(t) ? t.messages[0].switch || { state: "preparing" } : null; }
+// How the switch went: katy's outcome (the projection's), else brij's own ending (its timeout, katy:rpc gone: no katy
+// event says it); a request neither katy nor brij still runs, with no outcome after a minute, is stale: no word.
+function switchOf(t) {
+	if (!isSwitchThread(t)) return null;
+	var m = t.messages[0];
+	var sw = m.switch || { to: "", state: "preparing" };
+	if (sw.state !== "preparing") return sw;
+	var b = switching();
+	if (b && b.thread === t.id) return b.state === "preparing" ? sw : { to: sw.to || b.to, state: b.state, branch: b.branch, error: b.error, code: b.code };
+	return Date.now() - Date.parse(m.at) > 60000 ? { to: sw.to, state: "stale" } : sw;
+}
 function latestSwitch() {
 	var ms = S.messages || [];
 	for (var i = ms.length - 1; i >= 0; i--) if (ms[i].request === "effort-switch") return ms[i].thread || ms[i].id;
 	return null;
 }
-function switchPending(t) { var sw = switchOf(t); return Boolean(sw) && t.state !== "resolved" && sw.state !== "ready" && t.id === latestSwitch() && threadEffort(t.id) !== katyAt(); }
+function switchPending(t) { var sw = switchOf(t); return Boolean(sw) && t.state !== "resolved" && (sw.state === "preparing" || sw.state === "failed") && t.id === latestSwitch() && threadEffort(t.id) !== katyAt(); }
 function inEffort(t) { return !filtering() || filterEffort() === "*" || isApproval(t) || switchPending(t) || threadEffort(t.id) === filterEffort(); }
 function followEffort() {
 	var cur = katyEffort();
@@ -703,9 +715,12 @@ function renderCheckout(box, info) {
 	if (!S.checkout) { closeCheckout(); return; }
 	var targets = checkoutTargets(info);
 	var to = targets.filter(function (t) { return t.key === S.checkout.to; })[0];
-	if (!to) { if (!targets.length) { closeCheckout(); return; } to = targets[0]; S.checkout.to = to.key; }
+	// The pick is no longer a target (a switch katy ran meanwhile): close rather than confirm another effort.
+	if (!to) { closeCheckout(); return; }
 	var from = info.branch || "a detached HEAD";
-	var sig = JSON.stringify([targets, to.key, from, conversationReady(), !!S.switchAsking]);
+	var running = switching();
+	var busy = Boolean(running && running.state === "preparing");
+	var sig = JSON.stringify([targets, to.key, from, conversationReady(), !!S.switchAsking, busy]);
 	if (checkoutPanel && checkoutPanel.getAttribute("data-sig") === sig) { if (checkoutPanel.parentNode !== box) box.appendChild(checkoutPanel); return; }
 	var p = checkoutPanel || el("div", "checkoutbox");
 	p.textContent = "";
@@ -738,8 +753,9 @@ function renderCheckout(box, info) {
 	var go = el("button", "primary", "Check out " + (to.key === "main" ? "main" : to.key));
 	go.type = "button";
 	go.setAttribute("data-testid", "checkout-go");
-	go.disabled = !conversationReady() || !!S.switchAsking;
-	if (!conversationReady()) go.title = "katy isn't serving brij: run nosedive katy:effort-switch " + to.key + " --pilot " + ((S.brij && S.brij.pilot) || "<you>") + ", or, while a session holds katy, ask katy there";
+	go.disabled = !conversationReady() || !!S.switchAsking || busy;
+	if (busy) go.title = "katy is still switching to " + effortLabel(running.to) + ": see its thread";
+	else if (!conversationReady()) go.title = "katy isn't serving brij: run nosedive katy:effort-switch " + to.key + " --pilot " + ((S.brij && S.brij.pilot) || "<you>") + ", or, while a session holds katy, ask katy there";
 	go.onclick = function () { var k = to.key; closeCheckout(); switchTo(k); };
 	var no = el("button", "", "Cancel");
 	no.type = "button";
@@ -756,7 +772,8 @@ function renderCheckout(box, info) {
 // What a failed switch says: which branch the checkout is on, and what to do next (guide).
 function switchFailedText(sw) {
 	var info = effortsInfo();
-	var on = sw.branch || (info && info.branch) || "";
+	// katy names no branch on a detached HEAD; nor does the bar (efforts read, branch null).
+	var on = sw.branch || (info && info.branch) || (info && info.mode === "none" && !info.branch ? "a detached HEAD" : "");
 	var next = sw.code === "dirty"
 		? "commit your changes on " + (on || "that branch") + " (or set them aside yourself; katy's thread lists the files), then Check out\u2026 again."
 		: "katy's thread says what happened and what to do; then Check out\u2026 again.";
