@@ -72,20 +72,18 @@ Stace, 2026-12-10: "the "view" picker feels ambiguous .. like, view of what?"); 
 
 Threads by effort (katy-rpc 1.3.0): katy tags each thread with an effort, or none (main). Two controls, each with its
 own indicator (goal brij-ux-polish, batch 2). **Focus** is where katy has the main checkout and what it ships; it sits in
-the header to the left of the Katy button (Dan Stace, 2026-12-10, option A of the focus moot; after trying it on the
-right: "actually lets also put the chip back tot he left of katy"), reading [crosshair] <effort> in currentColor, no word
-(Dan Stace: "i want to take the word focus out"; after trying viewfinder corners: "i think the crosshair was better"),
+the header to the left of the Katy button, reading [crosshair] <effort> in currentColor, with no word, so it doesn't
+read as a second hero name,
 "Katy's focus: <effort>" in its name and tooltip, the icon alone on a phone. On the trunk it reads "trunk"; on a branch
 no effort records to, "no effort" in grey. Esc anywhere in the chip or its popover closes it, the focus back on the
 chip. One click or tap opens its popover: the real branch, its effort and PR; **Focus on…** another effort or the
-trunk, the only way to move the checkout, in two steps (Dan Stace, after a second accidental switch: "didn't mean to"):
+trunk, the only way to move the checkout, in two steps, so an accidental click never moves it:
 "Focus on <effort>…" only reveals the confirm, "Move your main checkout to <branch>?" and "Yes, focus on <effort>",
 apart from the list at the bottom right, which ignores a click in its first half second; arming puts the focus on Cancel and a
 held key (a repeat) does nothing in the confirm, so holding Enter never switches; Enter on the list never switches, Esc
-cancels ('message is "Focus on <effort>", not switch to'). Retired efforts (their branch merged into the
+cancels; the wording is "Focus on <effort>" throughout, never "switch to". Retired efforts (their branch merged into the
 trunk with their root gone from it) are left out, and stale ones (no commit in 14 days) say so, here and as
-tags in the Threads menu; and **Focus on something new…** (Dan
-Stace: "lets you say in words what you want katy to focus on, and it will start a new effort with you as the lead"): the
+tags in the Threads menu; and **Focus on something new…**, where the pilot says in words what Katy should focus on: the
 pilot's words go to Katy as one message (page-only `POST /api/new-effort`, a `tell` with the command `new-effort`), and
 Katy proposes a name and branch, creates it with `katy:effort --new` (the pilot as lead) and moves the checkout only on
 the pilot's yes to each. The panel keeps the Threads picker (**View**, labelled Threads).

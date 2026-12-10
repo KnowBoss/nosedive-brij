@@ -212,10 +212,10 @@ test("sweepRequest: the pilot's line and Katy's instruction: numbered keep-or-cl
 
 test("newEffortRequest: the pilot's words, and Katy's steps: propose, ask, katy:effort --new with the pilot as lead, ask again before focusing", async () => {
 	const { newEffortRequest } = await import("./chat.ts");
-	const r = newEffortRequest("  the telemetry\n dashboards ", "dan-stace");
+	const r = newEffortRequest("  the telemetry\n dashboards ", "test-pilot");
 	assert.equal(r.text, "Focus on something new: the telemetry dashboards");
 	assert.match(r.instruction, /^New effort, from the pilot's Focus on something new in brij\. Nothing is created or switched until the pilot says yes\./);
-	assert.match(r.instruction, /the lead is dan-stace/);
-	assert.match(r.instruction, /katy:effort --new <name> --branch <branch> --pilot dan-stace/);
+	assert.match(r.instruction, /the lead is test-pilot/);
+	assert.match(r.instruction, /katy:effort --new <name> --branch <branch> --pilot test-pilot/);
 	assert.match(r.instruction, /Focus on <name> now\? Katy moves your main checkout to <branch>/);
 });

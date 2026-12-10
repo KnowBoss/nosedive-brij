@@ -200,7 +200,7 @@ export async function chatRoute(deps: ChatDeps & { feed: ChatFeed; json: Json; p
 		return run("tell", params, (r) => ({ id: r.id, thread: r.thread ?? r.id, state: "queued", ...(r.duplicate ? { duplicate: true } : {}) }));
 	}
 	if (path === "/api/new-effort") {
-		// Focus on something new (Dan Stace, 2026-12-10 21:20 UTC): the pilot's words for a new effort, one tell with command
+		// Focus on something new: the pilot's words for a new effort, one tell with command
 		// new-effort; Katy proposes, and creates and switches only on the pilot's yes. Page-only: the pilot's own word.
 		if (!deps.pageOnly) return (json(res, 403, { error: "only brij's page can ask Katy for a new effort: reload it", reload: true }), true);
 		const words = str(b.words, 500).trim();
@@ -489,8 +489,8 @@ export function sweepRequest(threads: { id: string; title: string; state?: strin
 }
 
 /**
- * Focus on something new (Dan Stace, 2026-12-10 21:20 UTC: "effort picker lets you say in words what you want katy to focus
- * on, and it will start a new effort with you as the lead"): the pilot's line, and Katy's instruction: propose a name and
+ * Focus on something new (the pilot says in words what Katy should focus on, and she starts a new effort with the pilot as
+ * lead): the pilot's line, and Katy's instruction: propose a name and
  * branch, create with katy:effort --new (the pilot as lead) and switch only on their yes.
  */
 export function newEffortRequest(words: string, pilot: string): { text: string; instruction: string } {

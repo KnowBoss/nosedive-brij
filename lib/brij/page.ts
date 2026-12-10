@@ -693,7 +693,7 @@ function focusIcon(info, name) {
 		var ns = "http://www.w3.org/2000/svg";
 		var svg = document.createElementNS(ns, "svg");
 		[["viewBox", "0 0 16 16"], ["width", "13"], ["height", "13"], ["fill", "none"], ["stroke", "currentColor"], ["stroke-width", "1.6"], ["stroke-linecap", "round"], ["aria-hidden", "true"], ["focusable", "false"]].forEach(function (a) { svg.setAttribute(a[0], a[1]); });
-		// The crosshair, as in the header (Dan Stace, 2026-12-10 22:12 UTC: "i think the crosshair was better").
+		// The crosshair, as in the header.
 		[["circle", { cx: "8", cy: "8", r: "5" }], ["circle", { cx: "8", cy: "8", r: "1.6", fill: "currentColor", stroke: "none" }], ["path", { d: "M8 .8v2.6M8 12.6v2.6M.8 8h2.6M12.6 8h2.6" }]].forEach(function (p) {
 			var n = document.createElementNS(ns, p[0]);
 			Object.keys(p[1]).forEach(function (k) { n.setAttribute(k, p[1][k]); });
@@ -767,8 +767,7 @@ function renderEfforts() {
 	renderView(box, info);
 	renderFocus(info);
 }
-// Focus in the header (Dan Stace, 2026-12-10 21:02 UTC, picking option A of the focus moot: "move Focus into the header
-// next to the Katy button"; to its right, then back to its left): the crosshair and the focused effort's name, "Katy's
+// Focus in the header, left of the Katy button: the crosshair and the focused effort's name, "Katy's
 // focus: <effort>" in its name and tooltip, icon only on a phone; one click or tap opens what was the panel's Focus row, the branch, effort and
 // PR, with Focus on… (another effort, after a confirm that says the checkout moves) and Focus on something new… (words
 // for Katy to propose a new effort from), together. The Threads picker stays in the panel.
@@ -784,9 +783,7 @@ function renderFocus(info) {
 	var b = $("focus");
 	$("focusname").textContent = name;
 	var tip = here === null ? "Katy's focus: none. The main checkout is on " + (info.branch || "a detached HEAD") + ", which records to no effort" : focusTip(info, here);
-	// Dan Stace, 2026-12-10 21:44 UTC: "is there a better icon for focus? i want to take the word focus out"; he tried
-	// "Viewfinder corners", then at 22:12: "i think the crosshair was better": [crosshair] <effort>, the words in its name
-	// and tooltip.
+	// [crosshair] <effort>, with no "focus" word (it would read as a second hero name); the words are in its name and tooltip.
 	b.title = "Katy's focus: " + name + ". " + tip + ". Click for the branch, the PR, and Focus on\u2026 another effort or something new";
 	b.setAttribute("aria-label", "Katy's focus: " + name + (here === null ? " (the checkout's branch records to no effort)" : "") + ". Opens the branch, the PR, and Focus on another effort or something new");
 	b.setAttribute("aria-expanded", S.focusOpen ? "true" : "false");
@@ -800,8 +797,8 @@ function renderFocus(info) {
 	if (checkoutPanel && focusNew && focusNew.parentNode === pop) pop.appendChild(focusNew);
 	renderFocusNew(pop);
 }
-// Focus on something new (Dan Stace, 2026-12-10 21:20 UTC: "effort picker lets you say in words what you want katy to
-// focus on, and it will start a new effort with you as the lead"): the pilot's words go to Katy as one message (command
+// Focus on something new: the pilot says in words what Katy should focus on, and she starts a new effort with the pilot
+// as lead. The pilot's words go to Katy as one message (command
 // new-effort); she proposes a name and branch, and creates and switches only on the pilot's yes. One node across redraws,
 // so a half-typed line survives.
 var focusNew = null;
@@ -1084,7 +1081,7 @@ function renderWhere(put, info) {
 	row.appendChild(about);
 	var sw = switching();
 	var busy = sw && sw.state === "preparing";
-	// Dan Stace, 2026-12-10 21:20 UTC: 'message is "Focus on <effort>", not switch to'.
+	// The wording is "Focus on <effort>" throughout, never "switch to".
 	var b = el("button", "checkout", busy ? "Focusing on " + effortLabel(sw.to) + "\u2026" : "Focus on\u2026");
 	b.type = "button";
 	b.setAttribute("data-testid", "checkout-open");
@@ -1161,7 +1158,7 @@ function renderCheckout(box, info) {
 	}
 	say.appendChild(el("span", "", " She checks for uncommitted changes first; if there are any she stops and changes nothing."));
 	p.appendChild(say);
-	// Two steps, never one (Dan Stace, 2026-12-10 21:43 UTC, after a second accidental switch: "didn't mean to"): the first
+	// Two steps, never one, so an accidental click never moves the checkout: the first
 	// click only reveals the confirm, which sits apart from the list (bottom right) and ignores a click in its first half
 	// second (a double click); Enter on the list never switches; Esc cancels.
 	var label = to.key === "main" ? "main" : to.key;

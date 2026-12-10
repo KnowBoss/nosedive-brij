@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { ageEfforts } from "./effort-age.ts";
 
-// Dan Stace, 2026-12-10, after focusing on an effort by accident: retired or stale efforts marked, retired ones gone.
+// So the pilot doesn't focus on a finished effort by accident: retired or stale efforts marked, retired ones gone.
 const g = (cwd: string, ...a: string[]) => spawnSync("git", ["-C", cwd, "-c", "user.email=t@example.test", "-c", "user.name=t", ...a], { encoding: "utf8" });
 
 test("ageEfforts: a branch merged into the trunk with its root gone is retired; no ref of its own name is not; quiet days from the last commit", () => {

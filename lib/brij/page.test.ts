@@ -659,7 +659,7 @@ function fakeDom() {
 	const dom = { focused: null as FakeEl | null };
 	const ids: Record<string, FakeEl> = { efforts: make("div"), newin: make("div"), focuswrap: make("span"), focus: make("button"), focusname: make("span"), focuspop: make("div") };
 	const all = (n: FakeEl): FakeEl[] => [n, ...n.childNodes.flatMap(all)];
-	// The panel's efforts box, then the header's focus popover (Focus moved there, Dan Stace, 2026-12-10 21:02 UTC).
+	// The panel's efforts box, then the header's focus popover (Focus moved there).
 	const find = (id: string) => [...all(ids.efforts!), ...all(ids.focuspop!)].find((n) => n.attrs["data-testid"] === id);
 	const el = (tag: string, cls?: string, text?: string) => { const e = make(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
 	// querySelector('[data-testid="x"]') finds by test id, so the page's focus moves can be checked.
@@ -851,7 +851,7 @@ test("page's Check out… names the branch it leaves and the one it goes to, ask
 	target.value = "main";
 	target.onchange!();
 	assert.match(p.dom.find("checkout-say")!.textContent, /^Katy moves your main checkout from brij to main, the trunk \(no effort\)\. She checks/);
-	// Two steps (Dan Stace, 2026-12-10 21:43 UTC: "didn't mean to"): the first click only reveals the confirm.
+	// Two steps, so an accidental click never moves the checkout: the first click only reveals the confirm.
 	assert.equal(p.dom.find("checkout-go"), undefined, "no confirm yet");
 	const target2 = p.dom.find("checkout-target")!;
 	let stopped = false;
@@ -877,13 +877,13 @@ test("page's Check out… names the branch it leaves and the one it goes to, ask
 	assert.equal(q.dom.find("checkout"), undefined);
 	assert.equal(q.asked.length, 0);
 	// On an effort: it isn't a target; the trunk is. With no katy serving, confirm is disabled and says what to run.
-	const r = picker({ brij: { efforts: { current: "audit-log", mode: "effort", branch: "nosedive/effort/audit-log", efforts: EFFORTS }, pilot: "dan" }, threads: {}, effort: null }, { ready: false });
+	const r = picker({ brij: { efforts: { current: "audit-log", mode: "effort", branch: "nosedive/effort/audit-log", efforts: EFFORTS }, pilot: "test-pilot" }, threads: {}, effort: null }, { ready: false });
 	r.renderEfforts();
 	assert.match(r.dom.find("effort-where")!.textContent, /^FocusOn nosedive\/effort\/audit-logeffort audit-log · no PR yet/);
 	r.dom.find("checkout-open")!.onclick!();
 	assert.deepEqual(r.dom.find("checkout-target")!.childNodes.map((o) => o.value), ["reader-search", "main"]);
 	assert.equal(r.dom.find("checkout-review")!.disabled, true);
-	assert.match(r.dom.find("checkout-review")!.title, /^katy isn't serving brij: run nosedive katy:effort-switch reader-search --pilot dan/);
+	assert.match(r.dom.find("checkout-review")!.title, /^katy isn't serving brij: run nosedive katy:effort-switch reader-search --pilot test-pilot/);
 	// The pick stops being a target (katy's session switched there meanwhile): the confirm closes, never names another.
 	const moved: Record<string, unknown> = { brij: { efforts: { current: null, mode: "none", branch: "brij", efforts: EFFORTS } }, threads: {}, effort: null };
 	const m2 = picker(moved);
@@ -1563,13 +1563,13 @@ test("Ask Katy to restart names the port brij listens on, not the page's (a forw
 	assert.ok(html.includes("var text = restartText(b, up, location.port);"), "the button sends it");
 });
 
-// Dan Stace, 2026-12-10 21:02 UTC, option A of the focus moot: "move Focus into the header next to the Katy button".
+// Focus moves from the panel into the header, next to the Katy button.
 test("page: Focus is in the header beside Katy (focus ⌖ <effort>, icon only on a phone); its popover holds the branch, PR and Check out…; the panel keeps only Threads", () => {
 	const html = page("n");
 	const header = html.match(/<header id="bar">[\s\S]*?<\/header>/)![0];
-	// Dan Stace, 2026-12-10 22:13 UTC: "actually lets also put the chip back tot he left of katy".
+	// The chip sits to the left of Katy.
 	assert.ok(header.indexOf('id="presence"') < header.indexOf('id="focuswrap"') && header.indexOf('id="focuswrap"') < header.indexOf('id="leftkaty"'), "[Here/Away/Stop] [⌖ effort] [katy●]");
-	// Dan Stace, 2026-12-10 21:44 UTC: "i want to take the word focus out"; 22:12: "i think the crosshair was better".
+	// The crosshair and the effort's name, with no "focus" word.
 	assert.match(header, /<button type="button" id="focus" data-testid="focus" aria-haspopup="dialog" aria-expanded="false" aria-controls="focuspop"><svg [^>]*stroke="currentColor"[^>]*aria-hidden="true"[^>]*><circle cx="8" cy="8" r="5"\/><circle cx="8" cy="8" r="1.6" fill="currentColor" stroke="none"\/><path d="M8 \.8v2\.6M8 12\.6v2\.6M\.8 8h2\.6M12\.6 8h2\.6"\/><\/svg><span class="fname" id="focusname"><\/span><\/button>/, "[crosshair] <effort>: no word");
 	assert.ok(!header.includes('class="flabel"'), "no 'focus' word");
 	const css = html.match(/<style>([\s\S]*?)<\/style>/)![1]!;
@@ -1603,7 +1603,7 @@ test("page: Focus is in the header beside Katy (focus ⌖ <effort>, icon only on
 });
 
 test("page: a held Enter never confirms Focus on: arming puts the focus on Cancel, and a repeated key in the confirm does nothing", () => {
-	const S: Record<string, unknown> = { brij: { efforts: { current: "audit-log", mode: "effort", branch: "nosedive/effort/audit-log", efforts: EFFORTS }, pilot: "dan" }, threads: {}, effort: null };
+	const S: Record<string, unknown> = { brij: { efforts: { current: "audit-log", mode: "effort", branch: "nosedive/effort/audit-log", efforts: EFFORTS }, pilot: "test-pilot" }, threads: {}, effort: null };
 	const p = picker(S);
 	p.renderEfforts();
 	p.dom.find("checkout-open")!.onclick!();
@@ -1620,7 +1620,7 @@ test("page: a held Enter never confirms Focus on: arming puts the focus on Cance
 });
 
 test("page: Esc anywhere in the focus chip or its popover closes it, focus back on the chip", () => {
-	const S: Record<string, unknown> = { brij: { efforts: { current: "audit-log", mode: "effort", branch: "nosedive/effort/audit-log", efforts: EFFORTS }, pilot: "dan" }, threads: {}, effort: null, focusOpen: true };
+	const S: Record<string, unknown> = { brij: { efforts: { current: "audit-log", mode: "effort", branch: "nosedive/effort/audit-log", efforts: EFFORTS }, pilot: "test-pilot" }, threads: {}, effort: null, focusOpen: true };
 	const p = picker(S);
 	p.renderEfforts();
 	const esc = p.dom.$("focuswrap")!.listeners.keydown!;
@@ -1643,9 +1643,8 @@ test("page: Esc anywhere in the focus chip or its popover closes it, focus back 
 	assert.deepEqual([S.focusOpen, p.dom.find("checkout"), p.asked.length], [false, undefined, 0]);
 });
 
-// Dan Stace, 2026-12-10 21:20 UTC: "chip to the right of katy ([katy] [katy's focus]) / message is "Focus on <effort>", not
-// switch to / effort picker lets you say in words what you want katy to focus on, and it will start a new effort with you as
-// the lead".
+// "Focus on <effort>", never "switch to"; and the popover lets the pilot say in words what Katy should focus on, so she
+// starts a new effort with the pilot as lead.
 test("page: the focus popover offers Focus on something new…, page-only to Katy (new-effort); its words survive a redraw", () => {
 	const html = page("n");
 	assert.ok(html.includes('input.setAttribute("placeholder", "Focus on something new\\u2026");'));

@@ -1,7 +1,7 @@
 import { git } from "./hero.ts";
 import type { EffortsView } from "./view.ts";
 
-// Retired and stale efforts in the Focus list (Dan Stace, 2026-12-10, after focusing on an effort by accident twice: retired
+// Retired and stale efforts in the Focus list (so the pilot doesn't focus on a finished effort by accident): retired
 // or stale efforts marked as such, and retired ones gone from the list). katy:efforts lists every effort root it can still
 // read (the trunk, local and origin effort branches); brij reads git for what that list doesn't say.
 
