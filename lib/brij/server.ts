@@ -12,6 +12,7 @@ import { katyPage, page } from "./page.ts";
 import { checkoutFacts, heroFacts, heroName, heroPage, type HomeView, homePage, prRows, type PrRow, prUrl } from "./home.ts";
 import { AGENT_NAME, type Pool, poolView, repoName } from "./agents.ts";
 import { heroDifits } from "./difit.ts";
+import { landRequest, type LandRecord, readyDives, stillAt } from "./ready.ts";
 import { docRegistry, findVendor, resolveRead, VENDOR } from "./read.ts";
 import { readMissing, readPage, type ReadVendor } from "./reader.ts";
 import { migrateBridgeChat } from "./migrate.ts";
@@ -527,6 +528,7 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 		return b.ok && h.ok ? { branch: b.out, sha: h.out } : null;
 	};
 	/** `/brij`'s data: katy's where it serves brij, else brij's own (the checkout's branch and worktrees); difits are brij's own. */
+	const lands = new Map<string, LandRecord>();
 	const readHome = async (): Promise<HomeView> => {
 		const link = katy.link();
 		const view = katyView(link);
@@ -554,6 +556,12 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 			const a = agents.find((x) => x.worktree && (d.cwd === x.worktree || d.cwd.startsWith(x.worktree + "/")));
 			home.diffs.push({ url: `http://localhost:${d.port}/`, port: d.port, worktree: d.cwd, branch: branchOf.get(d.cwd) ?? a?.branch ?? null, compares: d.args.join(" ") || "HEAD", agent: a?.name ?? null, feat: a?.feat ? { name: a.feat.name, href: a.feat.href } : null });
 		}
+		// Ready for review: brij's own read of each worktree's mark, with its difit and agent.
+		home.ready = readyDives(main, home.checkout.worktrees).map((r) => {
+			const d = home.diffs.find((x) => x.worktree === r.worktree || x.worktree.startsWith(r.worktree + "/"));
+			const a = agents.find((x) => x.worktree === r.worktree);
+			return { ...r, difit: d?.url ?? null, agent: a?.name ?? d?.agent ?? null };
+		});
 		if (!serving || !pr) return home;
 		home.previews = brijRepo ? agents.flatMap((a) => (a.pr && a.pr.includes(`/${brijRepo}/pull/`) ? [{ agent: a.name, pr: a.pr, branch: a.branch }] : [])) : [];
 		home.agents = pool.agents;
@@ -660,6 +668,11 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 			if (feed.json()) res.write(`event: messages\ndata: ${feed.json()}\n\n`);
 			return;
 		}
+		if (req.method === "GET" && url.pathname === "/api/land-records") {
+			// The pilot's Lands this brij holds (in memory: a restart forgets them), for the approve hook to match a land's dive
+			// and sha against (the hook's side is the hero's, not this repo's).
+			return json(res, 200, { records: [...lands.values()] });
+		}
 		if (req.method === "GET" && url.pathname === "/api/ui") {
 			try {
 				return json(res, 200, deviceUi(main, url.searchParams.get("device") ?? ""));
@@ -706,6 +719,31 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 				wrote();
 				refresh();
 				return json(res, 200, { thread, to, state: switching?.thread === thread ? switching.state : "preparing" });
+			} catch (e) {
+				const x = e as BrijError;
+				return json(res, typeof x.status === "number" && x.status >= 400 && x.status < 600 ? x.status : 500, { error: x.message ?? String(e), code: x.code ?? "failed" });
+			}
+		}
+		if (url.pathname === "/api/land") {
+			// Land on review (goal brij-land-on-review): the pilot's word to land a Ready worktree at the commit they reviewed.
+			// Page-only; brij re-reads the mark and HEAD (a moved one is refused: "changed since review"), records it in memory
+			// (never restored), and sends Katy one message, whose thread is the record's chat note.
+			if (!pageOnly) return json(res, 403, { error: "only brij's page can land: reload it", reload: true });
+			const worktree = typeof b.worktree === "string" ? b.worktree : "";
+			const sha = typeof b.sha === "string" && /^[0-9a-f]{7,40}$/.test(b.sha) ? b.sha : "";
+			const r = worktree && sha ? readyDives(main, checkoutFacts(main).worktrees).find((x) => x.worktree === worktree) : undefined;
+			if (!r) return json(res, 404, { error: "that worktree isn't marked ready for review any more: reload", code: "not-ready" });
+			if (r.sha !== sha) return json(res, 409, { error: `it was marked ready again at ${r.sha.slice(0, 7)}: review that one`, code: "changed" });
+			if (r.changed || !stillAt(worktree, sha)) return json(res, 409, { error: `its HEAD moved since review (now ${r.head?.slice(0, 7) ?? "unknown"}): review it again before landing`, code: "changed" });
+			if (katy.link().state !== "ready") return json(res, 503, { error: `katy isn't serving brij (${katy.link().why ?? katy.link().state}): nothing was recorded`, code: "no-katy" });
+			const record: LandRecord = { dive: r.dive?.id ?? null, sha: r.head ?? sha, worktree, by: pilot.user, at: now(), via: "card" };
+			const req = landRequest(r);
+			try {
+				const t = await katy.call("tell", { text: req.text, pilot: pilot.user, ...(pilot.device ? { device: pilot.device } : {}), via: "brij", command: "land", instruction: req.instruction });
+				lands.set(worktree, record);
+				feed.refresh();
+				wrote();
+				return json(res, 200, { thread: t.thread ?? t.id, record });
 			} catch (e) {
 				const x = e as BrijError;
 				return json(res, typeof x.status === "number" && x.status >= 400 && x.status < 600 ? x.status : 500, { error: x.message ?? String(e), code: x.code ?? "failed" });

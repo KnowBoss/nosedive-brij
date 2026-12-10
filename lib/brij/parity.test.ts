@@ -636,3 +636,44 @@ test("Sweep: page-only, one tell with command sweep naming the threads in view; 
 		}
 	});
 });
+
+// Land on review (goal brij-land-on-review): the pilot's Land, page-only, for the reviewed commit only.
+test("Land: page-only; a worktree marked ready at its HEAD is recorded and sent to Katy as one land message; a moved HEAD is refused", async () => {
+	let wt = "";
+	await withServer(
+		async (s, _t, dir) => {
+			await ready(s);
+			const page = await pageOf(s);
+			const head = spawnSync("git", ["-C", wt, "rev-parse", "HEAD"], { encoding: "utf8" }).stdout.trim();
+			assert.equal((await post(s, "/api/land", { worktree: wt, sha: head })).status, 403, "the token alone can't");
+			assert.equal((await page("/api/land", { worktree: wt, sha: head })).status, 404, "not marked ready yet");
+			spawnSync("git", ["-C", wt, "config", "--worktree", "nosedive.ready", head]);
+			assert.equal((await page("/api/land", { worktree: wt, sha: "abcdef1" })).body.code, "changed", "another commit than the one marked");
+			const landed = await page("/api/land", { worktree: wt, sha: head });
+			assert.equal(landed.status, 200, JSON.stringify(landed.body));
+			assert.deepEqual([landed.body.record.sha, landed.body.record.worktree, landed.body.record.via], [head, wt, "card"]);
+			const recs = JSON.parse((await call(s.port, "GET", "/api/land-records", auth(s))).body);
+			assert.equal(recs.records.length, 1, "held in memory for the approve hook");
+			const katy = await hooked(dir);
+			try {
+				const items = await katy.wait();
+				const req = items.find((i) => i.command?.name === "land");
+				assert.ok(req, JSON.stringify(items));
+				assert.match(req.command.instruction, new RegExp(`Reviewed commit: ${head}`));
+			} finally {
+				await katy.close();
+			}
+			spawnSync("git", ["-C", wt, "-c", "user.email=t@example.test", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "after review"]);
+			const moved = await page("/api/land", { worktree: wt, sha: head });
+			assert.deepEqual([moved.status, moved.body.code], [409, "changed"], "changed since review: no land");
+		},
+		{},
+		(dir) => {
+			spawnSync("git", ["-C", dir, "config", "extensions.worktreeConfig", "true"]);
+			spawnSync("git", ["-C", dir, "-c", "user.email=t@example.test", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "init"]);
+			wt = `${dir}-land`;
+			spawnSync("git", ["-C", dir, "worktree", "add", "-q", "-b", "feat-land", wt]);
+		},
+	);
+	rmSync(wt, { recursive: true, force: true });
+});

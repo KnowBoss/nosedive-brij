@@ -1069,6 +1069,20 @@ function roster(path, name, verb) {
 }
 window.brijHire = function (name) { return roster("/api/hire", String(name || ""), "Hired"); };
 window.brijFire = function (name) { return roster("/api/fire", String(name || ""), "Fired"); };
+// Land on review (goal brij-land-on-review): /brij's Ready card asks the page, which holds the approver key; the thread
+// Katy's message opens is the record's note, opened in the chat.
+window.brijLand = function (worktree, sha) {
+	return api("/api/land", { worktree: String(worktree || ""), sha: String(sha || ""), key: APPROVER }).then(function (r) {
+		if (!r.ok) {
+			notify((r.body && r.body.error) || "brij didn't take the land");
+			if (r.body && r.body.reload) setTimeout(function () { location.reload(); }, 800);
+			return { ok: false };
+		}
+		toast("Asked Katy to land it at " + String(sha).slice(0, 7) + ": its thread says how it goes", "info");
+		if (typeof window.brijOpenThread === "function" && r.body.thread) setTimeout(function () { window.brijOpenThread(r.body.thread); }, 300);
+		return { ok: true };
+	}, function () { notify("brij isn't answering: nothing was landed"); return { ok: false }; });
+};
 // This device's UI state (brij-chat-moves-to-katy): the browser keeps it (localStorage) and brij keeps a copy in
 // .nosedive/local/brij/ui.json (POST /api/ui, batched), never in the pilot's state, so a cleared browser on this device
 // gets its layout, drafts and collapse back. The conversation itself is katy's.

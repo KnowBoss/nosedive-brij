@@ -122,7 +122,14 @@ should have <hero name katy is shipping from> in the header, after Brij, and cli
   **brij PRs to preview**, those katy's agents are on in brij's own repo (and, when this brij runs from a checkout of a
   branch, which one). Then their presence and since when, the focused effort with its PR, the agents busy and idle with
   each busy one's feat, and the open PRs (`katy:pr --list`), the hero's first. It reloads its content in place every 10 s
-  while visible. With no katy it says katy is not here and shows only what brij reads itself: the diffs, the checkout's
+  while visible. **Ready for review** (goal brij-land-on-review) comes first in Waiting on you: each hero worktree whose
+  own git config carries `nosedive.ready` ("<dive id> <sha>" or "<sha>", worktree scope; katy's `katy:ready` is to write
+  it), with its dive by name, branch and agent, its running difit (**Review**, in the left frame) and **Land**. Land is the
+  pilot's word, for that commit only: after a confirm, brij's page posts the page-only `/api/land`; brij re-reads the mark
+  and HEAD (a moved HEAD reads "changed since review" and has no Land), holds the record `{dive, sha, worktree, by, at,
+  via: "card"}` in memory (never restored; `GET /api/land-records` for the approve hook), and sends Katy one message
+  (`tell` with the command `land`) whose instruction says who lands, where and at which commit; Katy never lands herself.
+  With no katy it says katy is not here and shows only what brij reads itself: the diffs, the checkout's
   branch and its worktrees. Nothing in katy names a worktree's difit yet, so brij finds them itself: each difit process
   this user runs, its working directory and the loopback port it listens on, from `/proc` (Linux only; elsewhere `/brij`
   says so). A `--difit <url>` on `katy:agent` would be the portable source.

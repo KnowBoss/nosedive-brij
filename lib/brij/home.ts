@@ -5,6 +5,7 @@ import { git, readText } from "./hero.ts";
 import { prLabel, repoName, type PoolAgent } from "./agents.ts";
 import { parseWorktrees, readFile } from "./read.ts";
 import { READ_HREF } from "./reader.ts";
+import type { Ready } from "./ready.ts";
 
 // The header's two targets (goal brij-bridge-icon, nosedive-dev 01a260c3; Dan Stace, 2026-12-08: "can we turn the bridge
 // word in the header into an icon reminiscent of a spaceship's bridge ... and have it render a new view in the iframe
@@ -268,7 +269,7 @@ ul.rows{list-style:none;margin:0;padding:0;display:grid;gap:6px}ul.rows li{overf
 .row{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}.row .grow{flex:1 1 14em;min-width:0}
 .chip{display:inline-block;font-size:11.5px;font-weight:600;border-radius:999px;padding:0 8px;border:1px solid var(--line);color:var(--mute);white-space:nowrap}
 .chip.ok{background:var(--ok);border-color:var(--ok);color:var(--on)}.chip.warn{background:var(--warn);border-color:var(--warn);color:var(--on)}.chip.bad{background:var(--bad);border-color:var(--bad);color:var(--on)}.chip.accent{background:var(--accent);border-color:var(--accent);color:var(--on)}
-.big{font-size:22px;font-weight:700;line-height:1}
+.big{font-size:22px;font-weight:700;line-height:1}button.land{font:inherit;font-size:13px;font-weight:600;padding:2px 14px;border-radius:7px;border:1px solid var(--ok);background:var(--ok);color:var(--on);cursor:pointer}button.land:disabled{opacity:.6;cursor:default}button.land:focus-visible{outline:2px solid var(--accent);outline-offset:2px}@media (pointer:coarse){button.land{min-height:44px;min-width:64px}}
 code{font:12.5px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow-wrap:anywhere}
 dl.facts{display:grid;grid-template-columns:max-content 1fr;gap:2px 12px;margin:0}dl.facts dt{color:var(--mute)}dl.facts dd{margin:0;overflow-wrap:anywhere}
 #rules{overflow-wrap:break-word}#rules h1{font-size:1.2em}#rules h2{font-size:1.08em;margin:1em 0 .4em;border-bottom:1px solid var(--line)}#rules h3{font-size:1em}#rules code{background:var(--chip);padding:1px 4px;border-radius:4px}#rules pre{white-space:pre-wrap}
@@ -293,6 +294,20 @@ export const VIEW_JS = String.raw`
 		if (thread && typeof host.brijOpenThread === "function") { ev.preventDefault(); host.brijOpenThread(thread); return; }
 		if (a.getAttribute("data-left")) { ev.preventDefault(); host.brijOpenRead(a.getAttribute("href")); }
 	});
+	// Land (goal brij-land-on-review): the pilot's word, for the reviewed commit only, through brij's page (it holds the
+	// approver key); standalone, the buttons hide and say where they work.
+	function lands() {
+		document.querySelectorAll("button[data-land]").forEach(function (b) {
+			if (!host || typeof host.brijLand !== "function") { b.hidden = true; var n = document.querySelector(".standalone"); if (n) n.hidden = false; return; }
+			b.onclick = function () {
+				var what = b.getAttribute("data-what"), sha = b.getAttribute("data-sha");
+				if (!confirm("Land " + what + " at " + sha.slice(0, 7) + "? Katy has its subagent land this commit only; a changed diff isn't landed.")) return;
+				b.disabled = true;
+				host.brijLand(b.getAttribute("data-land"), sha).then(function (r) { if (!r || !r.ok) b.disabled = false; else b.textContent = "Landing\u2026"; });
+			};
+		});
+	}
+	lands();
 	var box = document.getElementById("content");
 	if (!box || !box.hasAttribute("data-live")) return;
 	var busy = false;
@@ -304,7 +319,7 @@ export const VIEW_JS = String.raw`
 			if (!html) return;
 			var next = new DOMParser().parseFromString(html, "text/html").getElementById("content");
 			// Never under the pilot's keyboard focus: the next reload brings it.
-			if (next && next.innerHTML !== box.innerHTML && !box.contains(document.activeElement)) box.innerHTML = next.innerHTML;
+			if (next && next.innerHTML !== box.innerHTML && !box.contains(document.activeElement)) { box.innerHTML = next.innerHTML; lands(); }
 		}, function () { busy = false; });
 	}, 10000);
 })();
@@ -357,6 +372,8 @@ export type HomeView = {
 	/** brij's own PRs an agent is on, waiting on the pilot's preview; and the branch this brij runs from, if a checkout's. */
 	previews: { agent: string; pr: string; branch: string | null }[];
 	previewing: { branch: string; sha: string } | null;
+	/** Worktrees marked ready for review (ready.ts), each with its running difit and agent, when brij finds them. */
+	ready?: (Ready & { difit: string | null; agent: string | null })[];
 };
 
 const PRESENCE: Record<string, [string, string, string]> = {
@@ -436,6 +453,14 @@ function waiting(v: HomeView): string {
 			? `<ul class="rows">${d.map((x) => `<li class="row" data-testid="home-decide"><span class="chip bad">Decide</span><span class="grow">${esc(gistOf(x.title ?? x.text))}${x.effort ? ` <span class="mute">${esc(x.effort)}</span>` : ""}</span><a href="/" data-thread="${esc(x.thread)}" aria-label="Open in the chat: ${esc(gistOf(x.title ?? x.text, 60))}">Open</a></li>`).join("")}</ul>`
 			: `<p class="mute">No open Decides.</p>`, split));
 	}
+	const ready = v.ready ?? [];
+	if (ready.length) rows.push(sub("home-ready", "Ready for review", ready.length, `<ul class="rows">${ready.map((r) => {
+		const what = r.dive?.name ?? r.dive?.id.slice(-6) ?? r.branch ?? r.worktree.split("/").pop() ?? r.worktree;
+		const act = r.changed
+			? `<span class="chip warn" title="HEAD moved from ${esc(r.sha.slice(0, 7))} to ${esc(r.head?.slice(0, 7) ?? "?")} since it was marked ready">changed since review</span>`
+			: `<button type="button" class="land" data-land="${esc(r.worktree)}" data-sha="${esc(r.sha)}" data-what="${esc(what)}" aria-label="Land ${esc(what)} at ${esc(r.sha.slice(0, 7))}">Land</button>`;
+		return `<li class="row" data-testid="home-ready-row" data-changed="${r.changed}"><span class="chip ok">Ready</span><span class="grow"><b>${esc(what)}</b>${r.agent ? ` <span class="mute">${esc(r.agent)}</span>` : ""} <code class="mute" title="${esc(r.worktree)}">${esc(r.branch ?? "")} ${esc(r.sha.slice(0, 7))}</code></span>${r.difit ? left(r.difit, "Review", ` aria-label="Review the diff of ${esc(what)} in difit"`) : `<span class="mute">no difit running</span>`}${act}</li>`;
+	}).join("")}</ul><p class="mute standalone" hidden>Open this in brij's left frame to land.</p>`));
 	rows.push(sub("home-diffs", "Diffs to review", v.diffsWhy ? null : v.diffs.length, v.diffsWhy
 		? `<p class="mute">${esc(v.diffsWhy)}</p>`
 		: v.diffs.length
@@ -447,7 +472,7 @@ function waiting(v: HomeView): string {
 		: v.previews.length
 			? `<ul class="rows">${v.previews.map((x) => `<li class="row" data-testid="home-preview"><span class="chip">Preview</span><span class="grow">${x.branch ? `<code>${esc(x.branch)}</code>` : ""} <span class="mute">${esc(x.agent)}</span></span>${ext(x.pr, esc(prLabel(x.pr)), `${x.pr}: try it, then say merge`)}</li>`).join("")}</ul>`
 			: `<p class="mute">No brij PR is waiting on your preview.</p>`}`));
-	const total = (v.katy.serving ? d.length + v.previews.length : 0) + v.diffs.length;
+	const total = (v.katy.serving ? d.length + v.previews.length : 0) + v.diffs.length + ready.filter((r) => !r.changed).length;
 	return `<section data-testid="home-waiting"><h2>Waiting on you <span class="n" data-testid="home-waiting-count">${total}</span></h2>${rows.join("")}</section>`;
 }
 
