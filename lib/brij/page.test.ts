@@ -546,8 +546,8 @@ test("/katy, the left frame's default, shows katy's agent pool: busy first with 
 	const html = katyPage({
 		why: null,
 		agents: [
-			{ name: "milo-hart", busy: true, worktree: "/w/feat-a", branch: "work/<a>", since: "2026-12-09T22:00:00Z", activeAt: "2026-12-09T22:25:00Z", feat: { id: "01a25ba0-0000-7000-8000-0000000000f1", name: "chat.brij", href: "/read/kb/01a25ba0-0000-7000-8000-0000000000f1.md" }, dive: { id: "01a25ba0-0000-7000-8000-0000000000d1", name: null, href: null } },
-			{ name: "ada-voss", busy: false, worktree: null, branch: null, since: null, activeAt: null, feat: null, dive: null },
+			{ name: "milo-hart", busy: true, worktree: "/w/feat-a", branch: "work/<a>", repo: null, pr: null, external: false, since: "2026-12-09T22:00:00Z", activeAt: "2026-12-09T22:25:00Z", feat: { id: "01a25ba0-0000-7000-8000-0000000000f1", name: "chat.brij", href: "/read/kb/01a25ba0-0000-7000-8000-0000000000f1.md" }, dive: { id: "01a25ba0-0000-7000-8000-0000000000d1", name: null, href: null } },
+			{ name: "ada-voss", busy: false, worktree: null, branch: null, repo: null, pr: null, external: false, since: null, activeAt: null, feat: null, dive: null },
 		],
 	}, now);
 	assert.ok(html.includes('data-testid="katy-pool"') && html.includes("<title>katy - Brij</title>"));
@@ -614,4 +614,25 @@ test("page's approval card links the asker's feat, and a land's dive by its doc'
 	assert.ok(html.includes('var what = whatLine(a);'));
 	assert.ok(html.includes('var sp = el("span", "", d.short || d.ref);') && html.includes("sp.title = d.id || d.ref;"));
 	assert.ok(html.includes('data-testid", "approval-dive"'));
+});
+
+test("/katy shows the repo and PR of an agent working outside the hero, and a hero worktree's PR", async () => {
+	const { poolView, prLabel, repoName } = await import("./agents.ts");
+	const agents = poolView("/nowhere", {
+		roster: [
+			{ name: "nico-lark", busy: true, activeAt: null, worktree: { path: "/s/brij", branch: "work/brij-pool-repo", repo: "git@github.com:KnowBoss/nosedive-brij.git", pr: "https://github.com/KnowBoss/nosedive-brij/pull/16", external: true, since: null } },
+			{ name: "ada-voss", busy: true, activeAt: null, worktree: { path: "/w/feat-a", branch: "a", repo: null, pr: "javascript:alert(1)", external: false } },
+			{ name: "milo-hart", busy: true, activeAt: null, worktree: { path: "/w/feat-b", branch: "b" } },
+		],
+	});
+	assert.deepEqual(agents.map((a) => [a.repo, a.pr, a.external]), [["git@github.com:KnowBoss/nosedive-brij.git", "https://github.com/KnowBoss/nosedive-brij/pull/16", true], [null, null, false], [null, null, false]], "a non-http PR is dropped; an older katy's answer has neither");
+	const html = katyPage({ why: null, agents });
+	assert.ok(html.includes('<dt>repo</dt><dd><code title="git@github.com:KnowBoss/nosedive-brij.git">KnowBoss/nosedive-brij</code></dd>'), "the repo by its short name");
+	assert.ok(html.includes('<dt>PR</dt><dd><a href="https://github.com/KnowBoss/nosedive-brij/pull/16" target="_blank" rel="noopener noreferrer" title="https://github.com/KnowBoss/nosedive-brij/pull/16">#16</a></dd>'), "the PR, linked");
+	assert.equal(html.split("<dt>repo</dt>").length, 2, "no repo row for a hero worktree");
+	assert.ok(!html.includes("javascript:"));
+	assert.equal(repoName("https://github.com/KnowBoss/nosedive-katy.git"), "KnowBoss/nosedive-katy");
+	assert.equal(repoName("ssh://git@host:2222/team/app"), "team/app");
+	assert.equal(repoName("/srv/git/app.git"), "/srv/git/app.git");
+	assert.equal(prLabel("https://dev.azure.com/o/p/_git/r/pullrequest/7"), "https://dev.azure.com/o/p/_git/r/pullrequest/7");
 });
