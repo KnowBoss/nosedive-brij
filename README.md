@@ -45,11 +45,27 @@ message brij doesn't have, is katy's own card at thread level, in time order: a 
 pilot's newest message never reads as the answer to it (Dan Stace, 2026-12-10: "somehow an answer came in on the wrong
 message"; goal katy-ask-anchoring).
 
+The ✓ beside a thread's Actions is "Leave this to katy" (goal brij-thread-ack, katy-rpc 1.22.0; Dan Stace, 2026-12-10:
+"so maybe it's [checkmark] then you post what you'll do next and close it on the timer, and i see an icon that's like
+no-entry or something to hold it"): a click folds the thread at once ("katy is planning…", `thread-request carry-on`);
+katy posts its plan in the thread (`katy:say --plan`), and the folded line shows its first line, "closes in m:ss" from
+katy's `holdUntil` and the no-entry **hold** (`thread-request hold`), which keeps the thread open and katy off its plan.
+When the window runs out (2 minutes, or the pilot's `.nosedive/local/KATY.md` `- **Hold window**: 90s`, 30 s to 30
+min), katy's clock closes the thread (brij reads katy's log again at that moment, so it closes on time with no katy wait
+running) and katy follows the plan: the thread is in Closed, "left to katy" ("katy is on it" until katy's finding),
+with no second close countdown. Open's tab counts the threads closing ("Open (n · m closing)"). A hold from a page
+that hadn't seen the window end gets katy's `too-late`: the thread says katy already closed it and is on it, with
+Reopen. Both are icon buttons: inline SVG, an accessible name (the visible tooltip says the same and is hidden from
+screen readers, so it's read once), the tooltip shown on hover and keyboard focus and dismissed with Esc, 44 px on touch;
+the focus moves to the control that takes the clicked one's place. The live region says when katy's plan arrives and
+when katy closes a thread and is on it. The countdown reads katy's `holdUntil` against brij's server time (sent with
+each conversation update), not the device's clock. With a katy before 1.22.0 there is no ✓, and Actions keeps Wrap up
+(the close request).
+
 Every chat feature of team-nosedive's bridge is one of katy's commands: a message (`tell`, with images pasted or
 dropped into katy's `images/` and `/katy:<name>` commands from the pilot doc's `meta.katy.commands`), Retract until
-katy heard it (`withdraw`), a thread's Actions (Where's this at?, Explain / help, Go with your recommendation, Snooze, Wrap up and Drop it,
-`thread-request`; Wrap up is the close request, "katy is checking…", `close-request`, redelivered to the next katy;
-Close anyway is gone), Reopen, Delete (closed only), an option's button (`answer`, hints
+katy heard it (`withdraw`), a thread's Actions (Where's this at?, Explain / help, Go with your recommendation, Snooze and Drop it,
+`thread-request`; Close anyway is gone, and Wrap up, the close request, gave way to the ✓), the ✓ and its hold (below), Reopen, Delete (closed only), an option's button (`answer`, hints
 and the recommended one shown; one katy settled from the pilot's typed word reads "Picked by your message", linked, with
 Undo, `unsettle`), Help ("?" on katy's messages, questions and each thread's head: katy explains it and recommends a safe
 way on, "katy is explaining…" until it does, `help-request`, katy-rpc 1.18.0), New cleared when the page opens the thread (`seen`), a find-work proposal's Approve or
