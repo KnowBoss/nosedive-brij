@@ -14,6 +14,7 @@ import { docRegistry, findVendor, resolveRead, VENDOR } from "./read.ts";
 import { readMissing, readPage, type ReadVendor } from "./reader.ts";
 import { migrateBridgeChat } from "./migrate.ts";
 import { pilotCommands, resolvePilot } from "./pilot.ts";
+import { describeTaken } from "./port.ts";
 import { deviceUi, patchUi } from "./ui.ts";
 
 // brij:serve's server, ported from team-nosedive's bridge cape (`bridge --serve`, frozen 2026-12-09) with its behaviour
@@ -159,8 +160,22 @@ export function checkHold(main: string, err: (l: string) => void = () => {}): { 
 	const holder = readHolder(main);
 	if (holder && holder.pid !== process.pid && pidAlive(holder.pid))
 		throw new BrijError(`brij: brij already runs for this hero (pid ${holder.pid}, port ${holder.port}, since ${holder.since}). One brij per hero: brij:status shows it, brij:stop stops it.`, "taken", 409);
-	if (holder) err(`brij: taking over a stale holder record (pid ${holder.pid} is gone)`);
+	if (holder && holder.pid !== process.pid) {
+		// Gone with it, so a start that then fails (a taken port) leaves no stale record behind.
+		err(`brij: taking over a stale holder record (pid ${holder.pid} is gone)`);
+		try {
+			unlinkSync(holderFile(main));
+		} catch {}
+	}
 	return { stale: holder };
+}
+
+/**
+ * The `port-taken` error for a port whose bind failed (EADDRINUSE: the actual bind is the check), naming what holds it
+ * when that's known: a pid, a record naming the port, or a connection that has it as its local port.
+ */
+export function portTaken(main: string, port: number, why = describeTaken(main, port)): BrijError {
+	return new BrijError(`brij: port ${port} is taken${why ? ` (${why})` : ""}; set another with --port <n> or brij.port in .nosedive/local/config.yaml`, "port-taken", 409);
 }
 
 /** The hero's fixed brij port: `brij.port` in `.nosedive/local/config.yaml` or `.nosedive/config.yaml`, else one derived from the hero's id. */
@@ -466,7 +481,7 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 	await new Promise<void>((ok, fail) => {
 		server.once("error", () => katy.stop());
 		server.once("error", (e: NodeJS.ErrnoException) =>
-			fail(e.code === "EADDRINUSE" ? new BrijError(`brij: port ${wanted} is taken; set another with --port <n> or brij.port in .nosedive/local/config.yaml`, "port-taken", 409) : new BrijError(`brij: ${e.message}`, "failed", 500)),
+			fail(e.code === "EADDRINUSE" ? portTaken(main, wanted) : new BrijError(`brij: ${e.message}`, "failed", 500)),
 		);
 		server.listen(wanted, "127.0.0.1", () => ok());
 	});
