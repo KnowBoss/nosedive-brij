@@ -2,7 +2,7 @@
 // CSS and JS, no build step and no dependencies: a header, a left frame and the chat in a right-hand panel. The client builds its DOM with createElement (text, never HTML).
 // Kept as String.raw so the client's regexes stay as written; the client avoids backticks and "${".
 
-import { prLabel, repoName, type Pool, type PoolAgent, type PoolDoc } from "./agents.ts";
+import { AGENT_NAME, prLabel, repoName, suggestName, type Pool, type PoolAgent, type PoolDoc } from "./agents.ts";
 
 const CSS = String.raw`
 :root{--bg:#f7f7f5;--panel:#fff;--ink:#1d1f23;--mute:#666b75;--line:#e3e3df;--accent:#2a63cc;--ok:#17703d;--warn:#8a5a00;--bad:#c53030;--chip:#eef0f3;--mine:#e6f0ff;--new:#b33c00;--on:#fff;color-scheme:light}
@@ -50,7 +50,7 @@ textarea.locked{border-style:dashed;border-color:var(--warn);background:var(--ch
 .state.draft{color:var(--warn)}.state.active{color:var(--ok)}.state.queued{color:var(--warn)}
 .msg.queued{border-style:dotted;border-color:var(--warn)}
 #efforts{display:flex;gap:6px;padding:10px 12px 0;flex-wrap:wrap}#efforts[hidden]{display:none}#efforts button{display:inline-flex;gap:6px;align-items:center}#efforts button.on{background:var(--accent);color:#fff;border-color:var(--accent)}#efforts .cur{font-size:9px;color:var(--accent)}#efforts button.on .cur{color:#fff}#efforts .badge{background:#d9480f;color:#fff;border-radius:9px;padding:0 6px;font-size:11px}#efforts button.switch{border-style:dashed}#efforts button.switch:disabled{opacity:.7;cursor:progress}#efforts .where{flex-basis:100%;font-size:12px;color:var(--muted,#666)}
-#efforts .pills{display:flex;gap:6px;flex-wrap:wrap}#efforts .cur{font-size:11px;font-weight:600;text-transform:none;border:1px solid currentColor;border-radius:9px;padding:0 6px}#efforts button.here{box-shadow:inset 0 0 0 1px var(--accent)}#efforts .where{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12px;color:var(--mute)}#efforts .where .branch{display:inline-flex;gap:4px;align-items:center;padding:1px 8px;border-radius:999px;background:var(--chip);color:var(--ink);font-size:12px}#efforts .where .branch code{font-weight:600}#efforts button.checkout{margin-left:auto}#efforts .checkoutbox{flex-basis:100%;display:flex;flex-direction:column;gap:6px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}#efforts .checkoutbox .say{margin:0;font-size:12.5px}#efforts .checkoutbox .acts{display:flex;gap:6px}#efforts .checkoutbox select{font:inherit;padding:3px 6px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink);max-width:100%}#views .hidden-note{flex-basis:100%;display:flex;gap:8px;align-items:center;font-size:12px;color:var(--mute)}button.linkish{border:0;background:none;padding:0;white-space:nowrap;color:var(--accent);text-decoration:underline;cursor:pointer;font-size:inherit}.state.failed{color:var(--bad)}
+#efforts .pills{display:flex;gap:6px;flex-wrap:wrap}#efforts .cur{font-size:11px;font-weight:600;text-transform:none;border:1px solid currentColor;border-radius:9px;padding:0 6px}#efforts button.here{box-shadow:inset 0 0 0 1px var(--accent)}#efforts .where{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12px;color:var(--mute)}#efforts .where .branch{display:inline-flex;gap:4px;align-items:center;padding:1px 8px;border-radius:999px;background:var(--chip);color:var(--ink);font-size:12px}#efforts .where .branch code{font-weight:600}#efforts button.checkout{margin-left:auto}#efforts .checkoutbox{flex-basis:100%;display:flex;flex-direction:column;gap:6px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}#efforts .checkoutbox .say{margin:0;font-size:12.5px}#efforts .checkoutbox .acts{display:flex;gap:6px}#efforts .checkoutbox select{font:inherit;padding:3px 6px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink);max-width:100%}#viewsnote{padding:6px 12px 0}#viewsnote:empty{display:none}.hidden-note{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px;color:var(--mute)}button.linkish{border:0;background:none;padding:0;white-space:nowrap;color:var(--accent);text-decoration:underline;cursor:pointer;font-size:inherit}.state.failed{color:var(--bad)}
 #views{display:flex;gap:6px;padding:10px 12px 0;flex-wrap:wrap}#views button.on{background:var(--accent);color:var(--on);border-color:var(--accent)}
 .thread{display:flex;flex-direction:column;gap:6px;padding:8px;border:1px solid var(--line);border-radius:12px}
 .threadbar{display:flex;gap:6px;align-items:center;justify-content:flex-end;font-size:12px}
@@ -71,7 +71,9 @@ form#leftbar{display:flex;gap:6px;align-items:center;padding:6px 10px;border-top
 #grip{flex:none;width:6px;cursor:col-resize;background:var(--line);touch-action:none}#grip:hover,#grip.drag{background:var(--accent)}
 #panel{width:var(--panel-w,560px);min-width:340px;max-width:75vw;flex:none;display:flex;flex-direction:column;min-height:0;background:var(--bg)}
 body.dragging iframe{pointer-events:none}body.dragging{user-select:none;cursor:col-resize}
-@media (max-width:900px){#main,#grip,#leftkaty{display:none}#panel{width:100%;max-width:none}}
+@media (max-width:900px){#main,#grip{display:none}#panel{width:100%;max-width:none}}
+#leftclose{display:none}
+@media (max-width:900px){header{flex-wrap:nowrap;gap:8px;padding:6px 10px}header.bad{flex-wrap:wrap}header:not(.bad) #conn{display:none}#session{flex:0 1 auto;padding:3px 8px}#session .mute{display:none}#presence button{padding:3px 8px}#views,#efforts .pills{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin;padding-bottom:4px}#views>*,#efforts .pills>*{flex:none}body.sheet #main{display:flex;position:fixed;inset:0;z-index:40;background:var(--bg)}body.sheet #leftclose{display:inline-flex}}
 #feed{flex:1;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:10px}
 .box{flex:1;display:flex;flex-direction:column;gap:6px;min-width:0}
 .attach{display:flex;gap:8px;flex-wrap:wrap}.attach:empty{display:none}
@@ -822,6 +824,18 @@ function notify(text, kind) { toast(text, kind || "error"); }
 function act(path, body) {
 	api(path, body).then(function (r) { if (!r.ok) notify((r.body && r.body.error) || "refused"); }).catch(function () { notify("brij isn't answering"); });
 }
+// /katy's Hire and Fire (goal brij-hire-fire): the frame calls these, which carry the approver key, so a token alone (a
+// session's curl) can't hire or fire. Each resolves { ok, error, name }; a toast says what happened.
+function roster(path, name, verb) {
+	return api(path, { name: name, key: APPROVER }).then(function (r) {
+		if (r.ok) { toast(verb + " " + r.body.name + ".", "info"); return { ok: true, name: r.body.name }; }
+		notify((r.body && r.body.error) || "refused");
+		if (r.body && r.body.reload) { notify("this page is older than brij: reloading", "info"); setTimeout(function () { location.reload(); }, 800); }
+		return { ok: false, error: (r.body && r.body.error) || "refused" };
+	}).catch(function () { return { ok: false, error: "brij isn't answering" }; });
+}
+window.brijHire = function (name) { return roster("/api/hire", String(name || ""), "Hired"); };
+window.brijFire = function (name) { return roster("/api/fire", String(name || ""), "Fired"); };
 // This device's UI state (brij-chat-moves-to-katy): the browser keeps it (localStorage) and brij keeps a copy in
 // .nosedive/local/brij/ui.json (POST /api/ui, batched), never in the pilot's state, so a cleared browser on this device
 // gets its layout, drafts and collapse back. The conversation itself is katy's.
@@ -1425,12 +1439,13 @@ function renderViews(list) {
 		f.onclick = function () { if (open) stowThread(null); Fold.setAll(open); renderFeed(); };
 		box.appendChild(f);
 	}
-	renderHidden(box);
+	renderHidden($("viewsnote"));
 }
 // What the effort filter hides from this tab, said under the tabs with Show all (Dan Stace, 2026-12-10: "i just lost
-// all my threads. what happened?").
+// all my threads. what happened?"): its own line, out of the tab row, which scrolls sideways on a phone.
 function hiddenCount(view) { return threadList().filter(function (t) { return inView(t, view) && !inEffort(t); }).length; }
 function renderHidden(box) {
+	box.textContent = "";
 	if (S.view === "approvals") return;
 	var n = hiddenCount(S.view);
 	if (!n) return;
@@ -1818,7 +1833,7 @@ function renderApprovals() {
 	S.approvals.forEach(function (a) {
 		ids[a.id] = true;
 		if (cards[a.id] && Boolean(cards[a.id].stale) !== stale()) { cards[a.id].card.remove(); delete cards[a.id]; }
-		if (!cards[a.id]) cards[a.id] = approvalCard(a);
+		if (!cards[a.id]) { cards[a.id] = approvalCard(a); sheet(false); }
 		var c = cards[a.id];
 		c.left.textContent = leftText(a);
 		box.appendChild(c.card);
@@ -2198,7 +2213,7 @@ function setLeft(u) {
 }
 // The reader (Dan Stace, 2026-12-08): a hero .md link in the chat or a framed view opens in this frame, and the reader
 // reports the doc it moved to (a link followed inside it), so the bar and the kept URL follow.
-window.brijOpenRead = function (u) { setLeft(u); };
+window.brijOpenRead = function (u) { setLeft(u); if (narrow()) sheet(true); };
 window.brijLeftAt = function (u) {
 	if (typeof u !== "string" || u.charAt(0) !== "/") return;
 	if (!leftPending && leftCur !== null && leftCur !== u) leftBack.push(leftCur);
@@ -2209,7 +2224,25 @@ window.brijLeftAt = function (u) {
 $("left").addEventListener("load", function () { leftPending = false; });
 $("leftback").onclick = function () { if (leftBack.length) showLeft(leftBack.pop()); };
 $("leftbar").addEventListener("submit", function (ev) { ev.preventDefault(); setLeft($("lefturl").value); });
-$("leftkaty").onclick = function () { setLeft("/katy"); };
+$("leftkaty").onclick = function () { setLeft("/katy"); if (narrow()) sheet(true); };
+// Below 900 px the left frame is hidden, so it opens as a full-screen sheet over the chat (brij-ux-polish H7): from the
+// header's Katy button or a reader link; Close or Esc goes back to the chat, which stays inert meanwhile. A new approve
+// card or a widened window closes it too.
+function narrow() { return Boolean(window.matchMedia && window.matchMedia("(max-width:900px)").matches); }
+function sheet(on) {
+	if (document.body.classList.contains("sheet") === on) return;
+	document.body.classList.toggle("sheet", on);
+	$("leftkaty").setAttribute("aria-expanded", on ? "true" : "false");
+	["bar", "banner", "panel"].forEach(function (id) { $(id).inert = on; });
+	(on ? $("leftclose") : $("leftkaty")).focus();
+}
+$("leftclose").onclick = function () { sheet(false); };
+if (window.matchMedia) window.matchMedia("(max-width:900px)").addEventListener("change", function (ev) { if (!ev.matches) sheet(false); });
+document.addEventListener("keydown", function (ev) {
+	if (ev.key !== "Escape" || !document.body.classList.contains("sheet")) return;
+	ev.preventDefault();
+	sheet(false);
+}, true);
 setLeft(leftUrl());
 // The panel's width: drag the grip; kept in this browser.
 (function () {
@@ -2512,7 +2545,7 @@ export function page(nonce: string, approverKey = "", meta: { boot?: string; ver
 <div id="banner" role="status"></div>
 <div id="body">
 <main id="main" aria-label="View">
-<form id="leftbar" data-testid="left-bar"><button type="button" id="leftback" data-testid="left-back" title="Back: what this frame showed before" aria-label="Back" disabled>\u2190</button><input id="lefturl" data-testid="left-url" aria-label="URL shown on the left" spellcheck="false"><button type="submit" data-testid="left-go">Go</button><a id="leftopen" class="glyph" data-testid="left-open" target="_blank" rel="noopener noreferrer" title="Open in a new tab" aria-label="Open in a new tab"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><path d="M15 3h6v6"/><path d="M10 14 21 3"/></svg></a></form>
+<form id="leftbar" data-testid="left-bar"><button type="button" id="leftclose" data-testid="left-close" title="Back to the chat">Close</button><button type="button" id="leftback" data-testid="left-back" title="Back: what this frame showed before" aria-label="Back" disabled>\u2190</button><input id="lefturl" data-testid="left-url" aria-label="URL shown on the left" spellcheck="false"><button type="submit" data-testid="left-go">Go</button><a id="leftopen" class="glyph" data-testid="left-open" target="_blank" rel="noopener noreferrer" title="Open in a new tab" aria-label="Open in a new tab"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><path d="M15 3h6v6"/><path d="M10 14 21 3"/></svg></a></form>
 <iframe id="left" data-testid="left-frame" title="View" referrerpolicy="no-referrer"></iframe>
 </main>
 <div id="grip" role="separator" aria-orientation="vertical" aria-label="Resize the chat (double-click resets)" title="Drag to resize the chat; double-click resets"></div>
@@ -2520,6 +2553,7 @@ export function page(nonce: string, approverKey = "", meta: { boot?: string; ver
 <div id="approvals" aria-live="assertive"></div>
 <div id="efforts" role="toolbar" aria-label="Efforts" data-testid="efforts" hidden></div>
 <div id="views" role="toolbar" aria-label="Threads"></div>
+<div id="viewsnote" data-testid="views-note"></div>
 <div id="announce" class="sr" role="status" aria-live="polite" data-testid="announce"></div>
 <div id="feed"></div>
 <form id="composer"><div class="box"><div class="cmds" id="cmds" role="listbox" aria-label="Commands" data-testid="commands" hidden></div><div class="attach" id="attach"></div><textarea id="text" rows="2" placeholder="New thread: Enter sends, Shift+Enter for a new line" title="Enter sends after a 10 s countdown (Enter again hurries it, Esc stops it to edit); the Send button sends at once. Shift+Enter adds a line. Paste or drop a screenshot to attach it." autofocus></textarea><div class="cool" id="cool" aria-live="polite"></div></div><button class="primary" id="send" type="submit" title="Send now, no countdown">Send</button></form>
@@ -2533,8 +2567,8 @@ export function page(nonce: string, approverKey = "", meta: { boot?: string; ver
 }
 
 const KATY_CSS = String.raw`
-:root{--bg:#f7f7f5;--panel:#fff;--ink:#1d1f23;--mute:#666b75;--line:#e3e3df;--busy:#1f7a3d;--accent:#2563eb;--on:#fff;color-scheme:light}
-@media (prefers-color-scheme:dark){:root{--bg:#111316;--panel:#191c21;--ink:#e4e6ea;--mute:#9aa1ad;--line:#2a2e35;--busy:#4cc07a;--accent:#7aa7ff;--on:#111316;color-scheme:dark}}
+:root{--bg:#f7f7f5;--panel:#fff;--ink:#1d1f23;--mute:#666b75;--line:#e3e3df;--busy:#1f7a3d;--accent:#2563eb;--bad:#c53030;--on:#fff;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#111316;--panel:#191c21;--ink:#e4e6ea;--mute:#9aa1ad;--line:#2a2e35;--busy:#4cc07a;--accent:#7aa7ff;--bad:#f06a6a;--on:#111316;color-scheme:dark}}
 body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,Segoe UI,sans-serif}
 #top{padding:10px 16px;border-bottom:1px solid var(--line);background:var(--panel)}#top h1{font-size:15px;margin:0}
 section{padding:10px 16px}.mute{color:var(--mute)}a{color:var(--accent)}
@@ -2546,6 +2580,61 @@ section{padding:10px 16px}.mute{color:var(--mute)}a{color:var(--accent)}
 .agent .when{margin-left:auto;font-size:12px;color:var(--mute)}
 .agent dl{display:grid;grid-template-columns:max-content 1fr;gap:2px 10px;margin:6px 0 0;font-size:13px}
 .agent dt{color:var(--mute)}.agent dd{margin:0;overflow-wrap:anywhere}.agent code{font-size:12px}
+.hire{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 10px}.hire label{font-weight:600}
+.hire input{flex:1 1 12em;min-width:0;max-width:20em;padding:4px 8px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:13px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+button{font:inherit;font-size:13px;padding:3px 12px;border-radius:7px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}button:hover{border-color:var(--accent)}button:disabled{opacity:.5;cursor:default}
+button.fire{margin-left:8px;padding:0 10px;font-size:12px;color:var(--bad);border-color:var(--bad)}@media (pointer:coarse){button.fire,.hire button{min-height:32px;min-width:44px}}
+.hire .say{flex-basis:100%;font-size:12.5px}.hire .say.err{color:var(--bad)}.hire .say:empty{display:none}
+[hidden]{display:none!important}
+`;
+
+// /katy's script: Hire and Fire through brij's page (the frame's parent, same origin), and the 10 s reload.
+export const KATY_JS = String.raw`
+(function () {
+	var host = null;
+	var framed = false;
+	try { framed = window.parent !== window && window.parent.location.origin === location.origin; if (framed && typeof window.parent.brijHire === "function") host = window.parent; } catch (e) {}
+	var form = document.getElementById("hire");
+	var input = document.getElementById("hirename");
+	var say = document.getElementById("hiresay");
+	var fires = document.querySelectorAll("[data-fire]");
+	var busy = false;
+	// Not while the pilot types or has typed a name, a request runs, or katy's refusal is showing.
+	setInterval(function () { if (!busy && !(input && (document.activeElement === input || input.value !== input.defaultValue)) && !(say && say.textContent)) location.reload(); }, 10000);
+	if (!host) {
+		if (form) form.hidden = true;
+		fires.forEach(function (b) { b.hidden = true; });
+		var lone = document.getElementById("standalone");
+		if (lone) { lone.hidden = false; if (framed) lone.textContent = "Reload brij to hire or fire here: its page is older than this view."; }
+		return;
+	}
+	function done(r) {
+		busy = false;
+		if (r && r.ok) { location.reload(); return; }
+		if (say) { say.className = "say err"; say.textContent = (r && r.error) || "brij isn't answering"; }
+		document.querySelectorAll("button").forEach(function (b) { b.disabled = false; });
+	}
+	function start() {
+		busy = true;
+		if (say) { say.className = "say"; say.textContent = ""; }
+		document.querySelectorAll("button").forEach(function (b) { b.disabled = true; });
+	}
+	if (form) form.addEventListener("submit", function (ev) {
+		ev.preventDefault();
+		var name = input.value.trim().toLowerCase();
+		if (name && !new RegExp(input.getAttribute("pattern")).test(name)) { if (say) { say.className = "say err"; say.textContent = "A name is first-last, like ada-voss: lowercase letters and digits, joined by dashes."; } return; }
+		start();
+		host.brijHire(name).then(done, function () { done(null); });
+	});
+	fires.forEach(function (b) {
+		b.addEventListener("click", function () {
+			var name = b.getAttribute("data-fire");
+			if (!confirm("Fire " + name + "? It leaves katy's roster, so katy runs one subagent fewer at once. Hire it again any time.")) return;
+			start();
+			host.brijFire(name).then(done, function () { done(null); });
+		});
+	});
+})();
 `;
 
 const esc = (v: string) => v.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -2560,7 +2649,7 @@ function poolDoc(d: PoolDoc): string {
 	const label = d.name ? `${esc(d.name)} <code class="mute">${esc(d.id.slice(-6))}</code>` : `<code>${esc(d.id)}</code>`;
 	return d.href ? `<a href="${esc(d.href)}" title="${esc(d.id)}">${label}</a>` : `<span title="${esc(d.id)}">${label}</span>`;
 }
-function poolAgent(a: PoolAgent, now: number): string {
+function poolAgent(a: PoolAgent, now: number, canFire = false): string {
 	const rows: string[] = [];
 	if (a.worktree) rows.push(`<dt>worktree</dt><dd><code>${esc(a.worktree)}</code></dd>`);
 	if (a.repo) rows.push(`<dt>repo</dt><dd><code title="${esc(a.repo)}">${esc(repoName(a.repo))}</code></dd>`);
@@ -2569,34 +2658,46 @@ function poolAgent(a: PoolAgent, now: number): string {
 	if (a.feat) rows.push(`<dt>feat</dt><dd>${poolDoc(a.feat)}</dd>`);
 	if (a.dive) rows.push(`<dt>dive</dt><dd>${poolDoc(a.dive)}</dd>`);
 	const when = a.busy ? [a.since ? `since ${ago(a.since, now)}` : "", a.activeAt ? `active ${ago(a.activeAt, now)}` : ""].filter(Boolean).join(", ") : "";
-	return `<li class="agent ${a.busy ? "busy" : "idle"}" data-testid="katy-agent" data-agent="${esc(a.name)}" data-busy="${a.busy}"><div class="head"><span class="name">${esc(a.name)}</span><span class="st">${a.busy ? "busy" : "idle"}</span>${when ? `<span class="when">${esc(when)}</span>` : ""}</div>${rows.length ? `<dl>${rows.join("")}</dl>` : ""}</li>`;
+	return `<li class="agent ${a.busy ? "busy" : "idle"}" data-testid="katy-agent" data-agent="${esc(a.name)}" data-busy="${a.busy}"><div class="head"><span class="name">${esc(a.name)}</span><span class="st">${a.busy ? "busy" : "idle"}</span>${!a.busy && canFire ? `<button type="button" class="fire" data-testid="katy-fire" data-fire="${esc(a.name)}" aria-label="Fire ${esc(a.name)}">Fire</button>` : ""}${when ? `<span class="when">${esc(when)}</span>` : ""}</div>${rows.length ? `<dl>${rows.join("")}</dl>` : ""}</li>`;
 }
 
 /**
  * `/katy`, the left frame's default: katy's agent pool, as brij read it from `katy:agents` (brij-katy-and-overview-views):
  * each roster name busy (its worktree, repo when outside the hero, branch, PR, feat and dive, since when, last activity)
- * or idle, busy first. It reloads itself every 10 s. Framable by brij's own page only, standalone too; no script.
+ * or idle, busy first. Framable by brij's own page only, standalone too.
+ *
+ * Hire and Fire (goal brij-hire-fire; Dan Stace, 2026-12-10: "i dont see a hire button to get a new agent any more. nor
+ * can i fire idle ones"): a Hire form with a suggested first-last name, and Fire on each idle card while more than one
+ * agent is left. They call brij's page (`brijHire`, `brijFire`), which holds the approver key, so they work in brij's
+ * left frame (and its phone sheet), not standalone. The roster's length is how many subagents katy runs at once. It
+ * reloads itself every 10 s, except while the pilot types a name or a request runs.
  */
-export function katyPage(pool: Pool = { agents: null, why: "brij hasn't read katy's agents yet" }, now = Date.now()): string {
+export function katyPage(pool: Pool = { agents: null, why: "brij hasn't read katy's agents yet" }, now = Date.now(), nonce = ""): string {
 	let body: string;
+	const names = pool.agents?.map((a) => a.name) ?? [];
+	const hire = pool.agents
+		? `<form class="hire" id="hire" data-testid="katy-hire" novalidate><label for="hirename">Hire an agent</label><input id="hirename" name="name" value="${esc(suggestName(names))}" placeholder="first-last, or empty for katy to pick" pattern="${AGENT_NAME.source}" autocomplete="off" spellcheck="false" aria-describedby="hiresay"><button type="submit">Hire</button><span class="say" id="hiresay" role="status"></span></form><p class="mute" id="standalone" hidden>Open this in brij's left frame to hire or fire.</p>`
+		: "";
 	if (!pool.agents) body = `<p class="mute" data-testid="katy-pool-why">Katy's agent pool: ${esc(pool.why)}.</p>`;
-	else if (!pool.agents.length) body = `<p class="mute">Katy's roster is empty: the pilot hires an agent (katy:hire).</p>`;
+	else if (!pool.agents.length) body = `${hire}<p class="mute">Katy's roster is empty: the first hire also fills katy's default roster.</p>`;
 	else {
 		const busy = pool.agents.filter((a) => a.busy).length;
-		body = `<p class="mute">${busy} of ${pool.agents.length} busy.</p><ul class="agents">${pool.agents.map((a) => poolAgent(a, now)).join("")}</ul>`;
+		const n = pool.agents.length;
+		body = `${hire}<p class="mute" data-testid="katy-limit">${n} ${n === 1 ? "agent" : "agents"}, ${busy} busy: katy runs up to ${n} at once (hiring adds one, firing takes one off).</p><ul class="agents">${pool.agents.map((a) => poolAgent(a, now, n > 1)).join("")}</ul>`;
 	}
 	return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="refresh" content="10">
+<noscript><meta http-equiv="refresh" content="10"></noscript>
 <title>katy - Brij</title>
 <style>${KATY_CSS}</style>
 </head>
 <body>
 <div id="top"><h1>Katy's agents</h1></div>
 <section data-testid="katy-pool">${body}</section>
+<script nonce="${esc(nonce)}">${KATY_JS}</script>
 </body>
 </html>
 `;
