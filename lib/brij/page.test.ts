@@ -386,11 +386,11 @@ test("page starts katy's close countdown only once its finding is on screen and 
 });
 
 // Dan Stace, 2026-12-08: "when you have specific options for me, give me buttons i can click instead of using the word".
-test("page shows a reply's options as buttons, the recommended first and marked; a click posts /api/choose with the key; then disabled, the pick marked", () => {
+test("page shows a reply's options as buttons, the recommended first and tagged; a click posts /api/choose with the key; then disabled, the pick marked", () => {
 	const html = page("n", "KEY");
 	assert.ok(html.includes("if (rp.options) r.appendChild(optionsBox(rp.options));"));
 	assert.ok(html.includes('api("/api/choose", { options: o.id, choice: it.key, key: APPROVER })'), "page-only, with the approver key");
-	assert.ok(html.includes('(rec ? " (Recommended)" : "")') && html.includes('el("button", (rec ? "primary" : "")'), "the recommended one is primary and says so");
+	assert.ok(html.includes('if (rec) b.appendChild(el("span", "tag", "Recommended"));') && html.includes('el("button", (rec ? "rec" : "")'), "the recommended one is tagged Recommended");
 	assert.ok(html.includes("items.sort(function (a, b) { return (b.key === o.recommended) - (a.key === o.recommended); });"), "recommended first");
 	assert.ok(html.includes('var live = o.state === "pending" && !stale();') && html.includes("b.disabled = !live;"), "only pending ones can be clicked");
 	assert.ok(html.includes('"Replaced by newer options"') && html.includes('"Picked at "'));
@@ -964,4 +964,102 @@ test("page on a phone: a one-line header, the tabs in one scrolling row, and Kat
 	wide = true;
 	assert.equal(api.narrow(), false, "on a desktop the frame is already there: no sheet");
 	assert.ok(html.includes('if (ev.key !== "Escape" || !document.body.classList.contains("sheet")) return;') && html.includes("}, true);"), "Esc closes it, before the page's other Esc handlers");
+});
+
+// brij-ux-polish H3, H4 (goal 01a26054 in nosedive-dev): text on the state fills and the state colours as text reach WCAG
+// AA (4.5:1) in light and dark mode. The fills are light in dark mode, so text on them is --on: white in light, dark ink in dark.
+test("page's colours reach WCAG AA: text on every state fill, and every state colour as text, in light and dark mode", () => {
+	const html = page("n");
+	const lum = (hex: string) => {
+		const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+		return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+	};
+	const ratio = (a: string, b: string) => { const [x, y] = [lum(a), lum(b)]; return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+	const full = (v: string) => (v.length === 4 ? `#${v[1]}${v[1]}${v[2]}${v[2]}${v[3]}${v[3]}` : v);
+	const tokens = (block: string) => Object.fromEntries([...block.matchAll(/--([a-z-]+):(#[0-9a-f]{3,6})/g)].map((m) => [m[1]!, full(m[2]!)]));
+	const light = tokens(html.match(/:root\{([^}]*)\}/)![1]!);
+	const dark = { ...light, ...tokens(html.match(/@media \(prefers-color-scheme:dark\)\{:root\{([^}]*)\}\}/)![1]!) };
+	for (const [scheme, t] of [["light", light], ["dark", dark]] as const) {
+		for (const fill of ["ok", "warn", "bad", "accent", "mute", "new"]) assert.ok(ratio(t.on!, t[fill]!) >= 4.5, `${scheme}: --on on --${fill} is ${ratio(t.on!, t[fill]!).toFixed(2)}`);
+		for (const ink of ["ok", "warn", "bad", "accent", "mute", "ink"]) for (const bg of ["bg", "panel", "chip", "mine"]) assert.ok(ratio(t[ink]!, t[bg]!) >= 4.5, `${scheme}: --${ink} on --${bg} is ${ratio(t[ink]!, t[bg]!).toFixed(2)}`);
+	}
+	// No white text on a fill is left, outside the variables themselves; faded threads no longer fade their text.
+	const css = html.match(/<style>([\s\S]*?)<\/style>/)![1]!.replace(/:root\{[^}]*\}/g, "");
+	// The effort picker's line is left as it was (the picker is being reworked apart from this); the last line overrides it.
+	assert.ok(css.includes("#efforts button.on,#efforts button.on .cur{color:var(--on)}#efforts .badge{background:var(--new);color:var(--on)}#efforts .where{color:var(--mute)}"));
+	assert.ok(!/color:#fff\b/.test(css.replace(/^#efforts\{display:flex;[^\n]*\n/m, "")), "text on fills is var(--on)");
+	assert.ok(!/\.(thread|msg)[.a-z]*\{[^}]*opacity/.test(css), "closed, closing, queued and retracted threads and messages keep full contrast");
+	const pool = katyPage({ agents: [], why: null });
+	const pl = tokens(pool.match(/:root\{([^}]*)\}/)![1]!);
+	const pd = { ...pl, ...tokens(pool.match(/@media \(prefers-color-scheme:dark\)\{:root\{([^}]*)\}\}/)![1]!) };
+	for (const t of [pl, pd]) assert.ok(ratio(t.on!, t.busy!) >= 4.5, "/katy's busy chip");
+	assert.ok(pool.includes(".agent.busy .st{color:var(--on);"));
+});
+
+// brij-ux-polish H8: the feed is no live region (every redraw was read again); katy's new words are read once each.
+test("page reads katy's new words once each through a small live region, not the whole feed; approvals stay assertive", () => {
+	const html = page("n");
+	assert.ok(html.includes('<div id="feed"></div>'), "no aria-live on the feed");
+	assert.ok(html.includes('<div id="approvals" aria-live="assertive"></div>'), "approve cards are still announced");
+	assert.ok(html.includes('<div id="announce" class="sr" role="status" aria-live="polite" data-testid="announce"></div>'));
+	assert.ok(html.includes("S.messages = d.messages; announceNew();"), "on each messages event");
+	const start = html.indexOf("var heardWords = null;");
+	const end = html.indexOf("function isNew(t)");
+	const box = { textContent: "" };
+	const S = { messages: [] as unknown[] };
+	const announce = new Function("S", "$", "katyName", `${html.slice(start, end)}; return announceNew;`)(S, () => box, () => "katy") as () => void;
+	S.messages = [{ id: "p1", from: "pilot", text: "hi", replies: [{ id: "r1", text: "old reply" }] }];
+	announce();
+	assert.equal(box.textContent, "", "the first list is only noted");
+	S.messages = [{ id: "p1", from: "pilot", text: "hi", replies: [{ id: "r1", text: "old reply" }, { id: "r2", text: "new reply" }] }, { id: "p2", from: "pilot", text: "mine", replies: [] }];
+	announce();
+	assert.equal(box.textContent, "katy: new reply", "a new reply; not the pilot's own message");
+	box.textContent = "";
+	S.messages = [...S.messages, { id: "s1", from: "session", text: "a note", replies: [] }, { id: "s2", from: "session", text: "x".repeat(300), replies: [] }, { id: "a1", from: "session", approval: {}, text: "approve?", replies: [] }];
+	announce();
+	assert.equal(box.textContent, `katy: ${"x".repeat(200)}\u2026 (and 1 more)`, "the newest, cut at 200 characters, with a count; approval notes are the approvals' to announce");
+	box.textContent = "";
+	announce();
+	assert.equal(box.textContent, "", "nothing new: nothing read");
+});
+
+// brij-ux-polish H5: the last thread's menu fell behind the composer, hiding Close anyway.
+test("page's thread menu opens upward when the feed has more room above its button, and scrolls into view", () => {
+	const html = page("n");
+	assert.ok(html.includes("requestAnimationFrame(function () { placeMenu(m, first); });"), "placed before it is painted");
+	assert.ok(html.includes("var first = menuShown !== id;") && html.includes("menuShown = null; renderFeed();"), "scrolled to only when it opens, not on each redraw");
+	assert.ok(html.includes(".tmenuwrap .menu.up{top:auto;bottom:calc(100% + 4px)}"));
+	const start = html.indexOf("function placeMenu(m, scroll) {");
+	const fn = html.slice(start, html.indexOf("\n}\n", start) + 3);
+	const feed = { top: 100, bottom: 700 };
+	const $ = () => ({ getBoundingClientRect: () => feed });
+	const place = new Function("$", `${fn}; return placeMenu;`)($) as (m: unknown, scroll: boolean) => void;
+	const menu = (btnTop: number, menuBottom: number, scroll = true) => {
+		const m = { isConnected: true, className: "menu", scrolled: null as unknown, parentNode: { getBoundingClientRect: () => ({ top: btnTop, bottom: btnTop + 24 }) }, getBoundingClientRect: () => ({ bottom: menuBottom }), scrollIntoView(o: unknown) { this.scrolled = o; } };
+		place(m, scroll);
+		return m;
+	};
+	assert.equal(menu(660, 760).className, "menu up", "the last thread's: no room below, room above");
+	assert.equal(menu(300, 400).className, "menu", "room below: it opens down");
+	assert.equal(menu(130, 760).className, "menu", "a short feed with less room above: down, scrolled into view");
+	assert.deepEqual(menu(660, 760).scrolled, { block: "nearest" });
+	assert.equal(menu(660, 760, false).scrolled, null, "a redraw while open: flipped again, not scrolled");
+});
+
+// brij-ux-polish L5 (warden: a confirm or undo): Delete no longer sits beside Reopen.
+test("page's closed thread offers Reopen on its bar and Delete in its menu, after a confirm", () => {
+	const html = page("n");
+	const closed = html.slice(html.indexOf('} else if (t.state === "resolved") {'), html.indexOf("} else {", html.indexOf('} else if (t.state === "resolved") {')));
+	assert.ok(closed.includes('"Reopen"') && !closed.includes('"Delete"'), "no Delete button on the bar");
+	assert.ok(closed.includes("bar.appendChild(threadMenu(t.id, true));"), "the menu instead");
+	assert.ok(html.includes('dl.setAttribute("data-testid", "thread-delete");'));
+	assert.ok(html.includes('if (confirm("Delete this closed thread? It goes from the chat and the saved state for good.")) act("/api/delete", { thread: id });'), "asks first");
+});
+
+// brij-ux-polish M3: a filled recommended option read as already picked.
+test("page's recommended option is outlined and tagged, not filled", () => {
+	const html = page("n");
+	const box = html.slice(html.indexOf("function optionsBox(o) {"), html.indexOf("function proposalStatus(p) {"));
+	assert.ok(!box.includes('"primary"'), "no filled button among the options");
+	assert.ok(html.includes(".options button.rec{border-color:var(--accent)}.options button.rec.picked{border-color:var(--ok)}"), "picked, it looks like any picked one");
 });
