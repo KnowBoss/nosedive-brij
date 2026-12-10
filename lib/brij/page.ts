@@ -2886,12 +2886,53 @@ section{padding:10px 16px}.mute{color:var(--mute)}a{color:var(--accent)}
 button{font:inherit;font-size:13px;padding:3px 12px;border-radius:7px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}button:hover{border-color:var(--accent)}button:disabled{opacity:.5;cursor:default}
 button.fire{margin-left:8px;padding:0 10px;font-size:12px;color:var(--bad);border-color:var(--bad)}@media (pointer:coarse){button.fire,.hire button{min-height:32px;min-width:44px}}
 .hire .say{flex-basis:100%;font-size:12.5px}.hire .say.err{color:var(--bad)}.hire .say:empty{display:none}
+.agent{min-width:0}.agent .name{white-space:nowrap}.task{margin:6px 0 0;font-size:13px;min-width:0}.task summary{cursor:pointer;display:list-item;border-radius:4px}.task .ttl{font-weight:600}
+.task .brief{display:block;margin-left:1.1em;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.task[open] .brief{white-space:normal;overflow-wrap:anywhere}
+.task .more{margin:2px 0 0 1.1em;font-size:12px}.note{margin:4px 0 0;font-size:12.5px;font-style:italic}
+.doc{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}
+button.copy{display:inline-grid;place-items:center;padding:0;width:24px;height:24px;color:var(--mute);border-radius:5px}button.copy:hover{color:var(--accent)}
+button.copy .ok{display:none;color:var(--busy);font-size:13px;line-height:1}button.copy.done svg{display:none}button.copy.done .ok{display:block}
+@media (pointer:coarse){button.copy{width:44px;height:44px}}
+button:focus-visible,summary:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 [hidden]{display:none!important}
 `;
 
-// /katy's script: Hire and Fire through brij's page (the frame's parent, same origin), and the 10 s reload.
+// /katy's script: Hire and Fire through brij's page (the frame's parent, same origin), and the 10 s reload; a doc's copy
+// button, and an expanded task kept open across reloads.
 export const KATY_JS = String.raw`
 (function () {
+	var copySay = document.getElementById("copysay");
+	document.querySelectorAll("[data-copy]").forEach(function (b) {
+		b.addEventListener("click", function () {
+			var id = b.getAttribute("data-copy"), kind = b.getAttribute("data-kind") || "doc";
+			function ok() { b.classList.add("done"); if (copySay) copySay.textContent = "Copied the " + kind + " quid"; setTimeout(function () { b.classList.remove("done"); }, 1500); }
+			function fallback() {
+				var t = document.createElement("textarea");
+				t.value = id; t.setAttribute("readonly", ""); t.style.position = "fixed"; t.style.opacity = "0";
+				document.body.appendChild(t); t.select();
+				var done = false;
+				try { done = document.execCommand("copy"); } catch (e) {}
+				document.body.removeChild(t); b.focus();
+				if (done) ok(); else if (copySay) copySay.textContent = "Couldn't copy: the quid is " + id;
+			}
+			if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(id).then(ok, fallback); else fallback();
+		});
+	});
+	var OPEN = "brij.katy.open";
+	var opened = [];
+	try { opened = JSON.parse(sessionStorage.getItem(OPEN) || "[]"); } catch (e) {}
+	document.querySelectorAll("details[data-task]").forEach(function (d) {
+		var name = d.getAttribute("data-task");
+		if (opened.indexOf(name) >= 0) d.open = true;
+		d.addEventListener("toggle", function () {
+			var now = [];
+			try { now = JSON.parse(sessionStorage.getItem(OPEN) || "[]"); } catch (e) {}
+			now = now.filter(function (n) { return n !== name; });
+			if (d.open) now.push(name);
+			try { sessionStorage.setItem(OPEN, JSON.stringify(now)); } catch (e) {}
+		});
+	});
 	var host = null;
 	var framed = false;
 	try { framed = window.parent !== window && window.parent.location.origin === location.origin; if (framed && typeof window.parent.brijHire === "function") host = window.parent; } catch (e) {}
@@ -2949,9 +2990,35 @@ export function ago(iso: string | null, now: number): string {
 /** katy's session as brij's state carries it (chat.ts katyView): its state, and who holds it. */
 export type KatySession = { state: string; session?: string; harness?: string; host?: string; since?: string; mode?: string };
 const SESSION_STATE: Record<string, string> = { listening: "listening", busy: "busy", stale: "stale", disconnected: "no session" };
-function poolDoc(d: PoolDoc): string {
-	const label = d.name ? `${esc(d.name)} <code class="mute">${esc(d.id.slice(-6))}</code>` : `<code>${esc(d.id)}</code>`;
-	return d.href ? `<a href="${esc(d.href)}" title="${esc(d.id)}">${label}</a>` : `<span title="${esc(d.id)}">${label}</span>`;
+/**
+ * A feat or dive on an agent's card (Dan Stace, 2026-12-10: "what i want is the feat title (fall back to name) as a link to
+ * open the doc"): its title, else its name, linked to brij's reader when brij can serve it; the quid only behind a copy
+ * button ("maybe put it behind a copy to clipboard button").
+ */
+function poolDoc(d: PoolDoc, kind: "feat" | "dive"): string {
+	const label = d.title || d.name;
+	const shown = !label
+		? `<span class="mute" title="brij finds no ${kind} doc with this quid in this hero">not in this hero</span>`
+		: d.href
+			? `<a href="${esc(d.href)}" title="Open the ${kind}'s doc in the reader">${esc(label)}</a>`
+			: `<span title="The doc is only in this agent's own clone, which brij's reader doesn't open">${esc(label)}</span>`;
+	return `<span class="doc">${shown}<button type="button" class="copy" data-copy="${esc(d.id)}" data-kind="${kind}" data-testid="katy-copy" title="Copy the quid ${esc(d.id)}" aria-label="Copy ${kind} quid"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M10.5 3.5v-.5a1.5 1.5 0 0 0-1.5-1.5H4A1.5 1.5 0 0 0 2.5 3v5A1.5 1.5 0 0 0 4 9.5h.5" fill="none" stroke="currentColor" stroke-width="1.4"/></svg><span class="ok" aria-hidden="true">✓</span></button></span>`;
+}
+/**
+ * What a busy agent is on (goal brij-pool-task; Dan Stace, 2026-12-10: "show what you think they are doing (or what you
+ * told them) and make it clear that more info will trickle in when they report"): the task Katy gave it, its brief's
+ * line clipped under it, the row expanding for the whole line, its type and start; and, until a worktree or PR lands,
+ * a quiet note that details arrive as it reports back.
+ */
+function poolTask(a: PoolAgent, now: number): string {
+	if (!a.busy) return "";
+	const t = a.task;
+	const started = t ? [t.type ? `${t.type} subagent` : "subagent", t.since ? `started by Katy ${ago(t.since, now)}` : "started by Katy"].join(", ") : "";
+	const task = t
+		? `<details class="task" data-task="${esc(a.name)}" data-testid="katy-task"><summary><span class="ttl">${esc(t.title)}</span>${t.brief ? `<span class="brief" data-testid="katy-brief">${esc(t.brief)}</span>` : ""}</summary><p class="more mute">${esc(started)}. Only this line of Katy's brief is kept; the rest stays between her and the agent.</p></details>`
+		: "";
+	const note = !a.worktree && !a.pr ? `<p class="note mute" data-testid="katy-note">${t ? "Details arrive as it reports back." : "Katy hasn't said what it's on: details arrive as it reports back."}</p>` : "";
+	return task + note;
 }
 function poolAgent(a: PoolAgent, now: number, canFire = false): string {
 	const rows: string[] = [];
@@ -2959,16 +3026,16 @@ function poolAgent(a: PoolAgent, now: number, canFire = false): string {
 	if (a.repo) rows.push(`<dt>repo</dt><dd><code title="${esc(a.repo)}">${esc(repoName(a.repo))}</code></dd>`);
 	if (a.branch) rows.push(`<dt>branch</dt><dd><code>${esc(a.branch)}</code></dd>`);
 	if (a.pr) rows.push(`<dt>PR</dt><dd><a href="${esc(a.pr)}" target="_blank" rel="noopener noreferrer" title="${esc(a.pr)}">${esc(prLabel(a.pr))}</a></dd>`);
-	if (a.feat) rows.push(`<dt>feat</dt><dd>${poolDoc(a.feat)}</dd>`);
-	if (a.dive) rows.push(`<dt>dive</dt><dd>${poolDoc(a.dive)}</dd>`);
+	if (a.feat) rows.push(`<dt>feat</dt><dd>${poolDoc(a.feat, "feat")}</dd>`);
+	if (a.dive) rows.push(`<dt>dive</dt><dd>${poolDoc(a.dive, "dive")}</dd>`);
 	const when = a.busy ? [a.since ? `since ${ago(a.since, now)}` : "", a.activeAt ? `active ${ago(a.activeAt, now)}` : ""].filter(Boolean).join(", ") : "";
-	return `<li class="agent ${a.busy ? "busy" : "idle"}" data-testid="katy-agent" data-agent="${esc(a.name)}" data-busy="${a.busy}"><div class="head"><span class="name">${esc(a.name)}</span><span class="st">${a.busy ? "busy" : "idle"}</span>${!a.busy && canFire ? `<button type="button" class="fire" data-testid="katy-fire" data-fire="${esc(a.name)}" aria-label="Fire ${esc(a.name)}">Fire</button>` : ""}${when ? `<span class="when">${esc(when)}</span>` : ""}</div>${rows.length ? `<dl>${rows.join("")}</dl>` : ""}</li>`;
+	return `<li class="agent ${a.busy ? "busy" : "idle"}" data-testid="katy-agent" data-agent="${esc(a.name)}" data-busy="${a.busy}"><div class="head"><span class="name">${esc(a.name)}</span><span class="st">${a.busy ? "busy" : "idle"}</span>${!a.busy && canFire ? `<button type="button" class="fire" data-testid="katy-fire" data-fire="${esc(a.name)}" aria-label="Fire ${esc(a.name)}">Fire</button>` : ""}${when ? `<span class="when">${esc(when)}</span>` : ""}</div>${poolTask(a, now)}${rows.length ? `<dl>${rows.join("")}</dl>` : ""}</li>`;
 }
 
 /**
  * `/katy`, the left frame's default: katy's agent pool, as brij read it from `katy:agents` (brij-katy-and-overview-views):
- * each roster name busy (its worktree, repo when outside the hero, branch, PR, feat and dive, since when, last activity)
- * or idle, busy first. Framable by brij's own page only, standalone too.
+ * each roster name busy (the task Katy gave it, its worktree, repo when outside the hero, branch, PR, feat and dive by
+ * title with a copy button for the quid, since when, last activity) or idle, busy first. Framable by brij's own page only, standalone too.
  *
  * Hire and Fire (goal brij-hire-fire; Dan Stace, 2026-12-10: "i dont see a hire button to get a new agent any more. nor
  * can i fire idle ones"): a Hire form with a suggested first-last name, and Fire on each idle card while more than one
@@ -3008,6 +3075,7 @@ export function katyPage(pool: Pool = { agents: null, why: "brij hasn't read kat
 <body>
 <div id="top"><h1>Katy's agents</h1>${who}</div>
 <section data-testid="katy-pool">${body}</section>
+<span class="sr" id="copysay" role="status" aria-live="polite"></span>
 <script nonce="${esc(nonce)}">${KATY_JS}</script>
 </body>
 </html>
