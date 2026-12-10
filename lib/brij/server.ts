@@ -19,6 +19,7 @@ import { pilotCommands, resolvePilot } from "./pilot.ts";
 import { describeTaken } from "./port.ts";
 import { deviceUi, patchUi } from "./ui.ts";
 import { type EffortsView, effortsView } from "./view.ts";
+import { ageEfforts } from "./effort-age.ts";
 
 // brij:serve's server, ported from team-nosedive's bridge cape (`bridge --serve`, frozen 2026-12-09) with its behaviour
 // kept: a token-guarded page on 127.0.0.1, on the hero's fixed port, one per hero. What changed (the brij memo, "What
@@ -354,7 +355,7 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 	const loadEfforts = async () => {
 		try {
 			const r = await katy.call("efforts", {});
-			efforts = effortsView(r);
+			efforts = ageEfforts(main, effortsView(r));
 			const sw = r?.switching;
 			katySwitching = sw && typeof sw.to === "string" ? { to: sw.to, ...(typeof sw.thread === "string" ? { thread: sw.thread } : {}), ...(typeof sw.since === "string" ? { since: sw.since } : {}) } : null;
 			// A switch katy runs on its own supersedes brij's ended one: never shown (or said) again once it is over.

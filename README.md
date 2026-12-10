@@ -73,10 +73,15 @@ Stace, 2026-12-10: "the "view" picker feels ambiguous .. like, view of what?"); 
 Threads by effort (katy-rpc 1.3.0): katy tags each thread with an effort, or none (main). Two controls, each with its
 own indicator (goal brij-ux-polish, batch 2). **Focus** is where katy has the main checkout and what it ships; it sits in
 the header to the right of the Katy button (Dan Stace, 2026-12-10, option A of the focus moot, then: "chip to the right of
-katy ([katy] [katy's focus])"), reading "focus ⌖ <effort>" (the crosshair alone on a phone) so it never reads as a second
-hero name. One click or tap opens its popover: the real branch, its effort and PR; **Focus on…** another effort or the
-trunk, the only way to move the checkout, whose confirm says plainly that Katy moves the main checkout to that branch
-("Focus on <effort>"; Dan Stace: 'message is "Focus on <effort>", not switch to'); and **Focus on something new…** (Dan
+katy ([katy] [katy's focus])"), reading [viewfinder] <effort>: four corner brackets in currentColor, no word (Dan Stace:
+"i want to take the word focus out", then "Viewfinder corners"), "Katy's focus: <effort>" in its name and tooltip, the
+icon alone on a phone. One click or tap opens its popover: the real branch, its effort and PR; **Focus on…** another effort or the
+trunk, the only way to move the checkout, in two steps (Dan Stace, after a second accidental switch: "didn't mean to"):
+"Focus on <effort>…" only reveals the confirm, "Move your main checkout to <branch>?" and "Yes, focus on <effort>",
+apart from the list at the bottom right, which ignores a click in its first half second; Enter on the list never
+switches, Esc cancels ('message is "Focus on <effort>", not switch to'). Retired efforts (their branch merged into the
+trunk with their root gone from it, or deleted) are left out, and stale ones (no commit in 14 days) say so, here and as
+tags in the Threads menu; and **Focus on something new…** (Dan
 Stace: "lets you say in words what you want katy to focus on, and it will start a new effort with you as the lead"): the
 pilot's words go to Katy as one message (page-only `POST /api/new-effort`, a `tell` with the command `new-effort`), and
 Katy proposes a name and branch, creates it with `katy:effort --new` (the pilot as lead) and moves the checkout only on
