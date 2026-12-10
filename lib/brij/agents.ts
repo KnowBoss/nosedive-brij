@@ -2,7 +2,8 @@ import { readText } from "./hero.ts";
 import { findDoc, readFile } from "./read.ts";
 
 // Katy's agent pool on `/katy` (brij-katy-and-overview-views): brij reads `katy:agents` over its katy:rpc each time the
-// frame loads (it reloads itself), and shows each roster name busy or idle, with its worktree, branch, feat and dive.
+// frame loads (it reloads itself), and shows each roster name busy or idle, with its worktree, branch, feat and dive; and,
+// since katy-rpc 1.11.0, the repo and PR of work outside the hero (a cape clone, a dock) and the PR a hero worktree names.
 
 /** One roster name as `/katy` shows it. */
 export type PoolAgent = {
@@ -10,6 +11,12 @@ export type PoolAgent = {
 	busy: boolean;
 	worktree: string | null;
 	branch: string | null;
+	/** The work tree's repo (its origin URL) when it is outside the hero, else null. */
+	repo: string | null;
+	/** The pull request its work goes to (an http(s) URL), when katy named one. */
+	pr: string | null;
+	/** Outside the hero: a cape clone, a dock, any git work tree katy:agent recorded. */
+	external: boolean;
 	since: string | null;
 	activeAt: string | null;
 	feat: PoolDoc | null;
@@ -32,7 +39,7 @@ function docName(main: string, worktree: string | null, id: string): string | nu
 }
 
 /**
- * katy:agents' answer (`{roster:[{name,busy,worktree:{path,branch,agent,feat,dive,since}|null,activeAt}]}`) as `/katy`
+ * katy:agents' answer (`{roster:[{name,busy,worktree:{path,branch,repo,pr,external,agent,feat,dive,since}|null,activeAt}]}`) as `/katy`
  * shows it, in katy's order (busy first, the most recently active at the top). `link` gives a feat's or dive's URL.
  */
 export function poolView(main: string, raw: Record<string, unknown>, link: (id: string, where: { source?: unknown; worktree?: unknown }) => string | null = () => null): PoolAgent[] {
@@ -51,6 +58,19 @@ export function poolView(main: string, raw: Record<string, unknown>, link: (id: 
 			} catch {}
 			return { id, name: docName(main, path, id), href };
 		};
-		return [{ name, busy: Boolean(r.busy), worktree: path, branch: s(w?.branch), since: s(w?.since), activeAt: s(r.activeAt), feat: doc(w?.feat), dive: doc(w?.dive) }];
+		const pr = s(w?.pr);
+		return [{ name, busy: Boolean(r.busy), worktree: path, branch: s(w?.branch), repo: s(w?.repo), pr: pr && /^https?:\/\//.test(pr) ? pr : null, external: w?.external === true, since: s(w?.since), activeAt: s(r.activeAt), feat: doc(w?.feat), dive: doc(w?.dive) }];
 	});
+}
+
+/** A repo's short name from its origin URL: `owner/name` for a GitHub-style URL (ssh or https), else the URL. */
+export function repoName(url: string): string {
+	const m = /^(?:[\w.-]+@[\w.-]+:|(?:https?|ssh|git):\/\/(?:[^@/]+@)?[^/]+\/)([^/]+\/[^/]+?)(?:\.git)?\/?$/.exec(url);
+	return m?.[1] ?? url;
+}
+
+/** A PR's short label: `#16` for a `/pull/16` URL, else the URL. */
+export function prLabel(url: string): string {
+	const n = /\/pull\/(\d+)(?:[/?#].*)?$/.exec(url)?.[1];
+	return n ? `#${n}` : url;
 }

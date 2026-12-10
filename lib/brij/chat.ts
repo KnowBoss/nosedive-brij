@@ -153,8 +153,9 @@ export async function chatRoute(deps: ChatDeps & { feed: ChatFeed; json: Json; p
 	const { katy, pilot, feed, json } = deps;
 	const who = { pilot: pilot.user, device: pilot.device, via: "brij" };
 	// The pilot acted in brij's page while away: they're back (by auto). Never out of stop; never for a token-only caller.
+	// katy decides (its onlyFrom guard: away to here only), not brij's cached presence, so a switch in flight can't race it.
 	const back = async () => {
-		if (!deps.pageOnly || katy.link().pilot?.presence !== "away") return;
+		if (!deps.pageOnly || !supports(katy.link().version, 1, 13)) return;
 		try {
 			const r = await katy.call("presence", { presence: "here", auto: true, via: "brij" });
 			const p = r.presence as { presence: "here" | "away" | "stop"; since: string | null; by: string | null; from?: string | null } | undefined;
@@ -215,6 +216,20 @@ export async function chatRoute(deps: ChatDeps & { feed: ChatFeed; json: Json; p
 	}
 	// The pilot's own word (an option, seen, a close request, a proposal's verdict) comes only from brij's page: a same-origin
 	// fetch carrying the approver key, so the token alone (a session's curl) can't speak as the pilot.
+	if (path === "/api/active") {
+		// The pilot is typing (a draft never reaches katy): katy's idle clock counts it, and while away it brings them back.
+		if (!deps.pageOnly) return (json(res, 403, { error: "only brij's page reports your activity: reload it", reload: true }), true);
+		if (!supports(katy.link().version, 1, 13)) return (json(res, 200, { active: false, why: "katy predates activity (katy-rpc 1.13.0)" }), true);
+		try {
+			const r = await katy.call("presence", { active: true, ...who });
+			const p = r.presence as { presence: "here" | "away" | "stop"; since: string | null; by: string | null; from?: string | null } | undefined;
+			if (p) katy.setPilot?.({ presence: p.presence, since: p.since, by: p.by, from: p.from ?? null });
+			json(res, 200, { active: true, logged: Boolean(r.logged), presence: p?.presence ?? null });
+		} catch (e) {
+			refused(res, json, e);
+		}
+		return true;
+	}
 	if (path === "/api/presence") {
 		const presence = str(b.presence, 10);
 		// The header's +1 h on a timed away (katy-rpc 1.12.0 --extend); Away's duration (--until: 2h, 17:30, open).
@@ -298,6 +313,12 @@ export async function chatRoute(deps: ChatDeps & { feed: ChatFeed; json: Json; p
 }
 
 // ---- images: pasted or dropped into a box, kept machine-local in katy's images folder, which `katy:tell --images` names
+
+/** Whether katy's rpc version is at least major.minor (`1.13.0` for activity and auto-return). */
+export function supports(version: string | null | undefined, major: number, minor: number): boolean {
+	const m = /^(\d+)\.(\d+)/.exec(version ?? "");
+	return Boolean(m) && (Number(m![1]) > major || (Number(m![1]) === major && Number(m![2]) >= minor));
+}
 
 /** katy's images folder in the hero (`.nosedive/local/katy/images/`): an app puts a message's images there first. */
 export const imagesDir = (main: string) => join(main, ".nosedive", "local", "katy", "images");

@@ -198,7 +198,7 @@ test("brij's fixed port comes from config (brij.port), else from the hero's id, 
 test("brij refuses a taken port, naming how to pick another", async () => {
 	await withServer(async (s, _t, dir) => {
 		rmSync(holderFile(dir));
-		await assert.rejects(serve(opts(dir, { port: s.port }).opts), (e: Error & { code?: string }) => e.code === "port-taken" && /port \d+ is taken; set another with --port <n> or brij.port/.test(e.message));
+		await assert.rejects(serve(opts(dir, { port: s.port }).opts), (e: Error & { code?: string }) => e.code === "port-taken" && /port \d+ is taken( \(.+\))?; set another with --port <n> or brij.port/.test(e.message));
 		assert.equal(existsSync(holderFile(dir)), false, "no hold recorded for a server that never listened");
 	});
 });

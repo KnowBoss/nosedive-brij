@@ -398,3 +398,32 @@ test("away for a time: the page's Away takes a duration (page-only); the header'
 		else process.env.KATY_TAKEOVER_TICK_MS = was;
 	}
 });
+
+test("typing is activity: the page's /api/active (page-only) keeps the idle timer off a typing pilot, and brings an away pilot back", async () => {
+	const was = process.env.KATY_TAKEOVER_TICK_MS;
+	process.env.KATY_TAKEOVER_TICK_MS = "100";
+	try {
+		await withServer(async (s) => {
+			await ready(s);
+			const page = await pageOf(s);
+			assert.equal((await post(s, "/api/active", {})).status, 403, "the token alone can't");
+			await page("/api/message", { text: "hi" });
+			// The timer is 4s (warn at 2s): a keystroke at 1.5s moves the warning to 3.5s, so at 3s there is none.
+			await new Promise((r) => setTimeout(r, 1500));
+			assert.equal((await page("/api/active", {})).body.logged, true);
+			await new Promise((r) => setTimeout(r, 1500));
+			const st = await state(s);
+			assert.equal(st.brij.presence.presence, "here");
+			assert.equal(st.messages.some((m: any) => /^You look away/.test(m.title ?? "")), false, "no warning while typing");
+			await page("/api/presence", { presence: "away" });
+			await until(() => state(s), (v) => v.brij.presence?.presence === "away", 5000, "away");
+			const typed = await page("/api/active", {});
+			assert.equal(typed.body.presence, "here");
+			const back = await until(() => state(s), (v) => v.brij.presence?.presence === "here", 5000, "back by typing");
+			assert.equal(back.brij.presence.by, "auto");
+		}, {}, (dir) => writeFileSync(join(dir, ".nosedive", "local", "KATY.md"), "- **Take over after**: 4s\n- **Warn before**: 2s\n"));
+	} finally {
+		if (was === undefined) delete process.env.KATY_TAKEOVER_TICK_MS;
+		else process.env.KATY_TAKEOVER_TICK_MS = was;
+	}
+});
