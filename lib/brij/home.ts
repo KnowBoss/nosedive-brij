@@ -5,6 +5,7 @@ import { git, readText } from "./hero.ts";
 import { prLabel, repoName, type PoolAgent } from "./agents.ts";
 import { parseWorktrees, readFile } from "./read.ts";
 import { READ_HREF } from "./reader.ts";
+import type { CapeRow } from "./capes.ts";
 
 // The header's two targets (goal brij-bridge-icon, nosedive-dev 01a260c3; Dan Stace, 2026-12-08: "can we turn the bridge
 // word in the header into an icon reminiscent of a spaceship's bridge ... and have it render a new view in the iframe
@@ -268,7 +269,7 @@ ul.rows{list-style:none;margin:0;padding:0;display:grid;gap:6px}ul.rows li{overf
 .row{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}.row .grow{flex:1 1 14em;min-width:0}
 .chip{display:inline-block;font-size:11.5px;font-weight:600;border-radius:999px;padding:0 8px;border:1px solid var(--line);color:var(--mute);white-space:nowrap}
 .chip.ok{background:var(--ok);border-color:var(--ok);color:var(--on)}.chip.warn{background:var(--warn);border-color:var(--warn);color:var(--on)}.chip.bad{background:var(--bad);border-color:var(--bad);color:var(--on)}.chip.accent{background:var(--accent);border-color:var(--accent);color:var(--on)}
-.big{font-size:22px;font-weight:700;line-height:1}
+.big{font-size:22px;font-weight:700;line-height:1}li.offmain{border-left:3px solid var(--bad);padding-left:6px}
 code{font:12.5px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow-wrap:anywhere}
 dl.facts{display:grid;grid-template-columns:max-content 1fr;gap:2px 12px;margin:0}dl.facts dt{color:var(--mute)}dl.facts dd{margin:0;overflow-wrap:anywhere}
 #rules{overflow-wrap:break-word}#rules h1{font-size:1.2em}#rules h2{font-size:1.08em;margin:1em 0 .4em;border-bottom:1px solid var(--line)}#rules h3{font-size:1em}#rules code{background:var(--chip);padding:1px 4px;border-radius:4px}#rules pre{white-space:pre-wrap}
@@ -357,6 +358,8 @@ export type HomeView = {
 	/** brij's own PRs an agent is on, waiting on the pilot's preview; and the branch this brij runs from, if a checkout's. */
 	previews: { agent: string; pr: string; branch: string | null }[];
 	previewing: { branch: string; sha: string } | null;
+	/** The capes the hero wears, each pin against its repo's main (capes.ts); null until read. */
+	capes?: CapeRow[] | null;
 };
 
 const PRESENCE: Record<string, [string, string, string]> = {
@@ -378,6 +381,7 @@ function prLine(p: PrRow): string {
 export function homePage(v: HomeView, now = Date.now(), nonce = ""): string {
 	const parts: string[] = [];
 	parts.push(waiting(v));
+	if (v.capes) parts.push(capesSection(v.capes, v.previewing));
 	// Presence, and katy.
 	const p = v.presence ? PRESENCE[v.presence.presence] : null;
 	const ks = v.katy.state ? KATY_STATE[v.katy.state] : null;
@@ -424,6 +428,29 @@ export function homePage(v: HomeView, now = Date.now(), nonce = ""): string {
  * maybe in waiting on you?"): the open Decides across all efforts (each opens its thread), the diffs whose difit runs (each
  * opens in the left frame), and brij's own PRs waiting on the pilot's preview. A count up top, each row linked.
  */
+/**
+ * The worn capes, compact (Dan Stace, 2026-12-10: "can /brij show an overview of all the worn capes? would like to be able
+ * to see when i am on a non-main pin of brij itself, for example"): name, ref and short sha, at main's tip or how far
+ * behind or ahead, linked to the commit or the compare. A non-main pin stands out, and so does brij running as a preview.
+ */
+function capesSection(rows: CapeRow[], previewing: { branch: string; sha: string } | null): string {
+	const status = (r: CapeRow) => {
+		const s = r.state;
+		if (s.kind === "tip") return `<span class="chip ok">main's tip</span>`;
+		if (s.kind === "unknown") return `<span class="mute">${esc(s.why)}</span>`;
+		const n = s.kind === "behind" && s.behind !== null ? `${s.behind} behind main` : s.kind === "ahead" && s.ahead !== null ? `${s.ahead} ahead of main` : s.ahead !== null && s.behind !== null ? `${s.ahead} ahead, ${s.behind} behind main` : "not at main's tip";
+		return `<span class="chip warn">${esc(n)}</span>${r.tip ? `<span class="mute">main ${esc(r.tip.sha.slice(0, 7))}${r.tip.from === "cache" ? " (as of the last fetch)" : ""}</span>` : ""}`;
+	};
+	const li = rows.map((r) => {
+		const pin = `${r.ref ?? "pinned"}${r.commit ? ` @ ${r.commit.slice(0, 7)}` : ""}`;
+		const isBrij = r.name === "brij" || /\/nosedive-brij(\.git)?$/.test(r.origin ?? "");
+		const pv = isBrij && previewing ? `<span class="chip bad" data-testid="cape-preview">running preview <code>${esc(previewing.branch)}</code> ${esc(previewing.sha)}, pinned ${esc(r.commit?.slice(0, 7) ?? "nothing")}</span>` : "";
+		return `<li class="row${r.offMain ? " offmain" : ""}" data-testid="home-cape" data-cape="${esc(r.name)}" data-state="${esc(r.state.kind)}"><b>${esc(r.name)}</b><span class="chip${r.offMain ? " bad" : ""}"${r.offMain ? ' title="Pinned to a ref other than main"' : ""}>${esc(pin)}</span>${status(r)}${pv}<span class="grow"></span>${r.href ? ext(r.href, r.state.kind === "tip" || !r.tip ? "commit" : "compare", r.href) : ""}</li>`;
+	});
+	const off = rows.filter((r) => r.offMain).length;
+	return `<section data-testid="home-capes"><h2>Capes <span class="n">${rows.length}</span>${off ? ` <span class="chip bad">${off} off main</span>` : ""}</h2>${rows.length ? `<ul class="rows">${li.join("")}</ul>` : `<p class="mute">The hero wears no capes.</p>`}</section>`;
+}
+
 function waiting(v: HomeView): string {
 	const rows: string[] = [];
 	const d = v.decisions;
