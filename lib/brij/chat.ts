@@ -64,7 +64,7 @@ export type ChatDeps = {
 
 /** The conversation as brij last read it from katy, kept current on katy's `changed` events. */
 export function chatFeed(deps: ChatDeps) {
-	let view: ChatView = { messages: [], threads: {}, lastAck: null, decisions: [] };
+	let view: ChatView = { messages: [], threads: {}, lastAck: null, decisions: [], newByEffort: {} };
 	let json = "";
 	let running = false;
 	let again = false;
@@ -126,6 +126,8 @@ export function katyView(link: KatyLink) {
 	const presence = !p ? null : p.state === "disconnected" ? { state: "disconnected" as const, name: "katy" } : { state: p.state, name: "katy", session: p.session, harness: p.harness, host: p.host, since: p.connectedAt, mode: p.mode };
 	return {
 		katy: link.state === "ready" ? presence : null,
+		// Whether katy takes a timed away (katy-rpc 1.14.0): the page asks how long only then.
+		timedAway: link.state === "ready" && supports(link.version, 1, 14),
 		// The pilot's presence (katy-rpc 1.9.0): here, away or stop; null before katy is ready or when katy predates it.
 		presence: link.state === "ready" && link.pilot ? link.pilot : null,
 		conversation: {
@@ -192,7 +194,9 @@ export async function chatRoute(deps: ChatDeps & { feed: ChatFeed; json: Json; p
 			command = mine.find((x) => x.name === qa[1]);
 			if (!command) return (json(res, 400, { error: `no command /katy:${qa[1]}: your pilot doc's katy.commands has ${mine.map((x) => x.name).join(", ") || "none"}` }), true);
 		}
-		const params: Record<string, unknown> = { text: text || "(an image)", ...who, ...(given(b.thread) ? { thread: str(b.thread, 80) } : {}), ...(images.length ? { images } : {}), ...(command ? { command: command.name, instruction: command.instruction } : {}) };
+		// A new thread goes under the picker's selected effort (`main` for none); a reply stays in its thread's.
+		const effort = !given(b.thread) && typeof b.effort === "string" && /^(main|[a-z0-9][a-z0-9-]{0,39})$/.test(b.effort) ? b.effort : undefined;
+		const params: Record<string, unknown> = { text: text || "(an image)", ...who, ...(given(b.thread) ? { thread: str(b.thread, 80) } : {}), ...(effort ? { effort } : {}), ...(images.length ? { images } : {}), ...(command ? { command: command.name, instruction: command.instruction } : {}) };
 		const key = keyOf(b.idem);
 		if (key) params.key = key;
 		return run("tell", params, (r) => ({ id: r.id, thread: r.thread ?? r.id, state: "queued", ...(r.duplicate ? { duplicate: true } : {}) }));
@@ -237,8 +241,11 @@ export async function chatRoute(deps: ChatDeps & { feed: ChatFeed; json: Json; p
 		const until = str(b.until, 40);
 		if (!extend && !["here", "away", "stop"].includes(presence)) return (json(res, 400, { error: 'presence is "here", "away" or "stop"' }), true);
 		if (!deps.pageOnly) return (json(res, 403, { error: "only brij's page can set your presence: reload it", reload: true }), true);
+		// A timed away (until, extend) is katy-rpc 1.14.0: an older katy gets a plain away, and no extend.
+		if (extend && !supports(katy.link().version, 1, 14)) return (json(res, 409, { error: "this katy predates timed aways (katy-rpc 1.14.0): update the katy cape", code: "katy-version" }), true);
+		const timed = supports(katy.link().version, 1, 14);
 		try {
-			const r = await katy.call("presence", extend ? { extend, ...who } : { presence, ...(presence === "away" && until ? { until } : {}), ...who });
+			const r = await katy.call("presence", extend ? { extend, ...who } : { presence, ...(presence === "away" && until && timed ? { until } : {}), ...who });
 			const p = r.presence as { presence: string; since: string | null; by: string | null; from?: string | null; until?: string | null } | undefined;
 			if (p) katy.setPilot?.({ presence: p.presence as "here" | "away" | "stop", since: p.since, by: p.by, from: p.from ?? null, until: p.until ?? null });
 			deps.wrote?.();

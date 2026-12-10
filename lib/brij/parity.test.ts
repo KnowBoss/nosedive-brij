@@ -369,6 +369,7 @@ test("away for a time: the page's Away takes a duration (page-only); the header'
 			await ready(s);
 			const page = await pageOf(s);
 			assert.equal((await post(s, "/api/presence", { presence: "away", until: "2h" })).status, 403, "the token alone can't");
+			assert.equal((await state(s)).brij.timedAway, true, "katy 1.14.0 takes a timed away: the page asks how long");
 			const set = await page("/api/presence", { presence: "away", until: "2h" });
 			assert.equal(set.status, 200);
 			const st = await until(() => state(s), (v) => v.brij.presence?.until, 5000, "until on state");
@@ -426,4 +427,13 @@ test("typing is activity: the page's /api/active (page-only) keeps the idle time
 		if (was === undefined) delete process.env.KATY_TAKEOVER_TICK_MS;
 		else process.env.KATY_TAKEOVER_TICK_MS = was;
 	}
+});
+
+test("supports: katy-rpc version gates (1.13.0 activity and auto-return, 1.14.0 a timed away)", async () => {
+	const { supports } = await import("./chat.ts");
+	assert.equal(supports("1.14.0", 1, 14), true);
+	assert.equal(supports("1.13.0", 1, 14), false);
+	assert.equal(supports("1.13.2", 1, 13), true);
+	assert.equal(supports("2.0.0", 1, 14), true);
+	assert.equal(supports(null, 1, 13), false);
 });
