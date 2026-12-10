@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { type BridgeChat, bridgeToKaty, bridgeUuid, mergeChats, migratedFile, parseChat } from "./migrate.ts";
 import { serve } from "./server.ts";
-import { call, katyClient, makeHero, opts, until } from "./test-hero.ts";
+import { call, katyClient, katyRpcAtLeast, makeHero, opts, until } from "./test-hero.ts";
 import { uiFile } from "./ui.ts";
 
 // brij-chat-moves-to-katy: the team bridge's chat moved into katy's conversation once; brij keeps only its UI state,
@@ -51,9 +51,9 @@ test("bridgeToKaty: the bridge's chat as katy events, its ids made uuids the sam
 	assert.match(U("m1"), /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
 	const by = (id: string) => events.find((e) => e.id === id)!;
 	assert.deepEqual(by(U("m1")), { kind: "message", id: U("m1"), at: "2026-12-08T10:00:00.000Z", from: "pilot", text: "start my day", user: "dan-stace", images: ["mabc12345.png"] });
-	assert.equal(by(U("m1:r0")).replyTo, U("m1"), "the first reply to an answered message is katy's reply to it");
+	assert.equal(by(U("m1:r0")).replyTo, U("m1"), "a reply under the pilot's message names it, so brij keeps it nested there");
 	assert.equal(by(U("m1:r0")).thread, U("m1"));
-	assert.deepEqual(by(U("o1")), { kind: "question", id: U("o1"), at: "2026-12-08T10:01:00.000Z", text: "Land it?", options: [{ id: U("o1:land"), label: "Land", hint: "as shown" }, { id: U("o1:later"), label: "Not yet" }], session: "bridge", thread: U("m1"), recommended: U("o1:land") });
+	assert.deepEqual(by(U("o1")), { kind: "question", id: U("o1"), at: "2026-12-08T10:01:00.000Z", text: "Land it?", options: [{ id: U("o1:land"), label: "Land", hint: "as shown" }, { id: U("o1:later"), label: "Not yet" }], session: "bridge", thread: U("m1"), replyTo: U("m1"), recommended: U("o1:land") });
 	assert.deepEqual(by(U("m1b")), { kind: "answer", id: U("m1b"), at: "2026-12-08T10:02:00.000Z", question: U("o1"), option: U("o1:land"), user: "dan-stace" }, "the pick is katy's answer");
 	assert.ok(events.some((e) => e.kind === "withdraw" && e.id === U("m1c")), "a retracted message is withdrawn");
 	assert.equal(by(U("n1")).from, "katy", "the session's note is katy's");
@@ -133,7 +133,11 @@ test("brij's first start moves the bridge chat into katy once: the local file an
 				const st = await until(get, (v) => v.messages.some((m: any) => m.id === U("m9")), 8000, "the migrated chat");
 				const ids = st.messages.map((m: any) => m.id);
 				for (const id of ["m0", "m1", "m2", "m9", "n1"]) assert.ok(ids.includes(U(id)), `${id} migrated`);
-				assert.equal(st.messages.find((m: any) => m.id === U("m1")).replies.length, 2, "its reply and its options");
+				// katy-rpc 1.20.0 keeps a question's replyTo on import: its options stay under m1; an older katy drops it, so they stand at thread level.
+				const nested = st.messages.find((m: any) => m.id === U("m1")).replies.map((r: any) => r.id);
+				const own = st.messages.filter((m: any) => m.thread === U("m1") && m.from === "session").map((m: any) => m.id);
+				if (katyRpcAtLeast(1, 20)) assert.deepEqual([nested, own], [[U("m1:r0"), U("o1")], []], "its reply and its options");
+				else assert.deepEqual([nested, own], [[U("m1:r0")], [U("o1")]], "its reply; its options name m1, which this katy's import drops");
 				assert.equal(st.threads[U("m1")].state, "resolved");
 				assert.equal(st.messages.find((m: any) => m.id === U("m2")).state, "queued", "never heard by the bridge's session: waiting for katy");
 				assert.ok(existsSync(join(local, "katy", "images", "mabc12345.png")), "its image copied into katy's");
