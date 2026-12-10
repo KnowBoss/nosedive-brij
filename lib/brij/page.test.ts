@@ -1556,3 +1556,9 @@ test("page: a banner redraw keeps focus on its button; Ask Katy to restart is id
 	f.asked["b2"] = true;
 	assert.deepEqual([ask().disabled, ask().textContent, ask().title], [true, "Asked Katy", "Ask Katy to restart: you asked Katy already for b2: her reply is in its thread"]);
 });
+
+test("page: a preview on a detached HEAD says 'detached at <sha>' once, and its update says the checkout moved", () => {
+	const html = page("n");
+	assert.ok(html.includes('(p.branch === p.sha ? "detached at" : p.branch) + " " + p.sha'));
+	assert.ok(html.includes('b.preview && b.preview.branch !== b.preview.sha ? b.preview.branch : "the checkout"'));
+});

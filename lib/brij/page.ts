@@ -583,7 +583,8 @@ function previewLine(p) {
 	l.setAttribute("data-testid", "preview-banner");
 	var t = el("span", "");
 	t.appendChild(el("b", "", "Preview"));
-	t.appendChild(el("span", "", " " + p.branch + " " + p.sha));
+	// A detached HEAD's "branch" is its short sha (server.ts): say detached once, not the sha twice.
+	t.appendChild(el("span", "", " " + (p.branch === p.sha ? "detached at" : p.branch) + " " + p.sha));
 	if (!folded) t.appendChild(el("span", "mute", ": this brij runs a checkout (" + p.dir + "), not the hero's pinned brij" + (p.pinned ? " (" + p.pinned + ")" : "") + ". brij:stop, then brij:serve, goes back to the pin"));
 	l.appendChild(t);
 	l.appendChild(foldButton(key, folded, "the preview banner"));
@@ -597,7 +598,7 @@ function updateLine(b, up) {
 	var us = el("span", "");
 	us.appendChild(el("b", "", up.preview ? "Preview update" : "Brij update"));
 	u.appendChild(us);
-	us.appendChild(el("span", "", up.preview ? ": " + (b.preview ? b.preview.branch : "the checkout") + " moved (" + up.from + " to " + up.to + "): restart brij from the checkout to get it" : ": restart brij to get it (" + up.from + " to " + up.to + "): brij:stop, then brij:serve"));
+	us.appendChild(el("span", "", up.preview ? ": " + (b.preview && b.preview.branch !== b.preview.sha ? b.preview.branch : "the checkout") + " moved (" + up.from + " to " + up.to + "): restart brij from the checkout to get it" : ": restart brij to get it (" + up.from + " to " + up.to + "): brij:stop, then brij:serve"));
 	var ask = el("button", "small", "Ask Katy to restart");
 	ask.type = "button";
 	ask.setAttribute("data-testid", "ask-restart");
