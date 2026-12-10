@@ -1500,3 +1500,30 @@ test("page: Sweep, a broom button in the Comms header, covers the threads in vie
 	f.renderSweep();
 	assert.deepEqual([b.disabled, b.title, n.textContent], [true, "Sweep: Katy isn't serving the chat yet", ""]);
 });
+
+// Dan Stace, 2026-12-10: "is there a control i have in brij to do this? or have you do it?" (of "Brij update: restart brij
+// to get it" on a preview build); "also if i could collapse that banner that would be nice".
+test("page: a preview says its branch and commit; the preview and update lines collapse, kept per commit until a newer one; Ask Katy to restart sends a message", () => {
+	const html = page("n");
+	assert.ok(html.includes('if (b && b.preview) box.appendChild(previewLine(b.preview));') && html.includes('if (b && b.update) box.appendChild(updateLine(b, b.update));'));
+	assert.ok(html.includes('t.appendChild(el("b", "", "Preview"));') && html.includes("not the hero's pinned brij"), "preview <branch> <sha>, not the pin");
+	assert.ok(html.includes('up.preview ? "Preview update" : "Brij update"'), "a preview's update is its checkout's, never the pin's");
+	assert.ok(html.includes('api("/api/message", { text: text, effort: selectedEffort(), key: APPROVER })') && html.includes('"Ask Katy to restart"'));
+	// The fold, per update and per preview commit, against a fake localStorage.
+	const start = html.indexOf("var BANNER_KEY");
+	const end = html.indexOf("function foldButton(");
+	const store: Record<string, string> = {};
+	const localStorage = { getItem: (k: string) => store[k] ?? null, setItem: (k: string, v: string) => { store[k] = v; }, removeItem: (k: string) => { delete store[k]; } };
+	let redraws = 0;
+	const f = new Function("localStorage", "location", "renderBanner", `${html.slice(start, end)}; return { bannerFolded: bannerFolded, foldBanner: foldBanner };`)(localStorage, { port: "47870" }, () => redraws++) as { bannerFolded: (k: { kind: string; id: string }) => boolean; foldBanner: (k: { kind: string; id: string }, on: boolean) => void };
+	const u1 = { kind: "update", id: "f745289" };
+	assert.equal(f.bannerFolded(u1), false);
+	f.foldBanner(u1, true);
+	assert.deepEqual([f.bannerFolded(u1), redraws], [true, 1]);
+	assert.equal(f.bannerFolded({ kind: "update", id: "c47756a" }), false, "a newer update opens it again");
+	assert.equal(f.bannerFolded({ kind: "preview", id: "x@1" }), false, "the preview line folds on its own");
+	f.foldBanner(u1, false);
+	assert.equal(f.bannerFolded(u1), false);
+	const css = html.match(/<style>([\s\S]*?)<\/style>/)![1]!;
+	assert.ok(css.includes("@media (pointer:coarse){.bannerline button{min-height:44px}}"));
+});

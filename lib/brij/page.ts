@@ -25,7 +25,7 @@ header .sep{color:var(--mute);margin:0 -6px}#heroname{min-width:0;max-width:28ch
 .kind{display:inline-block;flex:none;font-size:11px;font-weight:700;border-radius:999px;padding:0 7px;margin-left:6px;vertical-align:1px;color:var(--on)}button.line .kind{margin-left:0}.kind.decide{background:var(--bad)}.kind.look{background:var(--accent)}.kind.fyi{background:var(--mute)}
 .conn:empty{display:none}
 #banner:empty{display:none}#banner{display:flex;flex-direction:column;gap:4px;padding:8px 16px;background:var(--panel);border-bottom:1px solid var(--line)}
-.bannerline{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.bannerline.new{color:var(--accent)}.bannerline.update{color:var(--warn)}
+.bannerline{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.bannerline.new{color:var(--accent)}.bannerline.update{color:var(--warn)}.bannerline.preview{color:var(--ink)}.bannerline.preview b{color:var(--warn)}.bannerline button.fold{margin-left:auto}@media (pointer:coarse){.bannerline button{min-height:44px}}
 .bannerline ul{margin:0;padding-left:20px;color:var(--mute);font-size:12px;flex-basis:100%}
 button.keep{border-color:var(--warn);color:var(--warn);font-variant-numeric:tabular-nums}
 .thread.closing{border-style:dashed}
@@ -553,18 +553,69 @@ function renderBanner() {
 		line.appendChild(r);
 		box.appendChild(line);
 	}
-	if (b && b.update) {
-		var u = el("div", "bannerline update");
-		var us = el("span", "");
-		us.appendChild(el("b", "", "Brij update"));
-		u.appendChild(us);
-		us.appendChild(el("span", "", ": restart brij to get it (" + b.update.from + " to " + b.update.to + "): brij:stop, then brij:serve"));
+	if (b && b.preview) box.appendChild(previewLine(b.preview));
+	if (b && b.update) box.appendChild(updateLine(b, b.update));
+}
+// A preview (Dan Stace, 2026-12-10: "is there a control i have in brij to do this? or have you do it?"; "also if i could
+// collapse that banner that would be nice"): brij run from a checkout says which branch and commit it runs, not the
+// hero's pin; it and the update line collapse to one line, kept collapsed (per update, per preview commit) until a newer
+// one comes; Ask Katy to restart sends her a message.
+var BANNER_KEY = "brij-banner-folded-" + location.port;
+function bannerFolded(key) { try { return localStorage.getItem(BANNER_KEY + "-" + key.kind) === key.id; } catch (e) { return false; } }
+function foldBanner(key, on) { try { if (on) localStorage.setItem(BANNER_KEY + "-" + key.kind, key.id); else localStorage.removeItem(BANNER_KEY + "-" + key.kind); } catch (e) {} renderBanner(); }
+function foldButton(key, folded, what) {
+	var f = el("button", "small linkish fold", folded ? "Show" : "Collapse");
+	f.type = "button";
+	f.setAttribute("aria-expanded", folded ? "false" : "true");
+	f.setAttribute("aria-label", (folded ? "Show " : "Collapse ") + what);
+	f.setAttribute("data-testid", "banner-fold-" + key.kind);
+	f.onclick = function () { foldBanner(key, !folded); };
+	return f;
+}
+function previewLine(p) {
+	var key = { kind: "preview", id: p.branch + "@" + p.sha };
+	var folded = bannerFolded(key);
+	var l = el("div", "bannerline preview");
+	l.setAttribute("data-testid", "preview-banner");
+	var t = el("span", "");
+	t.appendChild(el("b", "", "Preview"));
+	t.appendChild(el("span", "", " " + p.branch + " " + p.sha));
+	if (!folded) t.appendChild(el("span", "mute", ": this brij runs a checkout (" + p.dir + "), not the hero's pinned brij" + (p.pinned ? " (" + p.pinned + ")" : "") + ". brij:stop, then brij:serve, goes back to the pin"));
+	l.appendChild(t);
+	l.appendChild(foldButton(key, folded, "the preview banner"));
+	return l;
+}
+function updateLine(b, up) {
+	var key = { kind: "update", id: up.to };
+	var folded = bannerFolded(key);
+	var u = el("div", "bannerline update");
+	u.setAttribute("data-testid", "update-banner");
+	var us = el("span", "");
+	us.appendChild(el("b", "", up.preview ? "Preview update" : "Brij update"));
+	u.appendChild(us);
+	us.appendChild(el("span", "", up.preview ? ": " + (b.preview ? b.preview.branch : "the checkout") + " moved (" + up.from + " to " + up.to + "): restart brij from the checkout to get it" : ": restart brij to get it (" + up.from + " to " + up.to + "): brij:stop, then brij:serve"));
+	var ask = el("button", "small", "Ask Katy to restart");
+	ask.type = "button";
+	ask.setAttribute("data-testid", "ask-restart");
+	ask.title = "Sends Katy a message asking her to restart brij, at the same port and token, so this page just reloads";
+	ask.disabled = stale() || !conversationReady();
+	ask.onclick = function () {
+		ask.disabled = true;
+		var text = "Restart brij to get " + (up.preview ? (b.preview ? b.preview.branch + " " : "") + up.to + " (from the preview checkout" + (b.preview ? " " + b.preview.dir : "") + ")" : up.to + " (from " + up.from + ")") + ": brij:stop, then start it again on port " + location.port + ", the same token, so my open page reloads.";
+		api("/api/message", { text: text, effort: selectedEffort(), key: APPROVER }).then(function (r) {
+			if (!r.ok) { ask.disabled = false; notify((r.body && r.body.error) || "Katy didn't get it"); return; }
+			toast("Asked Katy to restart brij: this page reloads once it is back", "info");
+		}, function () { ask.disabled = false; notify("brij isn't answering: the message wasn't sent"); });
+	};
+	u.appendChild(ask);
+	u.appendChild(foldButton(key, folded, "the update banner"));
+	if (!folded) {
 		var ul = el("ul", "");
-		b.update.commits.slice(0, 5).forEach(function (c) { ul.appendChild(el("li", "", c.hash + " " + c.subject)); });
-		if (b.update.commits.length > 5) ul.appendChild(el("li", "", "and " + (b.update.commits.length - 5) + " more"));
+		up.commits.slice(0, 5).forEach(function (c) { ul.appendChild(el("li", "", c.hash + " " + c.subject)); });
+		if (up.commits.length > 5) ul.appendChild(el("li", "", "and " + (up.commits.length - 5) + " more"));
 		u.appendChild(ul);
-		box.appendChild(u);
 	}
+	return u;
 }
 // A pilot message's state, from katy's queue: queued (no katy has it yet: "waiting for katy" while none is connected),
 // sent (a katy wait has it), heard, answered, retracted; flagged once a connected katy hasn't heard it for 60 s.

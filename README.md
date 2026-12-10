@@ -109,6 +109,14 @@ the bridge's ids turned into uuids that are the same on every machine, its image
 `katy:import` (what the bridge's session heard stays heard; the rest reaches the next katy), and katy's next save drops
 the old paths from the ref. `.nosedive/local/brij/migrated.json` records it.
 
+**Previews** (Dan Stace, 2026-12-10: "is there a control i have in brij to do this? or have you do it?"; "also if i could
+collapse that banner that would be nice"): brij run from a checkout of nosedive-brij (`node lib/brij/serve-main.ts`), not
+the hero's cape build, is a preview: a banner says "Preview <branch> <sha>" and which pin it stands in for, and its version
+and updates are the checkout's own (a "Preview update" when the checkout moves), never "restart to update" from the hero's
+pin. The preview and update lines each collapse to one line, kept collapsed in this browser until a newer commit or update
+comes; the update line's **Ask Katy to restart** sends Katy a message asking her to restart brij on the same port and
+token, so the open page just reloads.
+
 The header (goal brij-bridge-icon; Dan Stace, 2026-12-08: "can we turn the bridge word in the header into an icon
 reminiscent of a spaceship's bridge ... and have it render a new view in the iframe /bridge"; 2026-12-10: "consider if we
 should have <hero name katy is shipping from> in the header, after Brij, and clicking it goes to /hero") reads
