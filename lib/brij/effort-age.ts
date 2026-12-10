@@ -15,8 +15,8 @@ function firstRef(main: string, refs: string[]): string | null {
 }
 
 /**
- * Each effort with `retired` (its branch gone, or merged into the trunk with its root no longer on it: what katy:effort
- * --retire leaves) and `quietDays` (since its branch's last commit), at `now`.
+ * Each effort with `retired` (its branch merged into the trunk with its root no longer on it: what katy:effort --retire
+ * leaves, before the branch is deleted) and `quietDays` (since its branch's last commit), at `now`.
  */
 export function ageEfforts(main: string, view: EffortsView, now = Date.now()): EffortsView {
 	const trunk = firstRef(main, [`refs/remotes/origin/${view.trunk ?? "main"}`, `refs/heads/${view.trunk ?? "main"}`]);
@@ -25,12 +25,13 @@ export function ageEfforts(main: string, view: EffortsView, now = Date.now()): E
 		efforts: view.efforts.map((e) => {
 			if (!e.branch) return e;
 			const ref = firstRef(main, [`refs/remotes/origin/${e.branch}`, `refs/heads/${e.branch}`]);
-			if (!ref) return { ...e, retired: true, quietDays: null };
+			// No ref under the effort's own name: a local branch may still record to it (as katy reads it); never call that retired.
+			if (!ref) return { ...e, retired: false, quietDays: null };
 			const merged = trunk ? git(main, "merge-base", "--is-ancestor", ref, trunk).ok : false;
 			const rootOnTrunk = trunk && e.path ? git(main, "cat-file", "-e", `${trunk}:${e.path}`).ok : true;
 			const at = Number(git(main, "log", "-1", "--format=%ct", ref).out) * 1000;
 			const quietDays = Number.isFinite(at) && at > 0 ? Math.floor((now - at) / 86_400_000) : null;
-			return { ...e, retired: merged && !rootOnTrunk, quietDays };
+			return { ...e, retired: merged && !rootOnTrunk && e.name !== view.current, quietDays };
 		}),
 	};
 }

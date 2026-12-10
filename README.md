@@ -80,7 +80,7 @@ trunk, the only way to move the checkout, in two steps (Dan Stace, after a secon
 "Focus on <effort>…" only reveals the confirm, "Move your main checkout to <branch>?" and "Yes, focus on <effort>",
 apart from the list at the bottom right, which ignores a click in its first half second; Enter on the list never
 switches, Esc cancels ('message is "Focus on <effort>", not switch to'). Retired efforts (their branch merged into the
-trunk with their root gone from it, or deleted) are left out, and stale ones (no commit in 14 days) say so, here and as
+trunk with their root gone from it) are left out, and stale ones (no commit in 14 days) say so, here and as
 tags in the Threads menu; and **Focus on something new…** (Dan
 Stace: "lets you say in words what you want katy to focus on, and it will start a new effort with you as the lead"): the
 pilot's words go to Katy as one message (page-only `POST /api/new-effort`, a `tell` with the command `new-effort`), and

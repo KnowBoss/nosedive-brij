@@ -9,7 +9,7 @@ import { ageEfforts } from "./effort-age.ts";
 // Dan Stace, 2026-12-10, after focusing on an effort by accident: retired or stale efforts marked, retired ones gone.
 const g = (cwd: string, ...a: string[]) => spawnSync("git", ["-C", cwd, "-c", "user.email=t@example.test", "-c", "user.name=t", ...a], { encoding: "utf8" });
 
-test("ageEfforts: a branch merged into the trunk with its root gone is retired, a deleted branch too; quiet days from the last commit", () => {
+test("ageEfforts: a branch merged into the trunk with its root gone is retired; no ref of its own name is not; quiet days from the last commit", () => {
 	const dir = mkdtempSync(join(tmpdir(), "brij-age-"));
 	try {
 		spawnSync("git", ["init", "-q", "-b", "main", dir]);
@@ -34,7 +34,7 @@ test("ageEfforts: a branch merged into the trunk with its root gone is retired, 
 			{ name: "live", stage: "implement", branch: "effort/live", heroPr: null, path: "efforts/live/root.md" },
 			{ name: "gone", stage: "design", branch: "effort/gone", heroPr: null, path: "efforts/gone/root.md" },
 		] }, now);
-		assert.deepEqual(v.efforts.map((e) => [e.name, e.retired, e.quietDays]), [["done", true, v.efforts[0]!.quietDays], ["live", false, 39], ["gone", true, null]]);
+		assert.deepEqual(v.efforts.map((e) => [e.name, e.retired, e.quietDays]), [["done", true, v.efforts[0]!.quietDays], ["live", false, 39], ["gone", false, null]]);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
