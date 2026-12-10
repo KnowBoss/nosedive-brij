@@ -52,16 +52,20 @@ open), katy's close counted down (from when its finding is on screen and the pag
 katy kept it open), toasts and banners. The pilot's own word (an option, seen, a close request, a
 proposal's verdict) comes only from brij's page (a same-origin fetch with its approver key).
 
-Threads by effort (katy-rpc 1.3.0): katy tags each thread with an effort, or none (main). Above the chat's tabs, brij's
-effort picker lists main and each effort root `katy:efforts` returns (with its stage), marks katy's current one, and
-shows each other effort's New count (`newByEffort`). The selected effort filters the threads and the tabs' counts (main:
-untagged threads; approvals show in every effort), and a new thread the pilot starts carries it (`tell --effort`, `main`
-for none); a reply stays in its thread's effort. The picker follows katy's current effort, read again on katy's `effort`
-event, until the pilot picks another, and again whenever katy switches. With no effort roots, or a hero whose pilot katy
-can't name, there is no picker.
+Threads by effort (katy-rpc 1.3.0): katy tags each thread with an effort, or none (main). Above the chat's tabs are two
+controls, each with its own indicator (goal brij-ux-polish, batch 2). **Focus** is where katy has the main checkout and
+what it ships: the real branch, its effort and PR, and **Check out…**, the only way to move it (after a confirm).
+**View** only filters the chat, with no side effects: one dropdown with a search, listing the focused effort first
+(tagged), then the 3 efforts with the latest thread activity, then All and No effort, then every other effort by name,
+each with its New count (`newByEffort`); arrows, Home/End, Enter and Esc work it from the search box. The view filters
+the threads and the tabs' counts (No effort: untagged threads; approvals show in every effort). A new thread goes where
+the pilot is looking: the effort in view, or, under All or No effort, the focused one (`tell --effort`, `main` for
+none), and the composer says which ("New thread in <effort>"); a reply stays in its thread's effort. The view follows
+katy's focused effort, read again on katy's `effort` event, until the pilot picks another, and again whenever katy
+switches. With no effort roots, or a hero whose pilot katy can't name, neither control shows.
 
 Switching (katy-rpc 1.11.0, goal brij-effort-switchover): picking only filters; brij never switches the checkout itself.
-Off katy's current effort the picker offers **Switch to <effort>**, which sends `effort-switch` to katy
+**Check out…** (beside Focus), once confirmed, sends `effort-switch` to katy
 (`POST /api/effort-switch {to}`). Katy opens a "Switching to <effort>" thread, tells the pilot to stand by while their
 environment is prepared, sets up the git environment (the main checkout on the effort's branch, `nosedive.hero`, the
 brain and state) and says ready or what failed; the page opens that thread. Until katy's `effort-switch` event says ready
