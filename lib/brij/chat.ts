@@ -155,7 +155,7 @@ export async function chatRoute(deps: ChatDeps & { feed: ChatFeed; json: Json; p
 	// The pilot acted in brij's page while away: they're back (by auto). Never out of stop; never for a token-only caller.
 	// katy decides (its onlyFrom guard: away to here only), not brij's cached presence, so a switch in flight can't race it.
 	const back = async () => {
-		if (!deps.pageOnly || !supports(katy.link().version, 1, 12)) return;
+		if (!deps.pageOnly || !supports(katy.link().version, 1, 13)) return;
 		try {
 			const r = await katy.call("presence", { presence: "here", auto: true, via: "brij" });
 			const p = r.presence as { presence: "here" | "away" | "stop"; since: string | null; by: string | null; from?: string | null } | undefined;
@@ -219,7 +219,7 @@ export async function chatRoute(deps: ChatDeps & { feed: ChatFeed; json: Json; p
 	if (path === "/api/active") {
 		// The pilot is typing (a draft never reaches katy): katy's idle clock counts it, and while away it brings them back.
 		if (!deps.pageOnly) return (json(res, 403, { error: "only brij's page reports your activity: reload it", reload: true }), true);
-		if (!supports(katy.link().version, 1, 12)) return (json(res, 200, { active: false, why: "katy predates activity (katy-rpc 1.12.0)" }), true);
+		if (!supports(katy.link().version, 1, 13)) return (json(res, 200, { active: false, why: "katy predates activity (katy-rpc 1.13.0)" }), true);
 		try {
 			const r = await katy.call("presence", { active: true, ...who });
 			const p = r.presence as { presence: "here" | "away" | "stop"; since: string | null; by: string | null; from?: string | null } | undefined;
@@ -310,7 +310,7 @@ export async function chatRoute(deps: ChatDeps & { feed: ChatFeed; json: Json; p
 
 // ---- images: pasted or dropped into a box, kept machine-local in katy's images folder, which `katy:tell --images` names
 
-/** Whether katy's rpc version is at least major.minor (`1.12.0` for activity and auto-return). */
+/** Whether katy's rpc version is at least major.minor (`1.13.0` for activity and auto-return). */
 export function supports(version: string | null | undefined, major: number, minor: number): boolean {
 	const m = /^(\d+)\.(\d+)/.exec(version ?? "");
 	return Boolean(m) && (Number(m![1]) > major || (Number(m![1]) === major && Number(m![2]) >= minor));
