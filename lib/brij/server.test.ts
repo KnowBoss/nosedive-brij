@@ -720,3 +720,13 @@ test("/api/doc/<id> serves, as plain text behind the token, only a doc a view re
 		rmSync(wts, { recursive: true, force: true });
 	}
 });
+
+test("brij run from a checkout of nosedive-brij is a preview: its state names the branch and the checkout's own version, never the hero's pin", async () => {
+	await withServer(async (s) => {
+		const st = JSON.parse((await call(s.port, "GET", "/api/state", { "x-brij-token": s.token })).body);
+		assert.ok(st.brij.preview, "this test runs brij from its checkout, outside the test hero");
+		assert.equal(st.brij.preview.dir, CAPE_DIR);
+		assert.equal(st.brij.preview.sha, st.brij.version?.hash ?? st.brij.preview.sha);
+		assert.equal(st.brij.preview.pinned, null, "the test hero has no cape build");
+	});
+});

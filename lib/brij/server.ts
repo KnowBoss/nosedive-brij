@@ -261,17 +261,37 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 	// This start, and the version it runs: the page keeps both from its HTML, and asks for a reload when either differs
 	// (a page from before a restart holds an old approver key).
 	const boot = randomBytes(9).toString("base64url");
-	const capeDir = opts.version?.dir ?? capeSources(main)[0] ?? CAPE_DIR;
+	// The brij checkout this server runs from, when it is one of nosedive-brij's own (a preview of a branch), not the hero's
+	// cape build: `/brij` says so, and lists the brij PRs katy's agents are on as waiting on the pilot's preview.
+	const brijRepo = (() => {
+		const pkg = readText(join(CAPE_DIR, "package.json")) ?? "";
+		if (!/"name":\s*"nosedive-brij"/.test(pkg)) return null;
+		const o = git(CAPE_DIR, "remote", "get-url", "origin");
+		return o.ok && o.out ? repoName(o.out) : null;
+	})();
+	const previewing = (): { branch: string; sha: string } | null => {
+		if (!brijRepo || CAPE_DIR === main || CAPE_DIR.startsWith(join(main, ".nosedive") + "/")) return null;
+		const b = git(CAPE_DIR, "rev-parse", "--abbrev-ref", "HEAD");
+		const h = git(CAPE_DIR, "rev-parse", "--short", "HEAD");
+		return b.ok && h.ok ? { branch: b.out, sha: h.out } : null;
+	};
+	// A preview (Dan Stace, 2026-12-10: "is there a control i have in brij to do this? or have you do it?", of "Brij update:
+	// restart brij to get it" on a preview build): brij run from a checkout of a branch says "preview <branch> <sha>", its
+	// version and updates are that checkout's, never the hero's pinned cape build's.
+	const preview = previewing();
+	const pinDir = capeSources(main)[0] ?? null;
+	const pinned = preview && pinDir ? capeVersion(pinDir) : null;
+	const capeDir = opts.version?.dir ?? (preview ? CAPE_DIR : pinDir ?? CAPE_DIR);
 	const version = capeVersion(capeDir);
 	// Newer commits touching the cape in its checkout than this brij runs: restart it to get them.
-	let update: { from: string; to: string; commits: { hash: string; subject: string }[] } | null = null;
+	let update: { from: string; to: string; commits: { hash: string; subject: string }[]; preview?: boolean } | null = null;
 	const checkUpdate = () => {
 		if (!version) return;
 		const cur = capeVersion(capeDir);
 		if (!cur || cur.hash === version.hash || update?.to === cur.hash) return;
 		const commits = capeCommitsSince(capeDir, version.hash);
 		if (!commits?.length) return;
-		update = { from: version.hash, to: cur.hash, commits: commits.slice(0, 20) };
+		update = { from: version.hash, to: cur.hash, commits: commits.slice(0, 20), ...(preview ? { preview: true } : {}) };
 		err(`brij: update ${version.hash} to ${cur.hash}: restart brij to get it`);
 		refresh();
 	};
@@ -417,7 +437,7 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 		const h = katy.link().hero;
 		return { name: (h?.name || ownHero).slice(0, 200), title: h?.title ? h.title.slice(0, 400) : null };
 	};
-	const build = () => ({ brij: { pid: process.pid, port, since, boot, version, update, ...katyView(katy.link()), pilot: pilot.user, commands: pilotCommands(pilot), efforts, switching: shownSwitching(), hero: shownHero() } });
+	const build = () => ({ brij: { pid: process.pid, port, since, boot, version, update, ...katyView(katy.link()), pilot: pilot.user, commands: pilotCommands(pilot), efforts, switching: shownSwitching(), hero: shownHero(), preview: preview ? { branch: preview.branch, sha: version?.hash ?? preview.sha, dir: CAPE_DIR, pinned: pinned?.hash ?? null } : null } });
 	const refresh = () => {
 		const j = JSON.stringify(build());
 		if (j === stateJson) return;
@@ -511,20 +531,6 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 			if (!prs) await Promise.race([p, new Promise((ok) => setTimeout(ok, 4000).unref())]);
 		}
 		return prs ?? { at: 0, rows: null, why: "katy is reading the open PRs: they show on the next reload" };
-	};
-	// The brij checkout this server runs from, when it is one of nosedive-brij's own (a preview of a branch), not the hero's
-	// cape build: `/brij` says so, and lists the brij PRs katy's agents are on as waiting on the pilot's preview.
-	const brijRepo = (() => {
-		const pkg = readText(join(CAPE_DIR, "package.json")) ?? "";
-		if (!/"name":\s*"nosedive-brij"/.test(pkg)) return null;
-		const o = git(CAPE_DIR, "remote", "get-url", "origin");
-		return o.ok && o.out ? repoName(o.out) : null;
-	})();
-	const previewing = (): { branch: string; sha: string } | null => {
-		if (!brijRepo || CAPE_DIR === main || CAPE_DIR.startsWith(join(main, ".nosedive") + "/")) return null;
-		const b = git(CAPE_DIR, "rev-parse", "--abbrev-ref", "HEAD");
-		const h = git(CAPE_DIR, "rev-parse", "--short", "HEAD");
-		return b.ok && h.ok ? { branch: b.out, sha: h.out } : null;
 	};
 	/** `/brij`'s data: katy's where it serves brij, else brij's own (the checkout's branch and worktrees); difits are brij's own. */
 	const readHome = async (): Promise<HomeView> => {
