@@ -58,6 +58,15 @@ open), katy's close counted down (from when its finding is on screen and the pag
 katy kept it open), toasts and banners. The pilot's own word (an option, seen, a close request, a
 proposal's verdict) comes only from brij's page (a same-origin fetch with its approver key).
 
+**Sweep** (goal brij-sweep; Dan Stace, 2026-12-10: "ask Katy ... for her take on all open threads in view ... with an
+opportunity to rebut before you clean house"; "maybe we call it Sweep (broom icon)"): a broom button in the Comms header,
+"Katy reviews the threads in view and proposes keep or close; you can push back before she cleans up". It covers the
+threads in view (this tab under the Threads filter), says how many, and sends Katy one message that opens a new thread: a
+`tell` with the command `sweep`, whose instruction lists the threads and how to proceed (page-only `POST /api/sweep`; no
+katy change, katy-rpc 1.0.0's `tell --command --instruction`). Katy posts a numbered keep-or-close list with a reason each,
+asks "Apply these closes?" (Apply as proposed / Hold off), takes the pilot's push-back in the thread, and only on Apply
+closes the agreed threads, each with its finding, then sums up. Every closed thread can be reopened.
+
 The chat panel is headed **Comms with katy** (threads, Decides and approvals), which is also its accessible name (Dan
 Stace, 2026-12-10: "the "view" picker feels ambiguous .. like, view of what?"); the picker under it is labelled **Threads**.
 

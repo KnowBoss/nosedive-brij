@@ -1004,7 +1004,7 @@ test("page says how many threads the effort filter hides, with Show all, and kee
 	let redraws = 0;
 	const deps: Record<string, unknown> = {
 		S, $: (id: string) => (id === "viewsnote" ? note : views), el: dom.el, isNew: () => false, threadList: () => all, inEffort, filterEffort: () => S.effort ?? "audit-log",
-		effortLabel: (k: string) => (k === "main" ? "No effort" : k === "*" ? "All" : k), anyExpanded: () => false, Fold: { setAll() {} }, stowThread() {}, renderFeed: () => redraws++, toBottomNext: false,
+		effortLabel: (k: string) => (k === "main" ? "No effort" : k === "*" ? "All" : k), anyExpanded: () => false, Fold: { setAll() {} }, stowThread() {}, renderFeed: () => redraws++, toBottomNext: false, renderSweep() {},
 	};
 	const renderViews = new Function(...Object.keys(deps), `${src}; return renderViews;`)(...Object.values(deps)) as (list: unknown[]) => void;
 	// The note is its own line under the tabs (#viewsnote), so the phone's one scrolling tab row can't hide it.
@@ -1408,4 +1408,35 @@ test("page heads the chat panel as Comms with katy, names the panel by it, and l
 	const css = html.match(/<style>([\s\S]*?)<\/style>/)![1]!;
 	assert.ok(css.includes("#commshead h2{margin:0;font-size:14px;font-weight:700;color:var(--ink)}") && css.includes("#commshead .with{font-weight:400;color:var(--mute)}"), "theme colours (AA in light and dark)");
 	assert.ok(css.includes("@media (max-width:600px){#commshead{padding:6px 10px 4px}#commshead .hint{display:none}}"), "one short line on a phone");
+});
+
+// Sweep (goal brij-sweep; Dan Stace, 2026-12-10: "maybe we call it Sweep (broom icon)").
+test("page: Sweep, a broom button in the Comms header, covers the threads in view and asks Katy page-only; disabled, it says why", () => {
+	const html = page("n");
+	const head = html.match(/<div id="commshead"[^\n]*<\/div>/)![0];
+	assert.match(head, /<button type="button" id="sweep" class="sweep" data-testid="sweep" disabled title="Sweep: Katy isn't serving the chat yet" aria-label="Sweep"><svg [^>]*stroke="currentColor"[^>]*aria-hidden="true" focusable="false">[\s\S]*?<\/svg><span>Sweep<\/span><span class="n" id="sweep-n" data-testid="sweep-count"><\/span><\/button>/);
+	assert.ok(html.includes('var SWEEP_TIP = "Katy reviews the threads in view and proposes keep or close; you can push back before she cleans up";'));
+	assert.ok(html.includes('api("/api/sweep", { threads: ts.map(function (t) { return t.id; }), scope: sweepLabel(), effort: selectedEffort(), idem: idem, key: APPROVER })'), "page-only: the approver key");
+	const css = html.match(/<style>([\s\S]*?)<\/style>/)![1]!;
+	assert.ok(css.includes("@media (pointer:coarse){#commshead .sweep{min-height:44px;min-width:44px}}") && css.includes("#commshead .sweep:focus-visible{outline:2px solid var(--accent)"));
+	// renderSweep against a fake button.
+	const start = html.indexOf("var SWEEP_TIP");
+	const end = html.indexOf("function sweep() {");
+	const b = { disabled: false, title: "", attrs: {} as Record<string, string>, setAttribute(k: string, v: string) { this.attrs[k] = v; } };
+	const n = { textContent: "" };
+	const S: Record<string, unknown> = { view: "open" };
+	let ready = true;
+	const all = [{ id: "a", state: "open", effort: "x" }, { id: "b", state: "open", effort: "y" }, { id: "c", state: "resolved", effort: "x" }];
+	const f = new Function("S", "$", "threadList", "inEffort", "inView", "effortLabel", "filterEffort", "conversationReady", "stale", `${html.slice(start, end)}; return { renderSweep: renderSweep, sweepScope: sweepScope };`)(
+		S, (id: string) => (id === "sweep" ? b : n), () => all, (t: { effort: string }) => t.effort === "x", (t: { state: string }, v: string) => (v === "resolved" ? t.state === "resolved" : t.state !== "resolved"), (k: string) => k, () => "x", () => ready, () => false,
+	) as { renderSweep: () => void; sweepScope: () => { id: string }[] };
+	f.renderSweep();
+	assert.deepEqual([b.disabled, b.title, b.attrs["aria-label"], n.textContent], [false, "Katy reviews the threads in view and proposes keep or close; you can push back before she cleans up: the 1 open threads in x", "Sweep: ask Katy to review the 1 open threads in x", "1"], "this tab under the Threads filter only");
+	S.view = "approvals";
+	f.renderSweep();
+	assert.deepEqual([b.disabled, b.title], [true, "Sweep: approvals aren't swept"]);
+	S.view = "open";
+	ready = false;
+	f.renderSweep();
+	assert.deepEqual([b.disabled, b.title, n.textContent], [true, "Sweep: Katy isn't serving the chat yet", ""]);
 });
