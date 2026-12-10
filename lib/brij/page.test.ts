@@ -655,7 +655,7 @@ function fakeDom() {
 	const all = (n: FakeEl): FakeEl[] => [n, ...n.childNodes.flatMap(all)];
 	const find = (id: string) => all(ids.efforts!).find((n) => n.attrs["data-testid"] === id);
 	const el = (tag: string, cls?: string, text?: string) => { const e = make(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
-	return { box: ids.efforts!, find, el, $: (id: string) => ids[id] ?? null, document: { querySelector: () => null } };
+	return { box: ids.efforts!, find, el, $: (id: string) => ids[id] ?? null, document: { querySelector: () => null, createElementNS: (_ns: string, tag: string) => make(tag) } };
 }
 /** The page's effort picker, Check out… and switch notes, run against the fake DOM. */
 function picker(S: Record<string, unknown>, o: { ready?: boolean } = {}) {
@@ -692,14 +692,14 @@ test("page's View menu filters the threads (No effort: untagged; All: every one)
 	const p = picker(S);
 	p.renderEfforts();
 	const view = p.dom.find("effort-view")!;
-	assert.equal(view.textContent, "audit-logfocused2 new▾", "View: what the chat shows, tagged focused, with the New threads elsewhere");
+	assert.equal(view.textContent, "audit-log2 new▾", "View: what the chat shows, tagged focused (an icon), with the New threads elsewhere");
 	assert.equal(view.attrs["aria-expanded"], "false");
 	assert.equal(p.dom.find("effort-menu")!.hidden, true);
 	assert.match(p.dom.find("effort-where")!.textContent, /^FocusOn audit-logeffort audit-log · no PR yetCheck out…$/, "Focus: its own label, the branch and Check out…");
 	view.onclick!();
 	assert.equal(view.attrs["aria-expanded"], "true");
 	assert.equal(p.dom.find("effort-menu")!.hidden, false);
-	assert.deepEqual(viewRows(p), ["# Focused", "audit-log · designfocused", "# Recent", "reader-search · design2 new", "# Everything", "All2 new", "No effort"], "the focused effort pinned, then recent, then All and No effort; each with its New count");
+	assert.deepEqual(viewRows(p), ["# Focused", "audit-log · design", "# Recent", "reader-search · design2 new", "# Everything", "All2 new", "No effort"], "the focused effort pinned, then recent, then All and No effort; each with its New count");
 	assert.equal(p.dom.find("effort-audit-log")!.attrs["aria-selected"], "true");
 	p.dom.find("effort-reader-search")!.onclick!();
 	assert.deepEqual([S.effort, S.viewOpen, p.asked.length], ["reader-search", false, 0], "a pick only filters: nothing asked of katy");
@@ -762,7 +762,7 @@ test("page's View menu with 12 efforts: focused pinned, the 3 most recent next, 
 	p.renderEfforts();
 	p.dom.find("effort-view")!.onclick!();
 	assert.deepEqual(viewRows(p), [
-		"# Focused", "katy-core · buildfocused",
+		"# Focused", "katy-core · build",
 		"# Recent", "perf · build1 new", "docs-site · build", "billing · build",
 		"# Everything", "All4 new", "No effort",
 		"# Efforts", "audit-log · build", "brij-ui · build", "mobile · build3 new", "onboarding · build", "reader-search · build", "search-index · build", "team-bridge · build", "web-shell · build",
@@ -1360,6 +1360,11 @@ test("page: the sheet gives focus back to what opened it: the Home button, or Ka
 	api.sheet(true, "leftkaty");
 	api.sheet(false);
 	assert.equal(focused, "leftkaty");
+	api.sheet(true, "home");
+	api.sheet(false);
+	api.sheet(true);
+	api.sheet(false);
+	assert.equal(focused, "leftkaty", "a reader link's sheet goes back to Katy, not to whatever opened the last one");
 });
 
 test("/katy's top line says katy's session in full: who holds it, since when, its state; or that there is none", () => {
@@ -1368,4 +1373,25 @@ test("/katy's top line says katy's session in full: who holds it, since when, it
 	assert.ok(html.includes('<span class="st listening">listening</span> katy · claude-code session <code>abcdef01</code>, connected 1 h ago (hook mode)'));
 	assert.ok(katyPage({ agents: [], why: null }, now, "n", { state: "disconnected" }).includes("No katy session: messages wait for the next katy."));
 	assert.ok(katyPage({ agents: [], why: null }, now, "n", null).includes("katy:rpc isn't serving brij yet."));
+});
+
+// Dan Stace, 2026-12-10: "can we make the current pill an icon that shows this is the one katy has in focus right now? and
+// is this mechanical, based on the current git branch?"
+test("page marks katy's focused effort with a crosshair icon, named and titled with the checkout's branch and the effort's, and says it is mechanical", () => {
+	const S: Record<string, unknown> = { brij: { efforts: { current: "audit-log", mode: "effort", branch: "brij", efforts: EFFORTS } }, threads: {}, newByEffort: {}, effort: null };
+	const p = picker(S);
+	p.renderEfforts();
+	const icon = p.dom.find("effort-focus")!;
+	const tip = "katy's focus: the main checkout is on brij → nosedive/effort/audit-log. Mechanical: katy:efforts reads it from the main checkout's git branch";
+	assert.deepEqual([icon.className, icon.attrs.role, icon.attrs["aria-label"], icon.title, icon.textContent], ["cur", "img", tip, tip, ""], "an icon, no text pill");
+	const svg = icon.childNodes[0]!;
+	assert.deepEqual([svg.tagName, svg.attrs.stroke, svg.attrs["aria-hidden"]], ["SVG", "currentColor", "true"], "drawn in currentColor, hidden from the accessibility tree (the span names it)");
+	S.brij = { efforts: { current: "audit-log", mode: "effort", branch: "nosedive/effort/audit-log", efforts: EFFORTS } };
+	p.renderEfforts();
+	assert.equal(p.dom.find("effort-focus")!.attrs["aria-label"], "katy's focus: the main checkout is on nosedive/effort/audit-log. Mechanical: katy:efforts reads it from the main checkout's git branch", "no arrow when the branch is the effort's own");
+	S.brij = { efforts: { current: null, mode: "none", branch: "feat-x", efforts: EFFORTS } };
+	p.renderEfforts();
+	assert.equal(p.dom.find("effort-focus"), undefined, "on a branch no effort records to, nothing is focused");
+	const css = page("n").match(/<style>([\s\S]*?)<\/style>/)![1]!;
+	assert.ok(css.includes("#efforts .cur{display:inline-flex;align-items:center;flex:none;color:var(--accent);line-height:0}") && css.includes("#efforts button.on,#efforts button.on .cur{color:var(--on)}"), "accent, and --on on a selected button");
 });

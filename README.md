@@ -56,7 +56,9 @@ Threads by effort (katy-rpc 1.3.0): katy tags each thread with an effort, or non
 controls, each with its own indicator (goal brij-ux-polish, batch 2). **Focus** is where katy has the main checkout and
 what it ships: the real branch, its effort and PR, and **Check out…**, the only way to move it (after a confirm).
 **View** only filters the chat, with no side effects: one dropdown with a search, listing the focused effort first
-(tagged), then the 3 efforts with the latest thread activity, then All and No effort, then every other effort by name,
+(marked, on the View button too, with a crosshair icon, "katy's focus", whose name and tooltip say which branch the main
+checkout is on and the effort branch it records to: mechanical, katy:efforts reads it from the checkout's git branch),
+then the 3 efforts with the latest thread activity, then All and No effort, then every other effort by name,
 each with its New count (`newByEffort`); arrows, Home/End, Enter and Esc work it from the search box. The view filters
 the threads and the tabs' counts (No effort: untagged threads; approvals show in every effort). A new thread goes where
 the pilot is looking: the effort in view, or, under All or No effort, the focused one (`tell --effort`, `main` for

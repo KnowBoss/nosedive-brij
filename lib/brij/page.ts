@@ -17,7 +17,7 @@ header .brand{font-weight:700;letter-spacing:.02em}
 #home:focus-visible,#heroname:focus-visible,#lefthero:focus-visible,#leftkaty:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 header .sep{color:var(--mute);margin:0 -6px}#heroname{min-width:0;max-width:28ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink);font-weight:600;text-decoration:none}#heroname:hover{color:var(--accent);text-decoration:underline}header .spacer{flex:1 1 0;min-width:0}
 #leftkaty{position:relative;flex:none}#leftkaty .dot{position:absolute;top:-4px;right:-4px;width:11px;height:11px;border:2px solid var(--panel)}#lefthero{display:none}
-@media (pointer:coarse){#home{min-width:44px;min-height:44px;justify-content:center}#leftkaty{width:44px;height:44px}}
+@media (pointer:coarse){#home{min-width:44px;min-height:44px;justify-content:center}#heroname{display:inline-flex;align-items:center;min-height:44px}#leftkaty{width:44px;height:44px}}
 #presence{display:inline-flex;border:1px solid var(--line);border-radius:999px;overflow:hidden;margin-left:auto}#presence:empty{display:none}
 #presence button{border:0;border-radius:0;padding:3px 10px;background:none;font-size:12px;color:var(--mute)}#presence button+button{border-left:1px solid var(--line)}
 #presence button.on.here{background:var(--ok);color:var(--on)}#presence button.on.away{background:var(--warn);color:var(--on)}#presence button.on.stop{background:var(--bad);color:var(--on);font-weight:700}
@@ -55,7 +55,7 @@ textarea.locked{border-style:dashed;border-color:var(--warn);background:var(--ch
 .state.draft{color:var(--warn)}.state.active{color:var(--ok)}.state.queued{color:var(--warn)}
 .msg.queued{border-style:dotted;border-color:var(--warn)}
 #efforts{display:flex;gap:6px;padding:10px 12px 0;flex-wrap:wrap}#efforts[hidden]{display:none}#efforts button{display:inline-flex;gap:6px;align-items:center}#efforts button.on{background:var(--accent);color:#fff;border-color:var(--accent)}#efforts .cur{font-size:9px;color:var(--accent)}#efforts button.on .cur{color:#fff}#efforts .badge{background:#d9480f;color:#fff;border-radius:9px;padding:0 6px;font-size:11px}#efforts button.switch{border-style:dashed}#efforts button.switch:disabled{opacity:.7;cursor:progress}#efforts .where{flex-basis:100%;font-size:12px;color:var(--muted,#666)}
-#efforts .cur{font-size:11px;font-weight:600;text-transform:none;border:1px solid currentColor;border-radius:9px;padding:0 6px}#efforts button.here{box-shadow:inset 0 0 0 1px var(--accent)}#efforts .where{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12px;color:var(--mute)}#efforts .where .branch{display:inline-flex;gap:4px;align-items:center;padding:1px 8px;border-radius:999px;background:var(--chip);color:var(--ink);font-size:12px}#efforts .where .branch code{font-weight:600}#efforts button.checkout{margin-left:auto}#efforts .checkoutbox{flex-basis:100%;display:flex;flex-direction:column;gap:6px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}#efforts .checkoutbox .say{margin:0;font-size:12.5px}#efforts .checkoutbox .acts{display:flex;gap:6px}#efforts .checkoutbox select{font:inherit;padding:3px 6px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink);max-width:100%}#viewsnote{padding:6px 12px 0}#viewsnote:empty{display:none}.hidden-note{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px;color:var(--mute)}button.linkish{border:0;background:none;padding:0;white-space:nowrap;color:var(--accent);text-decoration:underline;cursor:pointer;font-size:inherit}.state.failed{color:var(--bad)}
+#efforts .cur{display:inline-flex;align-items:center;flex:none;color:var(--accent);line-height:0}#efforts .cur svg{display:block}#efforts button.here{box-shadow:inset 0 0 0 1px var(--accent)}#efforts .where{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12px;color:var(--mute)}#efforts .where .branch{display:inline-flex;gap:4px;align-items:center;padding:1px 8px;border-radius:999px;background:var(--chip);color:var(--ink);font-size:12px}#efforts .where .branch code{font-weight:600}#efforts button.checkout{margin-left:auto}#efforts .checkoutbox{flex-basis:100%;display:flex;flex-direction:column;gap:6px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}#efforts .checkoutbox .say{margin:0;font-size:12.5px}#efforts .checkoutbox .acts{display:flex;gap:6px}#efforts .checkoutbox select{font:inherit;padding:3px 6px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink);max-width:100%}#viewsnote{padding:6px 12px 0}#viewsnote:empty{display:none}.hidden-note{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px;color:var(--mute)}button.linkish{border:0;background:none;padding:0;white-space:nowrap;color:var(--accent);text-decoration:underline;cursor:pointer;font-size:inherit}.state.failed{color:var(--bad)}
 #efforts{align-items:center}#efforts .lbl{font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--mute)}#efforts .viewpick{position:relative;display:flex;gap:6px;align-items:center;flex:none}#efforts .viewbtn{max-width:min(46vw,280px)}#efforts .viewbtn .name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}#efforts .viewbtn .caret{font-size:10px;color:var(--mute)}#efforts .viewmenu{position:absolute;left:0;top:100%;margin-top:4px;z-index:20;width:min(340px,calc(100vw - 24px));display:flex;flex-direction:column;gap:4px;padding:6px;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,.18)}#efforts .viewmenu[hidden]{display:none}#efforts .viewmenu input{font:inherit;font-size:16px;padding:6px 8px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}#efforts .opts{max-height:min(55vh,360px);overflow:auto;overscroll-behavior:contain}#efforts .opts .grp{padding:6px 8px 2px;font-size:11px;font-weight:600;color:var(--mute);text-transform:uppercase;letter-spacing:.04em}#efforts .opt{display:flex;gap:6px;align-items:center;min-height:34px;padding:4px 8px;border-radius:6px;cursor:pointer;font-size:13px}#efforts .opt .name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#efforts .opt:hover,#efforts .opt.active{background:var(--chip)}#efforts .opt.active{outline:2px solid var(--accent);outline-offset:-2px}#efforts .opt.on .name{font-weight:700}#efforts .opt.on .name::before{content:"\2713  "}#efforts .opts .none{padding:8px;font-size:12.5px;color:var(--mute)}#efforts .badge{white-space:nowrap}#efforts .where{flex:1 1 100%;min-width:0;flex-wrap:nowrap;white-space:nowrap}#efforts .where .branch{flex-shrink:0;max-width:55%;overflow:hidden}#efforts .where .branch code{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#efforts .where .about{min-width:0;overflow:hidden;text-overflow:ellipsis}#efforts .where button.checkout{flex:none}.newin{font-size:12px;color:var(--mute);padding:0 2px 4px}.newin[hidden]{display:none}.newin strong{color:var(--ink)}@media (max-width:600px){#efforts .viewbtn{max-width:calc(100vw - 80px)}}
 #views{display:flex;gap:6px;padding:10px 12px 0;flex-wrap:wrap}#views button.on{background:var(--accent);color:var(--on);border-color:var(--accent)}
 .thread{display:flex;flex-direction:column;gap:6px;padding:8px;border:1px solid var(--line);border-radius:12px}
@@ -608,6 +608,36 @@ function katyEffort() { var e = effortsInfo(); return (e && e.current) || "main"
 function katyAt() { var e = effortsInfo(); return e && e.mode === "none" ? null : katyEffort(); }
 // The filter: an effort's name, "main" (No effort) or "*" (All).
 function filterEffort() { return S.effort || katyEffort(); }
+// katy's focus as an icon, not a "focused" pill (Dan Stace, 2026-12-10: "can we make the current pill an icon that shows
+// this is the one katy has in focus right now? and is this mechanical, based on the current git branch?"): a crosshair in
+// currentColor, its name and tooltip saying where the main checkout is and which effort branch it records to. Mechanical:
+// katy:efforts reads it from the main checkout's git branch.
+function focusTip(info, name) {
+	var e = ((info && info.efforts) || []).filter(function (x) { return x.name === name; })[0];
+	var on = (info && info.branch) || "a detached HEAD";
+	var to = name === "main" ? "the trunk" : e && e.branch && e.branch !== on ? e.branch : "";
+	return "katy's focus: the main checkout is on " + on + (to ? " \u2192 " + to : "") + ". Mechanical: katy:efforts reads it from the main checkout's git branch";
+}
+function focusIcon(info, name) {
+	var tip = focusTip(info, name);
+	var s = el("span", "cur");
+	s.setAttribute("role", "img");
+	s.setAttribute("aria-label", tip);
+	s.setAttribute("data-testid", "effort-focus");
+	s.title = tip;
+	if (document.createElementNS) {
+		var ns = "http://www.w3.org/2000/svg";
+		var svg = document.createElementNS(ns, "svg");
+		[["viewBox", "0 0 16 16"], ["width", "13"], ["height", "13"], ["fill", "none"], ["stroke", "currentColor"], ["stroke-width", "1.6"], ["stroke-linecap", "round"], ["aria-hidden", "true"], ["focusable", "false"]].forEach(function (a) { svg.setAttribute(a[0], a[1]); });
+		[["circle", { cx: "8", cy: "8", r: "5" }], ["circle", { cx: "8", cy: "8", r: "1.6", fill: "currentColor", stroke: "none" }], ["path", { d: "M8 .8v2.6M8 12.6v2.6M.8 8h2.6M12.6 8h2.6" }]].forEach(function (p) {
+			var n = document.createElementNS(ns, p[0]);
+			Object.keys(p[1]).forEach(function (k) { n.setAttribute(k, p[1][k]); });
+			svg.appendChild(n);
+		});
+		s.appendChild(svg);
+	}
+	return s;
+}
 // The effort a new thread goes under: the one in view, or, under All or No effort, the focused one (goal
 // brij-ux-polish, batch 2: "new threads go where you're looking"). A reply stays in its thread's.
 function selectedEffort() { var f = filterEffort(); return f === "*" || f === "main" ? katyEffort() : f; }
@@ -808,7 +838,7 @@ function renderView(box, info) {
 	var b = p.btn;
 	b.textContent = "";
 	b.appendChild(el("span", "name", effortLabel(sel)));
-	if (sel === here) { var d = el("span", "cur", "focused"); d.title = "katy has your checkout on this effort"; b.appendChild(d); }
+	if (sel === here) b.appendChild(focusIcon(info, here));
 	if (elsewhere) { var c = el("span", "badge", elsewhere + " new"); c.setAttribute("data-testid", "effort-view-new"); b.appendChild(c); }
 	b.appendChild(el("span", "caret", "\u25be"));
 	b.setAttribute("aria-expanded", S.viewOpen ? "true" : "false");
@@ -829,7 +859,7 @@ function renderView(box, info) {
 		r.setAttribute("aria-selected", o.key === sel ? "true" : "false");
 		r.setAttribute("data-testid", "effort-" + (o.key === "*" ? "all" : o.key));
 		r.appendChild(el("span", "name", o.label + (o.stage ? " \u00b7 " + o.stage : "")));
-		if (o.focused) { var f = el("span", "cur", "focused"); f.title = "katy has your checkout on this effort"; r.appendChild(f); }
+		if (o.focused) r.appendChild(focusIcon(info, o.key));
 		if (o.n) { var nb = el("span", "badge", o.n + " new"); nb.setAttribute("data-testid", "effort-new-" + (o.key === "*" ? "all" : o.key)); r.appendChild(nb); }
 		r.title = (o.key === "*" ? "Every thread, whatever its effort" : o.key === "main" ? "Threads in no effort" : "Threads in the " + o.key + " effort") + (o.n ? ": " + o.n + " new" : "") + ". Shows threads only: Check out\u2026 moves the checkout";
 		r.onmousedown = function (ev) { if (ev && ev.preventDefault) ev.preventDefault(); };
@@ -2455,7 +2485,7 @@ function narrow() { return Boolean(window.matchMedia && window.matchMedia("(max-
 var sheetFrom = "leftkaty";
 function sheet(on, from) {
 	if (document.body.classList.contains("sheet") === on) return;
-	if (on && from) sheetFrom = from;
+	if (on) sheetFrom = from || "leftkaty";
 	document.body.classList.toggle("sheet", on);
 	$(sheetFrom).setAttribute("aria-expanded", on ? "true" : "false");
 	["bar", "banner", "panel"].forEach(function (id) { $(id).inert = on; });

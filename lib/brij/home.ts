@@ -194,7 +194,7 @@ export function heroFacts(main: string, katy: KatyEfforts = null): HeroFacts {
 	const repos: HeroRepo[] = [];
 	for (const f of mdFiles(join(main, ".nosedive", "repos"))) {
 		const path = `.nosedive/repos/${f}`;
-		const fm = frontOf(readText(join(main, path)));
+		const fm = frontOf(readFile(main, path) ? readText(join(main, path)) : null);
 		if (!fm) continue;
 		const remotes = fm.match(/^ {4}origin:[ \t]*(\S+)/m)?.[1] ?? meta(fm, "url");
 		repos.push({ id: top(fm, "id"), name: top(fm, "name") ?? f.replace(/\.md$/, ""), gist: top(fm, "gist"), path, origin: remotes ? unq(remotes) : null });
@@ -213,15 +213,16 @@ export function heroFacts(main: string, katy: KatyEfforts = null): HeroFacts {
 	}
 	capes.sort((a, b) => a.name.localeCompare(b.name));
 
+	// The pilot docs, found by git grep (the kb may hold thousands of docs), then read through the reader's guard.
 	const pilots: HeroPilot[] = [];
-	for (const f of mdFiles(join(main, "kb"))) {
-		const text = readText(join(main, "kb", f));
-		const fm = frontOf(text);
+	const found = spawnSync("git", ["-C", main, "grep", "-l", "--untracked", "-E", "^kind:[[:space:]]*pilot[[:space:]]*$", "--", "kb/*.md"], { encoding: "utf8", windowsHide: true });
+	for (const path of (found.status === 0 ? found.stdout : "").split("\n").filter((p) => /^kb\/[^/]+\.md$/.test(p))) {
+		const fm = frontOf(readFile(main, path) ? readText(join(main, path)) : null);
 		if (!/^kind:\s*pilot\s*$/m.test(fm)) continue;
-		pilots.push({ name: top(fm, "name") ?? f.replace(/\.md$/, ""), gist: top(fm, "gist"), path: `kb/${f}` });
+		pilots.push({ name: top(fm, "name") ?? basename(path, ".md"), gist: top(fm, "gist"), path });
 	}
 	pilots.sort((a, b) => a.name.localeCompare(b.name));
-	return { root, efforts, repos: repos.filter((r) => !worn.has(r.path)).sort((a, b) => a.name.localeCompare(b.name)), capes, pilots, rules: readText(join(main, "KATY.md")), quality: newestQuality(main) };
+	return { root, efforts, repos: repos.filter((r) => !worn.has(r.path)).sort((a, b) => a.name.localeCompare(b.name)), capes, pilots, rules: readFile(main, "KATY.md") ? readText(join(main, "KATY.md")) : null, quality: newestQuality(main) };
 }
 
 /** The main checkout's branch and its worktrees, as brij reads them itself (git): what `/home` shows with no katy. */
