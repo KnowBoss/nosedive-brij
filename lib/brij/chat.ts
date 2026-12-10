@@ -62,13 +62,42 @@ export type ChatDeps = {
 	wrote?: () => void;
 };
 
-/** The conversation as brij last read it from katy, kept current on katy's `changed` events. */
+/** The thread requests the page sends (`/api/thread-request`'s `kind`). */
+export const THREAD_KINDS = ["status", "help", "proceed", "snooze", "close", "drop", "carry-on", "hold"];
+
+/** When the soonest hold window in `view` runs out (katy-rpc 1.22.0), as a time, or null. */
+export function nextHoldEnd(view: ChatView): number | null {
+	let next: number | null = null;
+	for (const t of Object.values(view.threads)) {
+		const end = t.carried?.state === "holding" && t.carried.holdUntil ? Date.parse(t.carried.holdUntil) : NaN;
+		if (Number.isFinite(end) && (next === null || end < next)) next = end;
+	}
+	return next;
+}
+
+/**
+ * The conversation as brij last read it from katy, kept current on katy's `changed` events. When a ✓'s hold window runs
+ * out, it reads again: every read of katy's log gives a ripe plan its go (katy's clock), so the thread closes on time
+ * even while no katy wait runs.
+ */
 export function chatFeed(deps: ChatDeps) {
 	let view: ChatView = { messages: [], threads: {}, lastAck: null, decisions: [], newByEffort: {} };
 	let json = "";
 	let running = false;
 	let again = false;
 	let timer: NodeJS.Timeout | null = null;
+	let holdTimer: NodeJS.Timeout | null = null;
+	const watchHolds = () => {
+		if (holdTimer) clearTimeout(holdTimer);
+		holdTimer = null;
+		const end = nextHoldEnd(view);
+		if (end === null) return;
+		holdTimer = setTimeout(() => {
+			holdTimer = null;
+			refresh();
+		}, Math.min(2_147_000_000, Math.max(0, end - Date.now()) + 250));
+		holdTimer.unref?.();
+	};
 	const read = async () => {
 		if (running) {
 			again = true;
@@ -87,6 +116,7 @@ export function chatFeed(deps: ChatDeps) {
 						json = text;
 						view = next;
 						deps.send("messages", view);
+						watchHolds();
 					}
 				} catch (e) {
 					deps.err(`brij: couldn't read katy's conversation: ${(e as Error).message}`);
@@ -113,10 +143,11 @@ export function chatFeed(deps: ChatDeps) {
 			json = text;
 			view = next;
 			deps.send("messages", view);
+			watchHolds();
 		}
 		return view;
 	};
-	return { view: () => view, json: () => json, refresh, read, fresh, stop: () => timer && clearTimeout(timer) };
+	return { view: () => view, json: () => json, refresh, read, fresh, stop: () => { if (timer) clearTimeout(timer); if (holdTimer) clearTimeout(holdTimer); } };
 }
 export type ChatFeed = ReturnType<typeof chatFeed>;
 
@@ -298,14 +329,17 @@ export async function chatRoute(deps: ChatDeps & { feed: ChatFeed; json: Json; p
 	if (path === "/api/thread-request") {
 		// The thread's quick actions (Dan Stace, 2026-12-10: "i think we need a quick action picker where Close currently sits
 		// on a thread ... lets me pick, in two clicks, some way i want you to engage with this thread"): Where's this at?,
-		// Explain / help, Go with your recommendation, Snooze, Wrap up (the close request) and Drop it.
+		// Explain / help, Go with your recommendation, Snooze, Wrap up (the close request, for older pages) and Drop it; and the
+		// ✓ (carry-on: "Leave this to katy") and its hold (katy-rpc 1.22.0, goal brij-thread-ack).
 		if (!supports(katy.link().version, 1, 18)) return (json(res, 409, { error: "this katy predates quick actions (katy-rpc 1.18.0): update the katy cape", code: "unsupported" }), true);
 		if (!known(thread)) return (json(res, 404, { error: `no thread ${thread}` }), true);
 		const kind = str(b.kind, 20);
-		if (!["status", "help", "proceed", "snooze", "close", "drop"].includes(kind)) return (json(res, 400, { error: 'kind is one of "status", "help", "proceed", "snooze", "close", "drop"' }), true);
-		if (view.threads[thread]?.state === "resolved" && kind !== "status" && kind !== "help") return (json(res, 409, { error: "that thread is already closed", state: "resolved" }), true);
+		if (!THREAD_KINDS.includes(kind)) return (json(res, 400, { error: `kind is one of ${THREAD_KINDS.map((k) => `"${k}"`).join(", ")}` }), true);
+		if ((kind === "carry-on" || kind === "hold") && !supports(katy.link().version, 1, 22)) return (json(res, 409, { error: "this katy predates the ✓ and hold (katy-rpc 1.22.0): update the katy cape", code: "unsupported" }), true);
+		// A hold on a thread katy's clock already closed goes to katy, which says it's too late (too-late).
+		if (view.threads[thread]?.state === "resolved" && kind !== "status" && kind !== "help" && kind !== "hold") return (json(res, 409, { error: "that thread is already closed", state: "resolved", code: "closed" }), true);
 		const extra = { ...(given(b.message) ? { message: str(b.message, 80) } : {}), ...(kind === "snooze" ? { until: str(b.until, 40) } : {}) };
-		return run("thread-request", { thread, kind, ...extra, ...who }, (r) => ({ id: r.id, thread, kind, ...(r.until ? { until: r.until } : {}), ...(r.label ? { label: r.label } : {}), ...(r.already ? { already: true } : {}) }));
+		return run("thread-request", { thread, kind, ...extra, ...who }, (r) => ({ id: r.id, thread, kind, ...(r.until ? { until: r.until } : {}), ...(r.label ? { label: r.label } : {}), ...(r.request ? { request: r.request } : {}), ...(r.already ? { already: true } : {}) }));
 	}
 	if (path === "/api/unsettle") {
 		// Undo an answer katy settled from the pilot's typed word: the question's buttons are live again; katy hears it.

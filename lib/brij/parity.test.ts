@@ -636,3 +636,53 @@ test("Sweep: page-only, one tell with command sweep naming the threads in view; 
 		}
 	});
 });
+
+// Dan Stace, 2026-12-10: "so maybe it's [checkmark] then you post what you'll do next and close it on the timer, and i see
+// an icon that's like no-entry or something to hold it" (goal brij-thread-ack).
+const needs122 = katyRpcAtLeast(1, 22) ? {} : { skip: "brij's pinned katy predates katy-rpc 1.22.0 (the ✓ and hold)" };
+test("the ✓ and hold reach katy page-only: carry-on, katy's plan with its window, a hold that keeps it open; the go closes another as left to katy, and a late hold is too-late", needs122, async () => {
+	await withServer(async (s, _t, dir) => {
+		await ready(s);
+		const page = await pageOf(s);
+		const t = (await post(s, "/api/message", { text: "tidy the release notes" })).body.thread;
+		const katy = await hooked(dir);
+		try {
+			await katy.wait();
+			assert.equal((await post(s, "/api/thread-request", { thread: t, kind: "carry-on" })).status, 403, "the token alone can't");
+			const ack = await page("/api/thread-request", { thread: t, kind: "carry-on" });
+			assert.equal(ack.status, 200);
+			assert.equal((await page("/api/thread-request", { thread: t, kind: "carry-on" })).body.code, "already");
+			await until(() => state(s), (v) => thread(v, t)?.carried?.state === "planning" && thread(v, t)?.asked === "carry-on", 5000, "planning");
+			const [got] = await katy.wait();
+			assert.deepEqual([got.action, got.id], ["carry-on", ack.body.id]);
+			const plan = await katy.call("say", { session: "s1", text: "1. Fix NOTES.md typos\n2. I'll ask you before I push", replyTo: ack.body.id, plan: true });
+			const holding = await until(() => state(s), (v) => thread(v, t)?.carried?.state === "holding", 5000, "holding");
+			assert.equal(thread(holding, t).carried.holdUntil, plan.plan.holdUntil);
+			assert.deepEqual(holding.messages.find((m: any) => m.id === ack.body.id).replies.map((r: any) => [r.id, r.plan?.holdUntil]), [[plan.id, plan.plan.holdUntil]]);
+			assert.equal((await page("/api/thread-request", { thread: t, kind: "hold" })).status, 200);
+			const held = await until(() => state(s), (v) => thread(v, t)?.carried?.state === "held", 5000, "held");
+			assert.equal(thread(held, t).state, "open");
+			const [h] = await katy.wait();
+			assert.deepEqual([h.action, h.request], ["hold", ack.body.id]);
+
+			// A second thread: its window runs out (moved into the past, as katy's clock would reach it).
+			const t2 = (await post(s, "/api/message", { text: "close the stale PRs" })).body.thread;
+			await katy.wait();
+			const ack2 = await page("/api/thread-request", { thread: t2, kind: "carry-on" });
+			await katy.wait();
+			const plan2 = await katy.call("say", { session: "s1", text: "Close #12 and #14 as drafts", replyTo: ack2.body.id, plan: true });
+			const log = join(dir, ".nosedive", "local", "katy", "log.jsonl");
+			writeFileSync(log, readFileSync(log, "utf8").replace(plan2.plan.holdUntil, new Date(Date.now() - 1000).toISOString()));
+			const [go] = await katy.wait();
+			assert.deepEqual([go.action, go.thread, go.plan], ["go", t2, "Close #12 and #14 as drafts"]);
+			const left = await until(() => state(s), (v) => thread(v, t2)?.state === "resolved", 5000, "closed by katy's clock");
+			assert.deepEqual([thread(left, t2).closedBy, thread(left, t2).left?.working], ["session", true]);
+			const late = await page("/api/thread-request", { thread: t2, kind: "hold" });
+			assert.deepEqual([late.status, late.body.code], [409, "too-late"]);
+			await katy.call("say", { session: "s1", text: "Closed #12 and #14 as drafts.", replyTo: go.id });
+			await until(() => state(s), (v) => thread(v, t2)?.left?.working === false, 5000, "katy's finding");
+		} finally {
+			await katy.close();
+		}
+	});
+});

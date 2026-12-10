@@ -301,11 +301,12 @@ test("page carries its brij's boot and version, and shows New version, a restart
 });
 
 // Dan Stace, 2026-12-07: "clicking close should just issue a request for you to close the thing, but in terms of "close
-// this if it's done"". Dan Stace, 2026-12-10: Close is Wrap up, in the thread's quick actions.
-test("page's Wrap up asks the session to close it if done (page-only, with the key), shows '<name> is checking…' and is disabled meanwhile", () => {
+// this if it's done"". Dan Stace, 2026-12-10: Close was Wrap up, in the thread's quick actions; then the ✓ replaced it
+// (goal brij-thread-ack: "i wonder if "Close" on a thread is jsut an "Ack" message from me?").
+test("page's Wrap up is gone from Actions (the ✓ replaces it); a close request from elsewhere still shows '<name> is checking…'", () => {
 	const html = page("n", "KEY");
-	assert.ok(html.includes('add("wrap", "Wrap up", k + " gives its finding, then closes the thread; work it started carries on", function () { requestClose(id); }, checking);'));
-	assert.ok(html.includes('api("/api/close-request", { thread: id, key: APPROVER })'));
+	assert.ok(!html.includes('add("wrap"') && !html.includes("function requestClose("), "no Wrap up item");
+	assert.ok(!html.includes('api("/api/close-request"'), "the page asks no close request");
 	assert.ok(html.includes('" is checking\\u2026"'));
 	assert.ok(html.includes("S.threads[t.id].checking"), "checking comes from the thread's stored state");
 });
@@ -313,9 +314,9 @@ test("page's Wrap up asks the session to close it if done (page-only, with the k
 // Dan Stace, 2026-12-10: "i think we need a quick action picker where Close currently sits on a thread. i am finding myself
 // clicking it just to get you to remind me where the thread's at" and "btw, i have literally never clicked close anyway.
 // lets kill that".
-test("page's thread Actions popover: two clicks to Where's this at?, Explain / help, Go with your recommendation (only with one), Snooze, Wrap up or Drop it; keyboard and touch; no Close anyway", () => {
+test("page's thread Actions popover: two clicks to Where's this at?, Explain / help, Go with your recommendation (only with one), Snooze or Drop it; keyboard and touch; no Close anyway", () => {
 	const html = page("n", "KEY");
-	for (const label of ['"Where\'s this at?"', '"Explain / help"', '"Go with your recommendation: " + rec.label', '"Snooze 1 hour"', '"Snooze until tomorrow"', '"Wrap up"', '"Drop it"']) assert.ok(html.includes(label), label);
+	for (const label of ['"Where\'s this at?"', '"Explain / help"', '"Go with your recommendation: " + rec.label', '"Snooze 1 hour"', '"Snooze until tomorrow"', '"Drop it"']) assert.ok(html.includes(label), label);
 	assert.ok(html.includes('k + " stops the work this thread started (nothing is deleted), gives its finding, then closes the thread"'), "Drop it says what it does");
 	assert.ok(html.includes("if (rec) add(\"proceed\""), "only when katy's open question has a recommendation");
 	assert.ok(html.includes('api("/api/thread-request", body)') && html.includes("var body = { thread: id, kind: kind, key: APPROVER };"), "page-only, with the approver key");
@@ -336,7 +337,7 @@ test("page's thread Actions popover: two clicks to Where's this at?, Explain / h
 test("page counts the session's close down: seen live, the thread stays open and expanded with Keep (n); Keep or Esc reopens it, 0 collapses it", () => {
 	const html = page("n");
 	assert.ok(html.includes("var before = {}; threadList().forEach(function (t) { before[t.id] = t.state; });") && html.includes("sessionClosed(before); up(); render(); showClosed();"), "on each messages event, against the threads before it");
-	assert.ok(html.includes('if (S.closed[t.id]) return view === "open";'), "it stays in Open meanwhile");
+	assert.ok(html.includes('if (S.closed[t.id] || S.tooLate[t.id]) return view === "open";'), "it stays in Open meanwhile");
 	assert.ok(html.includes("var c = S.closed[id];"), "the Keep (n) button");
 	assert.ok(/if \(S\.closed\[id\]\) \{[\s\S]*?act\("\/api\/reopen", \{ thread: id \}\);/.test(html), "Keep (a click or Esc) reopens it on brij");
 	assert.ok(html.includes('bar.scrollIntoView({ block: "end", behavior: "smooth" })'), "scrolled to its latest reply");
@@ -1059,7 +1060,7 @@ test("page says how many threads the effort filter hides, with Show all, and kee
 	const note = dom.el("div");
 	const t = (id: string, effort: string, state = "open") => ({ id, state, effort, messages: [{ text: id }] });
 	const all = [t("a", "audit-log"), t("b", "reader-search"), t("c", "main"), t("d", "main", "resolved")];
-	const S: Record<string, unknown> = { view: "open", effort: null, approvals: [], closed: {}, decisions: [{ thread: "b" }, { thread: "c" }] };
+	const S: Record<string, unknown> = { view: "open", effort: null, approvals: [], closed: {}, tooLate: {}, threads: {}, decisions: [{ thread: "b" }, { thread: "c" }] };
 	const inEffort = (x: { effort: string }) => S.effort === "*" || x.effort === (S.effort ?? "audit-log");
 	let redraws = 0;
 	const deps: Record<string, unknown> = {

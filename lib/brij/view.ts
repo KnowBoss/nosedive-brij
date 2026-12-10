@@ -5,7 +5,13 @@
 
 /** katy's item shapes, as `katy:thread` returns them (katy-rpc 1.0.0). */
 export type KatyItem = { kind: string; id?: string; at: string; [key: string]: any };
-export type KatyThread = { id: string; title?: string; state: "open" | "resolved" | "deleted"; checking: boolean; asked?: string | null; snoozed?: string | null; new: boolean; at: string; updatedAt: string; effort?: string | null };
+export type KatyThread = { id: string; title?: string; state: "open" | "resolved" | "deleted"; checking: boolean; asked?: string | null; snoozed?: string | null; carried?: Carried | null; new: boolean; at: string; updatedAt: string; effort?: string | null };
+/**
+ * The pilot's ✓ on a thread (katy-rpc 1.22.0, goal brij-thread-ack): `planning` until katy posts its plan, `holding` while
+ * its hold window runs (until `holdUntil`, katy's clock), `held` after the pilot's hold, `going` once katy closed it and
+ * follows the plan, until its finding.
+ */
+export type Carried = { id: string; at: string; state: "planning" | "holding" | "held" | "going"; plan?: string; holdUntil?: string };
 /** katy-rpc 1.3.0 adds each thread's `effort` (null: main) and `newByEffort` (New threads per effort, `main` for untagged). */
 export type KatyThreadResult = { katy?: unknown; threads: KatyThread[]; items: KatyItem[]; newByEffort?: Record<string, number> };
 
@@ -18,7 +24,8 @@ export type Options = { id: string; items: Option[]; recommended: string | null;
 export type Proposal = { id: string; state: "pending" | "approved" | "declined" | "superseded"; decidedAt: string | null };
 /** What katy's message asks of the pilot (katy-rpc 1.9.0 `attention`, set by `--kind`): a decision, a look, or nothing. */
 export type Kind = "decide" | "look" | "fyi";
-export type Reply = { id: string; at: string; text: string; proposal?: Proposal; options?: Options; kind?: Kind };
+/** `plan`: katy's plan for the pilot's ✓ (katy-rpc 1.22.0), with when its hold window ends. */
+export type Reply = { id: string; at: string; text: string; proposal?: Proposal; options?: Options; kind?: Kind; plan?: { holdUntil: string } };
 /** An open Decide: katy's question not answered yet, or a message of kind decide the pilot hasn't answered in its open thread. */
 export type Decision = { id: string; thread: string; at: string; text: string; title?: string };
 /**
@@ -72,6 +79,13 @@ export type ThreadView = {
 	 */
 	asked: string | null;
 	snoozed: string | null;
+	/** The pilot's ✓ while it runs (katy-rpc 1.22.0): planning, holding (with the plan and holdUntil), held or going; else null. */
+	carried: Carried | null;
+	/**
+	 * A closed thread katy's clock closed when the ✓'s hold window ran out (its go): "left to katy", `working` until katy's
+	 * finding ("katy is on it"). The window was the reading time: brij doesn't count its close down again.
+	 */
+	left: { at: string; working: boolean } | null;
 	new: string | null;
 	title?: string;
 	/** The effort the thread belongs to (katy-rpc 1.3.0), null for main: the picker's selected effort filters by it. */
@@ -90,6 +104,9 @@ export function chatView(result: KatyThreadResult): ChatView {
 	const optionsById = new Map<string, Options>();
 	const proposals = new Map<string, Proposal[]>();
 	const closed = new Map<string, { by: "pilot" | "session"; at: string }>();
+	// Each thread's latest go (katy's clock, katy-rpc 1.22.0): when the close that came with it is the thread's last close,
+	// the thread was left to katy.
+	const goes = new Map<string, string>();
 	// Each thread's effort-switch request, settled by katy's word in it (goal brij-ux-polish, M10).
 	const switches = new Map<string, Message>();
 	const add = (m: Message) => {
@@ -131,7 +148,7 @@ export function chatView(result: KatyThreadResult): ChatView {
 			add(pilotMessage(item, { text: item.text, ...(item.images?.length ? { images: item.images } : {}), ...(item.command ? { command: item.command } : {}) }));
 		} else if (item.kind === "message" && item.from === "katy") {
 			const kind = kindOf(item.attention);
-			const reply: Reply = { id: item.id!, at: item.at, text: item.text, ...(kind ? { kind } : {}) };
+			const reply: Reply = { id: item.id!, at: item.at, text: item.text, ...(kind ? { kind } : {}), ...(item.plan && typeof item.plan.holdUntil === "string" ? { plan: { holdUntil: item.plan.holdUntil } } : {}) };
 			if (kind === "decide") decides.push({ id: item.id!, thread: item.thread ?? item.id!, at: item.at, text: item.text, ...(item.title ? { title: item.title } : {}) });
 			if (item.proposal) {
 				const thread = item.thread ?? item.id!;
@@ -188,6 +205,13 @@ export function chatView(result: KatyThreadResult): ChatView {
 				add(pilotMessage(item, { text: about === "thread" ? "Help: explain this thread and what's safe to do next" : `Help: explain${quote} and what's safe to do next`, request: "help", help: { about, message: data.message ?? null } }));
 			} else if (data.action === "wake") {
 				// katy's own: a snooze ran out (katy-rpc 1.18.0); katy's recap follows in the thread.
+			} else if (data.action === "go") {
+				// katy's own: the ✓'s hold window ran out and katy's clock closed the thread (katy-rpc 1.22.0).
+				goes.set(thread, item.at);
+			} else if (data.action === "carry-on") {
+				add(pilotMessage(item, { text: "✓ Leave this to katy: say what you'll do, then close it and do it", request: "carry-on" }));
+			} else if (data.action === "hold") {
+				add(pilotMessage(item, { text: "Hold: keep this open; don't do the plan", request: "hold" }));
 			} else if (data.action === "status") {
 				add(pilotMessage(item, { text: "Where's this at?", request: "status" }));
 			} else if (data.action === "proceed") {
@@ -229,6 +253,8 @@ export function chatView(result: KatyThreadResult): ChatView {
 	const threads: Record<string, ThreadView> = {};
 	for (const t of result.threads ?? []) {
 		const c = closed.get(t.id);
+		const go = goes.get(t.id);
+		const carried = carriedOf(t.carried);
 		threads[t.id] = {
 			state: t.state,
 			updatedAt: t.updatedAt,
@@ -237,6 +263,8 @@ export function chatView(result: KatyThreadResult): ChatView {
 			checking: t.checking ? t.updatedAt : null,
 			asked: typeof t.asked === "string" && t.asked ? t.asked : null,
 			snoozed: typeof t.snoozed === "string" && t.snoozed ? t.snoozed : null,
+			carried,
+			left: t.state === "resolved" && c?.by === "session" && go !== undefined && c.at === go ? { at: go, working: carried?.state === "going" } : null,
 			new: t.new ? t.updatedAt : null,
 			...(t.title ? { title: t.title } : {}),
 			effort: t.effort ?? null,
@@ -250,6 +278,14 @@ export function chatView(result: KatyThreadResult): ChatView {
 		return !last || last < d.at;
 	}).map(({ options: _o, ...d }) => ({ ...d, ...(threads[d.thread]?.title && !d.title ? { title: threads[d.thread]!.title } : {}) }));
 	return { messages, threads, lastAck: null, decisions, newByEffort: { ...(result.newByEffort ?? {}) } };
+}
+
+const CARRIED = new Set(["planning", "holding", "held", "going"]);
+/** katy's `carried` as the page reads it, or null (an older katy has none). */
+function carriedOf(value: unknown): Carried | null {
+	const c = value as Partial<Carried> | null | undefined;
+	if (!c || typeof c.id !== "string" || !CARRIED.has(String(c.state))) return null;
+	return { id: c.id, at: String(c.at ?? ""), state: c.state!, ...(typeof c.plan === "string" ? { plan: c.plan } : {}), ...(typeof c.holdUntil === "string" ? { holdUntil: c.holdUntil } : {}) };
 }
 
 /**
