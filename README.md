@@ -72,10 +72,15 @@ Stace, 2026-12-10: "the "view" picker feels ambiguous .. like, view of what?"); 
 
 Threads by effort (katy-rpc 1.3.0): katy tags each thread with an effort, or none (main). Two controls, each with its
 own indicator (goal brij-ux-polish, batch 2). **Focus** is where katy has the main checkout and what it ships; it sits in
-the header beside the Katy button (Dan Stace, 2026-12-10, option A of the focus moot: "move Focus into the header next to
-the Katy button"), reading "focus ⌖ <effort>" (the crosshair alone on a phone) so it never reads as a second hero name.
-One click or tap opens its popover: the real branch, its effort and PR, and **Check out…**, the only way to move it
-(after a confirm), together. The panel keeps the Threads picker (**View**, labelled Threads).
+the header to the right of the Katy button (Dan Stace, 2026-12-10, option A of the focus moot, then: "chip to the right of
+katy ([katy] [katy's focus])"), reading "focus ⌖ <effort>" (the crosshair alone on a phone) so it never reads as a second
+hero name. One click or tap opens its popover: the real branch, its effort and PR; **Focus on…** another effort or the
+trunk, the only way to move the checkout, whose confirm says plainly that Katy moves the main checkout to that branch
+("Focus on <effort>"; Dan Stace: 'message is "Focus on <effort>", not switch to'); and **Focus on something new…** (Dan
+Stace: "lets you say in words what you want katy to focus on, and it will start a new effort with you as the lead"): the
+pilot's words go to Katy as one message (page-only `POST /api/new-effort`, a `tell` with the command `new-effort`), and
+Katy proposes a name and branch, creates it with `katy:effort --new` (the pilot as lead) and moves the checkout only on
+the pilot's yes to each. The panel keeps the Threads picker (**View**, labelled Threads).
 **View** only filters the chat, with no side effects: one dropdown with a search, listing the focused effort first
 (marked, on the View button too, with a crosshair icon, "katy's focus", whose name and tooltip say which branch the main
 checkout is on and the effort branch it records to: mechanical, katy:efforts reads it from the checkout's git branch),

@@ -209,3 +209,13 @@ test("sweepRequest: the pilot's line and Katy's instruction: numbered keep-or-cl
 	assert.ok(r.instruction.includes("\n1. t1: is the deploy done?\n2. t2 (closed): " + "x".repeat(119) + "…"));
 	assert.equal(sweepRequest([{ id: "t1", title: "a" }], "s").text, "Sweep: review this thread (s) and propose keep or close for each");
 });
+
+test("newEffortRequest: the pilot's words, and Katy's steps: propose, ask, katy:effort --new with the pilot as lead, ask again before focusing", async () => {
+	const { newEffortRequest } = await import("./chat.ts");
+	const r = newEffortRequest("  the telemetry\n dashboards ", "dan-stace");
+	assert.equal(r.text, "Focus on something new: the telemetry dashboards");
+	assert.match(r.instruction, /^New effort, from the pilot's Focus on something new in brij\. Nothing is created or switched until the pilot says yes\./);
+	assert.match(r.instruction, /the lead is dan-stace/);
+	assert.match(r.instruction, /katy:effort --new <name> --branch <branch> --pilot dan-stace/);
+	assert.match(r.instruction, /Focus on <name> now\? Katy moves your main checkout to <branch>/);
+});

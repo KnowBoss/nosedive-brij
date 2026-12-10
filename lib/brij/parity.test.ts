@@ -636,3 +636,24 @@ test("Sweep: page-only, one tell with command sweep naming the threads in view; 
 		}
 	});
 });
+
+test("Focus on something new: page-only, one tell with command new-effort carrying the pilot's words and Katy's steps, in a new thread", async () => {
+	await withServer(async (s, _t, dir) => {
+		await ready(s);
+		const page = await pageOf(s);
+		assert.equal((await post(s, "/api/new-effort", { words: "telemetry dashboards" })).status, 403, "the token alone can't");
+		assert.equal((await page("/api/new-effort", { words: "  " })).status, 400);
+		const asked = await page("/api/new-effort", { words: "telemetry dashboards" });
+		assert.equal(asked.status, 200);
+		const katy = await hooked(dir);
+		try {
+			const items = await katy.wait();
+			const req = items.find((i) => i.command?.name === "new-effort");
+			assert.ok(req, JSON.stringify(items));
+			assert.equal(req.text, "Focus on something new: telemetry dashboards");
+			assert.match(req.command.instruction, /Nothing is created or switched until the pilot says yes/);
+		} finally {
+			await katy.close();
+		}
+	});
+});

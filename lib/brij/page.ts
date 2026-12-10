@@ -17,6 +17,7 @@ header .brand{font-weight:700;letter-spacing:.02em}
 #home:focus-visible,#heroname:focus-visible,#lefthero:focus-visible,#leftkaty:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 header .sep{color:var(--mute);margin:0 -6px}#heroname{min-width:0;max-width:28ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink);font-weight:600;text-decoration:none}#heroname:hover{color:var(--accent);text-decoration:underline}header .spacer{flex:1 1 0;min-width:0}
 .focuswrap{position:relative;flex:none;display:inline-flex}.focuswrap[hidden]{display:none}#focus{display:inline-flex;gap:5px;align-items:center;max-width:24ch;padding:3px 10px;border-radius:999px;font-size:12.5px;color:var(--ink)}#focus svg{flex:none;color:var(--accent)}#focus.none svg{color:var(--mute)}#focus .flabel{font-size:10.5px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--mute)}#focus .fname{font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#focus:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.focusnew{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding-top:8px;border-top:1px solid var(--line)}.focusnew input{flex:1 1 14em;min-width:0;font:inherit;font-size:13px;padding:5px 8px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}.focusnew .mute{flex-basis:100%;font-size:12px}@media (max-width:900px){.focusnew input{font-size:16px}}
 .focuspop{position:absolute;right:0;top:calc(100% + 6px);z-index:30;width:min(440px,calc(100vw - 16px));display:flex;flex-direction:column;gap:8px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel);box-shadow:0 6px 24px rgba(0,0,0,.18)}.focuspop[hidden]{display:none}#focuspop .where{white-space:normal}#focuspop .where .branch{max-width:100%}
 @media (pointer:coarse){#focus{min-height:44px;min-width:44px;justify-content:center}}
 @media (max-width:900px){#focus .flabel,#focus .fname{display:none}#focus{padding:3px 8px}.focuspop{position:fixed;left:8px;right:8px;top:56px;width:auto}}
@@ -767,7 +768,8 @@ function renderEfforts() {
 // Focus in the header (Dan Stace, 2026-12-10 21:02 UTC, picking option A of the focus moot: "move Focus into the header
 // next to the Katy button"): the crosshair and the focused effort's name ("focus ⌖ team-bridge", so it never reads as a
 // second hero name), icon only on a phone; one click or tap opens what was the panel's Focus row, the branch, effort and
-// PR, with Check out… and its confirm, together. The Threads picker stays in the panel.
+// PR, with Focus on… (another effort, after a confirm that says the checkout moves) and Focus on something new… (words
+// for Katy to propose a new effort from), together. The Threads picker stays in the panel.
 function renderFocus(info) {
 	var wrap = $("focuswrap");
 	if (!wrap) return;
@@ -779,16 +781,63 @@ function renderFocus(info) {
 	var b = $("focus");
 	$("focusname").textContent = name;
 	var tip = here === null ? "Katy's focus: none. The main checkout is on " + (info.branch || "a detached HEAD") + ", which records to no effort" : focusTip(info, here);
-	b.title = tip + ". Click for the branch, the PR and Check out\u2026";
-	b.setAttribute("aria-label", "Focus: " + name + (here === null ? " (the checkout's branch records to no effort)" : "") + ". Opens the branch, the PR and Check out");
+	b.title = tip + ". Click for the branch, the PR, and Focus on\u2026 another effort or something new";
+	b.setAttribute("aria-label", "Focus: " + name + (here === null ? " (the checkout's branch records to no effort)" : "") + ". Opens the branch, the PR, and Focus on another effort or something new");
 	b.setAttribute("aria-expanded", S.focusOpen ? "true" : "false");
 	b.className = here === null ? "none" : "";
 	var pop = $("focuspop");
 	pop.hidden = !S.focusOpen;
 	if (!S.focusOpen) { closeCheckout(); pop.textContent = ""; return; }
-	Array.prototype.slice.call(pop.childNodes).forEach(function (n) { if (n !== checkoutPanel) pop.removeChild(n); });
-	renderWhere(function (n) { if (checkoutPanel && checkoutPanel.parentNode === pop) pop.insertBefore(n, checkoutPanel); else pop.appendChild(n); }, info);
+	Array.prototype.slice.call(pop.childNodes).forEach(function (n) { if (n !== checkoutPanel && n !== focusNew) pop.removeChild(n); });
+	renderWhere(function (n) { var before = (checkoutPanel && checkoutPanel.parentNode === pop) ? checkoutPanel : (focusNew && focusNew.parentNode === pop ? focusNew : null); if (before) pop.insertBefore(n, before); else pop.appendChild(n); }, info);
 	renderCheckout(pop, info);
+	if (checkoutPanel && focusNew && focusNew.parentNode === pop) pop.appendChild(focusNew);
+	renderFocusNew(pop);
+}
+// Focus on something new (Dan Stace, 2026-12-10 21:20 UTC: "effort picker lets you say in words what you want katy to
+// focus on, and it will start a new effort with you as the lead"): the pilot's words go to Katy as one message (command
+// new-effort); she proposes a name and branch, and creates and switches only on the pilot's yes. One node across redraws,
+// so a half-typed line survives.
+var focusNew = null;
+function renderFocusNew(pop) {
+	if (!focusNew) {
+		var f = el("form", "focusnew");
+		f.setAttribute("data-testid", "focus-new");
+		var input = el("input", "");
+		input.type = "text";
+		input.setAttribute("placeholder", "Focus on something new\u2026");
+		input.setAttribute("aria-label", "Focus on something new: say in words what you want Katy to focus on");
+		input.setAttribute("data-testid", "focus-new-text");
+		input.setAttribute("maxlength", "500");
+		var send = el("button", "primary", "Ask Katy");
+		send.type = "submit";
+		send.setAttribute("data-testid", "focus-new-send");
+		send.title = "Katy proposes a new effort (a name and a branch) from your words, with you as its lead; nothing is created or switched until you say yes";
+		var note = el("span", "mute small", "Katy proposes a new effort from your words; nothing changes until you say yes.");
+		f.appendChild(input);
+		f.appendChild(send);
+		f.appendChild(note);
+		f.onsubmit = function (ev) {
+			if (ev && ev.preventDefault) ev.preventDefault();
+			var words = String(input.value || "").trim();
+			if (!words || S.newEffortAsking) return;
+			S.newEffortAsking = true;
+			send.disabled = true;
+			api("/api/new-effort", { words: words, idem: "ne" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), key: APPROVER }).then(function (r) {
+				S.newEffortAsking = false;
+				send.disabled = false;
+				if (!r.ok) { notify((r.body && r.body.error) || "Katy didn't get it"); return; }
+				input.value = "";
+				openFocus(false);
+				toast("Asked Katy for a new effort: her proposal comes in a new thread, and nothing changes until you say yes", "info");
+				if (r.body.thread && typeof window.brijOpenThread === "function") window.brijOpenThread(r.body.thread);
+			}, function () { S.newEffortAsking = false; send.disabled = false; notify("brij isn't answering: nothing was sent"); });
+		};
+		focusNew = f;
+	}
+	var ready = conversationReady() && !stale();
+	focusNew.querySelector && focusNew.querySelector("button") && (focusNew.querySelector("button").disabled = !ready || !!S.newEffortAsking);
+	if (focusNew.parentNode !== pop) pop.appendChild(focusNew);
 }
 function openFocus(on) {
 	S.focusOpen = on;
@@ -947,7 +996,7 @@ function renderView(box, info) {
 	if (elsewhere) { var c = el("span", "badge", elsewhere + " new"); c.setAttribute("data-testid", "effort-view-new"); b.appendChild(c); }
 	b.appendChild(el("span", "caret", "\u25be"));
 	b.setAttribute("aria-expanded", S.viewOpen ? "true" : "false");
-	b.title = "Which threads the chat shows: " + (sel === "*" ? "every thread" : sel === "main" ? "threads in no effort" : "the " + sel + " effort's") + (elsewhere ? " (" + elsewhere + " new elsewhere)" : "") + ". Viewing never moves your checkout: Check out\u2026 does";
+	b.title = "Which threads the chat shows: " + (sel === "*" ? "every thread" : sel === "main" ? "threads in no effort" : "the " + sel + " effort's") + (elsewhere ? " (" + elsewhere + " new elsewhere)" : "") + ". Viewing never moves your checkout: Focus on\u2026 does";
 	p.menu.hidden = !S.viewOpen;
 	if (!S.viewOpen) { p.shown = []; p.list.textContent = ""; return; }
 	if (p.search.value !== (S.viewQuery || "")) p.search.value = S.viewQuery || "";
@@ -966,7 +1015,7 @@ function renderView(box, info) {
 		r.appendChild(el("span", "name", o.label + (o.stage ? " \u00b7 " + o.stage : "")));
 		if (o.focused) r.appendChild(focusIcon(info, o.key));
 		if (o.n) { var nb = el("span", "badge", o.n + " new"); nb.setAttribute("data-testid", "effort-new-" + (o.key === "*" ? "all" : o.key)); r.appendChild(nb); }
-		r.title = (o.key === "*" ? "Every thread, whatever its effort" : o.key === "main" ? "Threads in no effort" : "Threads in the " + o.key + " effort") + (o.n ? ": " + o.n + " new" : "") + ". Shows threads only: Check out\u2026 moves the checkout";
+		r.title = (o.key === "*" ? "Every thread, whatever its effort" : o.key === "main" ? "Threads in no effort" : "Threads in the " + o.key + " effort") + (o.n ? ": " + o.n + " new" : "") + ". Shows threads only: Focus on\u2026 moves the checkout";
 		r.onmousedown = function (ev) { if (ev && ev.preventDefault) ev.preventDefault(); };
 		r.onclick = function () { pickView(o.key); };
 		p.list.appendChild(r);
@@ -1003,7 +1052,7 @@ function renderWhere(put, info) {
 	row.setAttribute("role", "group");
 	row.setAttribute("aria-label", "Focus: where katy has your checkout");
 	var lab = el("span", "lbl", "Focus");
-	lab.title = "Focus: the effort your main checkout is on, and what katy ships. Only Check out\u2026 moves it";
+	lab.title = "Focus: the effort your main checkout is on, and what katy ships. Only Focus on\u2026 moves it";
 	row.appendChild(lab);
 	var chip = el("span", "branch");
 	chip.setAttribute("data-testid", "effort-branch");
@@ -1019,12 +1068,13 @@ function renderWhere(put, info) {
 	row.appendChild(about);
 	var sw = switching();
 	var busy = sw && sw.state === "preparing";
-	var b = el("button", "checkout", busy ? "Checking out " + effortLabel(sw.to) + "\u2026" : "Check out\u2026");
+	// Dan Stace, 2026-12-10 21:20 UTC: 'message is "Focus on <effort>", not switch to'.
+	var b = el("button", "checkout", busy ? "Focusing on " + effortLabel(sw.to) + "\u2026" : "Focus on\u2026");
 	b.type = "button";
 	b.setAttribute("data-testid", "checkout-open");
 	b.setAttribute("aria-expanded", S.checkout ? "true" : "false");
 	b.disabled = !!busy || !!S.switchAsking;
-	b.title = busy ? "katy is preparing your environment for " + effortLabel(sw.to) + ": see its thread" : "Move your main checkout to another effort's branch, or the trunk: katy does it, after you confirm";
+	b.title = busy ? "katy is preparing your environment for " + effortLabel(sw.to) + ": see its thread" : "Focus Katy on another effort (or the trunk): she moves your main checkout to its branch, after you confirm";
 	b.onclick = function () { if (S.checkout) closeCheckout(); else openCheckout(); renderEfforts(); };
 	row.appendChild(b);
 	put(row);
@@ -1066,9 +1116,9 @@ function renderCheckout(box, info) {
 	p.textContent = "";
 	p.setAttribute("data-sig", sig);
 	p.setAttribute("role", "group");
-	p.setAttribute("aria-label", "Check out");
+	p.setAttribute("aria-label", "Focus on");
 	p.setAttribute("data-testid", "checkout");
-	var lab = el("label", "", "Check out ");
+	var lab = el("label", "", "Focus on ");
 	var s = el("select", "");
 	s.setAttribute("data-testid", "checkout-target");
 	targets.forEach(function (t) { var o = el("option", "", t.label); o.value = t.key; if (t.key === to.key) o.selected = true; s.appendChild(o); });
@@ -1077,24 +1127,24 @@ function renderCheckout(box, info) {
 	p.appendChild(lab);
 	var say = el("p", "say");
 	say.setAttribute("data-testid", "checkout-say");
-	say.appendChild(el("span", "", "This leaves "));
+	// Plainly: this moves the main checkout (a real switch with no warning surprised the pilot once).
+	say.appendChild(el("span", "", "Katy moves your main checkout from "));
 	say.appendChild(el("code", "", from));
+	say.appendChild(el("span", "", " to "));
 	if (to.key === "main") {
-		say.appendChild(el("span", "", " and checks out the trunk, "));
 		say.appendChild(el("code", "", "main"));
-		say.appendChild(el("span", "", " (no effort)."));
+		say.appendChild(el("span", "", ", the trunk (no effort)."));
 	} else {
-		say.appendChild(el("span", "", " and checks out the " + to.key + " effort, which records to "));
 		say.appendChild(el("code", "", to.branch));
-		say.appendChild(el("span", "", "."));
+		say.appendChild(el("span", "", ", the " + to.key + " effort's branch."));
 	}
-	say.appendChild(el("span", "", " katy checks for uncommitted changes when it runs the switch, and if there are any it stops and changes nothing."));
+	say.appendChild(el("span", "", " She checks for uncommitted changes first; if there are any she stops and changes nothing."));
 	p.appendChild(say);
-	var go = el("button", "primary", "Check out " + (to.key === "main" ? "main" : to.key));
+	var go = el("button", "primary", "Focus on " + (to.key === "main" ? "main" : to.key));
 	go.type = "button";
 	go.setAttribute("data-testid", "checkout-go");
 	go.disabled = !conversationReady() || !!S.switchAsking || busy;
-	if (busy) go.title = "katy is still switching to " + effortLabel(running.to) + ": see its thread";
+	if (busy) go.title = "Katy is still moving the checkout to " + effortLabel(running.to) + ": see its thread";
 	else if (!conversationReady()) go.title = "katy isn't serving brij: run nosedive katy:effort-switch " + to.key + " --pilot " + ((S.brij && S.brij.pilot) || "<you>") + ", or, while a session holds katy, ask katy there";
 	go.onclick = function () { var k = to.key; closeCheckout(); S.focusOpen = false; switchTo(k); };
 	var no = el("button", "", "Cancel");
@@ -1115,9 +1165,9 @@ function switchFailedText(sw) {
 	// katy names no branch on a detached HEAD; nor does the bar (efforts read, branch null).
 	var on = sw.branch || (info && info.branch) || (info && info.mode === "none" && !info.branch ? "a detached HEAD" : "");
 	var next = sw.code === "dirty"
-		? "commit your changes on " + (on || "that branch") + " (or set them aside yourself; katy's thread lists the files), then Check out\u2026 again."
-		: "katy's thread says what happened and what to do; then Check out\u2026 again.";
-	return "Couldn't check out " + effortLabel(sw.to) + ": " + (sw.error || "see katy's thread") + ". " + (on ? "You're still on " + on + "." : "brij can't tell which branch is checked out: see katy's thread.") + " Next: " + next;
+		? "commit your changes on " + (on || "that branch") + " (or set them aside yourself; katy's thread lists the files), then Focus on\u2026 again."
+		: "katy's thread says what happened and what to do; then Focus on\u2026 again.";
+	return "Couldn't focus on " + effortLabel(sw.to) + ": " + (sw.error || "see katy's thread") + ". " + (on ? "You're still on " + on + "." : "brij can't tell which branch is checked out: see katy's thread.") + " Next: " + next;
 }
 // Says once how a switchover ended: ready fades; failed stays until dismissed (the thread says what to do). The first
 // state brij sends (none, preparing, or an ending from before this page loaded) only sets what this page has seen, so an
@@ -2943,7 +2993,7 @@ export function page(nonce: string, approverKey = "", meta: { boot?: string; ver
 <style>${CSS}${TOAST_CSS}</style>
 </head>
 <body>
-<header id="bar"><button type="button" id="home" data-testid="home" aria-label="Brij home" title="Home: where things stand"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 10.5V6.8Q12 1.6 21 6.8v3.7Q12 6.2 3 10.5Z"/><path d="M1.8 19.5Q12 12.2 22.2 19.5"/><path d="M9.2 21.5v-5.2a2.8 2.8 0 0 1 5.6 0v5.2"/></svg><span class="brand">Brij</span></button><span class="sep" aria-hidden="true">\u00b7</span><a id="heroname" data-testid="hero-name" href="/hero" title="${esc(heroTip)}">${esc(heroName)}</a><span class="spacer"></span><span id="conn" class="conn">connecting...</span><span id="presence" role="radiogroup" aria-label="Your presence" data-testid="presence"></span><span id="focuswrap" class="focuswrap" hidden><button type="button" id="focus" data-testid="focus" aria-haspopup="dialog" aria-expanded="false" aria-controls="focuspop"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="5"/><circle cx="8" cy="8" r="1.6" fill="currentColor" stroke="none"/><path d="M8 .8v2.6M8 12.6v2.6M.8 8h2.6M12.6 8h2.6"/></svg><span class="flabel">focus</span><span class="fname" id="focusname"></span></button><div id="focuspop" class="focuspop" role="dialog" aria-label="Katy's focus: the main checkout, and Check out" data-testid="focus-pop" hidden></div></span><button type="button" class="glyph" id="leftkaty" data-testid="left-katy" title="Katy: connecting..." aria-label="Katy (connecting...)"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg><span class="dot" id="session" data-testid="katy-status"></span></button></header>
+<header id="bar"><button type="button" id="home" data-testid="home" aria-label="Brij home" title="Home: where things stand"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 10.5V6.8Q12 1.6 21 6.8v3.7Q12 6.2 3 10.5Z"/><path d="M1.8 19.5Q12 12.2 22.2 19.5"/><path d="M9.2 21.5v-5.2a2.8 2.8 0 0 1 5.6 0v5.2"/></svg><span class="brand">Brij</span></button><span class="sep" aria-hidden="true">\u00b7</span><a id="heroname" data-testid="hero-name" href="/hero" title="${esc(heroTip)}">${esc(heroName)}</a><span class="spacer"></span><span id="conn" class="conn">connecting...</span><span id="presence" role="radiogroup" aria-label="Your presence" data-testid="presence"></span><button type="button" class="glyph" id="leftkaty" data-testid="left-katy" title="Katy: connecting..." aria-label="Katy (connecting...)"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg><span class="dot" id="session" data-testid="katy-status"></span></button><span id="focuswrap" class="focuswrap" hidden><button type="button" id="focus" data-testid="focus" aria-haspopup="dialog" aria-expanded="false" aria-controls="focuspop"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="5"/><circle cx="8" cy="8" r="1.6" fill="currentColor" stroke="none"/><path d="M8 .8v2.6M8 12.6v2.6M.8 8h2.6M12.6 8h2.6"/></svg><span class="flabel">focus</span><span class="fname" id="focusname"></span></button><div id="focuspop" class="focuspop" role="dialog" aria-label="Katy's focus: the main checkout, and Focus on" data-testid="focus-pop" hidden></div></span></header>
 <div id="banner" role="status"></div>
 <div id="body">
 <main id="main" aria-label="View">

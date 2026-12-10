@@ -199,6 +199,18 @@ export async function chatRoute(deps: ChatDeps & { feed: ChatFeed; json: Json; p
 		if (key) params.key = key;
 		return run("tell", params, (r) => ({ id: r.id, thread: r.thread ?? r.id, state: "queued", ...(r.duplicate ? { duplicate: true } : {}) }));
 	}
+	if (path === "/api/new-effort") {
+		// Focus on something new (Dan Stace, 2026-12-10 21:20 UTC): the pilot's words for a new effort, one tell with command
+		// new-effort; Katy proposes, and creates and switches only on the pilot's yes. Page-only: the pilot's own word.
+		if (!deps.pageOnly) return (json(res, 403, { error: "only brij's page can ask Katy for a new effort: reload it", reload: true }), true);
+		const words = str(b.words, 500).trim();
+		if (!words) return (json(res, 400, { error: "say in words what you want Katy to focus on", code: "invalid" }), true);
+		const req = newEffortRequest(words, pilot.user);
+		const params: Record<string, unknown> = { text: req.text, ...who, effort: "main", command: "new-effort", instruction: req.instruction };
+		const key = keyOf(b.idem);
+		if (key) params.key = key;
+		return run("tell", params, (r) => ({ id: r.id, thread: r.thread ?? r.id, state: "queued" }));
+	}
 	if (path === "/api/sweep") {
 		// Sweep (goal brij-sweep): the pilot asks Katy for her take on the threads in view. One pilot message, a new thread,
 		// with the structured command `sweep` whose instruction lists the threads and the protocol (katy-rpc 1.0.0's tell
@@ -472,6 +484,25 @@ export function sweepRequest(threads: { id: string; title: string; state?: strin
 		"",
 		`Threads (${oneLine(scope, 80)}):`,
 		...threads.map((t, i) => `${i + 1}. ${t.id}${t.state === "resolved" ? " (closed)" : ""}: ${oneLine(t.title, 120)}`),
+	].join("\n");
+	return { text, instruction };
+}
+
+/**
+ * Focus on something new (Dan Stace, 2026-12-10 21:20 UTC: "effort picker lets you say in words what you want katy to focus
+ * on, and it will start a new effort with you as the lead"): the pilot's line, and Katy's instruction: propose a name and
+ * branch, create with katy:effort --new (the pilot as lead) and switch only on their yes.
+ */
+export function newEffortRequest(words: string, pilot: string): { text: string; instruction: string } {
+	const text = `Focus on something new: ${words.replace(/\s+/g, " ").trim()}`;
+	const instruction = [
+		"New effort, from the pilot's Focus on something new in brij. Nothing is created or switched until the pilot says yes.",
+		`1. From the pilot's words, propose an effort: a name (lowercase kebab, 1 to 40 letters, digits and dashes) and its branch (nosedive/effort/<name>, unless the hero names branches otherwise), with one line on what it's for; the lead is ${pilot}.`,
+		'2. In this thread, katy:ask "Start this effort?" with the options "Start it" (recommended) and "Not yet"; the pilot may reply with another name or scope: restate and ask again.',
+		`3. Only on Start it: katy:effort --new <name> --branch <branch> --pilot ${pilot}, then ask again before focusing on it ("Focus on <name> now? Katy moves your main checkout to <branch>"), and switch only on that yes.`,
+		"4. Say in this thread what you created and where the checkout is.",
+		"",
+		`The pilot's words: ${words.replace(/\s+/g, " ").trim()}`,
 	].join("\n");
 	return { text, instruction };
 }
