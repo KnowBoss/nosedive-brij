@@ -273,7 +273,8 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 		if (!brijRepo || CAPE_DIR === main || CAPE_DIR.startsWith(join(main, ".nosedive") + "/")) return null;
 		const b = git(CAPE_DIR, "rev-parse", "--abbrev-ref", "HEAD");
 		const h = git(CAPE_DIR, "rev-parse", "--short", "HEAD");
-		return b.ok && h.ok ? { branch: b.out, sha: h.out } : null;
+		// A detached HEAD names no branch: its short sha says what runs.
+		return b.ok && h.ok ? { branch: b.out === "HEAD" ? h.out : b.out, sha: h.out } : null;
 	};
 	// A preview (Dan Stace, 2026-12-10: "is there a control i have in brij to do this? or have you do it?", of "Brij update:
 	// restart brij to get it" on a preview build): brij run from a checkout of a branch says "preview <branch> <sha>", its

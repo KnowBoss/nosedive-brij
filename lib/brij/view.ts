@@ -5,7 +5,7 @@
 
 /** katy's item shapes, as `katy:thread` returns them (katy-rpc 1.0.0). */
 export type KatyItem = { kind: string; id?: string; at: string; [key: string]: any };
-export type KatyThread = { id: string; title?: string; state: "open" | "resolved" | "deleted"; checking: boolean; asked?: string | null; snoozed?: string | null; new: boolean; at: string; updatedAt: string; effort?: string | null };
+export type KatyThread = { id: string; title?: string; titleDerived?: true; state: "open" | "resolved" | "deleted"; checking: boolean; asked?: string | null; snoozed?: string | null; new: boolean; at: string; updatedAt: string; effort?: string | null };
 /** katy-rpc 1.3.0 adds each thread's `effort` (null: main) and `newByEffort` (New threads per effort, `main` for untagged). */
 export type KatyThreadResult = { katy?: unknown; threads: KatyThread[]; items: KatyItem[]; newByEffort?: Record<string, number> };
 
@@ -132,7 +132,8 @@ export function chatView(result: KatyThreadResult): ChatView {
 		} else if (item.kind === "message" && item.from === "katy") {
 			const kind = kindOf(item.attention);
 			const reply: Reply = { id: item.id!, at: item.at, text: item.text, ...(kind ? { kind } : {}) };
-			if (kind === "decide") decides.push({ id: item.id!, thread: item.thread ?? item.id!, at: item.at, text: item.text, ...(item.title ? { title: item.title } : {}) });
+			// A title katy derived from the text's first sentence (titleDerived, katy#68): the text says more.
+			if (kind === "decide") decides.push({ id: item.id!, thread: item.thread ?? item.id!, at: item.at, text: item.text, ...(item.title && !item.titleDerived ? { title: item.title } : {}) });
 			if (item.proposal) {
 				const thread = item.thread ?? item.id!;
 				const list = proposals.get(thread) ?? [];
@@ -242,13 +243,15 @@ export function chatView(result: KatyThreadResult): ChatView {
 			effort: t.effort ?? null,
 		};
 	}
+	// Threads whose title katy derived from their first sentence: a Decide row shows its question's text instead.
+	const derived = new Set((result.threads ?? []).filter((t) => t.titleDerived).map((t) => t.id));
 	const decisions = decides.filter((d) => {
 		const t = threads[d.thread];
 		if (t && t.state !== "open") return false;
 		if (d.options) return d.options.state === "pending";
 		const last = lastPilotAt.get(d.thread);
 		return !last || last < d.at;
-	}).map(({ options: _o, ...d }) => ({ ...d, ...(threads[d.thread]?.title && !d.title ? { title: threads[d.thread]!.title } : {}) }));
+	}).map(({ options: _o, ...d }) => ({ ...d, ...(threads[d.thread]?.title && !d.title && !derived.has(d.thread) ? { title: threads[d.thread]!.title } : {}) }));
 	return { messages, threads, lastAck: null, decisions, newByEffort: { ...(result.newByEffort ?? {}) } };
 }
 
