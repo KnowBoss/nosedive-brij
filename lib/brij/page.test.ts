@@ -1395,3 +1395,17 @@ test("page marks katy's focused effort with a crosshair icon, named and titled w
 	const css = page("n").match(/<style>([\s\S]*?)<\/style>/)![1]!;
 	assert.ok(css.includes("#efforts .cur{display:inline-flex;align-items:center;flex:none;color:var(--accent);line-height:0}") && css.includes("#efforts button.on,#efforts button.on .cur{color:var(--on)}"), "accent, and --on on a selected button");
 });
+
+// Dan Stace, 2026-12-10: "i think we need to put a header above the threads that makes it clear this is the comms panel,
+// otherwise the "view" picker feels ambiguous .. like, view of what?"
+test("page heads the chat panel as Comms with katy, names the panel by it, and labels the picker Threads", () => {
+	const html = page("n");
+	const panel = html.match(/<aside id="panel"[^>]*>\n<div id="commshead"[^\n]*\n/)![0];
+	assert.ok(panel.startsWith('<aside id="panel" aria-labelledby="comms-title">'), "the panel's accessible name is its header");
+	assert.ok(panel.includes('<h2 id="comms-title">Comms <span class="with">with katy</span></h2>'), "a heading, first in the panel, above approvals, efforts and threads");
+	assert.ok(html.indexOf('id="commshead"') < html.indexOf('id="approvals"') && html.indexOf('id="approvals"') < html.indexOf('id="efforts"'));
+	assert.ok(html.includes('var lab = el("span", "lbl", "Threads");') && !html.includes('el("span", "lbl", "View")'), "the picker says what it filters");
+	const css = html.match(/<style>([\s\S]*?)<\/style>/)![1]!;
+	assert.ok(css.includes("#commshead h2{margin:0;font-size:14px;font-weight:700;color:var(--ink)}") && css.includes("#commshead .with{font-weight:400;color:var(--mute)}"), "theme colours (AA in light and dark)");
+	assert.ok(css.includes("@media (max-width:600px){#commshead{padding:6px 10px 4px}#commshead .hint{display:none}}"), "one short line on a phone");
+});

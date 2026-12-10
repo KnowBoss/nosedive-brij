@@ -58,6 +58,9 @@ open), katy's close counted down (from when its finding is on screen and the pag
 katy kept it open), toasts and banners. The pilot's own word (an option, seen, a close request, a
 proposal's verdict) comes only from brij's page (a same-origin fetch with its approver key).
 
+The chat panel is headed **Comms with katy** (threads, Decides and approvals), which is also its accessible name (Dan
+Stace, 2026-12-10: "the "view" picker feels ambiguous .. like, view of what?"); the picker under it is labelled **Threads**.
+
 Threads by effort (katy-rpc 1.3.0): katy tags each thread with an effort, or none (main). Above the chat's tabs are two
 controls, each with its own indicator (goal brij-ux-polish, batch 2). **Focus** is where katy has the main checkout and
 what it ships: the real branch, its effort and PR, and **Check out…**, the only way to move it (after a confirm).
