@@ -56,7 +56,7 @@ for none); a reply stays in its thread's effort. The picker follows katy's curre
 event, until the pilot picks another, and again whenever katy switches. With no effort roots, or a hero whose pilot katy
 can't name, there is no picker.
 
-Switching (katy-rpc 1.9.0, goal brij-effort-switchover): picking only filters; brij never switches the checkout itself.
+Switching (katy-rpc 1.11.0, goal brij-effort-switchover): picking only filters; brij never switches the checkout itself.
 Off katy's current effort the picker offers **Switch to <effort>**, which sends `effort-switch` to katy
 (`POST /api/effort-switch {to}`). Katy opens a "Switching to <effort>" thread, tells the pilot to stand by while their
 environment is prepared, sets up the git environment (the main checkout on the effort's branch, `nosedive.hero`, the
@@ -65,7 +65,7 @@ or failed the button reads "Switching to <effort>…" and is disabled (`brij.swi
 `katy:efforts` again on katy's `effort` event, and the bar under the picker shows katy's effort, the checkout's branch and
 the effort's PR. Failed: a toast says why, and the picker stays where it was. With no katy:rpc the button says what to
 run (`nosedive katy:effort-switch <effort> --pilot <you>`). Only brij's page may ask (the endpoint is page-only, as
-choosing and deciding are). A katy before katy-rpc 1.9.0 sends no `effort-switch` events, so brij refuses at once
+choosing and deciding are). A katy before katy-rpc 1.11.0 sends no `effort-switch` events, so brij refuses at once
 (`katy-version`) rather than wait forever. brij frees the picker itself when katy can't say how a switch ended: katy:rpc
 stopping mid-switch (`katy-gone`), or no word within 15 minutes (`timeout`, `switchTimeoutMs`); katy's thread says how far
 it got. On a branch no effort records to (a feat branch, a detached HEAD), the bar says "no effort" with the real branch,

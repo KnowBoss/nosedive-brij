@@ -139,7 +139,7 @@ export function chatView(result: KatyThreadResult): ChatView {
 				add(pilotMessage(item, { text: item.title ?? String(data.action ?? "a request"), request: String(data.action ?? "") }));
 			}
 		} else if (item.kind === "effort" && item.title) {
-			// katy-rpc 1.9.0: the pilot's effort-switch starts the switchover's thread ("Switching to <effort>"); its outcome
+			// katy-rpc 1.11.0: the pilot's effort-switch starts the switchover's thread ("Switching to <effort>"); its outcome
 			// (no title) is for katy's session, and katy says it in the thread.
 			add(pilotMessage(item, { text: item.title, request: "effort-switch" }));
 		} else if (item.kind === "thread" && item.action === "closed") {

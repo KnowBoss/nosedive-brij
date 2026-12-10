@@ -552,7 +552,7 @@ function renderSwitch(box, info, sel) {
 		b.type = "button";
 		b.setAttribute("data-testid", "effort-switch");
 		b.disabled = !!busy;
-		b.title = busy ? "katy is preparing your environment for " + to + ": see its thread" : !conversationReady() ? "katy isn't serving brij: run nosedive katy:effort-switch " + to + " --pilot " + ((S.brij && S.brij.pilot) || "<you>") : "Ask katy to switch your checkout to " + (to === "main" ? "main (no effort, no PR)" : "the " + to + " effort") + "; katy prepares your git environment in a thread of its own";
+		b.title = busy ? "katy is preparing your environment for " + to + ": see its thread" : !conversationReady() ? "katy isn't serving brij: run nosedive katy:effort-switch " + to + " --pilot " + ((S.brij && S.brij.pilot) || "<you>") + ", or, while a session holds katy, ask katy there" : "Ask katy to switch your checkout to " + (to === "main" ? "main (no effort, no PR)" : "the " + to + " effort") + "; katy prepares your git environment in a thread of its own";
 		b.onclick = function () { switchTo(to); };
 		box.appendChild(b);
 	}

@@ -91,7 +91,7 @@ test("brij offers katy's efforts, sends a new thread under the selected one (mai
 	);
 });
 
-// The switchover (goal brij-effort-switchover; katy-rpc 1.9.0): Switch asks katy, which opens a "Switching to <effort>"
+// The switchover (goal brij-effort-switchover; katy-rpc 1.11.0): Switch asks katy, which opens a "Switching to <effort>"
 // thread, says stand by, prepares the git environment and says ready; brij follows its effort-switch and effort events.
 test("Switch asks katy: a Switching thread with katy's stand-by, then ready, and brij's efforts follow; a dirty tree fails and stays", async () => {
 	await withServer(
@@ -176,20 +176,20 @@ test("/api/effort-switch is page-only: the token alone (a session's curl) can't 
 			assert.equal(curl.status, 403, JSON.stringify(curl.body));
 			assert.equal((await state(s)).brij.switching, null, "nothing was asked of katy");
 		},
-		{ katy: standIn("1.9.0", "silent") },
+		{ katy: standIn("1.11.0", "silent") },
 	);
 });
 
-test("a katy without effort-switch events (katy-rpc 1.8.0, main before the switchover) fails the switch at once: never stuck Switching", async () => {
+test("a katy without effort-switch events (katy-rpc 1.10.0, main before the switchover) fails the switch at once: never stuck Switching", async () => {
 	await withServer(
 		async (s) => {
 			await ready(s);
 			const r = await (await pageOf(s))("/api/effort-switch", { to: "katy-core", idem: "v1" });
 			assert.deepEqual([r.status, r.body.code], [409, "katy-version"], JSON.stringify(r.body));
-			assert.match(r.body.error, /katy-rpc 1\.8\.0 can't run the switchover .*1\.9\.0/);
+			assert.match(r.body.error, /katy-rpc 1\.10\.0 can't run the switchover .*1\.11\.0/);
 			assert.equal((await state(s)).brij.switching, null);
 		},
-		{ katy: standIn("1.8.0", "silent") },
+		{ katy: standIn("1.10.0", "silent") },
 	);
 });
 
@@ -205,7 +205,7 @@ test("a switch katy never ends fails after switchTimeoutMs, and the picker is fr
 			const again = await ask("/api/effort-switch", { to: "katy-core", idem: "w2" });
 			assert.equal(again.status, 200, "no 409 once it timed out");
 		},
-		{ katy: standIn("1.9.0", "silent"), switchTimeoutMs: 400 },
+		{ katy: standIn("1.11.0", "silent"), switchTimeoutMs: 400 },
 	);
 });
 
@@ -223,7 +223,7 @@ test("katy:rpc stopping mid-switch fails the switch: no Switching forever, no 40
 			const again = await ask("/api/effort-switch", { to: "katy-core", idem: "x2" });
 			assert.notEqual(again.status, 409, JSON.stringify(again.body));
 		},
-		{ katy: standIn("1.9.0", "exit") },
+		{ katy: standIn("1.11.0", "exit") },
 	);
 });
 
@@ -238,7 +238,7 @@ test("Switch forwards the pilot, from (the effort, main, or nothing on a branch 
 				const sent = JSON.parse(readFileSync(log, "utf8").trim().split("\n")[0]!);
 				assert.deepEqual([sent.to, sent.from, sent.pilot, sent.via, typeof sent.key], ["katy-core", from, (await state(s)).brij.pilot, "brij", "string"], mode);
 			},
-			{ katy: standIn("1.9.0", "silent", { log, mode }) },
+			{ katy: standIn("1.11.0", "silent", { log, mode }) },
 		);
 	}
 });
@@ -261,7 +261,7 @@ test("a switch katy had in flight when brij started shows as Switching, from kat
 			const st = await until(() => state(s), (v) => Boolean(v.brij.efforts), 8000, "the efforts");
 			assert.deepEqual([st.brij.switching?.state, st.brij.switching?.to, st.brij.switching?.thread], ["preparing", "katy-core", "tk"]);
 		},
-		{ katy: standIn("1.9.0", "silent", { switching: { to: "katy-core", thread: "tk" } }) },
+		{ katy: standIn("1.11.0", "silent", { switching: { to: "katy-core", thread: "tk" } }) },
 	);
 });
 
@@ -272,6 +272,6 @@ test("a switch katy's session starts while brij runs shows as Switching once the
 			const st = await until(() => state(s), (v) => v.brij.switching?.state === "preparing", 6000, "katy's own switch");
 			assert.deepEqual([st.brij.switching.to, st.brij.switching.thread], ["katy-core", "tk2"]);
 		},
-		{ katy: standIn("1.9.0", "silent", { switching: { to: "katy-core", thread: "tk2" }, switchingLater: true }) },
+		{ katy: standIn("1.11.0", "silent", { switching: { to: "katy-core", thread: "tk2" }, switchingLater: true }) },
 	);
 });

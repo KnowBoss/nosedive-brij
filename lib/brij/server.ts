@@ -72,8 +72,8 @@ export type Served = {
 };
 
 /** The katy-rpc version whose `effort-switch` events say how a switchover goes. */
-export const SWITCH_EVENTS = "1.9.0";
-/** Whether katy-rpc `version` sends `effort-switch` events (1.9.0 or later, within brij's protocol major). */
+export const SWITCH_EVENTS = "1.11.0";
+/** Whether katy-rpc `version` sends `effort-switch` events (1.11.0 or later, within brij's protocol major). */
 export function switchEvents(version: string | null | undefined): boolean {
 	const m = /^(\d+)\.(\d+)\./.exec(String(version ?? "").trim());
 	if (!m) return false;
@@ -549,8 +549,8 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 			const to = typeof b.to === "string" && /^(main|[a-z0-9][a-z0-9-]{0,39})$/.test(b.to) ? b.to : null;
 			if (!to) return json(res, 400, { error: "say which effort to switch to (or main)" });
 			if (switching?.state === "preparing") return json(res, 409, { error: `katy is still switching to ${switching.to}`, code: "switching", thread: switching.thread });
-			if (katy.link().state !== "ready") return json(res, 503, { error: `katy isn't serving brij (${katy.link().why ?? katy.link().state}): run nosedive katy:effort-switch ${to} --pilot ${pilot.user}`, code: "no-katy" });
-			// An older katy (katy-rpc before 1.9.0) sends no effort-switch events: brij could never say how it ended.
+			if (katy.link().state !== "ready") return json(res, 503, { error: `katy isn't serving brij (${katy.link().why ?? katy.link().state}): run nosedive katy:effort-switch ${to} --pilot ${pilot.user}, or, while a session holds katy (the shell is refused then), ask katy there`, code: "no-katy" });
+			// An older katy (katy-rpc before 1.11.0) sends no effort-switch events: brij could never say how it ended.
 			if (!switchEvents(katy.link().version)) return json(res, 409, { error: `katy-rpc ${katy.link().version ?? "(unknown)"} can't run the switchover brij follows (it needs ${SWITCH_EVENTS}): update katy, or ask katy in a thread`, code: "katy-version" });
 			try {
 				const key = typeof b.idem === "string" && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$/.test(b.idem) ? `brij-${b.idem}` : undefined;
