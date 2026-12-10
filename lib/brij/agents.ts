@@ -29,8 +29,22 @@ export type PoolAgent = {
 	 */
 	task?: PoolTask | null;
 };
-/** A busy agent's task: its title, one line of its brief ("" before katy-rpc 1.24.0), its subagent type and start. */
-export type PoolTask = { title: string; brief: string; type: string | null; since: string | null };
+/**
+ * A busy agent's task: its title, one line of its brief ("" before katy-rpc 1.24.0), its subagent type and start; `set`,
+ * when the task was set; `current`, whether Katy follows her messages to it (katy-rpc 1.24.0's `taskAt`): before
+ * that, the task is the one it started with, which a message may have replaced since.
+ */
+export type PoolTask = { title: string; brief: string; type: string | null; since: string | null; set: string | null; current: boolean };
+
+/**
+ * A task's text without a leading "<agent name>:" (or " - ", " – ", " — "), as Katy often starts a description (Dan
+ * Stace, 2026-12-10: "why is remy's name in here twice?").
+ */
+export function withoutName(text: string, name: string): string {
+	const esc = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+	const rest = text.replace(new RegExp(`^\\s*${esc}\\s*(?::|\\s[-–—])\\s*`, "i"), "");
+	return rest.trim() ? rest.trim() : text.trim();
+}
 /**
  * A feat or dive: its id, its doc's title (its `# ` heading) and name when brij finds it, and a link the left frame's
  * reader can open (or null: a doc only in an outside clone, or nowhere brij looks).
@@ -78,8 +92,8 @@ export function poolView(main: string, raw: Record<string, unknown>, link: (id: 
 		};
 		const pr = s(w?.pr);
 		const st = r.started && typeof r.started === "object" ? r.started : null;
-		const title = s(st?.description)?.trim();
-		const task: PoolTask | null = st && title ? { title, brief: s(st.brief)?.trim() ?? "", type: s(st.type), since: s(st.since) } : null;
+		const title = s(st?.description) ? withoutName(st.description, name) : null;
+		const task: PoolTask | null = st && title ? { title, brief: s(st.brief) ? withoutName(st.brief, name) : "", type: s(st.type), since: s(st.since), set: s(st.taskAt) ?? s(st.since), current: s(st.taskAt) !== null } : null;
 		return [{ name, busy: Boolean(r.busy), worktree: path, branch: s(w?.branch), repo: s(w?.repo), pr: pr && /^https?:\/\//.test(pr) ? pr : null, external: w?.external === true, since: s(w?.since) ?? task?.since ?? null, activeAt: s(r.activeAt), feat: doc(w?.feat), dive: doc(w?.dive), task }];
 	});
 }
