@@ -1561,10 +1561,10 @@ test("Ask Katy to restart names the port brij listens on, not the page's (a forw
 test("page: Focus is in the header beside Katy (focus ⌖ <effort>, icon only on a phone); its popover holds the branch, PR and Check out…; the panel keeps only Threads", () => {
 	const html = page("n");
 	const header = html.match(/<header id="bar">[\s\S]*?<\/header>/)![0];
-	// Dan Stace, 2026-12-10 21:20 UTC: "chip to the right of katy ([katy] [katy's focus])".
-	assert.ok(header.indexOf('id="presence"') < header.indexOf('id="leftkaty"') && header.indexOf('id="leftkaty"') < header.indexOf('id="focuswrap"'), "[Here/Away/Stop] [katy●] [focus ⌖ effort]");
-	// Dan Stace, 2026-12-10 21:44 UTC: "i want to take the word focus out"; 21:45: "Viewfinder corners".
-	assert.match(header, /<button type="button" id="focus" data-testid="focus" aria-haspopup="dialog" aria-expanded="false" aria-controls="focuspop"><svg [^>]*stroke="currentColor"[^>]*aria-hidden="true"[^>]*>(<path d="M[^"]+"\/>){4}<\/svg><span class="fname" id="focusname"><\/span><\/button>/, "[viewfinder] <effort>: four corner brackets, no word");
+	// Dan Stace, 2026-12-10 22:13 UTC: "actually lets also put the chip back tot he left of katy".
+	assert.ok(header.indexOf('id="presence"') < header.indexOf('id="focuswrap"') && header.indexOf('id="focuswrap"') < header.indexOf('id="leftkaty"'), "[Here/Away/Stop] [⌖ effort] [katy●]");
+	// Dan Stace, 2026-12-10 21:44 UTC: "i want to take the word focus out"; 22:12: "i think the crosshair was better".
+	assert.match(header, /<button type="button" id="focus" data-testid="focus" aria-haspopup="dialog" aria-expanded="false" aria-controls="focuspop"><svg [^>]*stroke="currentColor"[^>]*aria-hidden="true"[^>]*><circle cx="8" cy="8" r="5"\/><circle cx="8" cy="8" r="1.6" fill="currentColor" stroke="none"\/><path d="M8 \.8v2\.6M8 12\.6v2\.6M\.8 8h2\.6M12\.6 8h2\.6"\/><\/svg><span class="fname" id="focusname"><\/span><\/button>/, "[crosshair] <effort>: no word");
 	assert.ok(!header.includes('class="flabel"'), "no 'focus' word");
 	const css = html.match(/<style>([\s\S]*?)<\/style>/)![1]!;
 	assert.ok(css.includes("@media (max-width:900px){#focus .fname{display:none}"), "icon only on a phone");

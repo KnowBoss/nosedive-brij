@@ -693,8 +693,8 @@ function focusIcon(info, name) {
 		var ns = "http://www.w3.org/2000/svg";
 		var svg = document.createElementNS(ns, "svg");
 		[["viewBox", "0 0 16 16"], ["width", "13"], ["height", "13"], ["fill", "none"], ["stroke", "currentColor"], ["stroke-width", "1.6"], ["stroke-linecap", "round"], ["aria-hidden", "true"], ["focusable", "false"]].forEach(function (a) { svg.setAttribute(a[0], a[1]); });
-		// The viewfinder, as in the header (Dan Stace, 2026-12-10 21:45 UTC: "Viewfinder corners").
-		[["path", { d: "M1.5 5.5v-3a1 1 0 0 1 1-1h3" }], ["path", { d: "M10.5 1.5h3a1 1 0 0 1 1 1v3" }], ["path", { d: "M14.5 10.5v3a1 1 0 0 1-1 1h-3" }], ["path", { d: "M5.5 14.5h-3a1 1 0 0 1-1-1v-3" }]].forEach(function (p) {
+		// The crosshair, as in the header (Dan Stace, 2026-12-10 22:12 UTC: "i think the crosshair was better").
+		[["circle", { cx: "8", cy: "8", r: "5" }], ["circle", { cx: "8", cy: "8", r: "1.6", fill: "currentColor", stroke: "none" }], ["path", { d: "M8 .8v2.6M8 12.6v2.6M.8 8h2.6M12.6 8h2.6" }]].forEach(function (p) {
 			var n = document.createElementNS(ns, p[0]);
 			Object.keys(p[1]).forEach(function (k) { n.setAttribute(k, p[1][k]); });
 			svg.appendChild(n);
@@ -768,8 +768,8 @@ function renderEfforts() {
 	renderFocus(info);
 }
 // Focus in the header (Dan Stace, 2026-12-10 21:02 UTC, picking option A of the focus moot: "move Focus into the header
-// next to the Katy button"; then to its right): the viewfinder and the focused effort's name, "Katy's focus: <effort>" in
-// its name and tooltip, icon only on a phone; one click or tap opens what was the panel's Focus row, the branch, effort and
+// next to the Katy button"; to its right, then back to its left): the crosshair and the focused effort's name, "Katy's
+// focus: <effort>" in its name and tooltip, icon only on a phone; one click or tap opens what was the panel's Focus row, the branch, effort and
 // PR, with Focus on… (another effort, after a confirm that says the checkout moves) and Focus on something new… (words
 // for Katy to propose a new effort from), together. The Threads picker stays in the panel.
 function renderFocus(info) {
@@ -783,8 +783,9 @@ function renderFocus(info) {
 	var b = $("focus");
 	$("focusname").textContent = name;
 	var tip = here === null ? "Katy's focus: none. The main checkout is on " + (info.branch || "a detached HEAD") + ", which records to no effort" : focusTip(info, here);
-	// Dan Stace, 2026-12-10 21:44 UTC: "is there a better icon for focus? i want to take the word focus out"; he picked
-	// "Viewfinder corners": [viewfinder] <effort>, the words in its name and tooltip.
+	// Dan Stace, 2026-12-10 21:44 UTC: "is there a better icon for focus? i want to take the word focus out"; he tried
+	// "Viewfinder corners", then at 22:12: "i think the crosshair was better": [crosshair] <effort>, the words in its name
+	// and tooltip.
 	b.title = "Katy's focus: " + name + ". " + tip + ". Click for the branch, the PR, and Focus on\u2026 another effort or something new";
 	b.setAttribute("aria-label", "Katy's focus: " + name + (here === null ? " (the checkout's branch records to no effort)" : "") + ". Opens the branch, the PR, and Focus on another effort or something new");
 	b.setAttribute("aria-expanded", S.focusOpen ? "true" : "false");
@@ -3023,7 +3024,7 @@ export function page(nonce: string, approverKey = "", meta: { boot?: string; ver
 <style>${CSS}${TOAST_CSS}</style>
 </head>
 <body>
-<header id="bar"><button type="button" id="home" data-testid="home" aria-label="Brij home" title="Home: where things stand"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 10.5V6.8Q12 1.6 21 6.8v3.7Q12 6.2 3 10.5Z"/><path d="M1.8 19.5Q12 12.2 22.2 19.5"/><path d="M9.2 21.5v-5.2a2.8 2.8 0 0 1 5.6 0v5.2"/></svg><span class="brand">Brij</span></button><span class="sep" aria-hidden="true">\u00b7</span><a id="heroname" data-testid="hero-name" href="/hero" title="${esc(heroTip)}">${esc(heroName)}</a><span class="spacer"></span><span id="conn" class="conn">connecting...</span><span id="presence" role="radiogroup" aria-label="Your presence" data-testid="presence"></span><button type="button" class="glyph" id="leftkaty" data-testid="left-katy" title="Katy: connecting..." aria-label="Katy (connecting...)"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg><span class="dot" id="session" data-testid="katy-status"></span></button><span id="focuswrap" class="focuswrap" hidden><button type="button" id="focus" data-testid="focus" aria-haspopup="dialog" aria-expanded="false" aria-controls="focuspop"><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M1.5 5.5v-3a1 1 0 0 1 1-1h3"/><path d="M10.5 1.5h3a1 1 0 0 1 1 1v3"/><path d="M14.5 10.5v3a1 1 0 0 1-1 1h-3"/><path d="M5.5 14.5h-3a1 1 0 0 1-1-1v-3"/></svg><span class="fname" id="focusname"></span></button><div id="focuspop" class="focuspop" role="dialog" aria-label="Katy's focus: the main checkout, and Focus on" data-testid="focus-pop" hidden></div></span></header>
+<header id="bar"><button type="button" id="home" data-testid="home" aria-label="Brij home" title="Home: where things stand"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 10.5V6.8Q12 1.6 21 6.8v3.7Q12 6.2 3 10.5Z"/><path d="M1.8 19.5Q12 12.2 22.2 19.5"/><path d="M9.2 21.5v-5.2a2.8 2.8 0 0 1 5.6 0v5.2"/></svg><span class="brand">Brij</span></button><span class="sep" aria-hidden="true">\u00b7</span><a id="heroname" data-testid="hero-name" href="/hero" title="${esc(heroTip)}">${esc(heroName)}</a><span class="spacer"></span><span id="conn" class="conn">connecting...</span><span id="presence" role="radiogroup" aria-label="Your presence" data-testid="presence"></span><span id="focuswrap" class="focuswrap" hidden><button type="button" id="focus" data-testid="focus" aria-haspopup="dialog" aria-expanded="false" aria-controls="focuspop"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="5"/><circle cx="8" cy="8" r="1.6" fill="currentColor" stroke="none"/><path d="M8 .8v2.6M8 12.6v2.6M.8 8h2.6M12.6 8h2.6"/></svg><span class="fname" id="focusname"></span></button><div id="focuspop" class="focuspop" role="dialog" aria-label="Katy's focus: the main checkout, and Focus on" data-testid="focus-pop" hidden></div></span><button type="button" class="glyph" id="leftkaty" data-testid="left-katy" title="Katy: connecting..." aria-label="Katy (connecting...)"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg><span class="dot" id="session" data-testid="katy-status"></span></button></header>
 <div id="banner" role="status"></div>
 <div id="body">
 <main id="main" aria-label="View">

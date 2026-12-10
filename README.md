@@ -72,10 +72,10 @@ Stace, 2026-12-10: "the "view" picker feels ambiguous .. like, view of what?"); 
 
 Threads by effort (katy-rpc 1.3.0): katy tags each thread with an effort, or none (main). Two controls, each with its
 own indicator (goal brij-ux-polish, batch 2). **Focus** is where katy has the main checkout and what it ships; it sits in
-the header to the right of the Katy button (Dan Stace, 2026-12-10, option A of the focus moot, then: "chip to the right of
-katy ([katy] [katy's focus])"), reading [viewfinder] <effort>: four corner brackets in currentColor, no word (Dan Stace:
-"i want to take the word focus out", then "Viewfinder corners"), "Katy's focus: <effort>" in its name and tooltip, the
-icon alone on a phone. One click or tap opens its popover: the real branch, its effort and PR; **Focus on…** another effort or the
+the header to the left of the Katy button (Dan Stace, 2026-12-10, option A of the focus moot; after trying it on the
+right: "actually lets also put the chip back tot he left of katy"), reading [crosshair] <effort> in currentColor, no word
+(Dan Stace: "i want to take the word focus out"; after trying viewfinder corners: "i think the crosshair was better"),
+"Katy's focus: <effort>" in its name and tooltip, the icon alone on a phone. One click or tap opens its popover: the real branch, its effort and PR; **Focus on…** another effort or the
 trunk, the only way to move the checkout, in two steps (Dan Stace, after a second accidental switch: "didn't mean to"):
 "Focus on <effort>…" only reveals the confirm, "Move your main checkout to <branch>?" and "Yes, focus on <effort>",
 apart from the list at the bottom right, which ignores a click in its first half second; Enter on the list never
