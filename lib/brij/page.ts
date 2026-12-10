@@ -354,7 +354,7 @@ const JS = String.raw`
 // Connection: "connecting", "connected", or "disconnected" (retrying with backoff). Messages typed while disconnected
 // wait in this browser's outbox (localStorage) and send, in order, once brij is back.
 var KEY = "brij-outbox-" + location.port;
-var S = { cool: {}, closing: {}, closed: {}, requesting: {}, threadMenu: null, approvals: [], deciding: {}, brij: null, messages: [], threads: {}, newByEffort: {}, effort: null, effortFollow: undefined, switchSeen: undefined, view: "open", replyTo: null, lastSent: {}, inflight: {}, attach: {}, lastAck: null, conn: "connecting", attempt: 0, nextAt: 0, lastPing: 0, why: "", authLost: false, outbox: loadOutbox(), flushing: false };
+var S = { cool: {}, closing: {}, closed: {}, requesting: {}, threadMenu: null, approvals: [], deciding: {}, brij: null, messages: [], threads: {}, newByEffort: {}, effort: null, effortFollow: undefined, switchSeen: undefined, switchAsking: false, view: "open", replyTo: null, lastSent: {}, inflight: {}, attach: {}, lastAck: null, conn: "connecting", attempt: 0, nextAt: 0, lastPing: 0, why: "", authLost: false, outbox: loadOutbox(), flushing: false };
 var es = null;
 var retryTimer = null;
 var $ = function (id) { return document.getElementById(id); };
@@ -551,7 +551,7 @@ function renderSwitch(box, info, sel) {
 		var b = el("button", "switch", busy ? "Switching to " + to + "\u2026" : "Switch to " + to);
 		b.type = "button";
 		b.setAttribute("data-testid", "effort-switch");
-		b.disabled = !!busy;
+		b.disabled = !!busy || !!S.switchAsking;
 		b.title = busy ? "katy is preparing your environment for " + to + ": see its thread" : !conversationReady() ? "katy isn't serving brij: run nosedive katy:effort-switch " + to + " --pilot " + ((S.brij && S.brij.pilot) || "<you>") + ", or, while a session holds katy, ask katy there" : "Ask katy to switch your checkout to " + (to === "main" ? "main (no effort, no PR)" : "the " + to + " effort") + "; katy prepares your git environment in a thread of its own";
 		b.onclick = function () { switchTo(to); };
 		box.appendChild(b);
@@ -582,8 +582,14 @@ function noteSwitch(sw) {
 	else notify("katy couldn't switch to " + sw.to + ": " + (sw.error || "see its thread"));
 }
 function switchTo(to) {
+	// One request at a time: a second click before katy answers would only meet katy's 409.
+	if (S.switchAsking) return;
+	S.switchAsking = true;
+	renderEfforts();
+	var done = function () { S.switchAsking = false; renderEfforts(); };
 	var idem = "sw" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 	api("/api/effort-switch", { to: to, idem: idem, key: APPROVER }).then(function (r) {
+		done();
 		if (!r.ok) { notify((r.body && r.body.error) || "katy didn't take the switch"); return; }
 		S.effort = to === katyEffort() ? null : to;
 		S.view = "open";
@@ -592,7 +598,7 @@ function switchTo(to) {
 		if (t && typeof Fold !== "undefined" && Fold.folded(t)) Fold.set(t, false);
 		renderFeed();
 		if (t) setTimeout(function () { var n = document.querySelector('[data-thread="' + t + '"]'); if (n) n.scrollIntoView({ block: "start", behavior: "smooth" }); }, 50);
-	}, function () { notify("brij isn't answering: the switch wasn't sent"); });
+	}, function () { done(); notify("brij isn't answering: the switch wasn't sent"); });
 }
 // A transient note is a toast (TOAST): an error (the default here: a refusal, brij not answering) stays until
 // dismissed; "info" (guidance, a done thing) fades.

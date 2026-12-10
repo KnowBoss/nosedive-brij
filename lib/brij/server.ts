@@ -314,6 +314,8 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 			efforts = effortsView(r);
 			const sw = r?.switching;
 			katySwitching = sw && typeof sw.to === "string" ? { to: sw.to, ...(typeof sw.thread === "string" ? { thread: sw.thread } : {}), ...(typeof sw.since === "string" ? { since: sw.since } : {}) } : null;
+			// A switch katy runs on its own supersedes brij's ended one: never shown (or said) again once it is over.
+			if (katySwitching && switching && switching.state !== "preparing" && katySwitching.thread !== switching.thread) setSwitching(null);
 		} catch (e) {
 			err(`brij: couldn't read katy's efforts: ${(e as Error).message}`);
 		}

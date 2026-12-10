@@ -538,7 +538,7 @@ test("page's effort picker filters the threads by the selected effort (main: unt
 test("page's Switch shows off katy's current effort, asks katy, waits on its effort-switch events, and the bar shows effort, branch and PR", () => {
 	const html = page("n");
 	assert.ok(html.includes("if (sel !== katyAt() || busy) {"), "Switch only off where katy has the checkout (or while one runs)");
-	assert.ok(html.includes('busy ? "Switching to " + to + "\\u2026" : "Switch to " + to') && html.includes("b.disabled = !!busy;"), "disabled while katy prepares");
+	assert.ok(html.includes('busy ? "Switching to " + to + "\\u2026" : "Switch to " + to') && html.includes("b.disabled = !!busy || !!S.switchAsking;"), "disabled while katy prepares");
 	assert.ok(html.includes('api("/api/effort-switch", { to: to, idem: idem, key: APPROVER })'), "a request to katy through brij's server, page-only");
 	assert.ok(html.includes("var t = r.body.thread;") && html.includes("n.scrollIntoView({ block: \"start\", behavior: \"smooth\" })"), "opens katy's Switching thread");
 	assert.ok(html.includes('notify("katy couldn\'t switch to " + sw.to'), "a failure stays as a toast");
