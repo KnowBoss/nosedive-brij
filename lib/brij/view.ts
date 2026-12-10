@@ -12,7 +12,11 @@ export type KatyThreadResult = { katy?: unknown; threads: KatyThread[]; items: K
 export type Option = { key: string; label: string; hint?: string };
 export type Options = { id: string; items: Option[]; recommended: string | null; state: "pending" | "chosen" | "superseded"; chosen: string | null; decidedAt: string | null };
 export type Proposal = { id: string; state: "pending" | "approved" | "declined" | "superseded"; decidedAt: string | null };
-export type Reply = { id: string; at: string; text: string; proposal?: Proposal; options?: Options };
+/** What katy's message asks of the pilot (katy-rpc 1.9.0 `attention`, set by `--kind`): a decision, a look, or nothing. */
+export type Kind = "decide" | "look" | "fyi";
+export type Reply = { id: string; at: string; text: string; proposal?: Proposal; options?: Options; kind?: Kind };
+/** An open Decide: katy's question not answered yet, or a message of kind decide the pilot hasn't answered in its open thread. */
+export type Decision = { id: string; thread: string; at: string; text: string; title?: string };
 /**
  * A pilot message's state: `queued` (in katy's queue, no katy has it yet: "waiting for katy" with none connected), `sent`
  * (a katy wait handed it over), `heard` (katy acked it), `answered` (katy replied to it), `retracted` (taken back: before
@@ -39,6 +43,7 @@ export type Message = {
 	/** katy's question or proposal that starts a thread of its own (nothing of the pilot's to hang it under). */
 	options?: Options;
 	proposal?: Proposal;
+	kind?: Kind;
 };
 export type ThreadView = {
 	state: "open" | "resolved" | "deleted";
@@ -52,7 +57,7 @@ export type ThreadView = {
 	/** The effort the thread belongs to (katy-rpc 1.3.0), null for main: the picker's selected effort filters by it. */
 	effort: string | null;
 };
-export type ChatView = { messages: Message[]; threads: Record<string, ThreadView>; lastAck: null; newByEffort: Record<string, number> };
+export type ChatView = { messages: Message[]; threads: Record<string, ThreadView>; lastAck: null; decisions: Decision[]; newByEffort: Record<string, number> };
 
 const STATES: Record<string, State> = { queued: "queued", delivered: "sent", heard: "heard", answered: "answered", retracted: "retracted", withdrawn: "retracted" };
 const pilotState = (status: unknown): State => STATES[String(status)] ?? "sent";
@@ -87,14 +92,21 @@ export function chatView(result: KatyThreadResult): ChatView {
 		const thread = item.thread ?? item.id!;
 		const target = (item.replyTo ? byId.get(item.replyTo) : undefined) ?? lastPilot.get(thread) ?? firstOf.get(thread);
 		if (target) target.replies.push(reply);
-		else add({ id: item.id!, thread, text: reply.text, at: item.at, from: "session", state: "heard", heardAt: null, replies: [], ...(reply.options ? { options: reply.options } : {}), ...(reply.proposal ? { proposal: reply.proposal } : {}), ...(item.title ? { title: item.title } : {}) });
+		else add({ id: item.id!, thread, text: reply.text, at: item.at, from: "session", state: "heard", heardAt: null, replies: [], ...(reply.options ? { options: reply.options } : {}), ...(reply.proposal ? { proposal: reply.proposal } : {}), ...(item.title ? { title: item.title } : {}), ...(reply.kind ? { kind: reply.kind } : {}) });
 	};
+	/** katy's Decides as they come, each settled by an answer (a question) or a later pilot message in its thread. */
+	const decides: (Decision & { options?: Options })[] = [];
+	const lastPilotAt = new Map<string, string>();
+	const kindOf = (v: unknown): Kind | undefined => (v === "decide" || v === "look" || v === "fyi" ? v : undefined);
 
 	for (const item of result.items ?? []) {
+		if ((item.kind === "message" && item.from === "pilot") || item.kind === "answer") lastPilotAt.set(item.thread ?? item.question ?? item.id!, item.at);
 		if (item.kind === "message" && item.from === "pilot") {
 			add(pilotMessage(item, { text: item.text, ...(item.images?.length ? { images: item.images } : {}), ...(item.command ? { command: item.command } : {}) }));
 		} else if (item.kind === "message" && item.from === "katy") {
-			const reply: Reply = { id: item.id!, at: item.at, text: item.text };
+			const kind = kindOf(item.attention);
+			const reply: Reply = { id: item.id!, at: item.at, text: item.text, ...(kind ? { kind } : {}) };
+			if (kind === "decide") decides.push({ id: item.id!, thread: item.thread ?? item.id!, at: item.at, text: item.text, ...(item.title ? { title: item.title } : {}) });
 			if (item.proposal) {
 				const thread = item.thread ?? item.id!;
 				const list = proposals.get(thread) ?? [];
@@ -119,7 +131,10 @@ export function chatView(result: KatyThreadResult): ChatView {
 			};
 			list.push(options);
 			questions.set(thread, list);
-			fromKaty(item, { id: item.id!, at: item.at, text: item.text, options });
+			// A question is a Decide unless katy said otherwise.
+			const kind = kindOf(item.attention) ?? "decide";
+			if (kind === "decide") decides.push({ id: item.id!, thread, at: item.at, text: item.text, options });
+			fromKaty(item, { id: item.id!, at: item.at, text: item.text, options, kind });
 		} else if (item.kind === "answer") {
 			add(pilotMessage(item, { thread: item.thread ?? item.question, text: item.label, choice: { reply: item.question, key: item.option } }));
 		} else if (item.kind === "request") {
@@ -162,7 +177,14 @@ export function chatView(result: KatyThreadResult): ChatView {
 			effort: t.effort ?? null,
 		};
 	}
-	return { messages, threads, lastAck: null, newByEffort: { ...(result.newByEffort ?? {}) } };
+	const decisions = decides.filter((d) => {
+		const t = threads[d.thread];
+		if (t && t.state !== "open") return false;
+		if (d.options) return d.options.state === "pending";
+		const last = lastPilotAt.get(d.thread);
+		return !last || last < d.at;
+	}).map(({ options: _o, ...d }) => ({ ...d, ...(threads[d.thread]?.title && !d.title ? { title: threads[d.thread]!.title } : {}) }));
+	return { messages, threads, lastAck: null, decisions, newByEffort: { ...(result.newByEffort ?? {}) } };
 }
 
 /**

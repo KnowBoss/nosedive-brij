@@ -9,10 +9,12 @@ import { body, chatFeed, chatRoute, imageRoute, katyView, pruneImages } from "./
 import { BrijError, brijDir, mainCheckout, pidAlive, readText } from "./hero.ts";
 import { type KatyLaunch, type SwitchEvent, startKaty } from "./katy.ts";
 import { katyPage, page } from "./page.ts";
+import { type Pool, poolView } from "./agents.ts";
 import { docRegistry, findVendor, resolveRead, VENDOR } from "./read.ts";
 import { readMissing, readPage, type ReadVendor } from "./reader.ts";
 import { migrateBridgeChat } from "./migrate.ts";
 import { pilotCommands, resolvePilot } from "./pilot.ts";
+import { describeTaken } from "./port.ts";
 import { deviceUi, patchUi } from "./ui.ts";
 import { type EffortsView, effortsView } from "./view.ts";
 
@@ -181,6 +183,25 @@ export function checkHold(main: string, err: (l: string) => void = () => {}): { 
 	return { stale: holder };
 }
 
+/**
+ * Removes a stale holder record that a start which then failed took over, so it doesn't outlive the attempt: only if the
+ * file still names that pid (another start may have bound since, and written its own).
+ */
+export function dropStale(main: string, stale: Holder | null): void {
+	if (!stale || stale.pid === process.pid || readHolder(main)?.pid !== stale.pid) return;
+	try {
+		unlinkSync(holderFile(main));
+	} catch {}
+}
+
+/**
+ * The `port-taken` error for a port whose bind failed (EADDRINUSE: the actual bind is the check), naming what holds it
+ * when that's known: a pid, a record naming the port, or a connection that has it as its local port.
+ */
+export function portTaken(main: string, port: number, why = describeTaken(main, port)): BrijError {
+	return new BrijError(`brij: port ${port} is taken${why ? ` (${why})` : ""}; set another with --port <n> or brij.port in .nosedive/local/config.yaml`, "port-taken", 409);
+}
+
 /** The hero's fixed brij port: `brij.port` in `.nosedive/local/config.yaml` or `.nosedive/config.yaml`, else one derived from the hero's id. */
 export function defaultPort(main: string): number {
 	const config = readText(join(main, ".nosedive", "config.yaml"));
@@ -230,7 +251,7 @@ const now = () => new Date().toISOString();
 export async function serve(opts: ServeOpts): Promise<Served> {
 	const { out, err } = opts;
 	const main = mainCheckout(opts.cwd);
-	checkHold(main, err);
+	const { stale } = checkHold(main, err);
 	const token = stableToken(main, err);
 	// The approver key: only the page has it (in its HTML), never on disk, stdout or any API answer, so the token alone
 	// (a curl) can't act as the pilot on page-only endpoints. New on every start.
@@ -451,6 +472,18 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 		return res.end(readPage(nonce, rel, text, vendor, hit.source));
 	};
 
+	// Katy's agent pool for `/katy`: katy:agents over the rpc, read each time the frame loads (it reloads itself every 10 s).
+	const readPool = async (): Promise<Pool> => {
+		const link = katy.link();
+		if (link.state === "missing" || link.state === "refused") return { agents: null, why: link.why ?? "brij can't reach katy" };
+		try {
+			const raw = await Promise.race([katy.call("agents", {}), new Promise<never>((_, no) => setTimeout(() => no(new Error("katy didn't answer in 5 s")), 5000).unref())]);
+			return { agents: poolView(main, raw, docs.link), why: null };
+		} catch (e) {
+			return { agents: null, why: `brij couldn't read it from katy (${(e as Error).message})` };
+		}
+	};
+
 	const handle = async (req: IncomingMessage, res: ServerResponse) => {
 		const url = new URL(req.url ?? "/", "http://localhost");
 		const reading = url.pathname.startsWith("/read/");
@@ -470,7 +503,7 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 			if (url.pathname === "/katy") {
 				// The left frame's default: framable by this origin only (brij's page), and standalone too.
 				res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-frame-options": "SAMEORIGIN", "referrer-policy": "no-referrer", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'" });
-				return res.end(katyPage());
+				return res.end(katyPage(await readPool()));
 			}
 			const nonce = randomBytes(16).toString("base64");
 			if (reading) return readRoute(res, url, nonce);
@@ -585,8 +618,9 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 	const wanted = opts.port ?? defaultPort(main);
 	await new Promise<void>((ok, fail) => {
 		server.once("error", () => katy.stop());
+		server.once("error", () => dropStale(main, stale));
 		server.once("error", (e: NodeJS.ErrnoException) =>
-			fail(e.code === "EADDRINUSE" ? new BrijError(`brij: port ${wanted} is taken; set another with --port <n> or brij.port in .nosedive/local/config.yaml`, "port-taken", 409) : new BrijError(`brij: ${e.message}`, "failed", 500)),
+			fail(e.code === "EADDRINUSE" ? portTaken(main, wanted) : new BrijError(`brij: ${e.message}`, "failed", 500)),
 		);
 		server.listen(wanted, "127.0.0.1", () => ok());
 	});

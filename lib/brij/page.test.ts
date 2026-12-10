@@ -216,7 +216,7 @@ test("page: the pilot's collapse always wins: an open reply box, menu or close c
 	// The bug: a thread whose reply box was open stayed open through Collapse all and its own Collapse.
 	assert.ok(html.includes('if (S.view !== "approvals" && Fold.folded(t.id)) {'), "folded means folded");
 	assert.ok(!html.includes("S.replyTo !== t.id && !S.closing[t.id]"), "no rule overrides the pilot's collapse");
-	assert.ok(html.includes("fo.onclick = function () { stowThread(t.id); Fold.set(t.id, true); renderFeed(); };"), "Collapse puts the reply box and menu away");
+	assert.ok(html.includes("fo.onclick = function () { stowThread(t.id); Fold.set(t.id, true); seen(t.id); holdOn(t.id); renderFeed(); };"), "Collapse puts the reply box and menu away");
 	assert.ok(html.includes("f.onclick = function () { if (open) stowThread(null); Fold.setAll(open); renderFeed(); };"), "so does Collapse all");
 	assert.ok(html.includes("saveDraft(boxKey(S.replyTo), replyText.value); S.replyTo = null;"), "the reply's draft is kept");
 	assert.ok(html.includes("if (Fold.folded(thread)) Fold.set(thread, false);"), "an undo into a collapsed thread's box expands it");
@@ -349,6 +349,42 @@ test("page counts the session's close down: seen live, the thread stays open and
 });
 
 // Dan Stace, 2026-12-08: "can we add a back button to the iframe browser?"
+// Dan Stace, 2026-12-09: "the timer should only start after you render your finding so i have time to read it".
+test("page starts katy's close countdown only once its finding is on screen and the page visible, marks the finding, and says when katy kept a thread open", () => {
+	const html = page("n");
+	assert.ok(html.includes("S.closed[id] = { endsAt: 0, seenAt: Date.now(), show: true };"), "no clock when the close arrives");
+	assert.ok(html.includes(`if (f && document.querySelector('[data-thread="' + id + '"] [data-word="' + f.id + '"]')) { c.finding = f.id; c.endsAt = now + readMs(f.text); armed = true; }`), "the clock starts once the finding is drawn");
+	assert.ok(html.includes("else if (now - c.seenAt > 30000) { c.none = true; c.endsAt = now + CLOSE_MS; armed = true; }"), "no finding 30 s on: it counts down anyway, saying so");
+	assert.ok(html.includes('if (document.visibilityState === "hidden") {') && html.includes("S.closed[id].endsAt += paused;"), "paused while the page is hidden");
+	assert.ok(html.includes("if (!S.closed[id].endsAt || S.closed[id].endsAt > now) return;"), "an unarmed countdown never ends");
+	assert.ok(html.includes('" closed it: waiting for its finding"') && html.includes('" closed it: its finding is above; it collapses when this reaches 0"'));
+	assert.ok(html.includes('data-testid", "close-kept"') && html.includes('" kept it open: why is above"'), "a declined close says so");
+	const fn = (name: string) => { const s = html.indexOf(`function ${name}(`); return html.slice(s, html.indexOf("\n}\n", s) + 3); };
+	const katyFinding = new Function(`${fn("katyFinding")}; return katyFinding;`)() as (t: unknown) => { id: string } | null;
+	const readMs = new Function("CLOSE_MS", `${fn("readMs")}; return readMs;`)(10000) as (s: string) => number;
+	assert.equal(katyFinding({ messages: [{ from: "pilot", id: "p1", replies: [{ id: "r1", text: "Done." }] }] })?.id, "r1", "katy's reply under the pilot's message");
+	assert.equal(katyFinding({ messages: [{ from: "pilot", id: "p1", replies: [{ id: "r1" }] }, { from: "pilot", id: "p2", replies: [] }] }), null, "the pilot spoke last: no finding");
+	assert.equal(katyFinding({ messages: [{ from: "session", id: "s1", text: "note" }] })?.id, "s1", "katy's own message");
+	assert.deepEqual([readMs("short"), readMs("x".repeat(400)), readMs("x".repeat(5000))], [10000, 20000, 30000], "10 s, more for a long one, at most 30 s");
+	// A declined close: checking ended and the thread still open KEPT_MS later. katy's finding before its close clears
+	// checking too, so the close that follows (and a reopen after it) shows no kept note.
+	const kept: Record<string, { shown: boolean }> = {};
+	const S = { threads: {} as Record<string, { state: string; checking?: boolean }> };
+	const keptRun = new Function("S", "kept", "Fold", "threadList", "katyFinding", `var wasChecking = {}; var KEPT_MS = 60000; ${fn("sessionKept")}; return sessionKept;`)(S, kept, { folded: () => false, set: () => undefined }, () => [], () => null) as (now: number) => void;
+	S.threads = { a: { state: "open", checking: true }, b: { state: "open", checking: true } };
+	keptRun(0);
+	S.threads = { a: { state: "open" }, b: { state: "open" } };
+	keptRun(1000);
+	assert.deepEqual([kept.a?.shown, kept.b?.shown], [false, false], "katy's reply cleared checking: nothing shown yet");
+	S.threads = { a: { state: "resolved" }, b: { state: "open" } };
+	keptRun(2000);
+	assert.equal(kept.a, undefined, "katy's close after its finding: no kept note");
+	S.threads = { a: { state: "open" }, b: { state: "open" } };
+	keptRun(70000);
+	assert.equal(kept.a, undefined, "reopened: still none");
+	assert.equal(kept.b?.shown, true, "still open 60 s after checking ended: katy kept it open");
+});
+
 // Dan Stace, 2026-12-08: "when you have specific options for me, give me buttons i can click instead of using the word".
 test("page shows a reply's options as buttons, the recommended first and marked; a click posts /api/choose with the key; then disabled, the pick marked", () => {
 	const html = page("n", "KEY");
@@ -362,13 +398,13 @@ test("page shows a reply's options as buttons, the recommended first and marked;
 
 // Dan Stace, 2026-12-09: "when you have a question for me, put it in a thraed. either a new one, or the most relevant one,
 // and mark it new".
-test("page marks a thread the session asked in New, first in Open with the tab counting them; opening it posts /api/seen", () => {
+test("page marks a thread the session asked in New, in its place by activity with the tab counting them; opening it posts /api/seen", () => {
 	const html = page("n", "KEY");
 	assert.ok(html.includes('function isNew(t) { return Boolean(S.threads[t.id] && S.threads[t.id].new) && t.state !== "resolved"; }'));
-	assert.ok(html.includes("if (S.view === \"open\") shown = shown.filter(isNew).concat(shown.filter(function (t) { return !isNew(t); }));"), "first in Open");
+	assert.ok(!html.includes("shown.filter(isNew).concat("), "not pinned first (Dan Stace, 2026-12-09: \"let's put new ones at the bottom of the list\")");
 	assert.ok(html.includes('(fresh ? ", " + fresh + " new" : "")'), "the tab counts them");
 	assert.ok(html.includes("if (isNew(t)) line.insertBefore(askedBadge(), line.firstChild);") && html.includes('box.appendChild(askedBadge());'), "the badge, collapsed or expanded");
-	assert.ok(html.includes("line.onclick = function () { Fold.set(t.id, false); seen(t.id); renderFeed(); };"), "expanding it marks it seen");
+	assert.ok(html.includes("line.onclick = function () { var f = document.activeElement === line; Fold.set(t.id, false); seen(t.id); holdOn(t.id); renderFeed(); refocus(t.id, f); };"), "expanding it marks it seen");
 	assert.ok(html.includes('box.addEventListener("click", function () { seen(t.id); });'), "so does a click in it");
 	assert.ok(html.includes('api("/api/seen", { thread: id, key: APPROVER })'), "page-only, with the key");
 });
@@ -505,10 +541,69 @@ test("the page carries the toast corner and routes every transient note through 
 	for (const text of ['id="banner"', '"New version"', "disconnected: commands won't be heard"]) assert.ok(html.includes(text), `banner stays: ${text}`);
 });
 
-test("/katy, the left frame's default, says katy's pool shows there once brij reads it; no script", () => {
-	const html = katyPage();
+test("/katy, the left frame's default, shows katy's agent pool: busy first with worktree, branch, feat and dive; idle after; no script", () => {
+	const now = Date.parse("2026-12-09T22:30:00Z");
+	const html = katyPage({
+		why: null,
+		agents: [
+			{ name: "milo-hart", busy: true, worktree: "/w/feat-a", branch: "work/<a>", since: "2026-12-09T22:00:00Z", activeAt: "2026-12-09T22:25:00Z", feat: { id: "01a25ba0-0000-7000-8000-0000000000f1", name: "chat.brij", href: "/read/kb/01a25ba0-0000-7000-8000-0000000000f1.md" }, dive: { id: "01a25ba0-0000-7000-8000-0000000000d1", name: null, href: null } },
+			{ name: "ada-voss", busy: false, worktree: null, branch: null, since: null, activeAt: null, feat: null, dive: null },
+		],
+	}, now);
 	assert.ok(html.includes('data-testid="katy-pool"') && html.includes("<title>katy - Brij</title>"));
-	assert.ok(!html.includes("<script"));
+	assert.ok(!html.includes("<script"), "no script");
+	assert.ok(html.includes('<meta http-equiv="refresh" content="10">'), "it reloads itself");
+	assert.ok(html.includes("1 of 2 busy."));
+	assert.ok(html.indexOf('data-agent="milo-hart" data-busy="true"') < html.indexOf('data-agent="ada-voss" data-busy="false"'), "katy's order kept");
+	assert.ok(html.includes("<code>/w/feat-a</code>") && html.includes("<code>work/&lt;a&gt;</code>"), "worktree and branch, escaped");
+	assert.ok(html.includes('<a href="/read/kb/01a25ba0-0000-7000-8000-0000000000f1.md" title="01a25ba0-0000-7000-8000-0000000000f1">chat.brij <code class="mute">0000f1</code></a>'), "the feat by name, linked");
+	assert.ok(html.includes("<code>01a25ba0-0000-7000-8000-0000000000d1</code>"), "an unresolved dive by its id");
+	assert.ok(html.includes("since 30 min ago, active 5 min ago"));
+	const why = katyPage({ agents: null, why: "this hero doesn't wear the <katy> cape" });
+	assert.ok(why.includes('data-testid="katy-pool-why"') && why.includes("the &lt;katy&gt; cape"), "why it can't, escaped");
+	assert.ok(katyPage({ agents: [], why: null }).includes("roster is empty"));
+});
+
+test("page: katy's titled thread reads as its title, collapsed and expanded; katy's lone note says it's katy's, not 0 replies", () => {
+	const html = page("n");
+	assert.ok(html.includes('line.appendChild(el("span", "gist", first.title || firstLine(first.text)));'), "collapsed: the title");
+	assert.ok(html.includes('h.appendChild(el("span", "gist", first.title || ""));'), "expanded: the title heads it, as the gist line; an untitled thread's first line isn't repeated");
+	assert.ok(!html.includes(".msg>.title"), "no dead title CSS");
+	assert.ok(html.includes('if (first.from === "session" && !replies) line.appendChild(el("span", "n from", "from " + katyName()));'));
+});
+
+test("page lists Open and Closed threads by their last word, the newest last, as each line's time shows, New ones too", () => {
+	const html = page("n");
+	assert.ok(html.includes('if (S.view !== "approvals") shown.sort(byActivity);'));
+	assert.ok(!html.includes("shown.filter(isNew).concat("), "New threads too, in their place");
+	// Dan Stace, 2026-12-09: "when i click on a new issue it then jumps to the bottom on read": a redraw keeps the view;
+	// only new words move it to the bottom, while the pilot follows it (the check on #15: a katy message right after an
+	// expand at the bottom must still be followed, and later ones too).
+	assert.ok(html.includes("var plan = scrollPlan(grew, follow, toBottomNext);"));
+	assert.ok(html.includes('if (plan === "bottom") { setScroll(feed, feed.scrollHeight); follow = true; }'));
+	assert.ok(html.includes("if (back) setScroll(feed, feed.scrollTop + back.getBoundingClientRect().top - feed.getBoundingClientRect().top - anchor.off);"), "else the thread on top of the view stays put");
+	assert.ok(html.includes("if (mine) anchor = { id: heldId, off: Math.max(0, mine.getBoundingClientRect().top - feed.getBoundingClientRect().top) };"), "the thread the pilot clicked, its top in view");
+	assert.ok(html.includes('$("feed").addEventListener("scroll", feedScrolled, { passive: true });') && html.includes("if (Math.abs(feed.scrollTop - ourTop) < 1) return;"), "following is the pilot's scroll, not brij's");
+	assert.ok(!html.includes("heldAt < 3000;\n\tholdScroll"), "no time window suppressing the follow");
+	const fnOf = (name: string) => { const s2 = html.indexOf(`function ${name}(`); return html.slice(s2, html.indexOf("\n", s2) + 1); };
+	const plan = new Function(`${fnOf("scrollPlan")}; return scrollPlan;`)() as (g: boolean, f: boolean, b: boolean) => string;
+	assert.equal(plan(true, true, false), "bottom", "katy's message right after the pilot expanded at the bottom: followed");
+	assert.equal(plan(false, true, false), "keep", "New's clearing (no new words): nothing moves, even at the bottom");
+	assert.equal(plan(true, false, false), "keep", "scrolled up reading: a new message doesn't yank the view");
+	assert.equal(plan(false, false, true), "bottom", "a tab switch");
+});
+
+// Dan Stace, 2026-12-09: "i want to be able to click on a thread's gist (what's shown in the collapsed view) a second time to
+// collapse it".
+test("page: an open thread is headed by its gist, a button: a click (or Enter, Space) collapses it, aria-expanded says which", () => {
+	const html = page("n");
+	assert.ok(html.includes('line.setAttribute("aria-expanded", "false");'), "the collapsed line");
+	assert.ok(html.includes('h.setAttribute("aria-expanded", "true");') && html.includes('h.setAttribute("data-testid", "thread-head");'), "the open thread's head");
+	assert.ok(html.includes('var h = el("button", "line head");') && html.includes('h.type = "button";'), "a real button: Enter and Space work");
+	assert.ok(html.includes("h.onclick = function (ev) { ev.stopPropagation(); var f = document.activeElement === h; stowThread(t.id); Fold.set(t.id, true); seen(t.id); holdOn(t.id); renderFeed(); refocus(t.id, f); };"), "collapses in place, clears New, keeps the keyboard focus on the toggle");
+	assert.ok(html.includes('if (S.view !== "approvals") box.appendChild(threadHead(t));'), "every open thread but approval records");
+	assert.ok(html.includes("var lastAt = activeAt(t);"), "the line's time is the same last word");
+	assert.ok(html.includes("(m.replies || []).forEach(function (r) { if (r.at > at) at = r.at; });"), "replies count");
 });
 
 test("page's approval card links the asker's feat, and a land's dive by its doc's name (short id on hover when unresolved)", () => {
