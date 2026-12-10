@@ -209,3 +209,14 @@ test("sweepRequest: the pilot's line and Katy's instruction: numbered keep-or-cl
 	assert.ok(r.instruction.includes("\n1. t1: is the deploy done?\n2. t2 (closed): " + "x".repeat(119) + "…"));
 	assert.equal(sweepRequest([{ id: "t1", title: "a" }], "s").text, "Sweep: review this thread (s) and propose keep or close for each");
 });
+
+test("a Decide row shows the question's text when katy derived its thread's title from it (titleDerived, katy#68)", async () => {
+	const { chatView } = await import("./view.ts");
+	const at = "2026-12-10T10:00:00Z";
+	const v = chatView({ threads: [{ id: "t1", title: "Which DB for the", titleDerived: true, state: "open", checking: false, new: true, at, updatedAt: at }, { id: "t2", title: "DB choice", state: "open", checking: false, new: true, at, updatedAt: at }], items: [
+		{ kind: "question", id: "q1", at, thread: "t1", text: "Which DB for the telemetry store: Postgres or SQLite?", options: [{ id: "o1", label: "Postgres" }] },
+		{ kind: "question", id: "q2", at, thread: "t2", text: "Which DB?", options: [{ id: "o2", label: "Postgres" }] },
+		{ kind: "message", id: "m3", at, from: "katy", thread: "t3", title: "Ship the", titleDerived: true, text: "Ship the alpha today?", attention: "decide" },
+	] } as never);
+	assert.deepEqual(v.decisions.map((d) => [d.thread, d.title ?? null, d.text]), [["t1", null, "Which DB for the telemetry store: Postgres or SQLite?"], ["t2", "DB choice", "Which DB?"], ["t3", null, "Ship the alpha today?"]]);
+});

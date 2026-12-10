@@ -1508,7 +1508,7 @@ test("page: a preview says its branch and commit; the preview and update lines c
 	assert.ok(html.includes('if (b && b.preview) box.appendChild(previewLine(b.preview));') && html.includes('if (b && b.update) box.appendChild(updateLine(b, b.update));'));
 	assert.ok(html.includes('t.appendChild(el("b", "", "Preview"));') && html.includes("not the hero's pinned brij"), "preview <branch> <sha>, not the pin");
 	assert.ok(html.includes('up.preview ? "Preview update" : "Brij update"'), "a preview's update is its checkout's, never the pin's");
-	assert.ok(html.includes('api("/api/message", { text: text, effort: selectedEffort(), key: APPROVER })') && html.includes('"Ask Katy to restart"'));
+	assert.ok(html.includes('api("/api/message", { text: text, effort: selectedEffort(), idem: "restart-" + up.to, key: APPROVER })') && html.includes('"Ask Katy to restart"'));
 	// The fold, per update and per preview commit, against a fake localStorage.
 	const start = html.indexOf("var BANNER_KEY");
 	const end = html.indexOf("function foldButton(");
@@ -1525,5 +1525,40 @@ test("page: a preview says its branch and commit; the preview and update lines c
 	f.foldBanner(u1, false);
 	assert.equal(f.bannerFolded(u1), false);
 	const css = html.match(/<style>([\s\S]*?)<\/style>/)![1]!;
-	assert.ok(css.includes("@media (pointer:coarse){.bannerline button{min-height:44px}}"));
+	assert.ok(css.includes("@media (pointer:coarse){.bannerline button{min-height:44px;min-width:44px}}"));
+});
+
+// Follow-ups to #36 from its check: focus kept across a banner redraw, 44 px touch targets, Ask Katy to restart once per
+// update with a reason when it can't be asked.
+test("page: a banner redraw keeps focus on its button; Ask Katy to restart is idempotent per update and says why when disabled", () => {
+	const html = page("n");
+	assert.ok(html.includes('var held = document.activeElement && box.contains && box.contains(document.activeElement) ? document.activeElement.getAttribute("data-testid") : null;'));
+	assert.ok(html.includes("if (held) { var again = box.querySelector('[data-testid=\"' + held + '\"]'); if (again) again.focus(); }"));
+	const css = html.match(/<style>([\s\S]*?)<\/style>/)![1]!;
+	assert.ok(css.includes("@media (pointer:coarse){.bannerline button{min-height:44px;min-width:44px}}"));
+	assert.ok(html.includes('idem: "restart-" + up.to') && html.includes("restartAsked[up.to] = true;"));
+	// updateLine against a fake DOM: its reasons.
+	const start = html.indexOf("var BANNER_KEY");
+	const end = html.indexOf("// A pilot message's state");
+	const mk = (tag: string, cls = "", text = "") => ({ tag, cls, textContent: text, title: "", disabled: false, type: "", attrs: {} as Record<string, string>, children: [] as unknown[], setAttribute(k: string, v: string) { this.attrs[k] = v; }, appendChild(c: unknown) { this.children.push(c); return c; } });
+	const S: Record<string, any> = { brij: { conversation: { why: "katy:rpc is starting" } } };
+	let ready = false;
+	let isStale = false;
+	const f = new Function("S", "el", "stale", "conversationReady", "localStorage", "location", "renderBanner", "api", "selectedEffort", "toast", "notify", `${html.slice(start, end)}; return { updateLine: updateLine, asked: restartAsked };`)(S, mk, () => isStale, () => ready, { getItem: () => null, setItem() {}, removeItem() {} }, { port: "47870" }, () => {}, () => new Promise(() => {}), () => "main", () => {}, () => {}) as { updateLine: (b: unknown, up: unknown) => { children: { attrs: Record<string, string>; title: string; disabled: boolean; textContent: string }[] }; asked: Record<string, boolean> };
+	const up = { from: "a1", to: "b2", commits: [] };
+	const ask = () => f.updateLine({}, up).children.find((c) => c.attrs?.["data-testid"] === "ask-restart")!;
+	assert.deepEqual([ask().disabled, ask().title], [true, "Ask Katy to restart: Katy's conversation isn't being served yet (katy:rpc is starting)"]);
+	ready = true;
+	isStale = true;
+	assert.equal(ask().title, "Ask Katy to restart: reload this page first: it's older than the brij it talks to");
+	isStale = false;
+	assert.equal(ask().disabled, false);
+	f.asked["b2"] = true;
+	assert.deepEqual([ask().disabled, ask().textContent, ask().title], [true, "Asked Katy", "Ask Katy to restart: you asked Katy already for b2: her reply is in its thread"]);
+});
+
+test("page: a preview on a detached HEAD says 'detached at <sha>' once, and its update says the checkout moved", () => {
+	const html = page("n");
+	assert.ok(html.includes('(p.branch === p.sha ? "detached at" : p.branch) + " " + p.sha'));
+	assert.ok(html.includes('b.preview && b.preview.branch !== b.preview.sha ? b.preview.branch : "the checkout"'));
 });
