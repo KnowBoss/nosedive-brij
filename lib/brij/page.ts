@@ -611,7 +611,7 @@ function updateLine(b, up) {
 	ask.disabled = Boolean(why);
 	ask.onclick = function () {
 		ask.disabled = true;
-		var text = "Restart brij to get " + (up.preview ? (b.preview ? b.preview.branch + " " : "") + up.to + " (from the preview checkout" + (b.preview ? " " + b.preview.dir : "") + ")" : up.to + " (from " + up.from + ")") + ": brij:stop, then start it again on port " + location.port + ", the same token, so my open page reloads.";
+		var text = "Restart brij to get " + (up.preview ? (b.preview && b.preview.branch !== b.preview.sha ? b.preview.branch + " " : "") + up.to + " (from the preview checkout" + (b.preview ? " " + b.preview.dir : "") + ")" : up.to + " (from " + up.from + ")") + ": brij:stop, then start it again on port " + location.port + ", the same token, so my open page reloads.";
 		// Idempotent per update: a second click, or a resend after brij restarts, stores nothing twice (katy's key).
 		api("/api/message", { text: text, effort: selectedEffort(), idem: "restart-" + up.to, key: APPROVER }).then(function (r) {
 			if (!r.ok) { ask.disabled = false; notify((r.body && r.body.error) || "Katy didn't get it"); return; }
