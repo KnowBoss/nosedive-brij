@@ -10,7 +10,7 @@ import { READ_HREF } from "./reader.ts";
 // word in the header into an icon reminiscent of a spaceship's bridge ... and have it render a new view in the iframe
 // /bridge"; 2026-12-10: "consider if we should have <hero name katy is shipping from> in the header, after Brij, and
 // clicking it goes to /hero where you can see some stuff about the hero"). Two views, both in the left frame:
-// - `/home`, the pilot's: what waits on them now (presence, the effort and its PR, Decides, the agents, open PRs), from
+// - `/brij` (was `/home`), the pilot's: what waits on them now (presence, the effort and its PR, Decides, the agents, open PRs), from
 //   katy's own commands, reloaded in place;
 // - `/hero`, the team's: the hero root, its efforts, repos and capes, pilots, KATY.md's rules and the latest quality
 //   report, read from the hero's files (no katy needed).
@@ -225,7 +225,7 @@ export function heroFacts(main: string, katy: KatyEfforts = null): HeroFacts {
 	return { root, efforts, repos: repos.filter((r) => !worn.has(r.path)).sort((a, b) => a.name.localeCompare(b.name)), capes, pilots, rules: readFile(main, "KATY.md") ? readText(join(main, "KATY.md")) : null, quality: newestQuality(main) };
 }
 
-/** The main checkout's branch and its worktrees, as brij reads them itself (git): what `/home` shows with no katy. */
+/** The main checkout's branch and its worktrees, as brij reads them itself (git): what `/brij` shows with no katy. */
 export function checkoutFacts(main: string): { branch: string | null; worktrees: { path: string; branch: string | null }[] } {
 	const b = git(main, "symbolic-ref", "-q", "--short", "HEAD");
 	const r = spawnSync("git", ["-C", main, "worktree", "list", "--porcelain"], { encoding: "utf8", windowsHide: true });
@@ -261,6 +261,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-ap
 #top{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--panel)}#top h1{font-size:15px;margin:0}#top .other{margin-left:auto;font-size:13px}
 main{padding:10px 16px 32px;display:grid;gap:12px;max-width:980px}
 section{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 14px}
+section .sub+.sub{margin-top:10px}section h3{font-size:13px;margin:0 0 4px;display:flex;gap:6px;align-items:baseline}.n{display:inline-block;min-width:1.6em;text-align:center;font-size:12px;font-weight:700;border-radius:999px;padding:0 6px;background:var(--chip);color:var(--ink)}
 section>h2{font-size:13px;margin:0 0 6px;text-transform:uppercase;letter-spacing:.04em;color:var(--mute)}
 .mute{color:var(--mute)}a{color:var(--accent)}a:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:3px}
 ul.rows{list-style:none;margin:0;padding:0;display:grid;gap:6px}ul.rows li{overflow-wrap:anywhere}
@@ -277,7 +278,7 @@ dl.facts{display:grid;grid-template-columns:max-content 1fr;gap:2px 12px;margin:
 
 /**
  * The views' script: links marked `data-left` open through brij's page (its URL bar and Back follow; on a phone, in its
- * sheet), a Decide's link opens its thread in the chat, and, in brij's frame, the bar follows this page. `/home` also
+ * sheet), a Decide's link opens its thread in the chat, and, in brij's frame, the bar follows this page. `/brij` also
  * reloads its content in place every 10 s while visible (a fetch, not a meta refresh: ux-polish M17).
  */
 export const VIEW_JS = String.raw`
@@ -338,7 +339,7 @@ export function prRows(raw: Record<string, unknown> | null): PrRow[] {
 	return [...rows.filter((r) => r.kind === "hero"), ...rows.filter((r) => r.kind !== "hero" && r.status === "open")];
 }
 
-/** What `/home` shows: katy's word where katy serves brij, else brij's own (the checkout's branch, the worktrees). */
+/** What `/brij` shows: katy's word where katy serves brij, else brij's own (the checkout's branch, the worktrees). */
 export type HomeView = {
 	/** Whether katy serves brij (its rpc is ready); `why` says why not. */
 	katy: { serving: boolean; why: string | null; state: string | null; session: string | null; harness: string | null; since: string | null };
@@ -350,6 +351,12 @@ export type HomeView = {
 	prs: PrRow[] | null;
 	prsWhy: string | null;
 	checkout: { branch: string | null; worktrees: { path: string; branch: string | null }[] };
+	/** The difits running for the hero's worktrees (difit.ts), with the worktree's branch and agent; `why`: none can be found. */
+	diffs: { url: string; port: number; worktree: string; branch: string | null; compares: string; agent: string | null; feat: { name: string | null; href: string | null } | null }[];
+	diffsWhy: string | null;
+	/** brij's own PRs an agent is on, waiting on the pilot's preview; and the branch this brij runs from, if a checkout's. */
+	previews: { agent: string; pr: string; branch: string | null }[];
+	previewing: { branch: string; sha: string } | null;
 };
 
 const PRESENCE: Record<string, [string, string, string]> = {
@@ -367,9 +374,10 @@ function prLine(p: PrRow): string {
 	return `<li class="row" data-testid="home-pr" data-kind="${esc(p.kind)}"><span>${what}</span>${link}${chips}<span class="grow mute">${esc(p.title ?? p.hint ?? p.branch ?? "")}</span></li>`;
 }
 
-/** `/home`: the pilot's view of what waits on them, each line linking to where it is acted on. */
+/** `/brij`: the pilot's view of what waits on them, each line linking to where it is acted on. */
 export function homePage(v: HomeView, now = Date.now(), nonce = ""): string {
 	const parts: string[] = [];
+	parts.push(waiting(v));
 	// Presence, and katy.
 	const p = v.presence ? PRESENCE[v.presence.presence] : null;
 	const ks = v.katy.state ? KATY_STATE[v.katy.state] : null;
@@ -390,15 +398,6 @@ export function homePage(v: HomeView, now = Date.now(), nonce = ""): string {
 			eff = `<p class="row"><span>Effort</span>${left(`/hero#effort-${encodeURIComponent(e.name)}`, `<b>${esc(e.name)}</b>`, ` title="This effort on /hero"`)}${e.branch ? `<code>${esc(e.branch)}</code>` : ""}${pr ? ext(pr, `PR ${esc(label!)}`) : label ? `<span>PR ${esc(label)}</span>` : `<span class="mute">no PR yet</span>`}${e.pr?.draft ? `<span class="chip">draft</span>` : ""}</p>`;
 		}
 		parts.push(`<section data-testid="home-effort"><h2>Focus</h2>${eff}</section>`);
-		// What waits on the pilot: the open Decides, across all efforts.
-		const d = v.decisions;
-		const byEffort = new Map<string, number>();
-		for (const x of d) byEffort.set(x.effort ?? "no effort", (byEffort.get(x.effort ?? "no effort") ?? 0) + 1);
-		const split = byEffort.size > 1 ? ` <span class="mute">(${[...byEffort].map(([k, n]) => `${esc(k)} ${n}`).join(", ")})</span>` : "";
-		const list = d.length
-			? `<ul class="rows">${d.map((x) => `<li class="row" data-testid="home-decide"><span class="chip bad">Decide</span><span class="grow">${esc(gistOf(x.title ?? x.text))}${x.effort ? ` <span class="mute">${esc(x.effort)}</span>` : ""}</span><a href="/" data-thread="${esc(x.thread)}" aria-label="Open in the chat: ${esc(gistOf(x.title ?? x.text, 60))}">Open</a></li>`).join("")}</ul>`
-			: `<p class="mute">Nothing waits on you.</p>`;
-		parts.push(`<section data-testid="home-waiting"><h2>Waiting on you</h2><p class="row"><span class="big" data-testid="home-decide-count">${d.length}</span><span>open ${d.length === 1 ? "Decide" : "Decides"}, in all efforts${split}</span></p>${list}</section>`);
 		// The agents.
 		let ag: string;
 		if (!v.agents) ag = `<p class="mute">${esc(v.agentsWhy ?? "brij couldn't read katy's agents")}</p>`;
@@ -418,6 +417,38 @@ export function homePage(v: HomeView, now = Date.now(), nonce = ""): string {
 	}
 	const body = `<main id="content" data-live="1" data-testid="home" aria-live="off">${parts.join("\n")}</main>`;
 	return shell("Home", "Where things stand", left("/hero", "The hero"), body, nonce);
+}
+
+/**
+ * "Waiting on you", first on `/brij` (Dan Stace, 2026-12-10: "can we add something to /home that shows outstanding diffs.
+ * maybe in waiting on you?"): the open Decides across all efforts (each opens its thread), the diffs whose difit runs (each
+ * opens in the left frame), and brij's own PRs waiting on the pilot's preview. A count up top, each row linked.
+ */
+function waiting(v: HomeView): string {
+	const rows: string[] = [];
+	const d = v.decisions;
+	const byEffort = new Map<string, number>();
+	for (const x of d) byEffort.set(x.effort ?? "no effort", (byEffort.get(x.effort ?? "no effort") ?? 0) + 1);
+	const split = byEffort.size > 1 ? ` <span class="mute">(${[...byEffort].map(([k, n]) => `${esc(k)} ${n}`).join(", ")})</span>` : "";
+	const sub = (id: string, title: string, n: number | null, body: string, extra = "") => `<div class="sub" data-testid="${id}"><h3>${title}${n === null ? "" : ` <span class="n" data-testid="${id}-count">${n}</span>`}${extra}</h3>${body}</div>`;
+	if (v.katy.serving) {
+		rows.push(sub("home-decides", "Decides", d.length, d.length
+			? `<ul class="rows">${d.map((x) => `<li class="row" data-testid="home-decide"><span class="chip bad">Decide</span><span class="grow">${esc(gistOf(x.title ?? x.text))}${x.effort ? ` <span class="mute">${esc(x.effort)}</span>` : ""}</span><a href="/" data-thread="${esc(x.thread)}" aria-label="Open in the chat: ${esc(gistOf(x.title ?? x.text, 60))}">Open</a></li>`).join("")}</ul>`
+			: `<p class="mute">No open Decides.</p>`, split));
+	}
+	rows.push(sub("home-diffs", "Diffs to review", v.diffsWhy ? null : v.diffs.length, v.diffsWhy
+		? `<p class="mute">${esc(v.diffsWhy)}</p>`
+		: v.diffs.length
+			? `<ul class="rows">${v.diffs.map((x) => `<li class="row" data-testid="home-diff"><span class="chip accent">Diff</span><span class="grow"><b>${esc(x.feat?.name ?? x.branch ?? x.worktree.split("/").pop() ?? x.worktree)}</b>${x.agent ? ` <span class="mute">${esc(x.agent)}</span>` : ""} <code class="mute" title="${esc(x.worktree)}">${esc(x.compares)}</code></span>${left(x.url, "Review", ` aria-label="Review the diff of ${esc(x.feat?.name ?? x.branch ?? x.worktree)} in difit"`)}</li>`).join("")}</ul>`
+			: `<p class="mute">No difit is running for the hero's worktrees.</p>`));
+	const pv = v.previewing ? `<p class="row" data-testid="home-previewing"><span class="chip warn">preview</span><span class="grow">This brij runs <code>${esc(v.previewing.branch)}</code> <code class="mute">${esc(v.previewing.sha)}</code>, not the hero's pinned brij</span></p>` : "";
+	rows.push(sub("home-previews", "Brij PRs to preview", v.katy.serving ? v.previews.length : null, `${pv}${!v.katy.serving
+		? `<p class="mute">katy names them: not here.</p>`
+		: v.previews.length
+			? `<ul class="rows">${v.previews.map((x) => `<li class="row" data-testid="home-preview"><span class="chip">Preview</span><span class="grow">${x.branch ? `<code>${esc(x.branch)}</code>` : ""} <span class="mute">${esc(x.agent)}</span></span>${ext(x.pr, esc(prLabel(x.pr)), `${x.pr}: try it, then say merge`)}</li>`).join("")}</ul>`
+			: `<p class="mute">No brij PR is waiting on your preview.</p>`}`));
+	const total = (v.katy.serving ? d.length + v.previews.length : 0) + v.diffs.length;
+	return `<section data-testid="home-waiting"><h2>Waiting on you <span class="n" data-testid="home-waiting-count">${total}</span></h2>${rows.join("")}</section>`;
 }
 
 /** `/hero`: the team's view of the hero, from its files. `vendor` names the reader's scripts, to render KATY.md. */
@@ -457,5 +488,5 @@ export function heroPage(f: HeroFacts, nonce = "", vendor: { marked: string | nu
 })();
 </script>\n`
 		: "";
-	return shell("Hero", `The hero${r?.name ? `: ${esc(r.name)}` : ""}`, left("/home", "Your home"), body, nonce, render);
+	return shell("Hero", `The hero${r?.name ? `: ${esc(r.name)}` : ""}`, left("/brij", "Your home"), body, nonce, render);
 }

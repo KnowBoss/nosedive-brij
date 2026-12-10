@@ -106,12 +106,17 @@ should have <hero name katy is shipping from> in the header, after Brij, and cli
 `[bridge icon] Brij · <hero name> … [Here/Away/Stop] [katy●]`:
 
 - **The bridge icon** (an inline SVG in `currentColor`: a viewscreen arc over a curved console, behind the captain's chair)
-  and "Brij" are one button, "Brij home", that opens **`/home`** in the left frame (on a phone, the word drops and it opens
-  the sheet). `/home` is the pilot's view of where things stand, from katy's commands: their presence and since when, the
-  focused effort with its PR, the open Decides counted across all efforts (each opening its thread in the chat), the
-  agents busy and idle with each busy one's feat, and the open PRs (`katy:pr --list`), the hero's first. It reloads its
-  content in place every 10 s while visible. With no katy it says katy is not here and shows only what brij reads itself:
-  the checkout's branch and its worktrees. `/bridge` and `/brij` redirect to it.
+  and "Brij" are one button, "Brij home", that opens **`/brij`** in the left frame (on a phone, the word drops and it opens
+  the sheet; `/home` and `/bridge` redirect to it). `/brij` is the pilot's view of where things stand. First, **Waiting on
+  you**, with a count, each row linked: the open Decides across all efforts (each opening its thread in the chat); the
+  **diffs to review**, every difit running for one of the hero's worktrees (each opening in the left frame); and the
+  **brij PRs to preview**, those katy's agents are on in brij's own repo (and, when this brij runs from a checkout of a
+  branch, which one). Then their presence and since when, the focused effort with its PR, the agents busy and idle with
+  each busy one's feat, and the open PRs (`katy:pr --list`), the hero's first. It reloads its content in place every 10 s
+  while visible. With no katy it says katy is not here and shows only what brij reads itself: the diffs, the checkout's
+  branch and its worktrees. Nothing in katy names a worktree's difit yet, so brij finds them itself: each difit process
+  this user runs, its working directory and the loopback port it listens on, from `/proc` (Linux only; elsewhere `/brij`
+  says so). A `--difit <url>` on `katy:agent` would be the portable source.
 - **The hero name**, the root `name` of the hero katy ships from (else the hero brij serves), links to **`/hero`**, the
   team's view of the hero, read from its files (no katy needed): the root's name, title and gist; its effort roots, each
   with its branch, PR and who's on it (`meta.pilots`, or `meta.pilot`); the implementation repos in `.nosedive/repos` and

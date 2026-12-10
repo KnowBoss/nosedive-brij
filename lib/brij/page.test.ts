@@ -1298,7 +1298,7 @@ test("page's header: the bridge icon and Brij are one Home button, then the hero
 	assert.ok(css.includes("@media (pointer:coarse){#home{min-width:44px;min-height:44px;"), "a 44×44 target on touch");
 	assert.ok(css.includes("#home:focus-visible,#heroname:focus-visible"), "focus visible");
 	assert.ok(css.includes("#heroname{min-width:0;max-width:28ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"), "a long name is truncated (in full in its tooltip)");
-	assert.ok(html.includes('$("home").onclick = function () { setLeft("/home"); if (narrow()) sheet(true, "home"); };'), "the icon opens /home in the left frame, the sheet on a phone");
+	assert.ok(html.includes('$("home").onclick = function () { setLeft("/brij"); if (narrow()) sheet(true, "home"); };'), "the icon opens /brij in the left frame, the sheet on a phone");
 	assert.ok(html.includes('$("heroname").onclick = function (ev) { if (!plainClick(ev)) return; ev.preventDefault(); setLeft("/hero");'), "the name opens /hero there; a modified click opens it as a page");
 	assert.ok(html.includes("body.sheet #lefthero{display:inline-block;"), "on a phone the name moves to the sheet's top line");
 });

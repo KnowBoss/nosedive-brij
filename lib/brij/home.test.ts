@@ -100,7 +100,7 @@ test("/hero's page: the root linking to the reader, each effort with branch, PR 
 		assert.ok(html.includes("&lt;script&gt;alert(1)&lt;/script&gt;") && !html.includes("<script>alert(1)"), "KATY.md as escaped text until the reader's scripts render it");
 		assert.ok(html.includes('<script nonce="n0nce" src="/vendor/purify.js?v=1"></script>') && html.includes("DOMPurify.sanitize(marked.parse(src"), "rendered as the reader renders: marked, then DOMPurify");
 		assert.ok(html.includes("quality-2026-12-01") && html.includes("assessed 2026-12-01"));
-		assert.ok(html.includes('<a href="/home" data-left="1">Your home</a>'), "links back to /home");
+		assert.ok(html.includes('<a href="/brij" data-left="1">Your home</a>'), "links back to /brij");
 		for (const m of html.matchAll(/<script([^>]*)>/g)) assert.ok(m[1]!.includes('nonce="n0nce"') || m[1]!.includes('type="application/json"'), `every script is nonce'd: ${m[0]}`);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
@@ -126,6 +126,10 @@ const KATY_HOME: HomeView = {
 	],
 	prsWhy: null,
 	checkout: { branch: null, worktrees: [] },
+	diffs: [{ url: "http://localhost:4966/", port: 4966, worktree: "/w/a", branch: "feat-a", compares: "HEAD origin/main --merge-base", agent: "ada-voss", feat: { name: "login.web", href: "/read/kb/x.md" } }],
+	diffsWhy: null,
+	previews: [{ agent: "ada-voss", pr: "https://github.com/KnowBoss/nosedive-brij/pull/31", branch: "brij-comms-header" }],
+	previewing: null,
 };
 
 test("/home with katy: presence and since when, the effort and its PR, the open Decides counted across efforts, the agents, the open PRs hero first", () => {
@@ -133,7 +137,11 @@ test("/home with katy: presence and since when, the effort and its PR, the open 
 	assert.ok(html.includes('<span class="chip warn">Away</span><span class="mute">since 30 min ago</span>'), "presence, since when");
 	assert.ok(html.includes("claude-code session <code>abcdef01</code>, connected 1 h ago"));
 	assert.ok(html.includes('href="/hero#effort-alpha" data-left="1"') && html.includes("<code>nosedive/effort/alpha</code>") && html.includes(">PR #42</a>"), "the effort links to /hero, with its PR");
-	assert.ok(html.includes('data-testid="home-decide-count">2</span>') && html.includes("(alpha 1, no effort 1)"), "the count across all efforts");
+	assert.ok(html.includes('data-testid="home-decides-count">2</span>') && html.includes("(alpha 1, no effort 1)"), "the count across all efforts");
+	assert.ok(html.indexOf('data-testid="home-waiting"') < html.indexOf('data-testid="home-presence"'), "Waiting on you comes first");
+	assert.ok(html.includes('data-testid="home-waiting-count">4</span>'), "2 Decides, 1 diff, 1 preview");
+	assert.ok(html.includes('<a href="http://localhost:4966/" data-left="1" aria-label="Review the diff of login.web in difit">Review</a>') && html.includes("HEAD origin/main --merge-base") && html.includes("ada-voss"), "each running difit, opening in the left frame");
+	assert.ok(html.includes('data-testid="home-preview"') && html.includes('href="https://github.com/KnowBoss/nosedive-brij/pull/31"') && html.includes("<code>brij-comms-header</code>"), "brij PRs waiting on the pilot's preview");
 	assert.ok(html.includes('data-thread="t-1"') && html.includes("Ship it?") && html.includes("Which &lt;db&gt;?"), "each Decide opens its thread; text escaped");
 	assert.ok(html.includes('data-testid="home-busy">1</span><span>busy, 1 idle</span>') && html.includes('<a href="/katy" data-left="1">All agents</a>') && html.includes(">login.web</a>"), "busy and idle, each busy agent's feat");
 	const prs = [...html.matchAll(/data-testid="home-pr" data-kind="(\w+)"/g)].map((m) => m[1]);
@@ -147,7 +155,8 @@ test("/home with no katy: says katy is not here, and shows only brij's own: the 
 	const html = homePage({ ...KATY_HOME, katy: { serving: false, why: "this hero doesn't wear the katy cape", state: null, session: null, harness: null, since: null }, presence: null, checkout: { branch: "main", worktrees: [{ path: "/hero", branch: "main" }, { path: "/hero-wt", branch: "feat-a" }] } }, Date.now(), "n");
 	assert.ok(html.includes("katy is not here") && html.includes("this hero doesn&#39;t wear the katy cape"));
 	assert.ok(html.includes('data-testid="home-checkout"') && html.includes("<code>/hero-wt</code>") && html.includes("<code>feat-a</code>"));
-	for (const gone of ["home-waiting", "home-agents", "home-prs", "home-effort"]) assert.ok(!html.includes(`data-testid="${gone}"`), gone);
+	for (const gone of ["home-decides", "home-agents", "home-prs", "home-effort"]) assert.ok(!html.includes(`data-testid="${gone}"`), gone);
+	assert.ok(html.includes('data-testid="home-diff"'), "diffs are brij's own: shown with no katy too");
 });
 
 test("prRows: katy's pr --list, the hero PR first (whatever its state), then the open feat PRs", () => {
