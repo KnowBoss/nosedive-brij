@@ -108,11 +108,12 @@ test("/katy shows katy's agent pool as katy:agents reads it: a busy name with it
 	rmSync(wt, { recursive: true, force: true });
 });
 
-// goal brij-bridge-icon (nosedive-dev 01a260c3): the header's two views, /home and /hero, and /bridge and /brij redirecting.
-test("brij serves /home and /hero behind the token, framable by its own origin only; /bridge and /brij redirect to /home", async () => {
+// goal brij-bridge-icon (nosedive-dev 01a260c3): the header's two views, /brij and /hero; /home and /bridge redirect to /brij
+// (Dan Stace, 2026-12-10: "any reason not to ahve the route be /brij ?").
+test("brij serves /brij and /hero behind the token, framable by its own origin only; /home and /bridge redirect to /brij", async () => {
 	await withServer(async (s) => {
 		const cookie = `brij_t_${s.port}=${s.token}`;
-		for (const path of ["/home", "/hero"]) {
+		for (const path of ["/brij", "/hero"]) {
 			assert.equal((await call(s.port, "GET", path)).status, 401, `${path}: no token`);
 			const r = await call(s.port, "GET", `${path}?t=${s.token}`);
 			assert.deepEqual([r.status, r.headers.location], [302, path], `${path}: the link lands on the page it named`);
@@ -125,16 +126,16 @@ test("brij serves /home and /hero behind the token, framable by its own origin o
 			assert.ok(a.body.includes(`<script nonce="${nonce}">`), `${path}: its script carries the response's nonce`);
 			assert.ok(!/http-equiv="refresh"/.test(a.body));
 		}
-		for (const path of ["/bridge", "/brij"]) {
+		for (const path of ["/bridge", "/home"]) {
 			const r = await call(s.port, "GET", `${path}?t=${s.token}`);
-			assert.deepEqual([r.status, r.headers.location], [302, `/home?t=${s.token}`], `${path} goes to /home, the token along`);
-			assert.equal((await call(s.port, "GET", path, { cookie })).headers.location, "/home");
+			assert.deepEqual([r.status, r.headers.location], [302, `/brij?t=${s.token}`], `${path} goes to /brij, the token along`);
+			assert.equal((await call(s.port, "GET", path, { cookie })).headers.location, "/brij");
 		}
 		assert.equal((await call(s.port, "GET", "/bridge", { host: "evil.example" })).status, 403, "the loopback host check still applies");
 	});
 });
 
-test("/home with katy: presence, the Decides (counted in all efforts) and the agents, from katy's commands", async () => {
+test("/brij with katy: presence, the Decides (counted in all efforts) and the agents, from katy's commands", async () => {
 	await withServer(
 		async (s, _t, dir) => {
 			const cookie = `brij_t_${s.port}=${s.token}`;
@@ -142,7 +143,7 @@ test("/home with katy: presence, the Decides (counted in all efforts) and the ag
 			try {
 				await session.call("connect", { session: "s1", harness: "test", mode: "hook" });
 				await session.call("ask", { session: "s1", question: "Ship the alpha?", options: ["Yes", "No"], title: "Ship it?" });
-				const a = await until(() => call(s.port, "GET", "/home", { cookie }), (r) => r.body.includes('data-testid="home-decide-count">1<'), 10_000, "the Decide");
+				const a = await until(() => call(s.port, "GET", "/brij", { cookie }), (r) => r.body.includes('data-testid="home-decides-count">1<'), 10_000, "the Decide");
 				assert.ok(a.body.includes("Ship it?") && /data-thread="[^"]+"/.test(a.body), "the Decide opens its thread");
 				assert.ok(/<span class="chip (ok|warn)">(listening|busy)<\/span>/.test(a.body) && a.body.includes("test session <code>s1</code>"), "katy's session and state");
 				assert.ok(a.body.includes('<span class="chip ok">Here</span>'), "the pilot's presence");
@@ -156,11 +157,11 @@ test("/home with katy: presence, the Decides (counted in all efforts) and the ag
 	);
 });
 
-test("/home with no katy says so and shows brij's own: the checkout's branch and worktrees; /hero needs no katy", async () => {
+test("/brij with no katy says so and shows brij's own: the checkout's branch and worktrees; /hero needs no katy", async () => {
 	await withServer(
 		async (s, _t, dir) => {
 			const cookie = `brij_t_${s.port}=${s.token}`;
-			const a = await until(() => call(s.port, "GET", "/home", { cookie }), (r) => r.body.includes("katy cape"), 10_000, "the why");
+			const a = await until(() => call(s.port, "GET", "/brij", { cookie }), (r) => r.body.includes("katy cape"), 10_000, "the why");
 			assert.ok(a.body.includes("katy is not here") && a.body.includes('data-testid="home-checkout"') && a.body.includes("<code>main</code>"), a.body);
 			assert.ok(a.body.includes(`<code>${dir}</code>`), "the worktrees");
 			const h = await call(s.port, "GET", "/hero", { cookie });

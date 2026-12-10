@@ -10,7 +10,8 @@ import { BrijError, brijDir, git, mainCheckout, pidAlive, readText } from "./her
 import { type KatyLaunch, type SwitchEvent, startKaty } from "./katy.ts";
 import { katyPage, page } from "./page.ts";
 import { checkoutFacts, heroFacts, heroName, heroPage, type HomeView, homePage, prRows, type PrRow, prUrl } from "./home.ts";
-import { AGENT_NAME, type Pool, poolView } from "./agents.ts";
+import { AGENT_NAME, type Pool, poolView, repoName } from "./agents.ts";
+import { heroDifits } from "./difit.ts";
 import { docRegistry, findVendor, resolveRead, VENDOR } from "./read.ts";
 import { readMissing, readPage, type ReadVendor } from "./reader.ts";
 import { migrateBridgeChat } from "./migrate.ts";
@@ -491,8 +492,8 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 		}
 	};
 
-	// katy's open PRs for `/home` (katy:pr --list asks gh or az for each, so it can be slow): kept for 5 minutes (katy's own
-	// PR cache's age), read again in the background, and waited on at most 4 s; until the first read ends, `/home` says katy
+	// katy's open PRs for `/brij` (katy:pr --list asks gh or az for each, so it can be slow): kept for 5 minutes (katy's own
+	// PR cache's age), read again in the background, and waited on at most 4 s; until the first read ends, `/brij` says katy
 	// is reading them.
 	let prs: { at: number; rows: PrRow[] | null; why: string | null } | null = null;
 	let prsLoading: Promise<void> | null = null;
@@ -511,7 +512,21 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 		}
 		return prs ?? { at: 0, rows: null, why: "katy is reading the open PRs: they show on the next reload" };
 	};
-	/** `/home`'s data: katy's where it serves brij, else brij's own (the checkout's branch and worktrees). */
+	// The brij checkout this server runs from, when it is one of nosedive-brij's own (a preview of a branch), not the hero's
+	// cape build: `/brij` says so, and lists the brij PRs katy's agents are on as waiting on the pilot's preview.
+	const brijRepo = (() => {
+		const pkg = readText(join(CAPE_DIR, "package.json")) ?? "";
+		if (!/"name":\s*"nosedive-brij"/.test(pkg)) return null;
+		const o = git(CAPE_DIR, "remote", "get-url", "origin");
+		return o.ok && o.out ? repoName(o.out) : null;
+	})();
+	const previewing = (): { branch: string; sha: string } | null => {
+		if (!brijRepo || CAPE_DIR === main || CAPE_DIR.startsWith(join(main, ".nosedive") + "/")) return null;
+		const b = git(CAPE_DIR, "rev-parse", "--abbrev-ref", "HEAD");
+		const h = git(CAPE_DIR, "rev-parse", "--short", "HEAD");
+		return b.ok && h.ok ? { branch: b.out, sha: h.out } : null;
+	};
+	/** `/brij`'s data: katy's where it serves brij, else brij's own (the checkout's branch and worktrees); difits are brij's own. */
 	const readHome = async (): Promise<HomeView> => {
 		const link = katy.link();
 		const view = katyView(link);
@@ -526,10 +541,21 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 			agentsWhy: null,
 			prs: null,
 			prsWhy: null,
-			checkout: serving ? { branch: null, worktrees: [] } : checkoutFacts(main),
+			checkout: checkoutFacts(main),
+			diffs: [],
+			diffsWhy: process.platform === "linux" ? null : "brij finds running difits through /proc, which this system lacks: katy:agent --difit would name them",
+			previews: [],
+			previewing: previewing(),
 		};
-		if (!serving) return home;
-		const [pool, pr] = await Promise.all([readPool(), readPrs()]);
+		const [pool, pr] = serving ? await Promise.all([readPool(), readPrs()]) : [{ agents: null, why: "katy is not here" } as Pool, null];
+		const agents = pool.agents ?? [];
+		const branchOf = new Map(home.checkout.worktrees.map((w) => [w.path, w.branch]));
+		for (const d of heroDifits(main, [...home.checkout.worktrees.map((w) => w.path), ...agents.flatMap((a) => (a.worktree ? [a.worktree] : []))])) {
+			const a = agents.find((x) => x.worktree && (d.cwd === x.worktree || d.cwd.startsWith(x.worktree + "/")));
+			home.diffs.push({ url: `http://localhost:${d.port}/`, port: d.port, worktree: d.cwd, branch: branchOf.get(d.cwd) ?? a?.branch ?? null, compares: d.args.join(" ") || "HEAD", agent: a?.name ?? null, feat: a?.feat ? { name: a.feat.name, href: a.feat.href } : null });
+		}
+		if (!serving || !pr) return home;
+		home.previews = brijRepo ? agents.flatMap((a) => (a.pr && a.pr.includes(`/${brijRepo}/pull/`) ? [{ agent: a.name, pr: a.pr, branch: a.branch }] : [])) : [];
 		home.agents = pool.agents;
 		home.agentsWhy = pool.why;
 		home.prs = pr.rows;
@@ -547,13 +573,14 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 	const handle = async (req: IncomingMessage, res: ServerResponse) => {
 		const url = new URL(req.url ?? "/", "http://localhost");
 		const reading = url.pathname.startsWith("/read/");
-		// Dan's words name the home view /bridge, and the app is brij: both go to /home, the token (if any) along.
-		if (req.method === "GET" && (url.pathname === "/bridge" || url.pathname === "/brij")) {
+		// The home view is /brij (Dan Stace, 2026-12-10: "any reason not to ahve the route be /brij ?"); /home (its first
+		// name) and /bridge (Dan's first words) go there, the token (if any) along.
+		if (req.method === "GET" && (url.pathname === "/bridge" || url.pathname === "/home")) {
 			if (!sameOrigin(req, true)) return deny(res, 403, "requests from other origins are refused");
-			res.writeHead(302, { location: `/home${url.search}`, "cache-control": "no-store", "referrer-policy": "no-referrer" });
+			res.writeHead(302, { location: `/brij${url.search}`, "cache-control": "no-store", "referrer-policy": "no-referrer" });
 			return res.end();
 		}
-		const pageGet = req.method === "GET" && (url.pathname === "/" || url.pathname === "/katy" || url.pathname === "/home" || url.pathname === "/hero" || reading);
+		const pageGet = req.method === "GET" && (url.pathname === "/" || url.pathname === "/katy" || url.pathname === "/brij" || url.pathname === "/hero" || reading);
 		if (!sameOrigin(req, pageGet)) return deny(res, 403, "requests from other origins are refused");
 		const given = url.searchParams.get("t") ?? (req.headers["x-brij-token"] as string | undefined) ?? cookieOf(req, cookie());
 		const ok = Boolean(given && eq(given, token));
@@ -573,12 +600,12 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 				res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-frame-options": "SAMEORIGIN", "referrer-policy": "no-referrer", "content-security-policy": `default-src 'none'; script-src 'nonce-${kn}'; style-src 'unsafe-inline'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'` });
 				return res.end(katyPage(await readPool(), Date.now(), kn, katyView(katy.link()).katy));
 			}
-			if (url.pathname === "/home" || url.pathname === "/hero") {
+			if (url.pathname === "/brij" || url.pathname === "/hero") {
 				// The header's two views (goal brij-bridge-icon), framable by brij's page only, standalone too. /home reloads its
 				// content in place (a same-origin fetch of itself); /hero loads the reader's scripts to render KATY.md.
 				const vn = randomBytes(16).toString("base64");
 				res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-frame-options": "SAMEORIGIN", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff", "content-security-policy": `default-src 'none'; script-src 'nonce-${vn}'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'` });
-				if (url.pathname === "/home") return res.end(homePage(await readHome(), Date.now(), vn));
+				if (url.pathname === "/brij") return res.end(homePage(await readHome(), Date.now(), vn));
 				const found = findVendor(vendorSearch());
 				const src = (name: string) => (found[name] ? `/vendor/${name}?v=${encodeURIComponent(found[name]!.version)}` : null);
 				return res.end(heroPage(heroFacts(main, efforts), vn, { marked: src("marked.js"), purify: src("purify.js") }));

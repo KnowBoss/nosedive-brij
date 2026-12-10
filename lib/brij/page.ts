@@ -2463,14 +2463,14 @@ $("left").addEventListener("load", function () { leftPending = false; });
 $("leftback").onclick = function () { if (leftBack.length) showLeft(leftBack.pop()); };
 $("leftbar").addEventListener("submit", function (ev) { ev.preventDefault(); setLeft($("lefturl").value); });
 $("leftkaty").onclick = function () { setLeft("/katy"); if (narrow()) sheet(true, "leftkaty"); };
-// The header's targets (goal brij-bridge-icon): the bridge icon opens /home, the pilot's view of where things stand; the
+// The header's targets (goal brij-bridge-icon): the bridge icon opens /brij (was /home), the pilot's view of where things stand; the
 // hero name /hero, the team's view of the hero. Both in the left frame, or its sheet on a phone (where the name moves to
 // the sheet's top line). A modified click on the name opens /hero as a page of its own.
-$("home").onclick = function () { setLeft("/home"); if (narrow()) sheet(true, "home"); };
+$("home").onclick = function () { setLeft("/brij"); if (narrow()) sheet(true, "home"); };
 function plainClick(ev) { return !(ev.button || ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey); }
 $("heroname").onclick = function (ev) { if (!plainClick(ev)) return; ev.preventDefault(); setLeft("/hero"); if (narrow()) sheet(true, "home"); };
 $("lefthero").onclick = function (ev) { if (!plainClick(ev)) return; ev.preventDefault(); setLeft("/hero"); };
-// A view in the frame (/home's Decides) opens a thread in the chat: every effort shown, the thread unfolded and in view.
+// A view in the frame (/brij's Decides) opens a thread in the chat: every effort shown, the thread unfolded and in view.
 window.brijOpenThread = function (id) {
 	if (typeof id !== "string" || !/^[A-Za-z0-9_.:-]{1,80}$/.test(id)) return;
 	if (document.body.classList.contains("sheet")) sheet(false);
