@@ -110,6 +110,7 @@ form.drop{outline:2px dashed var(--accent);outline-offset:-4px}
 .text ul{margin:0 0 6px;padding-left:20px}.text li{white-space:pre-wrap}
 .text .h{font-weight:700;margin:2px 0 4px}
 .text code{font:12.5px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--chip);padding:1px 4px;border-radius:4px}
+.text .code{position:relative}.text .code pre{padding-right:72px}.codecopy{position:absolute;top:4px;right:4px;padding:2px 8px;font-size:12px;user-select:none;-webkit-user-select:none}.codecopy.done{color:var(--ok);border-color:var(--ok)}.codecopy.failed{color:var(--bad);border-color:var(--bad)}@media (pointer:coarse){.codecopy{min-height:44px;min-width:44px}}
 .text pre{margin:0 0 6px;padding:8px 10px;background:var(--chip);border-radius:6px;overflow-x:hidden;overflow-y:auto;max-height:40vh}.text pre code{background:none;padding:0;white-space:pre-wrap;overflow-wrap:anywhere}
 .text a{color:var(--accent)}
 .who{font-size:12px;color:var(--mute);margin-bottom:2px}
@@ -239,6 +240,79 @@ function inline(parent, text) {
 	}
 	if (last < text.length) parent.appendChild(document.createTextNode(text.slice(last)));
 }
+// Copies text to the clipboard (the async API, else a hidden textarea and execCommand); calls done(true or false). The
+// textarea takes the focus to select its text: back (the button pressed) gets it back.
+function copyText(text, done, back) {
+	function legacy() {
+		var ok = false;
+		var t = null;
+		try {
+			t = document.createElement("textarea");
+			t.value = text; t.setAttribute("readonly", ""); t.style.position = "fixed"; t.style.opacity = "0";
+			document.body.appendChild(t); t.select();
+			ok = document.execCommand("copy");
+		} catch (e) {}
+		try { if (t && t.parentNode) t.parentNode.removeChild(t); } catch (e) {}
+		if (back && back.focus) back.focus();
+		done(ok);
+	}
+	if (typeof navigator !== "undefined" && navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(function () { done(true); }, legacy);
+	else legacy();
+}
+// A code block's Copy button: a real button (Tab reaches it, Enter or Space copies), "Copied" on it for a moment, and
+// the same said once to a screen reader by a status line beside it. The feed redraws often: the button keeps its focus
+// (data-focus, by its code's text) and its "Copied" (COPIED, by the same key) through a redraw.
+var COPIED = {};
+function codeKey(text) {
+	var h = 5381;
+	for (var i = 0; i < text.length; i++) h = ((h * 33) ^ text.charCodeAt(i)) >>> 0;
+	return "code-" + h.toString(36) + "-" + text.length;
+}
+function codeCopy(block, text) {
+	var key = codeKey(text);
+	var b = document.createElement("button");
+	b.type = "button";
+	b.className = "codecopy";
+	b.textContent = "Copy";
+	var say = document.createElement("span");
+	say.className = "sr";
+	if (b.setAttribute) {
+		b.setAttribute("aria-label", "Copy the code");
+		b.setAttribute("title", "Copy the code to the clipboard");
+		b.setAttribute("data-testid", "code-copy");
+		b.setAttribute("data-focus", key);
+		say.setAttribute("role", "status");
+	}
+	function show(ok) {
+		b.textContent = ok === null ? "Copy" : ok ? "Copied" : "Not copied";
+		b.className = "codecopy" + (ok === null ? "" : ok ? " done" : " failed");
+	}
+	// Its word and its status line both: a redraw within the 2 s keeps them.
+	var was = COPIED[key];
+	var fresh = was && Date.now() - was.at < 2000;
+	show(fresh ? was.ok : null);
+	if (fresh) say.textContent = was.say;
+	b.onclick = function () {
+		copyText(text, function (ok) {
+			COPIED[key] = { ok: ok, at: Date.now(), say: ok ? "Copied the code to the clipboard" : "Couldn't copy: select the code instead" };
+			show(ok);
+			say.textContent = COPIED[key].say;
+			setTimeout(function () {
+				if (COPIED[key] && Date.now() - COPIED[key].at >= 1990) delete COPIED[key];
+				if (COPIED[key]) return;
+				say.textContent = "";
+				// The button on screen now: this one, or its redrawn copy, with its status line after it.
+				var on = typeof document.querySelectorAll === "function" ? document.querySelectorAll('[data-focus="' + key + '"]') : [];
+				for (var i = 0; i < on.length; i++) {
+					on[i].textContent = "Copy"; on[i].className = "codecopy";
+					if (on[i].nextSibling && on[i].nextSibling.className === "sr") on[i].nextSibling.textContent = "";
+				}
+			}, 2000);
+		}, b);
+	};
+	block.appendChild(b);
+	block.appendChild(say);
+}
 function rich(text) {
 	var root = document.createElement("div");
 	root.className = "text";
@@ -256,7 +330,13 @@ function rich(text) {
 			var c = document.createElement("code");
 			c.textContent = code.join("\n");
 			pre.appendChild(c);
-			root.appendChild(pre);
+			// A script comes with a Copy button (the pilot: "when you show me scripts, they need to be in an md fence with a
+			// copy button"), so no drag-selecting is needed.
+			var block = document.createElement("div");
+			block.className = "code";
+			block.appendChild(pre);
+			codeCopy(block, c.textContent);
+			root.appendChild(block);
 			continue;
 		}
 		var item = line.match(/^\s*[-*]\s+(.*)$/);
@@ -2025,6 +2105,9 @@ function threadHead(t) {
 	return h;
 }
 function renderFeed() {
+	if (selHold) selHold.pending = false;
+	// katy's new words are said as they are drawn: never while a selection holds them off screen.
+	if (heardWords) announceNew();
 	var feed = $("feed");
 	var n = wordCount();
 	var grew = n > words;
@@ -2631,7 +2714,7 @@ function armClosed() {
 		if (f && document.querySelector('[data-thread="' + id + '"] [data-word="' + f.id + '"]')) { c.finding = f.id; c.endsAt = now + readMs(f.text); armed = true; }
 		else if (now - c.seenAt > 30000) { c.none = true; c.endsAt = now + CLOSE_MS; armed = true; }
 	});
-	if (armed) renderFeed();
+	if (armed) liveFeed();
 }
 // A close request katy declined: katy has no decline signal, and its finding before a close clears checking too, so a
 // thread whose checking ended counts as kept open only once KEPT_MS pass with it still open (katy closes right after
@@ -2672,7 +2755,7 @@ function tickClose() {
 		delete S.closed[id];
 		closeOrder = closeOrder.filter(function (x) { return x !== id; });
 		Fold.set(id, true);
-		renderFeed();
+		liveFeed();
 	});
 	var bs = document.querySelectorAll("[data-close]");
 	for (var i = 0; i < bs.length; i++) closeButton(bs[i], bs[i].getAttribute("data-close"));
@@ -2808,10 +2891,53 @@ setLeft(leftUrl());
 	grip.addEventListener("dblclick", function () { document.body.style.removeProperty("--panel-w"); try { localStorage.removeItem(WIDTH_KEY); } catch (e) {} uiPush({ layout: { panelWidth: null } }); });
 })();
 function render() { renderHeader(); renderApprovals(); renderFeed(); }
+// A selection being made in the feed holds its redraws (the pilot: "i get halfway through a line and suddenly everything
+// above it gets selected"): renderFeed rebuilds every card, and a drag whose start node is replaced re-anchors at the
+// feed's top. Redraws nobody asked for (the 1 s tick, katy's events) wait while the mouse is down in the feed, and while a
+// selection stays in it, up to SELECT_HOLD_MS after it last changed; the pilot's own clicks still redraw at once.
+var SELECT_HOLD_MS = 15000;
+var selHold = { down: false, pending: false, at: 0, timer: null };
+function selectingInFeed() {
+	if (selHold.down) return true;
+	var sel = window.getSelection ? window.getSelection() : null;
+	if (!sel || sel.isCollapsed || !sel.rangeCount) return false;
+	var feed = $("feed");
+	if (!feed.contains(sel.anchorNode) && !feed.contains(sel.focusNode)) return false;
+	return Date.now() - selHold.at < SELECT_HOLD_MS;
+}
+// The hold's end, once the mouse is up: a held redraw then happens SELECT_HOLD_MS after the selection last changed at most.
+function holdTimer() {
+	if (selHold.timer || selHold.down) return;
+	selHold.timer = setTimeout(function () { selHold.timer = null; if (selHold.pending) liveFeed(); }, Math.max(50, selHold.at + SELECT_HOLD_MS - Date.now() + 10));
+}
+function liveFeed() {
+	if (selectingInFeed()) {
+		selHold.pending = true;
+		holdTimer();
+		return;
+	}
+	renderFeed();
+}
+function liveRender() { renderHeader(); renderApprovals(); liveFeed(); }
+// A redraw held while the mouse was down: now, or, with a selection left in the feed, at the hold's end.
+function releaseFeed() {
+	if (!selHold.pending) return;
+	if (selectingInFeed()) holdTimer();
+	else liveFeed();
+}
+// The mouse is up: a mouseup, or an HTML5 drag (of a link, an image or the selection: no mouseup follows), or the window
+// losing focus mid-drag.
+function holdUp() { if (!selHold.down) return; selHold.down = false; selHold.at = Date.now(); releaseFeed(); }
+$("feed").addEventListener("mousedown", function (ev) { if (ev.button === 0) { selHold.down = true; selHold.at = Date.now(); } });
+document.addEventListener("mouseup", holdUp);
+document.addEventListener("dragstart", holdUp);
+document.addEventListener("dragend", holdUp);
+window.addEventListener("blur", holdUp);
+document.addEventListener("selectionchange", function () { selHold.at = Date.now(); releaseFeed(); });
 function queue(text, thread, images, id) {
 	S.outbox.push({ id: id || "q" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), text: text, thread: thread || null, images: images || [], at: new Date().toISOString(), effort: thread ? null : selectedEffort() });
 	saveOutbox();
-	render();
+	liveRender();
 }
 // Sends the outbox, oldest first, one at a time; stops at the first failure and keeps the rest.
 function flush() {
@@ -2827,7 +2953,7 @@ function flush() {
 		if (r.ok || r.status === 400 || r.status === 404) {
 			S.outbox = S.outbox.filter(function (o) { return o.id !== q.id; });
 			saveOutbox();
-			renderFeed();
+			liveFeed();
 			flush();
 		}
 	}).catch(function () { S.flushing = false; });
@@ -3007,9 +3133,9 @@ function connect() {
 	var src = new EventSource("/api/events");
 	es = src;
 	src.onopen = function () { if (es === src) { up(); renderHeader(); } };
-	src.addEventListener("state", function (ev) { if (es !== src) return; S.brij = JSON.parse(ev.data).brij; up(); render(); });
-	src.addEventListener("messages", function (ev) { if (es !== src) return; var d = JSON.parse(ev.data); var before = {}; threadList().forEach(function (t) { before[t.id] = t.state; }); S.messages = d.messages; announceNew(); S.threads = d.threads || {}; S.newByEffort = d.newByEffort || {}; S.lastAck = d.lastAck; S.decisions = d.decisions || []; sessionClosed(before); up(); render(); showClosed(); });
-	src.addEventListener("approvals", function (ev) { if (es !== src) return; S.approvals = JSON.parse(ev.data).approvals || []; up(); renderApprovals(); renderFeed(); });
+	src.addEventListener("state", function (ev) { if (es !== src) return; S.brij = JSON.parse(ev.data).brij; up(); liveRender(); });
+	src.addEventListener("messages", function (ev) { if (es !== src) return; var d = JSON.parse(ev.data); var before = {}; threadList().forEach(function (t) { before[t.id] = t.state; }); S.messages = d.messages; if (!heardWords) announceNew(); S.threads = d.threads || {}; S.newByEffort = d.newByEffort || {}; S.lastAck = d.lastAck; S.decisions = d.decisions || []; sessionClosed(before); up(); liveRender(); showClosed(); });
+	src.addEventListener("approvals", function (ev) { if (es !== src) return; S.approvals = JSON.parse(ev.data).approvals || []; up(); renderApprovals(); liveFeed(); });
 	src.addEventListener("ping", function () { if (es !== src) return; up(); renderHeader(); });
 	src.addEventListener("bye", function (ev) {
 		if (es !== src) return;
@@ -3042,8 +3168,8 @@ setInterval(function () {
 	if (connected() && Date.now() - S.lastPing > 12000) lost("no word from brij for 12 s");
 	if (!connected()) renderHeader();
 	if (S.approvals.length) renderApprovals();
-	if (S.messages.some(function (m) { return m.state === "held" || m.state === "sent" || m.state === "queued"; })) renderFeed();
-	else if (Object.keys(kept).some(function (id) { return !kept[id].shown && Date.now() - kept[id].since >= KEPT_MS; })) renderFeed();
+	if (S.messages.some(function (m) { return m.state === "held" || m.state === "sent" || m.state === "queued"; })) liveFeed();
+	else if (Object.keys(kept).some(function (id) { return !kept[id].shown && Date.now() - kept[id].since >= KEPT_MS; })) liveFeed();
 }, 1000);
 window.addEventListener("online", retryNow);
 $("feed").addEventListener("scroll", feedScrolled, { passive: true });
@@ -3060,7 +3186,7 @@ fetch("/api/ui?device=" + encodeURIComponent(DEVICE), { cache: "no-store" }).the
 	} catch (e) {}
 	if (!$("text").value && ui.drafts && ui.drafts.main) { $("text").value = ui.drafts.main; grow($("text")); }
 	Fold.restore(l, ui.seen);
-	renderFeed();
+	liveFeed();
 }).catch(function () {});
 `;
 
