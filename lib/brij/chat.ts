@@ -212,9 +212,10 @@ export async function chatRoute(deps: ChatDeps & { feed: ChatFeed; json: Json; p
 		return run("tell", params, (r) => ({ id: r.id, thread: r.thread ?? r.id, state: "queued" }));
 	}
 	if (path === "/api/sweep") {
-		// Sweep (goal brij-sweep): the pilot asks Katy for her take on the threads in view. One pilot message, a new thread,
+		// Sweep (goal brij-sweep): the pilot asks Katy for their take on the threads in view. One pilot message, a new thread,
 		// with the structured command `sweep` whose instruction lists the threads and the protocol (katy-rpc 1.0.0's tell
-		// --command/--instruction: no katy change). Page-only: the pilot's own word.
+		// --command/--instruction); from katy-rpc 1.26.6 it closes through `close --since --finding`, which refuses a thread
+		// that changed after the proposal. Page-only: the pilot's own word.
 		if (!deps.pageOnly) return (json(res, 403, { error: "only brij's page can ask Katy to sweep: reload it", reload: true }), true);
 		const view = feed.view();
 		const ids = Array.isArray(b.threads) ? [...new Set(b.threads.map((x) => String(x).slice(0, 80)))] : [];
@@ -222,7 +223,7 @@ export async function chatRoute(deps: ChatDeps & { feed: ChatFeed; json: Json; p
 		if (!threads.length) return (json(res, 400, { error: "no threads to sweep: the ones in view are gone; reload", code: "invalid" }), true);
 		const scope = str(b.scope, 120).trim() || "the threads in view";
 		const effort = typeof b.effort === "string" && /^(main|[a-z0-9][a-z0-9-]{0,39})$/.test(b.effort) ? b.effort : undefined;
-		const req = sweepRequest(threads, scope);
+		const req = sweepRequest(threads, scope, katy.link().version);
 		const params: Record<string, unknown> = { text: req.text, ...who, ...(effort ? { effort } : {}), command: "sweep", instruction: req.instruction };
 		const key = keyOf(b.idem);
 		if (key) params.key = key;
@@ -464,22 +465,38 @@ const oneLine = (t: string, n: number) => {
 	return g.length > n ? `${g.slice(0, n - 1)}\u2026` : g;
 };
 
+/** The katy-rpc version whose `close --since --finding` refuses a thread that changed after the proposal (`changed`). */
+export const SWEEP_SINCE = [1, 26, 6] as const;
+
+/** Whether a katy-rpc `version` is at least `major.minor.patch`. */
+export function supportsPatch(version: string | null | undefined, major: number, minor: number, patch: number): boolean {
+	const m = /^(\d+)\.(\d+)\.(\d+)/.exec(version ?? "");
+	if (!m) return false;
+	const [a, b, c] = [Number(m[1]), Number(m[2]), Number(m[3])];
+	return a !== major ? a > major : b !== minor ? b > minor : c >= patch;
+}
+
 /**
- * Sweep's message to Katy (goal brij-sweep; Dan Stace, 2026-12-10: "ask Katy ... for her take on all open threads in view.
- * that will start a new thread ... with an opportunity to rebut before you clean house"; "maybe we call it Sweep (broom
- * icon)"): the pilot's line, and the instruction Katy follows: propose keep or close per thread, ask before closing, close
- * only what the pilot agreed, each with its finding, then sum up.
+ * Sweep's message to Katy (goal brij-sweep): the pilot's line, and the instruction Katy follows: propose keep or close
+ * per thread as icon rows under a legend, ask before closing, close only what the pilot agreed and is still as it was
+ * proposed, each with its finding, then sum up and close the Sweep thread. A katy at katy-rpc 1.26.6 or later (`version`)
+ * checks each close mechanically (`katy:close --since <proposal id> --finding`); an older one is told to check the
+ * thread itself first.
  */
-export function sweepRequest(threads: { id: string; title: string; state?: string }[], scope: string): { text: string; instruction: string } {
+export function sweepRequest(threads: { id: string; title: string; state?: string }[], scope: string, version?: string | null): { text: string; instruction: string } {
 	const n = threads.length;
 	const text = `Sweep: review ${n === 1 ? "this thread" : `these ${n} threads`} (${oneLine(scope, 80)}) and propose keep or close for each`;
+	const since = supportsPatch(version, ...SWEEP_SINCE);
+	const apply = since
+		? "4. Only on Apply (or Go with your recommendation): close each thread agreed to close with `katy:close <session> <thread> --since <proposal id> --finding <its one-line finding>`, which says the finding there and closes it in one step. katy refuses a thread with any activity since the proposal (`changed`): never close it another way; list it as skipped: changed since the proposal. Close nothing else; a kept thread stays as it is."
+		: "4. Only on Apply (or Go with your recommendation): for each thread agreed to close, first read it (katy:thread): if anything happened in it after your proposal (a message, an answer, a close, a reopen or a request), don't close it; list it as skipped: changed since the proposal. Else say its one-line finding in that thread, then close it. Close nothing else; a kept thread stays as it is.";
 	const instruction = [
 		"Sweep, from the pilot's Sweep button in brij. Nothing closes until the pilot agrees.",
-		"1. In this thread, post one message listing each thread below, numbered: `N. <title>: keep` or `N. <title>: close`, each with a one-line reason (for a close, the finding you would close it with).",
+		"1. In this thread, post one message: first the legend `✅ close · ⏳ waiting on your answer · 👀 waiting on your look · 🔧 in progress`, then a blank line, a line `---`, a blank line, then each thread below as a numbered row, `<icon> N. <title>: <one-line reason>` (for a close, the finding you would close it with). Note the id katy:say answers for that message: it is the proposal.",
 		'2. Then, in this thread, katy:ask "Apply these closes?" with the options "Apply as proposed" (recommended) and "Hold off".',
-		"3. If the pilot replies to flip a row or push back, take it, restate the numbered list, and ask again.",
-		"4. Only on Apply (or Go with your recommendation): for each thread agreed to close, say its one-line finding in that thread, then close it. Close nothing else; a kept thread stays as it is.",
-		"5. Then post a summary in this thread: closed N, kept M, each by its title. On Hold off, close nothing and say so.",
+		"3. If the pilot replies to flip a row or push back, take it, post the list again (its id is the proposal now), and ask again.",
+		apply,
+		"5. Then post a summary in this thread: closed, kept and skipped, each by its title, and close this Sweep thread. On Hold off, close nothing, say so, and leave this Sweep thread open.",
 		"Never close this Sweep thread while its question is pending; the pilot can reopen any closed thread.",
 		"",
 		`Threads (${oneLine(scope, 80)}):`,
