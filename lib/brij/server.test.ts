@@ -9,7 +9,7 @@ import { findDoc, findVendor, readFile, resolveRead, worktreeDoc } from "./read.
 import { bridgeTokenFile, CAPE_DIR, capeSources, capeVersion, checkHold, defaultPort, holderFile, readHolder, serve, tokenFile, vendorDirs } from "./server.ts";
 import { call, katyClient, makeHero, opts, ROOT, SHAPED, until, withServer } from "./test-hero.ts";
 
-// Ported from team-nosedive's bridge cape (capes/bridge/src/i92dab55a…test.ts, frozen 2026-12-09): its serve, token,
+// Ported from the bridge cape's server tests (frozen 2026-12-09): its serve, token,
 // origin, CSP and single-holder tests, with brij's names. The claim and session-lifetime tests stay behind: brij runs on
 // its own until brij:stop (decision brij-lifetime), and katy holds the claim.
 
@@ -109,8 +109,7 @@ test("/katy shows katy's agent pool as katy:agents reads it: a busy name with it
 	rmSync(wt, { recursive: true, force: true });
 });
 
-// goal brij-bridge-icon (nosedive-dev 01a260c3): the header's two views, /brij and /hero; /home and /bridge redirect to /brij
-// (Dan Stace, 2026-12-10: "any reason not to ahve the route be /brij ?").
+// The header's two views, /brij and /hero; /home and /bridge redirect to /brij, named after the app.
 test("brij serves /brij and /hero behind the token, framable by its own origin only; /home and /bridge redirect to /brij", async () => {
 	await withServer(async (s) => {
 		const cookie = `brij_t_${s.port}=${s.token}`;
@@ -259,8 +258,8 @@ test("brij's fixed port comes from config (brij.port), else from the hero's id, 
 	try {
 		const derived = defaultPort(dir);
 		assert.ok(derived >= 47000 && derived < 48000);
-		writeFileSync(join(dir, ".nosedive", "config.yaml"), "id: 019fc860-8718-77d3-9554-731b964e6b15\n");
-		assert.equal(defaultPort(dir), 47862, "team-nosedive keeps its port");
+		writeFileSync(join(dir, ".nosedive", "config.yaml"), "id: 01a25ba0-0000-7000-8000-00000000beef\n");
+		assert.equal(defaultPort(dir), 47552, "the bridge's derivation, unchanged, so a hero keeps its port");
 		writeFileSync(join(dir, ".nosedive", "config.yaml"), `id: ${ROOT}\n`);
 		assert.equal(defaultPort(dir), derived, "stable");
 		writeFileSync(join(dir, ".nosedive", "config.yaml"), `id: ${ROOT}\n`);

@@ -126,7 +126,7 @@ test("katy's options become buttons: hints, the recommended one; the page's clic
 			await katy.wait();
 			const old = await katy.call("ask", { session: "s1", question: "Which first?", options: ["A", "B"], thread: sent.body.thread });
 			const q = await katy.call("ask", { session: "s1", question: "Land it?", options: ["Land", "Not yet"], hints: { Land: "as shown in difit" }, recommended: "Land", thread: sent.body.thread });
-			// Asked with --thread alone, they name no message: each is katy's own card in the thread, not under "what next?" (katy-ask-anchoring).
+			// Asked with --thread alone, they name no message: each is katy's own card in the thread, not under "what next?".
 			const asked = (v: any) => v.messages.filter((m: any) => m.thread === sent.body.thread && m.from === "session");
 			const st = await until(() => state(s), (v) => asked(v).length === 2, 5000, "the questions");
 			assert.equal(st.messages[0].replies.length, 0, "nothing hangs under the pilot's message unless it names it");
@@ -243,7 +243,7 @@ test("a find-work proposal: Approve or Decline, page-only; katy hears the verdic
 		const page = await pageOf(s);
 		// The thread a find-work pick starts (brij's /katy view sends it; here another app does, as katy's find-work).
 		const app = katyClient(dir);
-		const asked = await app.call("find-work", { agent: "ada-ash", category: "tidy", pilot: "dan", via: "test" });
+		const asked = await app.call("find-work", { agent: "ada-ash", category: "tidy", pilot: "test-pilot", via: "test" });
 		await app.close();
 		const sent = { body: { thread: asked.thread } };
 		const katy = await hooked(dir);
@@ -251,7 +251,7 @@ test("a find-work proposal: Approve or Decline, page-only; katy hears the verdic
 			await katy.wait();
 			const first = await katy.call("propose", { session: "s1", text: "Tidy the README", thread: sent.body.thread });
 			const second = await katy.call("propose", { session: "s1", text: "Finish dive 0fd611", thread: sent.body.thread });
-			// Proposed with --thread alone, they name no message: katy's own cards in the thread (katy-ask-anchoring).
+			// Proposed with --thread alone, they name no message: katy's own cards in the thread.
 			const proposed = (v: any) => v.messages.filter((m: any) => m.thread === sent.body.thread && m.proposal);
 			const st = await until(() => state(s), (v) => proposed(v).length === 2, 5000, "proposals");
 			assert.equal(st.messages[0].findWork.agent, "ada-ash", "the find-work request starts the thread");
@@ -395,8 +395,7 @@ test("typing is activity: the page's /api/active (page-only) keeps the idle time
 	}
 });
 
-// Goal brij-hire-fire (Dan Stace, 2026-12-10: "i dont see a hire button to get a new agent any more. nor can i fire idle
-// ones"): /katy's Hire and Fire reach katy's pilot-side hire and fire over brij's rpc, page-only.
+// /katy's Hire and Fire, so the pilot can add an agent and let an idle one go from brij: reach katy's pilot-side hire and fire over brij's rpc, page-only.
 test("Hire and Fire: page-only; katy's hire adds a name (given or katy's), fire takes an idle one off, never the last; katy's refusals come back", async () => {
 	await withServer(async (s, _t, dir) => {
 		await ready(s);
@@ -464,8 +463,7 @@ const katy118 = (() => {
 })();
 const needs118 = katy118 ? {} : { skip: "brij's pinned katy predates katy-rpc 1.18.0 (Help, settle)" };
 
-// Dan Stace, 2026-12-10: "i think i need a help button on messages. that will have katy explain the thing and make a
-// recommendation for how to proceed safely".
+// Help on a message: katy explains it and recommends a safe way on.
 test("Help asks katy to explain a message: page-only, katy's wait gets it with the message's text, explaining until katy replies under it", needs118, async () => {
 	await withServer(async (s, _t, dir) => {
 		await ready(s);
@@ -496,8 +494,7 @@ test("Help asks katy to explain a message: page-only, katy's wait gets it with t
 	});
 });
 
-// Dan Stace, 2026-12-10: "the original button should probably get marked as though it was clicked if you functionally have
-// a decision".
+// A question the pilot answered by typing reads as answered, its option marked as if clicked.
 test("katy settles its question from the pilot's typed answer: the option reads picked by that message; Undo (page-only) makes the buttons live again", needs118, async () => {
 	await withServer(async (s, _t, dir) => {
 		await ready(s);
@@ -528,8 +525,7 @@ test("katy settles its question from the pilot's typed answer: the option reads 
 	});
 });
 
-// Dan Stace, 2026-12-10: "i think we need a quick action picker where Close currently sits on a thread ... lets me pick, in
-// two clicks, some way i want you to engage with this thread".
+// A thread's quick actions, where Close was: the pilot picks, in two clicks, how katy engages with the thread.
 test("the thread's quick actions reach katy page-only: Where's this at?, Go with your recommendation (picked via action), Snooze and Drop it", needs118, async () => {
 	await withServer(async (s, _t, dir) => {
 		await ready(s);
@@ -566,7 +562,7 @@ test("the thread's quick actions reach katy page-only: Where's this at?, Go with
 	});
 });
 
-// Dan Stace, 2026-12-10 16:41 UTC: "somehow an answer came in on the wrong message" (goal katy-ask-anchoring).
+// An answer once showed up under the wrong message: katy's ask names the message it answers.
 const needs120 = katyRpcAtLeast(1, 20) ? {} : { skip: "brij's pinned katy predates katy-rpc 1.20.0 (ask and propose --reply-to)" };
 test("katy's ask names the pilot's message it answers (--reply-to): brij hangs it there, not under a newer message; one with --thread alone stands at thread level", needs120, async () => {
 	await withServer(async (s, _t, dir) => {
@@ -592,8 +588,7 @@ test("katy's ask names the pilot's message it answers (--reply-to): brij hangs i
 	});
 });
 
-// Sweep (goal brij-sweep, nosedive-dev 01a2612c; Dan Stace, 2026-12-10: "ask Katy ... for her take on all open threads in
-// view ... with an opportunity to rebut before you clean house"; "maybe we call it Sweep (broom icon)").
+// Sweep: Katy's take on every open thread in view, with a chance to push back before anything closes.
 test("Sweep: page-only, one tell with command sweep naming the threads in view; Katy proposes, asks, and closes only what the pilot agreed, each with its finding", async () => {
 	await withServer(async (s, _t, dir) => {
 		await ready(s);

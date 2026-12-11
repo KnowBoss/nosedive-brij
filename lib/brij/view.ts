@@ -90,7 +90,7 @@ export function chatView(result: KatyThreadResult): ChatView {
 	const optionsById = new Map<string, Options>();
 	const proposals = new Map<string, Proposal[]>();
 	const closed = new Map<string, { by: "pilot" | "session"; at: string }>();
-	// Each thread's effort-switch request, settled by katy's word in it (goal brij-ux-polish, M10).
+	// Each thread's effort-switch request, settled by katy's word in it (M10).
 	const switches = new Map<string, Message>();
 	const add = (m: Message) => {
 		messages.push(m);
@@ -109,7 +109,7 @@ export function chatView(result: KatyThreadResult): ChatView {
 	/**
 	 * katy's message, question or proposal: a reply under the message its `replyTo` names, else a card of its own at thread
 	 * level. Never under the thread's latest pilot message by default: katy may have written it before reading that message
-	 * (Dan Stace, 2026-12-10: "somehow an answer came in on the wrong message"; goal katy-ask-anchoring).
+	 * (an answer once showed up under the wrong message).
 	 */
 	const fromKaty = (item: KatyItem, reply: Reply) => {
 		const thread = item.thread ?? item.id!;

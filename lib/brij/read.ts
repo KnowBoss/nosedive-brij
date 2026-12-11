@@ -3,7 +3,7 @@ import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, join, relative, sep } from "node:path";
 import { readText } from "./hero.ts";
 
-// The reader's server side (/read/<path>, /vendor/<name>, /api/doc/<id>), ported from team-nosedive's bridge cape with
+// The reader's server side (/read/<path>, /vendor/<name>, /api/doc/<id>), ported from the bridge cape with
 // its behaviour kept: hero .md files only, looked up local first, then the hero, another root, the hero's worktrees.
 
 /**
@@ -12,7 +12,7 @@ import { readText } from "./hero.ts";
  */
 export const READ_DIRS = ["kb", "efforts", "capes", "openspec", "devstack", ".nosedive/repos"];
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-/** The hero-relative folder the reader looks in first (Dan Stace, 2026-12-08: "first look in .nosedive/local"). */
+/** The hero-relative folder the reader looks in first: the pilot's local files win over the hero's. */
 export const READ_LOCAL = ".nosedive/local";
 
 /** `git worktree list --porcelain`, as path, branch and whether git calls it prunable. */

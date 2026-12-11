@@ -6,10 +6,8 @@ import { prLabel, repoName, type PoolAgent } from "./agents.ts";
 import { parseWorktrees, readFile } from "./read.ts";
 import { READ_HREF } from "./reader.ts";
 
-// The header's two targets (goal brij-bridge-icon, nosedive-dev 01a260c3; Dan Stace, 2026-12-08: "can we turn the bridge
-// word in the header into an icon reminiscent of a spaceship's bridge ... and have it render a new view in the iframe
-// /bridge"; 2026-12-10: "consider if we should have <hero name katy is shipping from> in the header, after Brij, and
-// clicking it goes to /hero where you can see some stuff about the hero"). Two views, both in the left frame:
+// The header's two targets: a bridge icon for the pilot's own view, and the name of the hero katy ships from, which opens
+// what there is to see about the hero. Two views, both in the left frame:
 // - `/brij` (was `/home`), the pilot's: what waits on them now (presence, the effort and its PR, Decides, the agents, open PRs), from
 //   katy's own commands, reloaded in place;
 // - `/hero`, the team's: the hero root, its efforts, repos and capes, pilots, KATY.md's rules and the latest quality
@@ -420,8 +418,7 @@ export function homePage(v: HomeView, now = Date.now(), nonce = ""): string {
 }
 
 /**
- * "Waiting on you", first on `/brij` (Dan Stace, 2026-12-10: "can we add something to /home that shows outstanding diffs.
- * maybe in waiting on you?"): the open Decides across all efforts (each opens its thread), the diffs whose difit runs (each
+ * "Waiting on you", first on `/brij`, so outstanding diffs sit with what else waits on the pilot: the open Decides across all efforts (each opens its thread), the diffs whose difit runs (each
  * opens in the left frame), and brij's own PRs waiting on the pilot's preview. A count up top, each row linked.
  */
 function waiting(v: HomeView): string {

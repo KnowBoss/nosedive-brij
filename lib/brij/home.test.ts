@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { configRoots, heroFacts, heroName, heroPage, type HomeView, homePage, linkFields, prRows, prUrl, VIEW_JS } from "./home.ts";
 import { makeHero, ROOT } from "./test-hero.ts";
 
-// goal brij-bridge-icon (nosedive-dev 01a260c3): /home, the pilot's view of what waits on them, and /hero, the team's view
+// /home, the pilot's view of what waits on them, and /hero, the team's view
 // of the hero, both in brij's left frame.
 
 const EFFORT_A = "01a25ba0-0000-7000-8000-00000000e0a1";
@@ -109,7 +109,7 @@ test("/hero's page: the root linking to the reader, each effort with branch, PR 
 
 const KATY_HOME: HomeView = {
 	katy: { serving: true, why: null, state: "listening", session: "abcdef0123456789", harness: "claude-code", since: "2026-12-10T15:00:00Z" },
-	presence: { presence: "away", since: "2026-12-10T15:30:00Z", by: "dan" },
+	presence: { presence: "away", since: "2026-12-10T15:30:00Z", by: "test-pilot" },
 	effort: { mode: "effort", name: "alpha", branch: "nosedive/effort/alpha", heroPr: 42, prUrl: "https://github.com/example/team-test/pull/42", pr: { kind: "hero", url: "https://github.com/example/team-test/pull/42", id: "42", title: "Alpha", draft: true, status: "open", repo: null, effort: "alpha", branch: "nosedive/effort/alpha", hint: null } },
 	decisions: [
 		{ thread: "t-1", title: "Ship it?", text: "Ship the alpha?", at: "2026-12-10T15:40:00Z", effort: "alpha" },

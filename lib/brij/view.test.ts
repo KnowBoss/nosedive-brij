@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { chatView } from "./view.ts";
 
-// Dan Stace, 2026-12-10 16:41 UTC: "somehow an answer came in on the wrong message" (goal katy-ask-anchoring). katy's
-// question 3 was composed before katy read his message, and landed 0.3 s after it; brij hung it under his message.
+// An answer once showed up under the wrong message: katy's question 3 was composed before katy read the pilot's message,
+// and landed 0.3 s after it; brij hung it under that message.
 const T = "5e2a119e-3493-4558-8e62-daa44fbed94c";
 const Q2 = "f715c9e5-02e8-4eae-bfad-eb884a16b5a2";
 const PICK = "a2a2a2a2-0000-4000-8000-000000000002";
@@ -13,10 +13,10 @@ const ANSWER = "d6e96258-0935-4ecb-8386-46e71c53b931";
 const opts = (...labels: string[]) => labels.map((label, i) => ({ id: `${label}-${i}`, label }));
 const items = [
 	{ kind: "message", id: T, at: "2026-12-10T16:30:00.000Z", from: "pilot", text: "team efforts", status: "answered" },
-	{ kind: "question", id: Q2, at: "2026-12-10T16:40:46.409Z", thread: T, text: "Question 2: what happens to PR 238644?", options: opts("Keep 238644", "New PR"), answer: "Keep 238644-0", answeredAt: "2026-12-10T16:41:00.000Z" },
-	{ kind: "answer", id: PICK, at: "2026-12-10T16:41:00.000Z", question: Q2, option: "Keep 238644-0", label: "Keep 238644", thread: T, status: "heard" },
+	{ kind: "question", id: Q2, at: "2026-12-10T16:40:46.409Z", thread: T, text: "Question 2: what happens to PR 101?", options: opts("Keep 101", "New PR"), answer: "Keep 101-0", answeredAt: "2026-12-10T16:41:00.000Z" },
+	{ kind: "answer", id: PICK, at: "2026-12-10T16:41:00.000Z", question: Q2, option: "Keep 101-0", label: "Keep 101", thread: T, status: "heard" },
 	{ kind: "message", id: WHY, at: "2026-12-10T16:41:23.883Z", from: "pilot", thread: T, text: "i don't understand why the .pr branch", status: "heard" },
-	{ kind: "question", id: Q3, at: "2026-12-10T16:41:24.225Z", thread: T, text: "Keeping 238644: I'll record it. Question 3 of 4: may we set this hero's Azure DevOps main branch policy?", options: opts("Ask the team first", "Set it now", "Don't set it") },
+	{ kind: "question", id: Q3, at: "2026-12-10T16:41:24.225Z", thread: T, text: "Keeping 101: I'll record it. Question 3 of 4: may we set this hero's main branch policy?", options: opts("Ask the team first", "Set it now", "Don't set it") },
 	{ kind: "message", id: ANSWER, at: "2026-12-10T16:41:47.152Z", from: "katy", thread: T, text: "Why a .pr branch, in short: ...", replyTo: WHY },
 ];
 const view = (list: Record<string, unknown>[]) => chatView({ threads: [{ id: T, state: "open", checking: false, new: true, at: "2026-12-10T16:30:00.000Z", updatedAt: "2026-12-10T16:41:47.152Z" }], items: list as any });
@@ -30,7 +30,7 @@ test("katy's question that names no message stands at thread level, never under 
 		[PICK, "pilot", []],
 		[WHY, "pilot", [ANSWER]],
 		[Q3, "session", []],
-	], "question 3 is katy's own card after Dan's message; only katy's reply that names his message hangs under it");
+	], "question 3 is katy's own card after the pilot's message; only katy's reply that names that message hangs under it");
 	const q3 = v.messages.find((m) => m.id === Q3)!;
 	assert.deepEqual([q3.options?.state, q3.kind], ["pending", "decide"], "its buttons and Decide stay with it");
 	assert.deepEqual(v.decisions.map((d) => d.id), [Q3], "still an open Decide");

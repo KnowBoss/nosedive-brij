@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { frontmatter, hasMermaid, readPage, READ_HREF, READ_JS, readMissing } from "./reader.ts";
 
-// Ported from team-nosedive's bridge cape (capes/bridge/src/i01a25721…test.ts, frozen 2026-12-09) with brij's names.
+// Ported from the bridge cape's reader tests (frozen 2026-12-09) with brij's names.
 
 const DOC = `---
 kind: goal
@@ -13,7 +13,7 @@ scopes:
   - 01a1b128-2c08-790f-80f4-e2c40a98bfcc:
       canonical: true
 links:
-  - kb/01a241da-91cd-7d92-b47f-12f8600e5c00.md:
+  - kb/01a241da-0000-7000-8000-000000000001.md:
       rel: parent.feat
   - kb/01a2571c-f7d8-7cd0-9e3c-a30fcda5b813.md:
       rel: jumped.dive
@@ -35,7 +35,7 @@ test("reader: frontmatter gives kind, name, gist (quotes undone), id and links i
 	assert.equal(f.gist, 'the bridge is a "chat": token-guarded');
 	assert.equal(f.id, "01a24214-83bf-7339-a6c1-1f5480329875");
 	assert.deepEqual(f.links, [
-		{ key: "kb/01a241da-91cd-7d92-b47f-12f8600e5c00.md", rel: "parent.feat" },
+		{ key: "kb/01a241da-0000-7000-8000-000000000001.md", rel: "parent.feat" },
 		{ key: "kb/01a2571c-f7d8-7cd0-9e3c-a30fcda5b813.md", rel: "jumped.dive" },
 	]);
 	assert.ok(f.body.startsWith("\n# Bridge chat\n"));
@@ -88,7 +88,7 @@ test("reader: the card's frontmatter links: kb/<id>.md from the doc's root (the 
 	const cardHref = new Function(`${READ_HREF}; return cardHref;`)() as (key: string, doc: string) => { href: string } | null;
 	assert.equal(cardHref("kb/b.md", "kb/a.md")!.href, "/read/kb/b.md");
 	assert.equal(cardHref("kb/b.md", "capes/bridge/kb/a.md")!.href, "/read/capes/bridge/kb/b.md");
-	assert.equal(cardHref("019f6307-833a-73e7-8633-c9a69c1ed04f.md", "kb/a.md")!.href, "/read/kb/019f6307-833a-73e7-8633-c9a69c1ed04f.md");
+	assert.equal(cardHref("019f6307-0000-7000-8000-000000000001.md", "kb/a.md")!.href, "/read/kb/019f6307-0000-7000-8000-000000000001.md");
 	assert.equal(cardHref("artifacts/x.sh", "kb/a.md"), null, "not a .md: shown as text");
 });
 

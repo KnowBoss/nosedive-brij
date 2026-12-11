@@ -212,7 +212,7 @@ export async function chatRoute(deps: ChatDeps & { feed: ChatFeed; json: Json; p
 		return run("tell", params, (r) => ({ id: r.id, thread: r.thread ?? r.id, state: "queued" }));
 	}
 	if (path === "/api/sweep") {
-		// Sweep (goal brij-sweep): the pilot asks Katy for her take on the threads in view. One pilot message, a new thread,
+		// Sweep: the pilot asks Katy for her take on the threads in view. One pilot message, a new thread,
 		// with the structured command `sweep` whose instruction lists the threads and the protocol (katy-rpc 1.0.0's tell
 		// --command/--instruction: no katy change). Page-only: the pilot's own word.
 		if (!deps.pageOnly) return (json(res, 403, { error: "only brij's page can ask Katy to sweep: reload it", reload: true }), true);
@@ -291,16 +291,14 @@ export async function chatRoute(deps: ChatDeps & { feed: ChatFeed; json: Json; p
 	}
 	const known = (t: string) => Boolean(view.threads[t]) || view.messages.some((m) => m.thread === t);
 	if (path === "/api/close-request") {
-		// Close (Dan Stace, 2026-12-07: "clicking close should just issue a request for you to close the thing, but in terms
-		// of "close this if it's done""): katy hears a close request; the thread is checking until katy replies there or
+		// Close asks katy to close the thread if it's done, rather than closing it outright: katy hears a close request; the thread is checking until katy replies there or
 		// closes it. A second click while checking asks nothing more (katy's rule).
 		if (!known(thread)) return (json(res, 404, { error: `no thread ${thread}` }), true);
 		if (view.threads[thread]?.state === "resolved") return (json(res, 409, { error: "that thread is already closed", state: "resolved" }), true);
 		return run("close-request", { thread, ...who }, (r) => ({ thread, checking: view.threads[thread]?.checking ?? r.at ?? new Date().toISOString(), ...(r.already ? { already: true } : {}) }));
 	}
 	if (path === "/api/help-request") {
-		// Help (Dan Stace, 2026-12-10: "i think i need a help button on messages. that will have katy explain the thing and
-		// make a recommendation for how to proceed safely"): katy hears a help request about one of the thread's messages (or
+		// Help, so katy explains a message and recommends a safe way on: katy hears a help request about one of the thread's messages (or
 		// the thread); the thread is asked: help until katy says something in it. Asking again meanwhile asks nothing more.
 		if (!supports(katy.link().version, 1, 18)) return (json(res, 409, { error: "this katy predates Help (katy-rpc 1.18.0): update the katy cape", code: "unsupported" }), true);
 		if (!known(thread)) return (json(res, 404, { error: `no thread ${thread}` }), true);
@@ -308,8 +306,7 @@ export async function chatRoute(deps: ChatDeps & { feed: ChatFeed; json: Json; p
 		return run("help-request", { thread, ...(message ? { message } : {}), ...who }, (r) => ({ id: r.id, thread, about: r.about ?? (message ? "message" : "thread"), ...(message ? { message } : {}), asked: "help", ...(r.already ? { already: true } : {}) }));
 	}
 	if (path === "/api/thread-request") {
-		// The thread's quick actions (Dan Stace, 2026-12-10: "i think we need a quick action picker where Close currently sits
-		// on a thread ... lets me pick, in two clicks, some way i want you to engage with this thread"): Where's this at?,
+		// The thread's quick actions, where Close was, so the pilot picks how katy engages with a thread in two clicks: Where's this at?,
 		// Explain / help, Go with your recommendation, Snooze, Wrap up (the close request) and Drop it.
 		if (!supports(katy.link().version, 1, 18)) return (json(res, 409, { error: "this katy predates quick actions (katy-rpc 1.18.0): update the katy cape", code: "unsupported" }), true);
 		if (!known(thread)) return (json(res, 404, { error: `no thread ${thread}` }), true);
@@ -334,7 +331,7 @@ export async function chatRoute(deps: ChatDeps & { feed: ChatFeed; json: Json; p
 		return run("seen", { thread, ...who }, () => ({ thread, new: null }));
 	}
 	if (path === "/api/choose") {
-		// An option's button (Dan Stace, 2026-12-08: "give me buttons i can click instead of using the word"): katy's answer,
+		// An option's button, a click in place of typing the word: katy's answer,
 		// which katy hears with its label; the pick is recorded on the question.
 		const question = str(b.options, 80);
 		const option = str(b.choice, 80);
@@ -465,9 +462,8 @@ const oneLine = (t: string, n: number) => {
 };
 
 /**
- * Sweep's message to Katy (goal brij-sweep; Dan Stace, 2026-12-10: "ask Katy ... for her take on all open threads in view.
- * that will start a new thread ... with an opportunity to rebut before you clean house"; "maybe we call it Sweep (broom
- * icon)"): the pilot's line, and the instruction Katy follows: propose keep or close per thread, ask before closing, close
+ * Sweep's message to Katy, in a new thread, so the pilot gets her take on every thread in view and can push back before
+ * anything closes: the pilot's line, and the instruction Katy follows: propose keep or close per thread, ask before closing, close
  * only what the pilot agreed, each with its finding, then sum up.
  */
 export function sweepRequest(threads: { id: string; title: string; state?: string }[], scope: string): { text: string; instruction: string } {

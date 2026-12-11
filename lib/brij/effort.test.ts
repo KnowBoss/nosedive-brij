@@ -30,14 +30,14 @@ function efforts(dir: string) {
 	const git = (...a: string[]) => spawnSync("git", ["-C", dir, "-c", "user.email=t@example.com", "-c", "user.name=t", ...a], { encoding: "utf8" });
 	mkdirSync(join(dir, "efforts"), { recursive: true });
 	const root = (id: string, name: string, stage: string) =>
-		writeFileSync(join(dir, "efforts", `${id}.md`), `---\nkind: katy:effort\nid: ${id}\nname: ${name}\ngist: ${name}\nmeta:\n  branch: effort/${name}\n  pilot: dan\n  stage: ${stage}\n---\n\n# ${name}\n`);
+		writeFileSync(join(dir, "efforts", `${id}.md`), `---\nkind: katy:effort\nid: ${id}\nname: ${name}\ngist: ${name}\nmeta:\n  branch: effort/${name}\n  pilot: test-pilot\n  stage: ${stage}\n---\n\n# ${name}\n`);
 	root("01a25c51-0000-7000-8000-0000000000e1", "brij-ui", "implement");
 	root("01a25c51-0000-7000-8000-0000000000e2", "katy-core", "design");
 	const config = join(dir, ".nosedive", "config.yaml");
 	writeFileSync(config, readFileSync(config, "utf8") + "  - efforts/01a25c51-0000-7000-8000-0000000000e1.md\n  - efforts/01a25c51-0000-7000-8000-0000000000e2.md\n");
 	// katy:efforts needs to know the pilot (katy's state-pilot), as every effort is someone's.
 	const local = join(dir, ".nosedive", "local", "config.yaml");
-	writeFileSync(local, readFileSync(local, "utf8") + "katy:\n  state-pilot: dan\n");
+	writeFileSync(local, readFileSync(local, "utf8") + "katy:\n  state-pilot: test-pilot\n");
 	git("add", "-A");
 	git("commit", "-q", "-m", "efforts");
 	git("branch", "effort/katy-core");
@@ -54,7 +54,7 @@ test("chatView carries each thread's effort (null: main) and katy's newByEffort;
 		newByEffort: { "brij-ui": 1 },
 	});
 	assert.deepEqual([view.threads.a!.effort, view.threads.b!.effort, view.newByEffort], ["brij-ui", null, { "brij-ui": 1 }]);
-	assert.deepEqual(effortsView({ mode: "effort", effort: "brij-ui", branch: "brij-ui", efforts: [{ name: "brij-ui", stage: "implement", branch: "effort/brij-ui", pilot: "dan", heroPr: 12 }] }), {
+	assert.deepEqual(effortsView({ mode: "effort", effort: "brij-ui", branch: "brij-ui", efforts: [{ name: "brij-ui", stage: "implement", branch: "effort/brij-ui", pilot: "test-pilot", heroPr: 12 }] }), {
 		current: "brij-ui",
 		mode: "effort",
 		branch: "brij-ui",
@@ -89,7 +89,7 @@ test("brij offers katy's efforts, sends a new thread under the selected one (mai
 	);
 });
 
-// M10 (goal brij-ux-polish): a switch's request settles in brij's projection of katy's own events (no new katy schema),
+// M10: a switch's request settles in brij's projection of katy's own events (no new katy schema),
 // so threads recorded before the upgrade settle too: katy's word in it marks it heard, its outcome answered.
 test("chatView settles an effort switch's request: heard on katy's first word, answered with ready or failed and the branch", () => {
 	const at = "2026-12-10T14:00:00.000Z";
@@ -109,7 +109,7 @@ test("chatView settles an effort switch's request: heard on katy's first word, a
 	];
 	const view = chatView({ threads: [thread("s1", "reader-search"), thread("s2", "billing-export"), thread("s3", "audit-log"), thread("s4", "main")], items });
 	const by = Object.fromEntries(view.messages.map((m) => [m.id, [m.state, m.switch, m.replies.length]]));
-	// katy's words name no message (--thread alone): they stand at thread level, and still settle the request (katy-ask-anchoring).
+	// katy's words name no message (--thread alone): they stand at thread level, and still settle the request.
 	assert.deepEqual(by.s1, ["answered", { to: "reader-search", state: "ready", branch: "reader-search" }, 0], "ready: answered");
 	assert.deepEqual(by.s2, ["answered", { to: "billing-export", state: "failed", branch: "reader-search", error: "uncommitted changes", code: "dirty" }, 0], "failed: answered, with the branch the checkout is still on");
 	assert.deepEqual(by.s3, ["sent", { to: "audit-log", state: "preparing" }, 0], "no word from katy yet: as katy has it");
@@ -118,7 +118,7 @@ test("chatView settles an effort switch's request: heard on katy's first word, a
 	assert.ok(!view.messages.some((m) => m.id === "o1" || m.id === "o2"), "an outcome is no message of its own");
 });
 
-// The switchover (goal brij-effort-switchover; katy-rpc 1.11.0): Switch asks katy, which opens a "Switching to <effort>"
+// The switchover (katy-rpc 1.11.0): Switch asks katy, which opens a "Switching to <effort>"
 // thread, says stand by, prepares the git environment and says ready; brij follows its effort-switch and effort events.
 test("Switch asks katy: a Switching thread with katy's stand-by, then ready, and brij's efforts follow; a dirty tree fails and stays", async () => {
 	await withServer(
