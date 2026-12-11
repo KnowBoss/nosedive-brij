@@ -71,12 +71,22 @@ test("page renders a safe subset of markdown, as text nodes and elements, never 
 
 // The pilot: "when you show me scripts, they need to be in an md fence with a copy button".
 test("a code block's Copy button copies its code, says Copied on itself and to a screen reader, keeps it through a redraw, then goes back", async () => {
-	type El = { tagName: string; className: string; textContent: string; type?: string; attrs: Record<string, string>; children: El[]; onclick?: () => void; setAttribute(k: string, v: string): void; appendChild(c: El): El };
-	const make = (tag: string): El => ({ tagName: tag, className: "", textContent: "", attrs: {}, children: [], setAttribute(k, v) { this.attrs[k] = v; }, appendChild(c) { this.children.push(c); return c; } });
+	type El = {
+		tagName: string; className: string; textContent: string; type?: string; value?: string; style: Record<string, string>; attrs: Record<string, string>; children: El[];
+		parentNode: El | null; nextSibling: El | null; onclick?: () => void; setAttribute(k: string, v: string): void; appendChild(c: El): El; removeChild(c: El): El; focus(): void; select(): void;
+	};
+	const make = (tag: string): El => ({
+		tagName: tag, className: "", textContent: "", style: {}, attrs: {}, children: [], parentNode: null, nextSibling: null,
+		setAttribute(k, v) { this.attrs[k] = v; },
+		appendChild(c) { const last = this.children[this.children.length - 1]; if (last) last.nextSibling = c; this.children.push(c); c.parentNode = this; return c; },
+		removeChild(c) { this.children.splice(this.children.indexOf(c), 1); c.parentNode = null; return c; },
+		focus() { document.activeElement = this; },
+		select() { document.activeElement = this; },
+	});
 	const copied: string[] = [];
 	const timers: (() => void)[] = [];
 	const on: El[] = [];
-	const document = { createElement: make, createTextNode: (t: string) => ({ text: t }), querySelectorAll: () => on };
+	const document = { activeElement: null as El | null, body: make("body"), createElement: make, createTextNode: (t: string) => ({ text: t }), querySelectorAll: () => on };
 	const navigator = { clipboard: { writeText: (t: string) => (copied.push(t), Promise.resolve()) } };
 	const f = new Function("document", "navigator", "setTimeout", `${RICH}; return { rich: rich, codeCopy: codeCopy };`)(document, navigator, (fn: () => void) => timers.push(fn)) as { rich: (t: string) => El; codeCopy: (b: El, t: string) => void };
 	const block = () => { const b = make("div"); f.codeCopy(b, "npm ci\nnpm test"); on.splice(0, on.length, b.children[0]!); return b; };
@@ -88,63 +98,131 @@ test("a code block's Copy button copies its code, says Copied on itself and to a
 	await new Promise((r) => setImmediate(r));
 	assert.deepEqual(copied, ["npm ci\nnpm test"], "the code only, not the button's word");
 	assert.deepEqual([button.textContent, button.className, say.textContent], ["Copied", "codecopy done", "Copied the code to the clipboard"]);
-	const redrawn = block().children[0]!;
-	assert.deepEqual([redrawn.textContent, redrawn.className], ["Copied", "codecopy done"], "a redraw within 2 s keeps Copied");
+	const [redrawn, redrawnSay] = block().children as [El, El];
+	assert.deepEqual([redrawn.textContent, redrawn.className, redrawnSay.textContent], ["Copied", "codecopy done", "Copied the code to the clipboard"], "a redraw within 2 s keeps Copied, on the button and in its status line");
 	assert.equal(timers.length, 1);
 	const realNow = Date.now;
 	Date.now = () => realNow() + 2500;
 	try { timers[0]!(); } finally { Date.now = realNow; }
-	assert.deepEqual([redrawn.textContent, redrawn.className, say.textContent], ["Copy", "codecopy", ""], "then back to Copy");
-	// No clipboard API (or it refuses): the textarea fallback; failing that, it says so.
-	const failing = new Function("document", "navigator", "setTimeout", `${RICH}; return codeCopy;`)({ ...document, body: null, execCommand: () => false }, {}, () => {}) as (b: El, t: string) => void;
-	const fb = make("div");
-	failing(fb, "x");
-	fb.children[0]!.onclick!();
-	assert.deepEqual([fb.children[0]!.textContent, fb.children[0]!.className, fb.children[1]!.textContent], ["Not copied", "codecopy failed", "Couldn't copy: select the code instead"]);
+	assert.deepEqual([redrawn.textContent, redrawn.className, redrawnSay.textContent, say.textContent], ["Copy", "codecopy", "", ""], "then back to Copy");
+	// No clipboard API (or it refuses): the textarea fallback, which hands the focus back to the button; failing that, it says so.
+	for (const works of [true, false]) {
+		const legacy = new Function("document", "navigator", "setTimeout", `${RICH}; return codeCopy;`)({ ...document, execCommand: () => works }, {}, () => {}) as (b: El, t: string) => void;
+		const fb = make("div");
+		legacy(fb, "x");
+		const [b, s] = fb.children as [El, El];
+		b.focus();
+		b.onclick!();
+		assert.equal(document.activeElement, b, "the focus is back on the button, not lost with the textarea");
+		assert.equal(document.body.children.length, 0, "the textarea is gone");
+		assert.deepEqual([b.textContent, b.className, s.textContent], works ? ["Copied", "codecopy done", "Copied the code to the clipboard"] : ["Not copied", "codecopy failed", "Couldn't copy: select the code instead"]);
+	}
 });
 
 // The pilot: "i get halfway through a line and suddenly everything above it gets selected". renderFeed rebuilds every card
 // (each second while a message of theirs is unheard, and on katy's events), and a drag whose start node is gone re-anchors
 // at the feed's top.
-test("page holds the feed's background redraws while a selection is being made in it, and catches up once it's done", () => {
-	const html = page("n");
+type Selection = { isCollapsed: boolean; rangeCount: number; anchorNode: unknown; focusNode: unknown };
+const IN_FEED: Selection = { isCollapsed: false, rangeCount: 1, anchorNode: "in-feed", focusNode: "in-feed" };
+/** The page's selection hold, run against a fake feed, selection, timers and redraw counter. */
+function selectHold(html = page("n")) {
 	const src = html.slice(html.indexOf("var SELECT_HOLD_MS = 15000;"), html.indexOf("function queue(text, thread, images, id)"));
 	const handlers: Record<string, () => void> = {};
 	const feedHandlers: Record<string, (ev: { button: number }) => void> = {};
 	const feed = { contains: (n: unknown) => n === "in-feed", addEventListener: (k: string, fn: (ev: { button: number }) => void) => (feedHandlers[k] = fn) };
-	let selection = { isCollapsed: true, rangeCount: 0, anchorNode: null as unknown, focusNode: null as unknown };
-	const timers: (() => void)[] = [];
-	let redraws = 0;
-	const deps: Record<string, unknown> = {
-		$: () => feed, window: { getSelection: () => selection }, document: { addEventListener: (k: string, fn: () => void) => (handlers[k] = fn) },
-		renderFeed: () => { redraws++; f.hold.pending = false; }, renderHeader() {}, renderApprovals() {}, setTimeout: (fn: () => void) => (timers.push(fn), 1),
+	const h = {
+		selection: { isCollapsed: true, rangeCount: 0, anchorNode: null, focusNode: null } as Selection,
+		timers: [] as (() => void)[],
+		redraws: 0,
+		handlers,
+		feedHandlers,
+		liveFeed: () => {},
+		hold: { down: false, pending: false, at: 0, timer: null as unknown },
 	};
-	const f = new Function(...Object.keys(deps), `${src}; return { liveFeed: liveFeed, hold: selHold };`)(...Object.values(deps)) as { liveFeed: () => void; hold: { down: boolean; pending: boolean; at: number; timer: unknown } };
+	const on = (k: string, fn: () => void) => (handlers[k] = fn);
+	const deps: Record<string, unknown> = {
+		$: () => feed, window: { getSelection: () => h.selection, addEventListener: on }, document: { addEventListener: on },
+		renderFeed: () => { h.redraws++; h.hold.pending = false; }, renderHeader() {}, renderApprovals() {}, setTimeout: (fn: () => void) => (h.timers.push(fn), h.timers.length),
+	};
+	Object.assign(h, new Function(...Object.keys(deps), `${src}; return { liveFeed: liveFeed, hold: selHold };`)(...Object.values(deps)));
+	return h;
+}
+
+test("page holds the feed's background redraws while a selection is being made in it, and catches up once it's done", () => {
+	const html = page("n");
+	const f = selectHold(html);
 	f.liveFeed();
-	assert.equal(redraws, 1, "nothing selected: it redraws");
-	feedHandlers.mousedown!({ button: 0 });
+	assert.equal(f.redraws, 1, "nothing selected: it redraws");
+	f.feedHandlers.mousedown!({ button: 0 });
 	f.liveFeed();
 	f.liveFeed();
-	assert.deepEqual([redraws, f.hold.pending], [1, true], "the mouse is down in the feed: held");
-	selection = { isCollapsed: false, rangeCount: 1, anchorNode: "in-feed", focusNode: "in-feed" };
-	handlers.mouseup!();
-	assert.deepEqual([redraws, f.hold.pending], [1, true], "released with text selected in the feed: still held, to copy it");
-	selection = { isCollapsed: true, rangeCount: 1, anchorNode: "in-feed", focusNode: "in-feed" };
-	handlers.selectionchange!();
-	assert.equal(redraws, 2, "the selection is gone: it catches up at once");
-	selection = { isCollapsed: false, rangeCount: 1, anchorNode: "elsewhere", focusNode: "elsewhere" };
+	assert.deepEqual([f.redraws, f.hold.pending], [1, true], "the mouse is down in the feed: held");
+	f.selection = IN_FEED;
+	f.handlers.mouseup!();
+	assert.deepEqual([f.redraws, f.hold.pending], [1, true], "released with text selected in the feed: still held, to copy it");
+	f.selection = { ...IN_FEED, isCollapsed: true };
+	f.handlers.selectionchange!();
+	assert.equal(f.redraws, 2, "the selection is gone: it catches up at once");
+	f.selection = { ...IN_FEED, anchorNode: "elsewhere", focusNode: "elsewhere" };
 	f.liveFeed();
-	assert.equal(redraws, 3, "a selection outside the feed holds nothing");
-	selection = { isCollapsed: false, rangeCount: 1, anchorNode: "in-feed", focusNode: "in-feed" };
-	handlers.selectionchange!();
+	assert.equal(f.redraws, 3, "a selection outside the feed holds nothing");
+	f.selection = IN_FEED;
+	f.handlers.selectionchange!();
 	f.liveFeed();
-	assert.deepEqual([redraws, timers.length], [3, 1], "held, with a timer for the hold's end");
+	assert.deepEqual([f.redraws, f.timers.length], [3, 1], "held, with a timer for the hold's end");
 	f.hold.at = Date.now() - 16000;
-	timers[0]!();
-	assert.equal(redraws, 4, "a selection left alone holds it 15 s at most");
+	f.timers[0]!();
+	assert.equal(f.redraws, 4, "a selection left alone holds it 15 s at most");
 	// Only the redraws nobody asked for wait: the 1 s tick and katy's events.
 	for (const text of ['S.brij = JSON.parse(ev.data).brij; up(); liveRender(); });', "sessionClosed(before); up(); liveRender(); showClosed(); });", "renderApprovals(); liveFeed(); });", 'm.state === "queued"; })) liveFeed();', "KEPT_MS; })) liveFeed();"]) assert.ok(html.includes(text), text);
 	assert.ok(html.includes(".codecopy{position:absolute;top:4px;right:4px;padding:2px 8px;font-size:12px;user-select:none;"), "the button's word never joins a selection");
+});
+
+test("page's selection hold: katy's words arriving mid-drag, with the selection kept after the mouseup, still show within 15 s", () => {
+	const f = selectHold();
+	f.feedHandlers.mousedown!({ button: 0 });
+	f.liveFeed();
+	assert.deepEqual([f.redraws, f.hold.pending, f.timers.length], [0, true, 0], "held mid-drag; no timer while the mouse is down");
+	f.selection = IN_FEED;
+	f.handlers.mouseup!();
+	assert.deepEqual([f.redraws, f.timers.length], [0, 1], "the mouseup leaves a selection: still held, and the hold's end is set");
+	f.hold.at = Date.now() - 16000;
+	f.timers[0]!();
+	assert.equal(f.redraws, 1, "the hold ends on its own, with no new event to retry it");
+});
+
+test("page's selection hold ends when an HTML5 drag (a link, an image) or a lost focus swallows the mouseup", () => {
+	for (const ev of ["dragstart", "dragend", "blur"]) {
+		const f = selectHold();
+		f.feedHandlers.mousedown!({ button: 0 });
+		f.liveFeed();
+		assert.deepEqual([f.redraws, f.hold.down], [0, true], ev);
+		f.handlers[ev]!();
+		assert.deepEqual([f.redraws, f.hold.down, f.hold.pending], [1, false, false], `${ev}: the mouse counts as up, and the held redraw happens`);
+		f.liveFeed();
+		assert.equal(f.redraws, 2, `${ev}: later redraws aren't held`);
+	}
+	const f = selectHold();
+	f.feedHandlers.mousedown!({ button: 0 });
+	f.liveFeed();
+	f.selection = IN_FEED;
+	f.handlers.dragstart!();
+	assert.deepEqual([f.redraws, f.hold.down, f.timers.length], [0, false, 1], "dragging the selection itself: held, to its end at most");
+});
+
+test("page's other background redraws (a close countdown, a sent outbox, a queued message) go through the selection hold too", () => {
+	const html = page("n");
+	const body = (name: string) => {
+		const start = html.indexOf(`function ${name}(`);
+		assert.ok(start >= 0, name);
+		return html.slice(start, html.indexOf("\n}\n", start));
+	};
+	for (const name of ["armClosed", "tickClose", "flush", "queue"]) {
+		const b = body(name);
+		assert.ok(!/\brenderFeed\(\)|\brender\(\)/.test(b), `${name} doesn't redraw the feed around the hold`);
+		assert.ok(/\bliveFeed\(\)|\bliveRender\(\)/.test(b), `${name} redraws through the hold`);
+	}
+	assert.ok(html.includes("Fold.restore(l, ui.seen);\n\tliveFeed();"), "and brij's copy of the UI state, arriving late");
 });
 
 /** The rich renderer's reader links: each `a.readlink` as `[text](href)`, in order, with `HERO` set as the page sets it. */
@@ -1366,7 +1444,8 @@ test("page reads katy's new words once each through a small live region, not the
 	assert.ok(html.includes('<div id="feed"></div>'), "no aria-live on the feed");
 	assert.ok(html.includes('<div id="approvals" aria-live="assertive"></div>'), "approve cards are still announced");
 	assert.ok(html.includes('<div id="announce" class="sr" role="status" aria-live="polite" data-testid="announce"></div>'));
-	assert.ok(html.includes("S.messages = d.messages; announceNew();"), "on each messages event");
+	assert.ok(html.includes("S.messages = d.messages; if (!heardWords) announceNew();"), "the first messages event notes what's there");
+	assert.ok(html.includes("if (selHold) selHold.pending = false;\n\t// katy's new words are said as they are drawn: never while a selection holds them off screen.\n\tif (heardWords) announceNew();"), "later ones are said as the feed draws them, so a held redraw holds them too");
 	const start = html.indexOf("var heardWords = null;");
 	const end = html.indexOf("function isNew(t)");
 	const box = { textContent: "" };

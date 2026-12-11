@@ -41,8 +41,9 @@ from "no katy" (no session).
 
 Messages render a safe subset of Markdown as text nodes. A fenced code block (a script) has a **Copy** button: Tab
 reaches it, it copies the code only, and says "Copied" on itself and to a screen reader. While the pilot is selecting
-text in the chat (the mouse down in it, or a selection left in it, for up to 15 s), the redraws nobody asked for (the
-1 s tick, katy's events) wait, so a drag never jumps to select everything above it.
+text in the chat (the mouse down in it, or a selection left in it, for up to 15 s after it last changed), the redraws
+nobody asked for (the 1 s tick, katy's events, close countdowns, the outbox) wait, so a drag never jumps to select
+everything above it; katy's new words are read to a screen reader once they show.
 
 katy's message, question or proposal hangs under a pilot message only when its `replyTo` names that message
 (`katy:say`, `katy:ask` and `katy:propose --reply-to`, katy-rpc 1.20.0 for the last two). One that names nothing, or a
