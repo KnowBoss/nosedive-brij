@@ -65,8 +65,12 @@ export function signalRpc(proc: ChildProcess, signal: NodeJS.Signals = "SIGTERM"
 
 /**
  * How long brij waits for a refused rpc (`rpc-running`: the last brij's rpc still holds the slot) before it tries again:
- * 1, 2, 4, then every 5 s, so a slot freed a moment later is taken at once, not after the 30 s of a missing cape.
+ * 1, 2, 4, then every 5 s, so a slot freed a moment later is taken at once, not after the 30 s of a missing cape. Only
+ * for `RPC_RUNNING_RETRY_MS`: past that, the slot is held for good (another brij's), and brij says refused and waits 30 s.
  */
+export const RPC_RUNNING_RETRY_MS = 60_000;
+/** How long brij gives a katy:rpc to finish what's in flight (a state save pushes) once its stdin ended: brij:stop waits 10 s. */
+export const STOP_GRACE_MS = 8000;
 export function refusedWait(code: string | null, attempt: number): number | null {
 	return code === "rpc-running" ? Math.min(5000, 1000 * 2 ** Math.min(Math.max(attempt - 1, 0), 3)) : null;
 }
@@ -111,13 +115,15 @@ type Pending = { method: string; params: Record<string, unknown>; resolve: (v: R
 /** katy-rpc 1.11.0's `effort-switch` event: how a switchover `effort-switch` started is going. */
 export type SwitchEvent = { thread: string; to: string; from: string | null; state: "preparing" | "ready" | "failed"; branch?: string; error?: string; code?: string };
 
-export function startKaty(main: string, opts: { launch?: KatyLaunch; onChange?: () => void; onLink?: (link: KatyLink) => void; onEffort?: (e: { effort: string | null; branch: string | null; via?: string }) => void; onSwitch?: (e: SwitchEvent) => void; err?: (line: string) => void; waitMs?: number } = {}) {
+export function startKaty(main: string, opts: { launch?: KatyLaunch; onChange?: () => void; onLink?: (link: KatyLink) => void; onEffort?: (e: { effort: string | null; branch: string | null; via?: string }) => void; onSwitch?: (e: SwitchEvent) => void; err?: (line: string) => void; waitMs?: number; refusedRetryMs?: number } = {}) {
 	const launch = opts.launch ?? defaultLaunch();
 	const err = opts.err ?? (() => {});
 	const link: KatyLink = { state: "starting", why: null, presence: null, version: null, hero: null, pilot: null };
 	let child: ChildProcess | null = null;
 	let stopped = false;
 	let attempt = 0;
+	// When the current run of rpc-running refusals began (null once an rpc served, or refused otherwise).
+	let refusedSince: number | null = null;
 	let timer: NodeJS.Timeout | null = null;
 	let next = 0;
 	const inflight = new Map<number, Pending>();
@@ -141,6 +147,7 @@ export function startKaty(main: string, opts: { launch?: KatyLaunch; onChange?: 
 		let ready = false;
 		let spawnError: string | undefined;
 		let refusedCode: string | null = null;
+		let retrying = false;
 		const proc = spawn(launch.command, [...launch.args, "--app", APP, "--protocol", PROTOCOL], { cwd: main, env: { ...process.env, NOSEDIVE_HERO: main, KATY_APP_PID: String(process.pid) }, stdio: ["pipe", "pipe", "pipe"], windowsHide: true, shell: launch.shell ?? false, detached: GROUPED });
 		child = proc;
 		live.add(proc);
@@ -159,6 +166,7 @@ export function startKaty(main: string, opts: { launch?: KatyLaunch; onChange?: 
 			if (m.event === "ready") {
 				ready = true;
 				attempt = 0;
+				refusedSince = null;
 				setLink({ state: "ready", why: null, presence: m.katy ?? null, version: m.version ?? null, hero: m.hero ?? null, pilot: m.presence ?? null });
 				for (const [id, p] of inflight) {
 					p.tries++;
@@ -182,8 +190,12 @@ export function startKaty(main: string, opts: { launch?: KatyLaunch; onChange?: 
 				opts.onChange?.();
 			} else if (m.event === "refused") {
 				refusedCode = typeof m.code === "string" ? m.code : null;
-				// rpc-running: an earlier brij's rpc still holds the slot (it may be on its way out): brij tries again shortly.
-				if (refusedWait(refusedCode, attempt + 1) !== null) setLink({ state: "starting", why: `katy refused brij (${m.code}): ${m.error} brij tries again shortly.` });
+				// rpc-running: an earlier brij's rpc still holds the slot (it may be on its way out): brij tries again shortly,
+				// for a minute; held that long, it is refused, and tried every 30 s like any refusal.
+				if (refusedCode === "rpc-running") refusedSince ??= Date.now();
+				else refusedSince = null;
+				retrying = refusedCode === "rpc-running" && Date.now() - refusedSince! < (opts.refusedRetryMs ?? RPC_RUNNING_RETRY_MS);
+				if (retrying) setLink({ state: "starting", why: `katy refused brij (${m.code}): ${m.error} brij tries again shortly.` });
 				else setLink({ state: "refused", why: `katy refused brij (${m.code}): ${m.error}` });
 			} else if (m.id !== undefined && inflight.has(m.id)) {
 				const p = inflight.get(m.id)!;
@@ -216,7 +228,7 @@ export function startKaty(main: string, opts: { launch?: KatyLaunch; onChange?: 
 				p.reject(new BrijError(`katy:rpc stopped during ${p.method}`, "katy-gone", 503));
 			}
 			attempt++;
-			const wait = refusedWait(refusedCode, attempt) ?? (link.state === "missing" || link.state === "refused" ? 30_000 : Math.min(15_000, 1000 * 2 ** Math.min(attempt - 1, 4)));
+			const wait = (retrying ? refusedWait(refusedCode, attempt) : null) ?? (link.state === "missing" || link.state === "refused" ? 30_000 : Math.min(15_000, 1000 * 2 ** Math.min(attempt - 1, 4)));
 			timer = setTimeout(run, wait);
 		});
 	};
@@ -253,9 +265,9 @@ export function startKaty(main: string, opts: { launch?: KatyLaunch; onChange?: 
 
 	/**
 	 * Stops the rpc: stdin ends (katy finishes what's in flight, then exits), and its whole process group gets a SIGTERM
-	 * after `graceMs` if it is still there (at once with 0). Resolves once it closed.
+	 * after `graceMs` (8 s: what's in flight, a state save's push, finishes first) if it is still there (at once with 0). Resolves once it closed.
 	 */
-	const stop = (graceMs = 2000): Promise<void> => {
+	const stop = (graceMs = STOP_GRACE_MS): Promise<void> => {
 		stopped = true;
 		if (timer) clearTimeout(timer);
 		for (const [, p] of inflight) p.reject(new BrijError("brij is stopping", "stopping", 503));

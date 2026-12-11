@@ -83,7 +83,7 @@ test("SIGTERM to brij stops its katy:rpc behind a launcher's layers before brij 
 		const signalled = Date.now();
 		first.p.kill("SIGTERM");
 		assert.equal(await first.exited, 0, "a clean stop");
-		assert.ok(Date.now() - signalled < 10_000, "brij exits once its rpc's group is stopped, not when its calls time out");
+		assert.ok(Date.now() - signalled < 15_000, "brij exits once its rpc's group is stopped (8 s on), not when its calls time out");
 		assert.equal(pidAlive(pid), false, "brij's katy:rpc is gone once brij exited");
 		const second = serveOnce();
 		try {
@@ -119,6 +119,26 @@ test("refused rpc-running (the last brij's rpc still holds the slot), brij tries
 		await katy.stop(100);
 	} finally {
 		if (pid && pidAlive(pid)) process.kill(pid, "SIGKILL");
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("refused rpc-running for longer than the retry window (another brij's rpc holds the slot for good), brij says refused and waits 30 s", { skip: !POSIX }, async () => {
+	const dir = mkdtempSync(join(tmpdir(), "brij-katy-"));
+	const stub = stubRpc(dir, 1000);
+	const links: string[] = [];
+	const katy = startKaty(dir, { launch: stub.launch, onLink: (l) => links.push(l.state), refusedRetryMs: 1500 });
+	try {
+		const link = await until(() => katy.link(), (l) => l.state === "refused", 8000, "refused once the window is past");
+		assert.match(link.why!, /katy refused brij \(rpc-running\)/);
+		assert.ok(links.includes("starting"), "starting while it retried");
+		const runs = stub.runs();
+		assert.equal(runs, 3, "refused at 0, 1 and 3 s: past 1.5 s, it stops retrying in seconds");
+		await new Promise((r) => setTimeout(r, 3000));
+		assert.equal(stub.runs(), runs, "no launch every few seconds now: the next is 30 s on");
+		await assert.rejects(katy.call("efforts"), (e: Error & { code?: string }) => e.code === "no-katy", "a call fails at once, as for any refusal");
+	} finally {
+		await katy.stop(0);
 		rmSync(dir, { recursive: true, force: true });
 	}
 });
