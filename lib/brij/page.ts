@@ -633,7 +633,7 @@ function updateLine(b, up) {
 	ask.onclick = function () {
 		ask.disabled = true;
 		var text = restartText(b, up, location.port);
-		api("/api/message", { text: text, effort: selectedEffort(), key: APPROVER }).then(function (r) {
+		api("/api/message", { text: text, effort: askEffort(), key: APPROVER }).then(function (r) {
 			if (!r.ok) { ask.disabled = false; notify((r.body && r.body.error) || "Katy didn't get it"); return; }
 			toast("Asked Katy to restart brij: this page reloads once it is back", "info");
 		}, function () { ask.disabled = false; notify("brij isn't answering: the message wasn't sent"); });
@@ -722,9 +722,12 @@ function focusIcon(info, name) {
 	}
 	return s;
 }
-// The effort a new thread goes under: the one in view, or, under All or No effort, the focused one (goal
-// brij-ux-polish, batch 2: "new threads go where you're looking"). A reply stays in its thread's.
-function selectedEffort() { var f = filterEffort(); return f === "*" || f === "main" ? katyEffort() : f; }
+// The effort a new thread goes under: the one in view; under No effort, no effort; under All, the focused one (goal
+// brij-ux-polish, batch 2: "new threads go where you're looking"; #63). A reply stays in its thread's.
+function selectedEffort() { var f = filterEffort(); return f === "*" ? katyEffort() : f; }
+// The effort an ask of Katy's own (a sweep, a restart) goes under: the one in view, or, under All or No effort, the
+// focused one, where Katy is working.
+function askEffort() { var f = filterEffort(); return f === "*" || f === "main" ? katyEffort() : f; }
 function threadEffort(id) { return (S.threads[id] && S.threads[id].effort) || "main"; }
 // The filter needs the picker: with katy's efforts unread (not yet, or the read failed) or none, every thread shows.
 function filtering() { var e = effortsInfo(); return Boolean(e && e.efforts && e.efforts.length); }
@@ -884,7 +887,7 @@ if (document.addEventListener) document.addEventListener("mousedown", function (
 	closeCheckout();
 	renderEfforts();
 });
-// The composer says where a new thread goes: the effort in view, or, under All or No effort, the focused one.
+// The composer says where a new thread goes: the effort in view; under No effort, no effort; under All, the focused one.
 function renderNewIn() {
 	var n = $("newin");
 	if (!n) return;
@@ -896,7 +899,7 @@ function renderNewIn() {
 	n.appendChild(el("span", "", "New thread in "));
 	n.appendChild(el("strong", "", effortLabel(to)));
 	if (f !== to) n.appendChild(el("span", "mute", (katyAt() === null ? " (nothing is focused; you're viewing " : " (focused; you're viewing ") + effortLabel(f) + ")"));
-	n.title = "A new thread goes to the effort you're viewing; under All or No effort, to the focused one (" + effortLabel(katyEffort()) + "). Replies stay in their thread.";
+	n.title = "A new thread goes to " + effortLabel(to) + (f === "*" ? (katyAt() === null ? ", as you're viewing All and nothing is focused" : ", the focused effort, as you're viewing All") : f === "main" ? ", as you're viewing No effort" : ", the effort you're viewing") + ". Replies stay in their thread.";
 }
 // The View menu's entries: the focused effort pinned first, then recent ones (by their threads' last activity), All
 // and No effort, then every other effort by name; each with its New count. A search narrows them all.
@@ -1930,7 +1933,7 @@ function sweep() {
 	S.sweeping = true;
 	renderSweep();
 	var idem = "sweep" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-	api("/api/sweep", { threads: ts.map(function (t) { return t.id; }), scope: sweepLabel(), effort: selectedEffort(), idem: idem, key: APPROVER }).then(function (r) {
+	api("/api/sweep", { threads: ts.map(function (t) { return t.id; }), scope: sweepLabel(), effort: askEffort(), idem: idem, key: APPROVER }).then(function (r) {
 		S.sweeping = false;
 		if (!r.ok) { renderSweep(); notify((r.body && r.body.error) || "Katy didn't take the sweep"); return; }
 		// The Sweep thread opens where the pilot is looking: the Open tab, scrolled to once the feed has it.
