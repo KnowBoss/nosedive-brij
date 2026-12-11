@@ -10,7 +10,7 @@ import { BrijError, brijDir, git, mainCheckout, pidAlive, readText } from "./her
 import { type KatyLaunch, type SwitchEvent, startKaty } from "./katy.ts";
 import { katyPage, page } from "./page.ts";
 import { checkoutFacts, heroFacts, heroName, heroPage, type HomeView, homePage, prRows, type PrRow, prUrl } from "./home.ts";
-import { AGENT_NAME, type Pool, poolView, repoName } from "./agents.ts";
+import { AGENT_NAME, EFFORT_NAME, findWorkIdle, findWorkWhy, type Pool, poolView, repoName } from "./agents.ts";
 import { heroDifits } from "./difit.ts";
 import { docRegistry, findVendor, resolveRead, VENDOR } from "./read.ts";
 import { readMissing, readPage, type ReadVendor } from "./reader.ts";
@@ -659,7 +659,7 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 				// Its one script (Hire, Fire, the reload) carries this response's nonce; it posts nothing itself (brij's page does).
 				const kn = randomBytes(16).toString("base64");
 				res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-frame-options": "SAMEORIGIN", "referrer-policy": "no-referrer", "content-security-policy": `default-src 'none'; script-src 'nonce-${kn}'; style-src 'unsafe-inline'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'` });
-				return res.end(katyPage(await readPool(), Date.now(), kn, katyView(katy.link()).katy));
+				return res.end(katyPage(await readPool(), Date.now(), kn, katyView(katy.link()).katy, katy.link().state === "ready"));
 			}
 			if (url.pathname === "/brij" || url.pathname === "/hero") {
 				// The header's two views (goal brij-bridge-icon), framable by brij's page only, standalone too. /home reloads its
@@ -778,6 +778,35 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 				wrote();
 				refresh();
 				return json(res, 200, { thread, to, state: switching?.thread === thread ? switching.state : "preparing" });
+			} catch (e) {
+				const x = e as BrijError;
+				return json(res, typeof x.status === "number" && x.status >= 400 && x.status < 600 ? x.status : 500, { error: x.message ?? String(e), code: x.code ?? "failed" });
+			}
+		}
+		if (url.pathname === "/api/find-work") {
+			// /katy's Find work for idle agents (brij#58): katy's own find-work request, scoped to the focused effort (the page's
+			// Focus, else where brij has the checkout; main for none), for the first idle roster name, with a hint naming the
+			// idle slots to fill. The pilot's own word, so page-only, as Hire is; katy answers in the request's thread.
+			if (!pageOnly) return json(res, 403, { error: "only brij's page can ask Katy to find work: reload it", reload: true });
+			// An effort given must be a name; none given is the focused effort (where brij has the checkout), else main.
+			const given = b.effort !== undefined && b.effort !== null;
+			if (given && !(typeof b.effort === "string" && EFFORT_NAME.test(b.effort))) return json(res, 400, { error: `say which effort to find work in (or main), not ${JSON.stringify(String(b.effort).slice(0, 64))}`, code: "invalid" });
+			const link = katy.link();
+			if (link.state !== "ready") return json(res, 503, { error: `katy isn't serving brij (${link.why ?? link.state})`, code: "no-katy" });
+			const effort = given ? (b.effort as string) : efforts?.mode === "effort" && efforts.current ? efforts.current : "main";
+			const pool = await readPool();
+			const why = findWorkWhy(true, pool);
+			if (why || !pool.agents) return json(res, 409, { error: why ?? pool.why, code: "no-idle" });
+			try {
+				// The effort's categories; an effort katy can't see falls back to where the checkout is, as find-work does.
+				const cats = await katy.call("find-work-categories", { effort }).catch(() => katy.call("find-work-categories", {}));
+				const ask = findWorkIdle(pool.agents, effort, Array.isArray(cats.categories) ? cats.categories : []);
+				if ("why" in ask) return json(res, 409, { error: ask.why, code: "no-idle" });
+				const key = typeof b.idem === "string" && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$/.test(b.idem) ? `brij-${b.idem}` : undefined;
+				const r = await katy.call("find-work", { agent: ask.agent, category: ask.category, effort: ask.effort, hint: ask.hint, pilot: pilot.user, ...(pilot.device ? { device: pilot.device } : {}), via: "brij", ...(key ? { key } : {}) });
+				feed.refresh();
+				wrote();
+				return json(res, 200, { thread: typeof r.thread === "string" ? r.thread : typeof r.id === "string" ? r.id : null, agent: ask.agent, category: ask.category, effort: ask.effort, idle: ask.idle });
 			} catch (e) {
 				const x = e as BrijError;
 				return json(res, typeof x.status === "number" && x.status >= 400 && x.status < 600 ? x.status : 500, { error: x.message ?? String(e), code: x.code ?? "failed" });
