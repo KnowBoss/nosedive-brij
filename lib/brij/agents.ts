@@ -119,3 +119,37 @@ export function suggestName(taken: Iterable<string>, pick?: (n: number) => numbe
 	for (const f of FIRST) for (const l of LAST) if (!used.has(`${f}-${l}`)) return `${f}-${l}`;
 	return "";
 }
+
+/**
+ * Why /katy's Find work for idle agents is off, or null when it can ask: katy serving brij, and a free roster slot (an
+ * idle name on the roster).
+ */
+export function findWorkWhy(serving: boolean, pool: Pool): string | null {
+	if (!serving) return "Katy isn't serving brij yet";
+	if (!pool.agents) return "brij couldn't read Katy's agent pool";
+	if (!pool.agents.length) return "Katy's roster is empty: hire an agent first";
+	if (!pool.agents.some((a) => !a.busy)) return "Every agent is busy: no free roster slot";
+	return null;
+}
+
+/** An effort's name as an app sends it to katy (`main` for none). */
+export const EFFORT_NAME = /^(main|[a-z0-9][a-z0-9-]{0,39})$/;
+
+/** One of find work's categories, as katy:find-work-categories lists them. */
+export type FindWorkCategory = { key: string; label?: string; hint?: string };
+
+/**
+ * The find-work request /katy's Find work for idle agents sends (katy's existing `find-work`, no new rpc contract): the
+ * first idle roster name as its agent, Your pick (`pick`) when the effort offers it, else its first category, the focused
+ * effort (`main` for none), and a hint saying it is to fill the idle roster slots, naming them. katy clips a hint at 300.
+ */
+export function findWorkIdle(agents: PoolAgent[], effort: string, categories: FindWorkCategory[]): { agent: string; category: string; effort: string; hint: string; idle: string[] } | { why: string } {
+	const idle = agents.filter((a) => !a.busy).map((a) => a.name);
+	if (!idle.length) return { why: "every agent is busy: no free roster slot" };
+	const chosen = categories.find((c) => c.key === "pick") ?? categories[0];
+	if (!chosen?.key) return { why: "katy offers no find-work category here" };
+	const where = effort === "main" ? "on main (no effort)" : `related to the ${effort} effort`;
+	const note = `Fill the idle roster slots: find work ${where} for each idle agent (${idle.join(", ")}).`;
+	const hint = (chosen.hint ? `${note} ${chosen.hint}` : note).slice(0, 300);
+	return { agent: idle[0]!, category: chosen.key, effort, hint, idle };
+}

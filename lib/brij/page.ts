@@ -2,7 +2,7 @@
 // CSS and JS, no build step and no dependencies: a header, a left frame and the chat in a right-hand panel. The client builds its DOM with createElement (text, never HTML).
 // Kept as String.raw so the client's regexes stay as written; the client avoids backticks and "${".
 
-import { AGENT_NAME, prLabel, repoName, suggestName, type Pool, type PoolAgent, type PoolDoc } from "./agents.ts";
+import { AGENT_NAME, findWorkWhy, prLabel, repoName, suggestName, type Pool, type PoolAgent, type PoolDoc } from "./agents.ts";
 
 const CSS = String.raw`
 :root{--bg:#f7f7f5;--panel:#fff;--ink:#1d1f23;--mute:#666b75;--line:#e3e3df;--accent:#2a63cc;--ok:#17703d;--warn:#8a5a00;--bad:#c53030;--chip:#eef0f3;--mine:#e6f0ff;--new:#b33c00;--on:#fff;color-scheme:light}
@@ -1281,6 +1281,22 @@ function roster(path, name, verb) {
 }
 window.brijHire = function (name) { return roster("/api/hire", String(name || ""), "Hired"); };
 window.brijFire = function (name) { return roster("/api/fire", String(name || ""), "Fired"); };
+// /katy's Find work for idle agents (brij#58): katy's find-work for the effort the Focus chip shows (main for none), to
+// fill the idle roster slots; the thread katy answers in opens in the chat. Resolves { ok, error, effort, thread }.
+window.brijFindWork = function () {
+	var effort = katyEffort();
+	return api("/api/find-work", { effort: effort, idem: "fw" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), key: APPROVER }).then(function (r) {
+		if (!r.ok) {
+			notify((r.body && r.body.error) || "Katy didn't get it");
+			if (r.body && r.body.reload) { notify("this page is older than brij: reloading", "info"); setTimeout(function () { location.reload(); }, 800); }
+			return { ok: false, error: (r.body && r.body.error) || "refused" };
+		}
+		var n = (r.body.idle || []).length;
+		toast("Asked Katy to find work for " + n + " idle " + (n === 1 ? "agent" : "agents") + " in " + (r.body.effort === "main" ? "main" : "the " + r.body.effort + " effort") + ": Katy proposes in the new thread, and nothing starts until you approve", "info");
+		if (r.body.thread) window.brijOpenThread(r.body.thread);
+		return { ok: true, effort: r.body.effort, thread: r.body.thread };
+	}).catch(function () { return { ok: false, error: "brij isn't answering: nothing was sent" }; });
+};
 // This device's UI state (brij-chat-moves-to-katy): the browser keeps it (localStorage) and brij keeps a copy in
 // .nosedive/local/brij/ui.json (POST /api/ui, batched), never in the pilot's state, so a cleared browser on this device
 // gets its layout, drafts and collapse back. The conversation itself is katy's.
@@ -3105,6 +3121,7 @@ section{padding:10px 16px}.mute{color:var(--mute)}a{color:var(--accent)}
 button{font:inherit;font-size:13px;padding:3px 12px;border-radius:7px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}button:hover{border-color:var(--accent)}button:disabled{opacity:.5;cursor:default}
 button.fire{margin-left:8px;padding:0 10px;font-size:12px;color:var(--bad);border-color:var(--bad)}@media (pointer:coarse){button.fire,.hire button{min-height:32px;min-width:44px}}
 .hire .say{flex-basis:100%;font-size:12.5px}.hire .say.err{color:var(--bad)}.hire .say:empty{display:none}
+.find{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 10px}.find .say{flex-basis:100%;font-size:12.5px}.find .say.err{color:var(--bad)}.find .say:empty{display:none}@media (pointer:coarse){.find button{min-height:32px}}
 .agent{min-width:0}.agent .name{white-space:nowrap}.task{margin:6px 0 0;font-size:13px;min-width:0}.task summary{cursor:pointer;display:list-item;border-radius:4px}.task .ttl{font-weight:600}
 .task .brief{display:block;margin-left:1.1em;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.task[open] .brief{white-space:normal;overflow-wrap:anywhere}
 .task .more{margin:2px 0 0 1.1em;font-size:12px}.note{margin:4px 0 0;font-size:12.5px;font-style:italic}
@@ -3159,7 +3176,16 @@ export const KATY_JS = String.raw`
 	var input = document.getElementById("hirename");
 	var say = document.getElementById("hiresay");
 	var fires = document.querySelectorAll("[data-fire]");
+	var find = document.getElementById("findwork");
+	var findSay = document.getElementById("findsay");
 	var busy = false;
+	// Find work for idle agents asks through brij's page too (brijFindWork, which sends the Focus chip's effort).
+	if (find && !find.disabled && !(host && typeof host.brijFindWork === "function")) {
+		find.disabled = true;
+		find.setAttribute("data-off", "");
+		find.title = framed ? "Reload brij to ask Katy from here: its page is older than this view" : "Open this in brij's left frame to ask Katy for work";
+		if (find.parentNode) find.parentNode.title = find.title;
+	}
 	// Not while the pilot types or has typed a name, a request runs, or katy's refusal is showing.
 	setInterval(function () { if (!busy && !(input && (document.activeElement === input || input.value !== input.defaultValue)) && !(say && say.textContent)) location.reload(); }, 10000);
 	if (!host) {
@@ -3173,13 +3199,25 @@ export const KATY_JS = String.raw`
 		busy = false;
 		if (r && r.ok) { location.reload(); return; }
 		if (say) { say.className = "say err"; say.textContent = (r && r.error) || "brij isn't answering"; }
-		document.querySelectorAll("button").forEach(function (b) { b.disabled = false; });
+		document.querySelectorAll("button").forEach(function (b) { if (b.getAttribute("data-off") === null) b.disabled = false; });
 	}
 	function start() {
 		busy = true;
 		if (say) { say.className = "say"; say.textContent = ""; }
+		if (findSay) { findSay.className = "say"; findSay.textContent = ""; }
 		document.querySelectorAll("button").forEach(function (b) { b.disabled = true; });
 	}
+	if (find) find.addEventListener("click", function () {
+		if (find.disabled) return;
+		start();
+		host.brijFindWork().then(function (r) {
+			busy = false;
+			document.querySelectorAll("button").forEach(function (b) { if (b.getAttribute("data-off") === null) b.disabled = false; });
+			if (!findSay) return;
+			findSay.className = r && r.ok ? "say" : "say err";
+			findSay.textContent = r && r.ok ? "Asked Katy to find work in " + (r.effort === "main" ? "main" : "the " + r.effort + " effort") + ": Katy answers in the thread now open in the chat." : (r && r.error) || "brij isn't answering";
+		}, function () { busy = false; if (findSay) { findSay.className = "say err"; findSay.textContent = "brij isn't answering"; } });
+	});
 	if (form) form.addEventListener("submit", function (ev) {
 		ev.preventDefault();
 		var name = input.value.trim().toLowerCase();
@@ -3262,7 +3300,7 @@ function poolAgent(a: PoolAgent, now: number, canFire = false): string {
  * left frame (and its phone sheet), not standalone. The roster's length is how many subagents katy runs at once. It
  * reloads itself every 10 s, except while the pilot types a name or a request runs.
  */
-export function katyPage(pool: Pool = { agents: null, why: "brij hasn't read katy's agents yet" }, now = Date.now(), nonce = "", session: KatySession | null = null): string {
+export function katyPage(pool: Pool = { agents: null, why: "brij hasn't read katy's agents yet" }, now = Date.now(), nonce = "", session: KatySession | null = null, serving = session !== null): string {
 	let body: string;
 	// katy's session in full (goal brij-bridge-icon, "Header space"): the header shows it only as the Katy button's dot.
 	const state = session ? (SESSION_STATE[session.state] ?? session.state) : null;
@@ -3275,12 +3313,17 @@ export function katyPage(pool: Pool = { agents: null, why: "brij hasn't read kat
 	const hire = pool.agents
 		? `<form class="hire" id="hire" data-testid="katy-hire" novalidate><label for="hirename">Hire an agent</label><input id="hirename" name="name" value="${esc(suggestName(names))}" placeholder="first-last, or empty for katy to pick" pattern="${AGENT_NAME.source}" autocomplete="off" spellcheck="false" aria-describedby="hiresay"><button type="submit">Hire</button><span class="say" id="hiresay" role="status"></span></form><p class="mute" id="standalone" hidden>Open this in brij's left frame to hire or fire.</p>`
 		: "";
-	if (!pool.agents) body = `<p class="mute" data-testid="katy-pool-why">Katy's agent pool: ${esc(pool.why)}.</p>`;
-	else if (!pool.agents.length) body = `${hire}<p class="mute">Katy's roster is empty: the first hire also fills katy's default roster.</p>`;
+	// Find work for idle agents (brij#58): on only while katy serves brij and a roster slot is free; else off, saying why.
+	const off = findWorkWhy(serving, pool);
+	const idle = pool.agents?.filter((a) => !a.busy).length ?? 0;
+	const tip = off ?? `Ask Katy to find work for the ${idle} idle ${idle === 1 ? "agent" : "agents"}, in the effort you're focused on`;
+	const find = `<div class="find" data-testid="katy-find" title="${esc(tip)}"><button type="button" id="findwork" data-testid="katy-find-work" title="${esc(tip)}"${off ? " disabled data-off" : ""}>Find work for idle agents</button><span class="say" id="findsay" role="status"></span></div>`;
+	if (!pool.agents) body = `${find}<p class="mute" data-testid="katy-pool-why">Katy's agent pool: ${esc(pool.why)}.</p>`;
+	else if (!pool.agents.length) body = `${find}${hire}<p class="mute">Katy's roster is empty: the first hire also fills katy's default roster.</p>`;
 	else {
 		const busy = pool.agents.filter((a) => a.busy).length;
 		const n = pool.agents.length;
-		body = `${hire}<p class="mute" data-testid="katy-limit">${n} ${n === 1 ? "agent" : "agents"}, ${busy} busy: katy runs up to ${n} at once (hiring adds one, firing takes one off).</p><ul class="agents">${pool.agents.map((a) => poolAgent(a, now, n > 1)).join("")}</ul>`;
+		body = `${find}${hire}<p class="mute" data-testid="katy-limit">${n} ${n === 1 ? "agent" : "agents"}, ${busy} busy: katy runs up to ${n} at once (hiring adds one, firing takes one off).</p><ul class="agents">${pool.agents.map((a) => poolAgent(a, now, n > 1)).join("")}</ul>`;
 	}
 	return `<!doctype html>
 <html lang="en">

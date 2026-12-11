@@ -427,6 +427,36 @@ test("Hire and Fire: page-only; katy's hire adds a name (given or katy's), fire 
 	});
 });
 
+// brij#58: /katy's Find work for idle agents sends katy's own find-work, scoped to the Focus chip's effort.
+test("Find work for idle agents: page-only; katy's find-work for the first idle name, the focused effort and a hint naming the idle slots; katy answers in its thread", async () => {
+	await withServer(async (s, _t, dir) => {
+		await ready(s);
+		const page = await pageOf(s);
+		assert.equal((await post(s, "/api/find-work", { effort: "ui-polish" })).status, 403, "the token alone can't ask");
+		const katy = await hooked(dir);
+		try {
+			await katy.wait();
+			const asked = await page("/api/find-work", { effort: "ui-polish", idem: "fw1" });
+			assert.equal(asked.status, 200, JSON.stringify(asked.body));
+			assert.deepEqual([asked.body.agent, asked.body.effort, asked.body.idle], ["ada-ash", "ui-polish", ["ada-ash", "bo-reed"]]);
+			assert.equal(asked.body.category, "tidy", "main mode on this checkout: kb cleanup only, as katy's find-work-categories says");
+			assert.ok(asked.body.thread, "the thread katy answers in");
+			const heard = await katy.wait();
+			assert.equal(heard.length, 1);
+			const r = heard[0];
+			assert.deepEqual([r.kind, r.action, r.agent, r.category, r.effort], ["request", "find-work", "ada-ash", "tidy", "ui-polish"], JSON.stringify(r));
+			assert.match(r.hint, /^Fill the idle roster slots: find work related to the ui-polish effort for each idle agent \(ada-ash, bo-reed\)\./);
+			const st = await until(() => state(s), (v) => v.messages.some((m: any) => m.thread === asked.body.thread && m.findWork), 5000, "the find-work thread");
+			assert.equal(st.messages.find((m: any) => m.thread === asked.body.thread).findWork.effort, "ui-polish", "the thread carries the effort");
+			// No effort given: where brij has the checkout (main here).
+			const plain = await page("/api/find-work", {});
+			assert.equal(plain.body.effort, "main");
+		} finally {
+			await katy.close();
+		}
+	});
+});
+
 test("Fire refuses a busy agent with katy's reason; an older katy's unknown command reads as an update hint", async () => {
 	let wt = "";
 	await withServer(

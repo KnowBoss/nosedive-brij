@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { suggestName } from "./agents.ts";
+import { findWorkIdle, findWorkWhy, suggestName } from "./agents.ts";
 import { KATY_JS, katyPage, page, RICH, TOAST, TOAST_MS } from "./page.ts";
 
 // Ported from team-nosedive's bridge cape (capes/bridge/src/i01a242fb…test.ts, frozen 2026-12-09) with brij's names.
@@ -1431,6 +1431,77 @@ test("/katy's script: standalone it hides Hire and Fire; in brij's frame Hire ca
 	assert.equal(framed.reloads(), 2, "and kept: no reload while it shows");
 	const old = run({});
 	assert.match(old.els.standalone!.textContent ?? "", /Reload brij/, "framed by a brij page from before Hire: reload it");
+});
+
+// brij#58: one click asks katy to find work for the idle agents, in the effort the pilot is focused on.
+test("/katy's Find work for idle agents: on while katy serves and a roster slot is free, else off with why; it asks through brij's page with the Focus chip's effort", () => {
+	const agent = (name: string, busy: boolean) => ({ name, busy, worktree: null, branch: null, repo: null, pr: null, external: false, since: null, activeAt: null, feat: null, dive: null });
+	const btn = (html: string) => html.match(/<button type="button" id="findwork"[^>]*>Find work for idle agents<\/button>/)?.[0] ?? "";
+	const on = btn(katyPage({ why: null, agents: [agent("milo-hart", true), agent("ada-voss", false), agent("bo-reed", false)] }, 0, "n", null, true));
+	assert.ok(on.includes('data-testid="katy-find-work"'), "the button renders");
+	assert.ok(!on.includes("disabled"), "serving, two idle: on");
+	assert.match(on, /title="Ask Katy to find work for the 2 idle agents, in the effort you&#39;re focused on"/);
+	const offWhy = (pool: Parameters<typeof katyPage>[0], serving: boolean) => {
+		const b = btn(katyPage(pool, 0, "n", null, serving));
+		assert.ok(b.includes(" disabled data-off"), `off: ${b}`);
+		return b.match(/title="([^"]*)"/)![1];
+	};
+	assert.equal(offWhy({ why: null, agents: [agent("ada-voss", false)] }, false), "Katy isn&#39;t serving brij yet");
+	assert.equal(offWhy({ why: null, agents: [agent("ada-voss", true), agent("bo-reed", true)] }, true), "Every agent is busy: no free roster slot");
+	assert.equal(offWhy({ why: null, agents: [] }, true), "Katy&#39;s roster is empty: hire an agent first");
+	assert.equal(offWhy({ agents: null, why: "no katy" }, true), "brij couldn&#39;t read Katy&#39;s agent pool");
+	const dflt = btn(katyPage({ why: null, agents: [agent("ada-voss", false)] }, 0, "n", { state: "listening", session: "s1" }));
+	assert.ok(dflt && !dflt.includes("disabled"), "serving follows katy's session by default");
+	assert.equal(findWorkWhy(true, { why: null, agents: [agent("ada-voss", false)] }), null);
+	// The request: the first idle name, Your pick when the effort offers it, the focused effort, and the idle slots named.
+	const cats = [{ key: "finish", hint: "Packed dives" }, { key: "pick", hint: "Katy chooses the most useful thing" }];
+	const ask = findWorkIdle([agent("milo-hart", true), agent("ada-voss", false), agent("bo-reed", false)], "brij-polish", cats);
+	assert.deepEqual(ask, { agent: "ada-voss", category: "pick", effort: "brij-polish", idle: ["ada-voss", "bo-reed"], hint: "Fill the idle roster slots: find work related to the brij-polish effort for each idle agent (ada-voss, bo-reed). Katy chooses the most useful thing" });
+	const main = findWorkIdle([agent("ada-voss", false)], "main", [{ key: "tidy", hint: "Stale docs" }]);
+	assert.deepEqual(["category" in main && main.category, "effort" in main && main.effort], ["tidy", "main"], "main mode offers tidy only");
+	assert.ok("hint" in main && main.hint.startsWith("Fill the idle roster slots: find work on main (no effort)"));
+	assert.ok("why" in findWorkIdle([agent("ada-voss", true)], "main", cats), "no idle agent: nothing to ask");
+	const many = findWorkIdle(Array.from({ length: 40 }, (_, i) => agent(`ada-n${i}`, false)), "main", cats);
+	assert.ok("hint" in many && many.hint.length <= 300, "within katy's hint limit");
+	// The frame asks through brij's page (brijFindWork), which sends the Focus chip's effort with the approver key and opens the thread.
+	assert.ok(KATY_JS.includes("host.brijFindWork().then("));
+	const p = page("n", "KEY");
+	const fw = p.slice(p.indexOf("window.brijFindWork = function () {"), p.indexOf("// This device's UI state"));
+	assert.ok(fw.includes("var effort = katyEffort();") && fw.includes('api("/api/find-work", { effort: effort,') && fw.includes("key: APPROVER"), "the focused effort, page-only");
+	assert.ok(fw.includes("window.brijOpenThread(r.body.thread)"), "the thread katy answers in opens");
+	assert.doesNotThrow(() => new Function(KATY_JS));
+});
+
+test("/katy's Find work script: framed, a click calls brij's page and says where Katy answers; standalone or an older page, it stays off", async () => {
+	type El = { hidden?: boolean; disabled?: boolean; title?: string; className?: string; textContent?: string; parentNode?: { title?: string }; attrs: Record<string, string>; on: Record<string, (ev?: unknown) => void>; addEventListener: (e: string, f: (ev?: unknown) => void) => void; getAttribute: (k: string) => string | null; setAttribute: (k: string, v: string) => void };
+	const mk = (attrs: Record<string, string> = {}): El => ({ attrs, on: {}, parentNode: {}, addEventListener(e, f) { this.on[e] = f; }, getAttribute(k) { return this.attrs[k] ?? null; }, setAttribute(k, v) { this.attrs[k] = v; } });
+	const run = (parent: unknown) => {
+		const els: Record<string, El> = { findwork: { ...mk(), disabled: false }, findsay: { ...mk(), textContent: "" } };
+		const location = { origin: "http://localhost:1", reload: () => {} };
+		const win: Record<string, unknown> = { parent: parent && { ...(parent as object), location } };
+		if (parent === undefined) win.parent = win;
+		const document = { getElementById: (id: string) => els[id] ?? null, querySelectorAll: (q: string) => (q === "[data-fire]" ? [] : [els.findwork]), activeElement: null };
+		new Function("window", "document", "location", "setInterval", "confirm", KATY_JS)(win, document, location, () => {}, () => true);
+		return els;
+	};
+	const lone = run(undefined);
+	assert.equal(lone.findwork!.disabled, true, "standalone: off");
+	assert.match(lone.findwork!.title!, /left frame/);
+	const old = run({ brijHire: () => Promise.resolve({ ok: true }) });
+	assert.deepEqual([old.findwork!.disabled, /Reload brij/.test(old.findwork!.title!)], [true, true], "a brij page from before the button: reload it");
+	let calls = 0;
+	let answer: Record<string, unknown> = { ok: true, effort: "brij-polish", thread: "t1" };
+	const els = run({ brijHire: () => Promise.resolve({ ok: true }), brijFindWork: () => (calls++, Promise.resolve(answer)) });
+	assert.equal(els.findwork!.disabled, false);
+	els.findwork!.on.click!();
+	await new Promise((r) => setTimeout(r, 0));
+	assert.equal(calls, 1);
+	assert.equal(els.findsay!.textContent, "Asked Katy to find work in the brij-polish effort: Katy answers in the thread now open in the chat.");
+	assert.equal(els.findwork!.disabled, false, "on again after");
+	answer = { ok: false, error: "Every agent is busy: no free roster slot" };
+	els.findwork!.on.click!();
+	await new Promise((r) => setTimeout(r, 0));
+	assert.deepEqual([els.findsay!.className, els.findsay!.textContent], ["say err", "Every agent is busy: no free roster slot"], "katy's or brij's reason, shown");
 });
 
 // Dan Stace, 2026-12-10: "i think i need a help button on messages. that will have katy explain the thing and make a
