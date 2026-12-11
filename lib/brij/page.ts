@@ -16,6 +16,12 @@ header .brand{font-weight:700;letter-spacing:.02em}
 #home{display:inline-flex;gap:6px;align-items:center;padding:2px 6px;margin-left:-6px;border:0;border-radius:7px;background:none;color:var(--ink);font:inherit;cursor:pointer}#home:hover{color:var(--accent)}#home svg{display:block;flex:none}
 #home:focus-visible,#heroname:focus-visible,#lefthero:focus-visible,#leftkaty:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 header .sep{color:var(--mute);margin:0 -6px}#heroname{min-width:0;max-width:28ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink);font-weight:600;text-decoration:none}#heroname:hover{color:var(--accent);text-decoration:underline}header .spacer{flex:1 1 0;min-width:0}
+.focuswrap{position:relative;flex:none;display:inline-flex}.focuswrap[hidden]{display:none}#focus{display:inline-flex;gap:5px;align-items:center;max-width:24ch;padding:3px 10px;border-radius:999px;font-size:12.5px;color:var(--ink)}#focus svg{flex:none;color:var(--accent)}#focus.none svg{color:var(--mute)}#focus .fname{font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#focus:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#focuspop .checkoutbox .acts{justify-content:flex-end}#focuspop .checkoutbox .acts.armed{padding-top:8px;border-top:1px dashed var(--warn)}#focuspop .checkoutbox .confirm{text-align:right;color:var(--warn)}
+.focusnew{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding-top:8px;border-top:1px solid var(--line)}.focusnew input{flex:1 1 14em;min-width:0;font:inherit;font-size:13px;padding:5px 8px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}.focusnew .mute{flex-basis:100%;font-size:12px}@media (max-width:900px){.focusnew input{font-size:16px}}
+.focuspop{position:absolute;right:0;top:calc(100% + 6px);z-index:30;width:min(440px,calc(100vw - 16px));display:flex;flex-direction:column;gap:8px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel);box-shadow:0 6px 24px rgba(0,0,0,.18)}.focuspop[hidden]{display:none}#focuspop .where{white-space:normal}#focuspop .where .branch{max-width:100%}
+@media (pointer:coarse){#focus{min-height:44px;min-width:44px;justify-content:center}}
+@media (max-width:900px){#focus .fname{display:none}#focus{padding:3px 8px}.focuspop{position:fixed;left:8px;right:8px;top:56px;width:auto}}
 #leftkaty{position:relative;flex:none}#leftkaty .dot{position:absolute;top:-4px;right:-4px;width:11px;height:11px;border:2px solid var(--panel)}#lefthero{display:none}
 @media (pointer:coarse){#home{min-width:44px;min-height:44px;justify-content:center}#heroname{display:inline-flex;align-items:center;min-height:44px}#leftkaty{width:44px;height:44px}}
 #presence{display:inline-flex;border:1px solid var(--line);border-radius:999px;overflow:hidden;margin-left:auto}#presence:empty{display:none}
@@ -55,7 +61,7 @@ textarea.locked{border-style:dashed;border-color:var(--warn);background:var(--ch
 .state.draft{color:var(--warn)}.state.active{color:var(--ok)}.state.queued{color:var(--warn)}
 .msg.queued{border-style:dotted;border-color:var(--warn)}
 #efforts{display:flex;gap:6px;padding:10px 12px 0;flex-wrap:wrap}#efforts[hidden]{display:none}#efforts button{display:inline-flex;gap:6px;align-items:center}#efforts button.on{background:var(--accent);color:#fff;border-color:var(--accent)}#efforts .cur{font-size:9px;color:var(--accent)}#efforts button.on .cur{color:#fff}#efforts .badge{background:#d9480f;color:#fff;border-radius:9px;padding:0 6px;font-size:11px}#efforts button.switch{border-style:dashed}#efforts button.switch:disabled{opacity:.7;cursor:progress}#efforts .where{flex-basis:100%;font-size:12px;color:var(--muted,#666)}
-#efforts .cur{display:inline-flex;align-items:center;flex:none;color:var(--accent);line-height:0}#efforts .cur svg{display:block}#efforts button.here{box-shadow:inset 0 0 0 1px var(--accent)}#efforts .where{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12px;color:var(--mute)}#efforts .where .branch{display:inline-flex;gap:4px;align-items:center;padding:1px 8px;border-radius:999px;background:var(--chip);color:var(--ink);font-size:12px}#efforts .where .branch code{font-weight:600}#efforts button.checkout{margin-left:auto}#efforts .checkoutbox{flex-basis:100%;display:flex;flex-direction:column;gap:6px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}#efforts .checkoutbox .say{margin:0;font-size:12.5px}#efforts .checkoutbox .acts{display:flex;gap:6px}#efforts .checkoutbox select{font:inherit;padding:3px 6px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink);max-width:100%}#viewsnote{padding:6px 12px 0}#viewsnote:empty{display:none}.hidden-note{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px;color:var(--mute)}button.linkish{border:0;background:none;padding:0;white-space:nowrap;color:var(--accent);text-decoration:underline;cursor:pointer;font-size:inherit}.state.failed{color:var(--bad)}
+#efforts .cur{display:inline-flex;align-items:center;flex:none;color:var(--accent);line-height:0}#efforts .cur svg{display:block}#efforts button.here{box-shadow:inset 0 0 0 1px var(--accent)}:is(#efforts,#focuspop) .where{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12px;color:var(--mute)}:is(#efforts,#focuspop) .where .branch{display:inline-flex;gap:4px;align-items:center;padding:1px 8px;border-radius:999px;background:var(--chip);color:var(--ink);font-size:12px}:is(#efforts,#focuspop) .where .branch code{font-weight:600}:is(#efforts,#focuspop) button.checkout{margin-left:auto}:is(#efforts,#focuspop) .checkoutbox{flex-basis:100%;display:flex;flex-direction:column;gap:6px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}:is(#efforts,#focuspop) .checkoutbox .say{margin:0;font-size:12.5px}:is(#efforts,#focuspop) .checkoutbox .acts{display:flex;gap:6px}:is(#efforts,#focuspop) .checkoutbox select{font:inherit;padding:3px 6px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink);max-width:100%}#viewsnote{padding:6px 12px 0}#viewsnote:empty{display:none}.hidden-note{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px;color:var(--mute)}button.linkish{border:0;background:none;padding:0;white-space:nowrap;color:var(--accent);text-decoration:underline;cursor:pointer;font-size:inherit}.state.failed{color:var(--bad)}
 #commshead{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;padding:8px 12px 6px;border-bottom:1px solid var(--line);background:var(--panel)}#commshead h2{margin:0;font-size:14px;font-weight:700;color:var(--ink)}#commshead .with{font-weight:400;color:var(--mute)}#commshead .hint{font-size:12px;color:var(--mute);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#commshead{align-items:center}#commshead .sweep{margin-left:auto;display:inline-flex;gap:6px;align-items:center;padding:3px 10px;font-size:12.5px}#commshead .sweep svg{flex:none}#commshead .sweep .n:empty{display:none}#commshead .sweep:focus-visible{outline:2px solid var(--accent);outline-offset:2px}@media (pointer:coarse){#commshead .sweep{min-height:44px;min-width:44px}}@media (max-width:600px){#commshead{padding:6px 10px 4px}#commshead .hint{display:none}}
 #efforts{align-items:center}#efforts .lbl{font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--mute)}#efforts .viewpick{position:relative;display:flex;gap:6px;align-items:center;flex:none}#efforts .viewbtn{max-width:min(46vw,280px)}#efforts .viewbtn .name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}#efforts .viewbtn .caret{font-size:10px;color:var(--mute)}#efforts .viewmenu{position:absolute;left:0;top:100%;margin-top:4px;z-index:20;width:min(340px,calc(100vw - 24px));display:flex;flex-direction:column;gap:4px;padding:6px;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,.18)}#efforts .viewmenu[hidden]{display:none}#efforts .viewmenu input{font:inherit;font-size:16px;padding:6px 8px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}#efforts .opts{max-height:min(55vh,360px);overflow:auto;overscroll-behavior:contain}#efforts .opts .grp{padding:6px 8px 2px;font-size:11px;font-weight:600;color:var(--mute);text-transform:uppercase;letter-spacing:.04em}#efforts .opt{display:flex;gap:6px;align-items:center;min-height:34px;padding:4px 8px;border-radius:6px;cursor:pointer;font-size:13px}#efforts .opt .name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#efforts .opt:hover,#efforts .opt.active{background:var(--chip)}#efforts .opt.active{outline:2px solid var(--accent);outline-offset:-2px}#efforts .opt.on .name{font-weight:700}#efforts .opt.on .name::before{content:"\2713  "}#efforts .opts .none{padding:8px;font-size:12.5px;color:var(--mute)}#efforts .badge{white-space:nowrap}#efforts .where{flex:1 1 100%;min-width:0;flex-wrap:nowrap;white-space:nowrap}#efforts .where .branch{flex-shrink:0;max-width:55%;overflow:hidden}#efforts .where .branch code{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#efforts .where .about{min-width:0;overflow:hidden;text-overflow:ellipsis}#efforts .where button.checkout{flex:none}.newin{font-size:12px;color:var(--mute);padding:0 2px 4px}.newin[hidden]{display:none}.newin strong{color:var(--ink)}@media (max-width:600px){#efforts .viewbtn{max-width:calc(100vw - 80px)}}
 #views{display:flex;gap:6px;padding:10px 12px 0;flex-wrap:wrap}#views button.on{background:var(--accent);color:var(--on);border-color:var(--accent)}
@@ -687,6 +693,7 @@ function focusIcon(info, name) {
 		var ns = "http://www.w3.org/2000/svg";
 		var svg = document.createElementNS(ns, "svg");
 		[["viewBox", "0 0 16 16"], ["width", "13"], ["height", "13"], ["fill", "none"], ["stroke", "currentColor"], ["stroke-width", "1.6"], ["stroke-linecap", "round"], ["aria-hidden", "true"], ["focusable", "false"]].forEach(function (a) { svg.setAttribute(a[0], a[1]); });
+		// The crosshair, as in the header.
 		[["circle", { cx: "8", cy: "8", r: "5" }], ["circle", { cx: "8", cy: "8", r: "1.6", fill: "currentColor", stroke: "none" }], ["path", { d: "M8 .8v2.6M8 12.6v2.6M.8 8h2.6M12.6 8h2.6" }]].forEach(function (p) {
 			var n = document.createElementNS(ns, p[0]);
 			Object.keys(p[1]).forEach(function (k) { n.setAttribute(k, p[1][k]); });
@@ -758,9 +765,106 @@ function renderEfforts() {
 	box.hidden = !names.length;
 	if (!names.length) { closeCheckout(); closeView(true); return; }
 	renderView(box, info);
-	renderWhere(put, info);
-	renderCheckout(box, info);
+	renderFocus(info);
 }
+// Focus in the header, left of the Katy button: the crosshair and the focused effort's name, "Katy's
+// focus: <effort>" in its name and tooltip, icon only on a phone; one click or tap opens what was the panel's Focus row, the branch, effort and
+// PR, with Focus on… (another effort, after a confirm that says the checkout moves) and Focus on something new… (words
+// for Katy to propose a new effort from), together. The Threads picker stays in the panel.
+function renderFocus(info) {
+	var wrap = $("focuswrap");
+	if (!wrap) return;
+	var names = info ? info.efforts.map(function (e) { return e.name; }) : [];
+	if (!names.length) { wrap.hidden = true; S.focusOpen = false; closeCheckout(); return; }
+	wrap.hidden = false;
+	var here = katyAt();
+	// "no effort" (grey: a branch no effort records to) and the trunk read apart in words, not only by colour and case.
+	var name = here === null ? "no effort" : here === "main" ? "trunk" : effortLabel(here);
+	var b = $("focus");
+	$("focusname").textContent = name;
+	var tip = here === null ? "Katy's focus: none. The main checkout is on " + (info.branch || "a detached HEAD") + ", which records to no effort" : focusTip(info, here);
+	// [crosshair] <effort>, with no "focus" word (it would read as a second hero name); the words are in its name and tooltip.
+	b.title = "Katy's focus: " + name + ". " + tip + ". Click for the branch, the PR, and Focus on\u2026 another effort or something new";
+	b.setAttribute("aria-label", "Katy's focus: " + name + (here === null ? " (the checkout's branch records to no effort)" : "") + ". Opens the branch, the PR, and Focus on another effort or something new");
+	b.setAttribute("aria-expanded", S.focusOpen ? "true" : "false");
+	b.className = here === null ? "none" : "";
+	var pop = $("focuspop");
+	pop.hidden = !S.focusOpen;
+	if (!S.focusOpen) { closeCheckout(); pop.textContent = ""; return; }
+	Array.prototype.slice.call(pop.childNodes).forEach(function (n) { if (n !== checkoutPanel && n !== focusNew) pop.removeChild(n); });
+	renderWhere(function (n) { var before = (checkoutPanel && checkoutPanel.parentNode === pop) ? checkoutPanel : (focusNew && focusNew.parentNode === pop ? focusNew : null); if (before) pop.insertBefore(n, before); else pop.appendChild(n); }, info);
+	renderCheckout(pop, info);
+	if (checkoutPanel && focusNew && focusNew.parentNode === pop) pop.appendChild(focusNew);
+	renderFocusNew(pop);
+}
+// Focus on something new: the pilot says in words what Katy should focus on, and she starts a new effort with the pilot
+// as lead. The pilot's words go to Katy as one message (command
+// new-effort); she proposes a name and branch, and creates and switches only on the pilot's yes. One node across redraws,
+// so a half-typed line survives.
+var focusNew = null;
+function renderFocusNew(pop) {
+	if (!focusNew) {
+		var f = el("form", "focusnew");
+		f.setAttribute("data-testid", "focus-new");
+		var input = el("input", "");
+		input.type = "text";
+		input.setAttribute("placeholder", "Focus on something new\u2026");
+		input.setAttribute("aria-label", "Focus on something new: say in words what you want Katy to focus on");
+		input.setAttribute("data-testid", "focus-new-text");
+		input.setAttribute("maxlength", "500");
+		var send = el("button", "primary", "Ask Katy");
+		send.type = "submit";
+		send.setAttribute("data-testid", "focus-new-send");
+		send.title = "Katy proposes a new effort (a name and a branch) from your words, with you as its lead; nothing is created or switched until you say yes";
+		var note = el("span", "mute small", "Katy proposes a new effort from your words; nothing changes until you say yes.");
+		f.appendChild(input);
+		f.appendChild(send);
+		f.appendChild(note);
+		f.onsubmit = function (ev) {
+			if (ev && ev.preventDefault) ev.preventDefault();
+			var words = String(input.value || "").trim();
+			if (!words || S.newEffortAsking) return;
+			S.newEffortAsking = true;
+			send.disabled = true;
+			api("/api/new-effort", { words: words, idem: "ne" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), key: APPROVER }).then(function (r) {
+				S.newEffortAsking = false;
+				send.disabled = false;
+				if (!r.ok) { notify((r.body && r.body.error) || "Katy didn't get it"); return; }
+				input.value = "";
+				openFocus(false);
+				toast("Asked Katy for a new effort: her proposal comes in a new thread, and nothing changes until you say yes", "info");
+				if (r.body.thread && typeof window.brijOpenThread === "function") window.brijOpenThread(r.body.thread);
+			}, function () { S.newEffortAsking = false; send.disabled = false; notify("brij isn't answering: nothing was sent"); });
+		};
+		focusNew = f;
+	}
+	var ready = conversationReady() && !stale();
+	focusNew.querySelector && focusNew.querySelector("button") && (focusNew.querySelector("button").disabled = !ready || !!S.newEffortAsking);
+	if (focusNew.parentNode !== pop) pop.appendChild(focusNew);
+}
+function openFocus(on) {
+	S.focusOpen = on;
+	if (!on) closeCheckout();
+	renderEfforts();
+	if (on) { var c = document.querySelector('[data-testid="checkout-open"]'); if (c) c.focus(); }
+	else if ($("focus")) $("focus").focus();
+}
+if ($("focus")) $("focus").onclick = function () { openFocus(!S.focusOpen); };
+// Esc anywhere in the chip or its popover (the new-effort field, the branch row, the chip) closes it, focus back on the
+// chip; inside the Focus on… confirm, Esc first cancels the confirm (its own handler), and the next one closes.
+if ($("focuswrap") && $("focuswrap").addEventListener) $("focuswrap").addEventListener("keydown", function (ev) {
+	if (ev.key !== "Escape" || !S.focusOpen) return;
+	ev.stopPropagation();
+	if (ev.preventDefault) ev.preventDefault();
+	openFocus(false);
+});
+// A click or tap outside the focus popover closes it, as the Threads menu closes.
+if (document.addEventListener) document.addEventListener("mousedown", function (ev) {
+	if (!S.focusOpen || !$("focuswrap") || $("focuswrap").contains(ev.target)) return;
+	S.focusOpen = false;
+	closeCheckout();
+	renderEfforts();
+});
 // The composer says where a new thread goes: the effort in view, or, under All or No effort, the focused one.
 function renderNewIn() {
 	var n = $("newin");
@@ -902,7 +1006,7 @@ function renderView(box, info) {
 	if (elsewhere) { var c = el("span", "badge", elsewhere + " new"); c.setAttribute("data-testid", "effort-view-new"); b.appendChild(c); }
 	b.appendChild(el("span", "caret", "\u25be"));
 	b.setAttribute("aria-expanded", S.viewOpen ? "true" : "false");
-	b.title = "Which threads the chat shows: " + (sel === "*" ? "every thread" : sel === "main" ? "threads in no effort" : "the " + sel + " effort's") + (elsewhere ? " (" + elsewhere + " new elsewhere)" : "") + ". Viewing never moves your checkout: Check out\u2026 does";
+	b.title = "Which threads the chat shows: " + (sel === "*" ? "every thread" : sel === "main" ? "threads in no effort" : "the " + sel + " effort's") + (elsewhere ? " (" + elsewhere + " new elsewhere)" : "") + ". Viewing never moves your checkout: Focus on\u2026 does";
 	p.menu.hidden = !S.viewOpen;
 	if (!S.viewOpen) { p.shown = []; p.list.textContent = ""; return; }
 	if (p.search.value !== (S.viewQuery || "")) p.search.value = S.viewQuery || "";
@@ -919,9 +1023,12 @@ function renderView(box, info) {
 		r.setAttribute("aria-selected", o.key === sel ? "true" : "false");
 		r.setAttribute("data-testid", "effort-" + (o.key === "*" ? "all" : o.key));
 		r.appendChild(el("span", "name", o.label + (o.stage ? " \u00b7 " + o.stage : "")));
+		var row0 = info.efforts.filter(function (e) { return e.name === o.key; })[0];
+		if (row0 && row0.retired) r.appendChild(el("span", "tag", "retired"));
+		else if (staleDays(row0)) r.appendChild(el("span", "tag", "stale"));
 		if (o.focused) r.appendChild(focusIcon(info, o.key));
 		if (o.n) { var nb = el("span", "badge", o.n + " new"); nb.setAttribute("data-testid", "effort-new-" + (o.key === "*" ? "all" : o.key)); r.appendChild(nb); }
-		r.title = (o.key === "*" ? "Every thread, whatever its effort" : o.key === "main" ? "Threads in no effort" : "Threads in the " + o.key + " effort") + (o.n ? ": " + o.n + " new" : "") + ". Shows threads only: Check out\u2026 moves the checkout";
+		r.title = (o.key === "*" ? "Every thread, whatever its effort" : o.key === "main" ? "Threads in no effort" : "Threads in the " + o.key + " effort") + (o.n ? ": " + o.n + " new" : "") + ". Shows threads only: Focus on\u2026 moves the checkout";
 		r.onmousedown = function (ev) { if (ev && ev.preventDefault) ev.preventDefault(); };
 		r.onclick = function () { pickView(o.key); };
 		p.list.appendChild(r);
@@ -958,7 +1065,7 @@ function renderWhere(put, info) {
 	row.setAttribute("role", "group");
 	row.setAttribute("aria-label", "Focus: where katy has your checkout");
 	var lab = el("span", "lbl", "Focus");
-	lab.title = "Focus: the effort your main checkout is on, and what katy ships. Only Check out\u2026 moves it";
+	lab.title = "Focus: the effort your main checkout is on, and what katy ships. Only Focus on\u2026 moves it";
 	row.appendChild(lab);
 	var chip = el("span", "branch");
 	chip.setAttribute("data-testid", "effort-branch");
@@ -974,20 +1081,24 @@ function renderWhere(put, info) {
 	row.appendChild(about);
 	var sw = switching();
 	var busy = sw && sw.state === "preparing";
-	var b = el("button", "checkout", busy ? "Checking out " + effortLabel(sw.to) + "\u2026" : "Check out\u2026");
+	// The wording is "Focus on <effort>" throughout, never "switch to".
+	var b = el("button", "checkout", busy ? "Focusing on " + effortLabel(sw.to) + "\u2026" : "Focus on\u2026");
 	b.type = "button";
 	b.setAttribute("data-testid", "checkout-open");
 	b.setAttribute("aria-expanded", S.checkout ? "true" : "false");
 	b.disabled = !!busy || !!S.switchAsking;
-	b.title = busy ? "katy is preparing your environment for " + effortLabel(sw.to) + ": see its thread" : "Move your main checkout to another effort's branch, or the trunk: katy does it, after you confirm";
+	b.title = busy ? "katy is preparing your environment for " + effortLabel(sw.to) + ": see its thread" : "Focus Katy on another effort (or the trunk): she moves your main checkout to its branch, after you confirm";
 	b.onclick = function () { if (S.checkout) closeCheckout(); else openCheckout(); renderEfforts(); };
 	row.appendChild(b);
 	put(row);
 }
 // Where Check out… can go: every effort but the current one, and the trunk (No effort) unless katy is on it.
+var STALE_DAYS = 14;
+function staleDays(e) { return e && typeof e.quietDays === "number" && e.quietDays >= STALE_DAYS ? e.quietDays : 0; }
 function checkoutTargets(info) {
 	var here = katyAt();
-	var list = info.efforts.filter(function (e) { return e.name !== here; }).map(function (e) { return { key: e.name, branch: e.branch || e.name, label: e.name + (e.branch && e.branch !== e.name ? " (" + e.branch + ")" : "") }; });
+	// Retired efforts are gone from the list; stale ones (no commit in STALE_DAYS) say so.
+	var list = info.efforts.filter(function (e) { return e.name !== here && !e.retired; }).map(function (e) { return { key: e.name, branch: e.branch || e.name, label: e.name + (e.branch && e.branch !== e.name ? " (" + e.branch + ")" : "") + (staleDays(e) ? " \u00b7 stale, " + staleDays(e) + " days quiet" : "") }; });
 	if (here !== "main") list.push({ key: "main", branch: "main", label: "No effort: the trunk (main)" });
 	return list;
 }
@@ -1015,51 +1126,76 @@ function renderCheckout(box, info) {
 	var from = info.branch || "a detached HEAD";
 	var running = switching();
 	var busy = Boolean(running && running.state === "preparing");
-	var sig = JSON.stringify([targets, to.key, from, conversationReady(), !!S.switchAsking, busy]);
+	var sig = JSON.stringify([targets, to.key, from, conversationReady(), !!S.switchAsking, busy, !!S.checkout.armed && S.checkout.armedFor === to.key]);
 	if (checkoutPanel && checkoutPanel.getAttribute("data-sig") === sig) { if (checkoutPanel.parentNode !== box) box.appendChild(checkoutPanel); return; }
 	var p = checkoutPanel || el("div", "checkoutbox");
 	p.textContent = "";
 	p.setAttribute("data-sig", sig);
 	p.setAttribute("role", "group");
-	p.setAttribute("aria-label", "Check out");
+	p.setAttribute("aria-label", "Focus on");
 	p.setAttribute("data-testid", "checkout");
-	var lab = el("label", "", "Check out ");
+	var lab = el("label", "", "Focus on ");
 	var s = el("select", "");
 	s.setAttribute("data-testid", "checkout-target");
 	targets.forEach(function (t) { var o = el("option", "", t.label); o.value = t.key; if (t.key === to.key) o.selected = true; s.appendChild(o); });
-	s.onchange = function () { S.checkout.to = s.value; renderEfforts(); var n = document.querySelector('[data-testid="checkout-target"]'); if (n) n.focus(); };
+	s.onchange = function () { S.checkout.to = s.value; S.checkout.armed = 0; renderEfforts(); var n = document.querySelector('[data-testid="checkout-target"]'); if (n) n.focus(); };
+	// Enter on the list never switches (nor reveals the confirm): it only picks.
+	s.onkeydown = function (ev) { if (ev.key === "Enter") { if (ev.preventDefault) ev.preventDefault(); if (ev.stopPropagation) ev.stopPropagation(); } };
 	lab.appendChild(s);
 	p.appendChild(lab);
 	var say = el("p", "say");
 	say.setAttribute("data-testid", "checkout-say");
-	say.appendChild(el("span", "", "This leaves "));
+	// Plainly: this moves the main checkout (a real switch with no warning surprised the pilot once).
+	say.appendChild(el("span", "", "Katy moves your main checkout from "));
 	say.appendChild(el("code", "", from));
+	say.appendChild(el("span", "", " to "));
 	if (to.key === "main") {
-		say.appendChild(el("span", "", " and checks out the trunk, "));
 		say.appendChild(el("code", "", "main"));
-		say.appendChild(el("span", "", " (no effort)."));
+		say.appendChild(el("span", "", ", the trunk (no effort)."));
 	} else {
-		say.appendChild(el("span", "", " and checks out the " + to.key + " effort, which records to "));
 		say.appendChild(el("code", "", to.branch));
-		say.appendChild(el("span", "", "."));
+		say.appendChild(el("span", "", ", the " + to.key + " effort's branch."));
 	}
-	say.appendChild(el("span", "", " katy checks for uncommitted changes when it runs the switch, and if there are any it stops and changes nothing."));
+	say.appendChild(el("span", "", " She checks for uncommitted changes first; if there are any she stops and changes nothing."));
 	p.appendChild(say);
-	var go = el("button", "primary", "Check out " + (to.key === "main" ? "main" : to.key));
+	// Two steps, never one, so an accidental click never moves the checkout: the first
+	// click only reveals the confirm, which sits apart from the list (bottom right) and ignores a click in its first half
+	// second (a double click); Enter on the list never switches; Esc cancels.
+	var label = to.key === "main" ? "main" : to.key;
+	var armed = Boolean(S.checkout.armed) && S.checkout.armedFor === to.key;
+	var why = busy ? "Katy is still moving the checkout to " + effortLabel(running.to) + ": see its thread" : !conversationReady() ? "katy isn't serving brij: run nosedive katy:effort-switch " + to.key + " --pilot " + ((S.brij && S.brij.pilot) || "<you>") + ", or, while a session holds katy, ask katy there" : "";
+	var go = el("button", armed ? "primary" : "", armed ? "Yes, focus on " + label : "Focus on " + label + "\u2026");
 	go.type = "button";
-	go.setAttribute("data-testid", "checkout-go");
-	go.disabled = !conversationReady() || !!S.switchAsking || busy;
-	if (busy) go.title = "katy is still switching to " + effortLabel(running.to) + ": see its thread";
-	else if (!conversationReady()) go.title = "katy isn't serving brij: run nosedive katy:effort-switch " + to.key + " --pilot " + ((S.brij && S.brij.pilot) || "<you>") + ", or, while a session holds katy, ask katy there";
-	go.onclick = function () { var k = to.key; closeCheckout(); switchTo(k); };
+	go.setAttribute("data-testid", armed ? "checkout-go" : "checkout-review");
+	go.disabled = !!why || !!S.switchAsking;
+	if (why) go.title = why;
+	else if (!armed) go.title = "Shows the confirm: nothing moves yet";
+	go.onclick = function () {
+		// Arming puts the focus on Cancel, never on Yes, so a held Enter (key repeat) can't confirm what it armed.
+		if (!armed) { S.checkout.armed = Date.now(); S.checkout.armedFor = to.key; renderEfforts(); var c = document.querySelector('[data-testid="checkout-cancel"]'); if (c) c.focus(); return; }
+		if (Date.now() - S.checkout.armed < 500) return;
+		var k = to.key; closeCheckout(); S.focusOpen = false; switchTo(k);
+	};
+	if (armed) {
+		var ask = el("p", "say confirm");
+		ask.setAttribute("data-testid", "checkout-confirm");
+		ask.appendChild(el("b", "", "Move your main checkout to "));
+		ask.appendChild(el("code", "", to.branch));
+		ask.appendChild(el("b", "", "?"));
+		p.appendChild(ask);
+	}
 	var no = el("button", "", "Cancel");
 	no.type = "button";
 	no.setAttribute("data-testid", "checkout-cancel");
 	no.onclick = function () { closeCheckout(); renderEfforts(); var n = document.querySelector('[data-testid="checkout-open"]'); if (n) n.focus(); };
-	p.onkeydown = function (ev) { if (ev.key === "Escape") { ev.stopPropagation(); no.onclick(); } };
-	var row = el("div", "acts");
-	row.appendChild(go);
+	// A repeated key (Enter or Space held down) does nothing here: each step takes its own press.
+	p.onkeydown = function (ev) {
+		if (ev.repeat && (ev.key === "Enter" || ev.key === " ")) { if (ev.preventDefault) ev.preventDefault(); ev.stopPropagation(); return; }
+		if (ev.key === "Escape") { ev.stopPropagation(); no.onclick(); }
+	};
+	var row = el("div", "acts" + (armed ? " armed" : ""));
 	row.appendChild(no);
+	row.appendChild(go);
 	p.appendChild(row);
 	checkoutPanel = p;
 	if (p.parentNode !== box) box.appendChild(p);
@@ -1070,9 +1206,9 @@ function switchFailedText(sw) {
 	// katy names no branch on a detached HEAD; nor does the bar (efforts read, branch null).
 	var on = sw.branch || (info && info.branch) || (info && info.mode === "none" && !info.branch ? "a detached HEAD" : "");
 	var next = sw.code === "dirty"
-		? "commit your changes on " + (on || "that branch") + " (or set them aside yourself; katy's thread lists the files), then Check out\u2026 again."
-		: "katy's thread says what happened and what to do; then Check out\u2026 again.";
-	return "Couldn't check out " + effortLabel(sw.to) + ": " + (sw.error || "see katy's thread") + ". " + (on ? "You're still on " + on + "." : "brij can't tell which branch is checked out: see katy's thread.") + " Next: " + next;
+		? "commit your changes on " + (on || "that branch") + " (or set them aside yourself; katy's thread lists the files), then Focus on\u2026 again."
+		: "katy's thread says what happened and what to do; then Focus on\u2026 again.";
+	return "Couldn't focus on " + effortLabel(sw.to) + ": " + (sw.error || "see katy's thread") + ". " + (on ? "You're still on " + on + "." : "brij can't tell which branch is checked out: see katy's thread.") + " Next: " + next;
 }
 // Says once how a switchover ended: ready fades; failed stays until dismissed (the thread says what to do). The first
 // state brij sends (none, preparing, or an ending from before this page loaded) only sets what this page has seen, so an
@@ -2898,7 +3034,7 @@ export function page(nonce: string, approverKey = "", meta: { boot?: string; ver
 <style>${CSS}${TOAST_CSS}</style>
 </head>
 <body>
-<header id="bar"><button type="button" id="home" data-testid="home" aria-label="Brij home" title="Home: where things stand"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 10.5V6.8Q12 1.6 21 6.8v3.7Q12 6.2 3 10.5Z"/><path d="M1.8 19.5Q12 12.2 22.2 19.5"/><path d="M9.2 21.5v-5.2a2.8 2.8 0 0 1 5.6 0v5.2"/></svg><span class="brand">Brij</span></button><span class="sep" aria-hidden="true">\u00b7</span><a id="heroname" data-testid="hero-name" href="/hero" title="${esc(heroTip)}">${esc(heroName)}</a><span class="spacer"></span><span id="conn" class="conn">connecting...</span><span id="presence" role="radiogroup" aria-label="Your presence" data-testid="presence"></span><button type="button" class="glyph" id="leftkaty" data-testid="left-katy" title="Katy: connecting..." aria-label="Katy (connecting...)"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg><span class="dot" id="session" data-testid="katy-status"></span></button></header>
+<header id="bar"><button type="button" id="home" data-testid="home" aria-label="Brij home" title="Home: where things stand"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 10.5V6.8Q12 1.6 21 6.8v3.7Q12 6.2 3 10.5Z"/><path d="M1.8 19.5Q12 12.2 22.2 19.5"/><path d="M9.2 21.5v-5.2a2.8 2.8 0 0 1 5.6 0v5.2"/></svg><span class="brand">Brij</span></button><span class="sep" aria-hidden="true">\u00b7</span><a id="heroname" data-testid="hero-name" href="/hero" title="${esc(heroTip)}">${esc(heroName)}</a><span class="spacer"></span><span id="conn" class="conn">connecting...</span><span id="presence" role="radiogroup" aria-label="Your presence" data-testid="presence"></span><span id="focuswrap" class="focuswrap" hidden><button type="button" id="focus" data-testid="focus" aria-haspopup="dialog" aria-expanded="false" aria-controls="focuspop"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="5"/><circle cx="8" cy="8" r="1.6" fill="currentColor" stroke="none"/><path d="M8 .8v2.6M8 12.6v2.6M.8 8h2.6M12.6 8h2.6"/></svg><span class="fname" id="focusname"></span></button><div id="focuspop" class="focuspop" role="dialog" aria-label="Katy's focus: the main checkout, and Focus on" data-testid="focus-pop" hidden></div></span><button type="button" class="glyph" id="leftkaty" data-testid="left-katy" title="Katy: connecting..." aria-label="Katy (connecting...)"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg><span class="dot" id="session" data-testid="katy-status"></span></button></header>
 <div id="banner" role="status"></div>
 <div id="body">
 <main id="main" aria-label="View">

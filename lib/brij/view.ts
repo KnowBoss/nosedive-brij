@@ -256,7 +256,13 @@ export function chatView(result: KatyThreadResult): ChatView {
  * The efforts as the picker shows them: main and each effort root with its stage and PR, katy's current one (null:
  * main), and the branch the main checkout is on (the bar under the picker: effort, branch, PR).
  */
-export type EffortsView = { current: string | null; mode: string; branch: string | null; efforts: { name: string; stage: string | null; branch: string | null; heroPr: number | null }[] };
+export type EffortsView = { current: string | null; mode: string; branch: string | null; trunk?: string | null; efforts: EffortRow[] };
+/**
+ * One effort as brij shows it; `path` is its root (as katy read it), `retired` and `quietDays` are brij's own read of git
+ * (lib/brij/effort-age.ts): retired, its branch merged into the trunk and its root gone from it (or the branch deleted);
+ * quiet, the days since its branch's last commit.
+ */
+export type EffortRow = { name: string; stage: string | null; branch: string | null; heroPr: number | null; path?: string | null; retired?: boolean; quietDays?: number | null };
 
 /** `katy:efforts`'s answer as the picker reads it. */
 export function effortsView(result: Record<string, any>): EffortsView {
@@ -265,6 +271,7 @@ export function effortsView(result: Record<string, any>): EffortsView {
 		current: typeof result?.effort === "string" && result.effort ? result.effort : null,
 		mode: String(result?.mode ?? "main"),
 		branch: typeof result?.branch === "string" && result.branch ? result.branch : null,
-		efforts: list.filter((e: any) => e && typeof e.name === "string").map((e: any) => ({ name: e.name, stage: typeof e.stage === "string" ? e.stage : null, branch: typeof e.branch === "string" ? e.branch : null, heroPr: Number.isInteger(e.heroPr) && e.heroPr > 0 ? e.heroPr : null })),
+		...(typeof result?.trunk === "string" && result.trunk ? { trunk: result.trunk } : {}),
+		efforts: list.filter((e: any) => e && typeof e.name === "string").map((e: any) => ({ name: e.name, stage: typeof e.stage === "string" ? e.stage : null, branch: typeof e.branch === "string" ? e.branch : null, heroPr: Number.isInteger(e.heroPr) && e.heroPr > 0 ? e.heroPr : null, ...(typeof e.path === "string" ? { path: e.path } : {}) })),
 	};
 }

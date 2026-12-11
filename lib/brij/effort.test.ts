@@ -67,15 +67,13 @@ test("brij offers katy's efforts, sends a new thread under the selected one (mai
 	await withServer(
 		async (s) => {
 			const st = await until(() => state(s), (v) => Boolean(v.brij.conversation.ready && v.brij.efforts), 8000, "katy's efforts");
-			assert.deepEqual(st.brij.efforts, {
-				current: "brij-ui",
-				mode: "effort",
-				branch: "effort/brij-ui",
-				efforts: [
-					{ name: "brij-ui", stage: "implement", branch: "effort/brij-ui", heroPr: null },
-					{ name: "katy-core", stage: "design", branch: "effort/katy-core", heroPr: null },
-				],
-			});
+			const { efforts: rows, ...head } = st.brij.efforts;
+			assert.deepEqual(head, { current: "brij-ui", mode: "effort", branch: "effort/brij-ui", trunk: "main" });
+			assert.deepEqual(rows.map((e: any) => ({ name: e.name, stage: e.stage, branch: e.branch, heroPr: e.heroPr, retired: e.retired })), [
+				{ name: "brij-ui", stage: "implement", branch: "effort/brij-ui", heroPr: null, retired: false },
+				{ name: "katy-core", stage: "design", branch: "effort/katy-core", heroPr: null, retired: false },
+			], "with brij's own read of git: neither is retired");
+			for (const e of rows) assert.ok(e.quietDays === null || (typeof e.quietDays === "number" && e.quietDays >= 0), JSON.stringify(e));
 			const core = await post(s, "/api/message", { text: "the playbook's next slice", effort: "katy-core", idem: "e1" });
 			const plain = await post(s, "/api/message", { text: "a note for no effort", effort: "main", idem: "e2" });
 			const reply = await post(s, "/api/message", { text: "and in the same thread", thread: core.body.thread, effort: "brij-ui", idem: "e3" });
