@@ -353,16 +353,16 @@ test("page shows Approve and Decline on a pending find-work proposal, page-only,
 	assert.ok(html.includes('"Reload to decide"'), "a stale page can't decide");
 });
 
-test("page's header says Brij, and shows katy as a status dot with a tooltip: listening is the dot alone, anything else is spelled out", () => {
+test("page's header says Brij, and shows katy as a status dot with a tooltip: listening and busy are the dot alone, anything else is spelled out", () => {
 	const html = page("n");
 	assert.ok(html.includes('<span class="brand">Brij</span>') && html.includes("<title>Brij</title>"));
 	assert.ok(!/>Bridge</.test(html), "never Bridge (the word is overloaded)");
 	assert.ok(html.includes('$("leftkaty").title = "Katy: " + status') && html.includes('$("leftkaty").setAttribute("aria-label", "Katy: " + status);'), "katy's session in full is the Katy button's tooltip and label");
-	assert.ok(html.includes("if (!listening()) conn.appendChild(el(\"span\", \"\", katyText()));"), "no 'connected: listening' text when listening");
+	assert.ok(html.includes("if (!listening() && !katyBusy()) conn.appendChild(el(\"span\", \"\", katyText()));"), "no 'connected: listening' text when listening, and no busy text when busy");
 	const start = html.indexOf("function katy() {");
 	const end = html.indexOf("function renderHeader() {", start);
 	const S = { brij: { katy: null as null | Record<string, string>, conversation: { state: "starting" } } };
-	const f = new Function("S", "connected", `${html.slice(start, end)}; return { listening: listening, text: katyText, name: katyName };`)(S, () => true) as { listening: () => boolean; text: () => string; name: () => string };
+	const f = new Function("S", "connected", `${html.slice(start, end)}; return { listening: listening, text: katyText, name: katyName, busy: katyBusy, level: katyLevel, tooltip: sessionText };`)(S, () => true) as { listening: () => boolean; text: () => string; name: () => string; busy: () => boolean; level: () => string; tooltip: () => string };
 	assert.equal(f.text(), "starting katy...");
 	S.brij.conversation.state = "missing";
 	assert.equal(f.text(), "no katy cape: no chat until this hero wears it", "a missing katy cape is not a missing katy session");
@@ -373,9 +373,13 @@ test("page's header says Brij, and shows katy as a status dot with a tooltip: li
 	S.brij.katy = { state: "listening", name: "KATY", session: "s1" };
 	assert.deepEqual([f.listening(), f.text(), f.name()], [true, "connected: listening", "KATY"]);
 	S.brij.katy = { state: "busy", name: "KATY" };
-	assert.deepEqual([f.listening(), f.text()], [false, "KATY is busy: messages wait for its next wait"]);
+	assert.deepEqual([f.listening(), f.text(), f.busy()], [false, "KATY is busy: messages wait for its next wait", true], "busy: the header shows the dot alone, the tooltip says busy");
+	assert.deepEqual([f.level(), f.tooltip()], ["warn", "KATY: not here (connected, KATY is busy: messages wait for its next wait)"], "the dot stays amber, its tooltip says busy");
+	S.brij.conversation.state = "starting";
+	assert.deepEqual([f.busy(), f.text()], [false, "starting katy..."], "starting is still spelled out");
+	S.brij.conversation.state = "ready";
 	S.brij.katy = { state: "stale", name: "KATY" };
-	assert.equal(f.text(), "KATY has gone quiet (stale)");
+	assert.deepEqual([f.text(), f.busy()], ["KATY has gone quiet (stale)", false]);
 });
 
 test("page: until katy serves the conversation, the feed says where it comes from and the composer waits, disabled", () => {

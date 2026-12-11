@@ -437,6 +437,8 @@ function listening() { return connected() && Boolean(katy()) && katy().state ===
 // The conversation's source: katy:rpc ready, starting, or missing (the hero doesn't wear the katy cape, which is not the
 // same as no katy session: then there is no chat at all).
 function convState() { return (S.brij && S.brij.conversation && S.brij.conversation.state) || "starting"; }
+// Busy (katy at work, the conversation served): the header shows only the amber dot; its tooltip says busy.
+function katyBusy() { var k = katy(); return Boolean(k) && k.state === "busy" && ["missing", "refused", "starting"].indexOf(convState()) < 0; }
 function katyText() {
 	var k = katy();
 	if (convState() === "missing" || convState() === "refused") return "no katy cape: no chat until this hero wears it";
@@ -497,8 +499,8 @@ function renderHeader() {
 	var conn = $("conn");
 	conn.textContent = "";
 	if (connected()) {
-		// Listening is just the green dot (its tooltip says so); anything else is spelled out.
-		if (!listening()) conn.appendChild(el("span", "", katyText()));
+		// Listening and busy are just the dot, green or amber (its tooltip says which); anything else is spelled out.
+		if (!listening() && !katyBusy()) conn.appendChild(el("span", "", katyText()));
 	} else if (S.conn === "connecting") {
 		conn.appendChild(el("span", "", "connecting..."));
 	} else {
