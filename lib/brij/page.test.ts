@@ -62,11 +62,89 @@ test("page renders a safe subset of markdown, as text nodes and elements, never 
 	assert.equal(rich("run `npx -y nosedive@dev land` now, **carefully**"), '<div.text><div.p>"run "<code>"npx -y nosedive@dev land"" now, "<strong>"carefully"');
 	assert.equal(rich("see https://dev.azure.com/x/pullrequest/1."), '<div.text><div.p>"see "<a href=https://dev.azure.com/x/pullrequest/1 _blank noopener noreferrer>"https://dev.azure.com/x/pullrequest/1""."');
 	assert.equal(rich("Plan:\n- one\n* two\n\nafter"), '<div.text><div.p>"Plan:"<ul><li>"one"<li>"two"<div.p>"after"');
-	assert.equal(rich("```\n<b>x</b>\n```"), '<div.text><pre><code>"<b>x</b>"', "code is text, never markup");
+	assert.equal(rich("```\n<b>x</b>\n```"), '<div.text><div.code><pre><code>"<b>x</b>"<button.codecopy>"Copy"<span.sr>', "code is text, never markup; it comes with a Copy button");
 	assert.equal(rich("## Done"), '<div.text><div.h>"Done"');
 	assert.equal(rich('put "PR <num>" up & a > b'), '<div.text><div.p>"put \\"PR <num>\\" up & a > b"', "<, > and & show as typed, as text");
 	assert.equal(rich("<img src=x onerror=alert(1)>"), '<div.text><div.p>"<img src=x onerror=alert(1)>"', "HTML stays text");
 	assert.equal(rich("javascript:alert(1)"), '<div.text><div.p>"javascript:alert(1)"', "only http(s) links");
+});
+
+// The pilot: "when you show me scripts, they need to be in an md fence with a copy button".
+test("a code block's Copy button copies its code, says Copied on itself and to a screen reader, keeps it through a redraw, then goes back", async () => {
+	type El = { tagName: string; className: string; textContent: string; type?: string; attrs: Record<string, string>; children: El[]; onclick?: () => void; setAttribute(k: string, v: string): void; appendChild(c: El): El };
+	const make = (tag: string): El => ({ tagName: tag, className: "", textContent: "", attrs: {}, children: [], setAttribute(k, v) { this.attrs[k] = v; }, appendChild(c) { this.children.push(c); return c; } });
+	const copied: string[] = [];
+	const timers: (() => void)[] = [];
+	const on: El[] = [];
+	const document = { createElement: make, createTextNode: (t: string) => ({ text: t }), querySelectorAll: () => on };
+	const navigator = { clipboard: { writeText: (t: string) => (copied.push(t), Promise.resolve()) } };
+	const f = new Function("document", "navigator", "setTimeout", `${RICH}; return { rich: rich, codeCopy: codeCopy };`)(document, navigator, (fn: () => void) => timers.push(fn)) as { rich: (t: string) => El; codeCopy: (b: El, t: string) => void };
+	const block = () => { const b = make("div"); f.codeCopy(b, "npm ci\nnpm test"); on.splice(0, on.length, b.children[0]!); return b; };
+	const first = block();
+	const [button, say] = first.children as [El, El];
+	assert.deepEqual([button.tagName, button.type, button.textContent, button.attrs["aria-label"], say.className, say.attrs.role], ["button", "button", "Copy", "Copy the code", "sr", "status"], "a real button (Tab, Enter, Space), named, with a status line");
+	assert.match(button.attrs["data-focus"]!, /^code-/, "keeps the keyboard focus through a redraw");
+	button.onclick!();
+	await new Promise((r) => setImmediate(r));
+	assert.deepEqual(copied, ["npm ci\nnpm test"], "the code only, not the button's word");
+	assert.deepEqual([button.textContent, button.className, say.textContent], ["Copied", "codecopy done", "Copied the code to the clipboard"]);
+	const redrawn = block().children[0]!;
+	assert.deepEqual([redrawn.textContent, redrawn.className], ["Copied", "codecopy done"], "a redraw within 2 s keeps Copied");
+	assert.equal(timers.length, 1);
+	const realNow = Date.now;
+	Date.now = () => realNow() + 2500;
+	try { timers[0]!(); } finally { Date.now = realNow; }
+	assert.deepEqual([redrawn.textContent, redrawn.className, say.textContent], ["Copy", "codecopy", ""], "then back to Copy");
+	// No clipboard API (or it refuses): the textarea fallback; failing that, it says so.
+	const failing = new Function("document", "navigator", "setTimeout", `${RICH}; return codeCopy;`)({ ...document, body: null, execCommand: () => false }, {}, () => {}) as (b: El, t: string) => void;
+	const fb = make("div");
+	failing(fb, "x");
+	fb.children[0]!.onclick!();
+	assert.deepEqual([fb.children[0]!.textContent, fb.children[0]!.className, fb.children[1]!.textContent], ["Not copied", "codecopy failed", "Couldn't copy: select the code instead"]);
+});
+
+// The pilot: "i get halfway through a line and suddenly everything above it gets selected". renderFeed rebuilds every card
+// (each second while a message of theirs is unheard, and on katy's events), and a drag whose start node is gone re-anchors
+// at the feed's top.
+test("page holds the feed's background redraws while a selection is being made in it, and catches up once it's done", () => {
+	const html = page("n");
+	const src = html.slice(html.indexOf("var SELECT_HOLD_MS = 15000;"), html.indexOf("function queue(text, thread, images, id)"));
+	const handlers: Record<string, () => void> = {};
+	const feedHandlers: Record<string, (ev: { button: number }) => void> = {};
+	const feed = { contains: (n: unknown) => n === "in-feed", addEventListener: (k: string, fn: (ev: { button: number }) => void) => (feedHandlers[k] = fn) };
+	let selection = { isCollapsed: true, rangeCount: 0, anchorNode: null as unknown, focusNode: null as unknown };
+	const timers: (() => void)[] = [];
+	let redraws = 0;
+	const deps: Record<string, unknown> = {
+		$: () => feed, window: { getSelection: () => selection }, document: { addEventListener: (k: string, fn: () => void) => (handlers[k] = fn) },
+		renderFeed: () => { redraws++; f.hold.pending = false; }, renderHeader() {}, renderApprovals() {}, setTimeout: (fn: () => void) => (timers.push(fn), 1),
+	};
+	const f = new Function(...Object.keys(deps), `${src}; return { liveFeed: liveFeed, hold: selHold };`)(...Object.values(deps)) as { liveFeed: () => void; hold: { down: boolean; pending: boolean; at: number; timer: unknown } };
+	f.liveFeed();
+	assert.equal(redraws, 1, "nothing selected: it redraws");
+	feedHandlers.mousedown!({ button: 0 });
+	f.liveFeed();
+	f.liveFeed();
+	assert.deepEqual([redraws, f.hold.pending], [1, true], "the mouse is down in the feed: held");
+	selection = { isCollapsed: false, rangeCount: 1, anchorNode: "in-feed", focusNode: "in-feed" };
+	handlers.mouseup!();
+	assert.deepEqual([redraws, f.hold.pending], [1, true], "released with text selected in the feed: still held, to copy it");
+	selection = { isCollapsed: true, rangeCount: 1, anchorNode: "in-feed", focusNode: "in-feed" };
+	handlers.selectionchange!();
+	assert.equal(redraws, 2, "the selection is gone: it catches up at once");
+	selection = { isCollapsed: false, rangeCount: 1, anchorNode: "elsewhere", focusNode: "elsewhere" };
+	f.liveFeed();
+	assert.equal(redraws, 3, "a selection outside the feed holds nothing");
+	selection = { isCollapsed: false, rangeCount: 1, anchorNode: "in-feed", focusNode: "in-feed" };
+	handlers.selectionchange!();
+	f.liveFeed();
+	assert.deepEqual([redraws, timers.length], [3, 1], "held, with a timer for the hold's end");
+	f.hold.at = Date.now() - 16000;
+	timers[0]!();
+	assert.equal(redraws, 4, "a selection left alone holds it 15 s at most");
+	// Only the redraws nobody asked for wait: the 1 s tick and katy's events.
+	for (const text of ['S.brij = JSON.parse(ev.data).brij; up(); liveRender(); });', "sessionClosed(before); up(); liveRender(); showClosed(); });", "renderApprovals(); liveFeed(); });", 'm.state === "queued"; })) liveFeed();', "KEPT_MS; })) liveFeed();"]) assert.ok(html.includes(text), text);
+	assert.ok(html.includes(".codecopy{position:absolute;top:4px;right:4px;padding:2px 8px;font-size:12px;user-select:none;"), "the button's word never joins a selection");
 });
 
 /** The rich renderer's reader links: each `a.readlink` as `[text](href)`, in order, with `HERO` set as the page sets it. */
@@ -431,7 +509,7 @@ test("page's thread Actions popover: two clicks to Where's this at?, Explain / h
 // see your closing notes?"
 test("page counts the session's close down: seen live, the thread stays open and expanded with Keep (n); Keep or Esc reopens it, 0 collapses it", () => {
 	const html = page("n");
-	assert.ok(html.includes("var before = {}; threadList().forEach(function (t) { before[t.id] = t.state; });") && html.includes("sessionClosed(before); up(); render(); showClosed();"), "on each messages event, against the threads before it");
+	assert.ok(html.includes("var before = {}; threadList().forEach(function (t) { before[t.id] = t.state; });") && html.includes("sessionClosed(before); up(); liveRender(); showClosed();"), "on each messages event, against the threads before it");
 	assert.ok(html.includes('if (S.closed[t.id]) return view === "open";'), "it stays in Open meanwhile");
 	assert.ok(html.includes("var c = S.closed[id];"), "the Keep (n) button");
 	assert.ok(/if \(S\.closed\[id\]\) \{[\s\S]*?act\("\/api\/reopen", \{ thread: id \}\);/.test(html), "Keep (a click or Esc) reopens it on brij");

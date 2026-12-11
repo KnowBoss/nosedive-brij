@@ -39,6 +39,11 @@ the next katy in hook mode (`katy:connect <session> --mode hook`, then `katy:wai
 (`--reply-to`, `--thread`, `--title`) and `katy:ask`. A hero that doesn't wear katy gets no chat, and brij says so, apart
 from "no katy" (no session).
 
+Messages render a safe subset of Markdown as text nodes. A fenced code block (a script) has a **Copy** button: Tab
+reaches it, it copies the code only, and says "Copied" on itself and to a screen reader. While the pilot is selecting
+text in the chat (the mouse down in it, or a selection left in it, for up to 15 s), the redraws nobody asked for (the
+1 s tick, katy's events) wait, so a drag never jumps to select everything above it.
+
 katy's message, question or proposal hangs under a pilot message only when its `replyTo` names that message
 (`katy:say`, `katy:ask` and `katy:propose --reply-to`, katy-rpc 1.20.0 for the last two). One that names nothing, or a
 message brij doesn't have, is katy's own card at thread level, in time order: a question katy wrote before reading the
