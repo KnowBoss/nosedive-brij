@@ -445,6 +445,14 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 		feed.refresh();
 		refresh();
 	};
+	// A signal before brij listens (katy:rpc is already starting) is held, then stops brij cleanly once it can: without
+	// this, a SIGTERM in that window killed brij outright and could leave its katy:rpc running.
+	const EARLY_SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
+	let earlySignal = false;
+	const onEarlySignal = () => {
+		earlySignal = true;
+	};
+	for (const s of EARLY_SIGNALS) process.on(s, onEarlySignal);
 	const katy = startKaty(main, {
 		launch: opts.katy,
 		err,
@@ -809,6 +817,9 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 	await new Promise<void>((ok, fail) => {
 		server.once("error", () => katy.stop());
 		server.once("error", () => dropStale(main, stale));
+		server.once("error", () => {
+			for (const s of EARLY_SIGNALS) process.off(s, onEarlySignal);
+		});
 		server.once("error", (e: NodeJS.ErrnoException) =>
 			fail(e.code === "EADDRINUSE" ? portTaken(main, wanted) : new BrijError(`brij: ${e.message}`, "failed", 500)),
 		);
@@ -871,6 +882,8 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 		server.closeAllConnections();
 	};
 	for (const s of SIGNALS) process.on(s, onSignal);
+	for (const s of EARLY_SIGNALS) process.off(s, onEarlySignal);
+	if (earlySignal) stop("signal");
 	timers.push(setInterval(() => {
 		checkDay();
 		refresh();
