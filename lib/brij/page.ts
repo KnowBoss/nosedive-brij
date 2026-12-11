@@ -1889,9 +1889,8 @@ function renderHidden(box) {
 }
 // Whether any of these threads is expanded (the fold-all toggle then reads Collapse all).
 function anyExpanded(threads) { return threads.some(function (t) { return !Fold.folded(t.id); }); }
-// Sweep (goal brij-sweep; Dan Stace, 2026-12-10: "a button near the top that lets the pilot ask Katy ... for her take on
-// all open threads in view. that will start a new thread ... with an opportunity to rebut before you clean house"; "maybe
-// we call it Sweep (broom icon)"): one request for the threads in view (this tab, under the Threads filter); Katy answers
+// Sweep (goal brij-sweep: a broom button near the top asks Katy for their take on all open threads in view, in a new
+// thread, with a chance for the pilot to push back before Katy cleans house): one request for the threads in view (this tab, under the Threads filter); Katy answers
 // in a new thread with keep or close for each and asks before closing anything. Page-only (the pilot's word).
 var SWEEP_TIP = "Katy reviews the threads in view and proposes keep or close; you can push back before Katy cleans up";
 function sweepScope() { return S.view === "approvals" ? [] : threadList().filter(inEffort).filter(function (t) { return inView(t, S.view); }); }

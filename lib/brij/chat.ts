@@ -465,9 +465,8 @@ const oneLine = (t: string, n: number) => {
 };
 
 /**
- * Sweep's message to Katy (goal brij-sweep; Dan Stace, 2026-12-10: "ask Katy ... for her take on all open threads in view.
- * that will start a new thread ... with an opportunity to rebut before you clean house"; "maybe we call it Sweep (broom
- * icon)"): the pilot's line, and the instruction Katy follows: propose keep or close per thread, ask before closing, close
+ * Sweep's message to Katy (goal brij-sweep: ask Katy for their take on all open threads in view, in a new thread, with a
+ * chance for the pilot to push back before Katy cleans house): the pilot's line, and the instruction Katy follows: propose keep or close per thread, ask before closing, close
  * only what the pilot agreed, each with its finding, then sum up.
  */
 export function sweepRequest(threads: { id: string; title: string; state?: string }[], scope: string): { text: string; instruction: string } {

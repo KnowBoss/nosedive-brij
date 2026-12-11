@@ -58,8 +58,8 @@ open), katy's close counted down (from when its finding is on screen and the pag
 katy kept it open), toasts and banners. The pilot's own word (an option, seen, a close request, a
 proposal's verdict) comes only from brij's page (a same-origin fetch with its approver key).
 
-**Sweep** (goal brij-sweep; Dan Stace, 2026-12-10: "ask Katy ... for her take on all open threads in view ... with an
-opportunity to rebut before you clean house"; "maybe we call it Sweep (broom icon)"): a broom button in the Comms header,
+**Sweep** (goal brij-sweep: ask Katy for their take on all open threads in view, with a chance for the pilot to push
+back before Katy cleans house): a broom button in the Comms header,
 "Katy reviews the threads in view and proposes keep or close; you can push back before Katy cleans up". It covers the
 threads in view (this tab under the Threads filter), says how many, and sends Katy one message that opens a new thread: a
 `tell` with the command `sweep`, whose instruction lists the threads and how to proceed (page-only `POST /api/sweep`; no
@@ -167,8 +167,8 @@ approver key), and follows katy's `presence` event. katy's messages carry their 
 Decide, Look or FYI chips; the **Decide** view lists threads with an open Decide (a question not answered yet, or a
 message of kind decide with no answer of the pilot's after it), from the state's `decisions`.
 
-Presence is the pilot's: **Away** means the pilot is away from the keyboard and katy carries on with the work (Dan Stace, 2026-12-10:
-"it's the pilot who is away in that scenario, and katy is shipping"). The Away banner says so from their side: "You're
+Presence is the pilot's: **Away** means the pilot is away from the keyboard and katy carries on with the work (it's the pilot
+who is away, not katy). The Away banner says so from their side: "You're
 away. katy is carrying on with the work: N PRs for you so far, M decisions waiting" (N: katy's Look messages since they left).
 **Auto-return** (Dan Stace, 2026-12-10: "detect when i am back from afk automatically? like when i click a button or
 type in chat?"): every write from brij's page carries its approver key, and while the pilot is away, their own action

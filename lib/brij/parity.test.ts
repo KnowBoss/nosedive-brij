@@ -596,8 +596,8 @@ test("katy's ask names the pilot's message it answers (--reply-to): brij hangs i
 	});
 });
 
-// Sweep (goal brij-sweep, nosedive-dev 01a2612c; Dan Stace, 2026-12-10: "ask Katy ... for her take on all open threads in
-// view ... with an opportunity to rebut before you clean house"; "maybe we call it Sweep (broom icon)").
+// Sweep (goal brij-sweep): a broom button asks Katy for their take on all open threads in view, in a new thread, with a
+// chance for the pilot to push back before Katy cleans house.
 test("Sweep: page-only, one tell with command sweep naming the threads in view; Katy proposes, asks, and closes only what the pilot agreed, each with its finding", async () => {
 	await withServer(async (s, _t, dir) => {
 		await ready(s);
