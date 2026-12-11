@@ -683,6 +683,32 @@ test("page's composer and reply box say what paste and drop attach, tied to the 
 	assert.ok(html.includes('var IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];'), "the hint names what attachFiles takes");
 });
 
+// The pilot asked for the text box to grow as lines are added, up to a limit.
+test("page's boxes grow with their text up to 10 lines or 40% of the window, whichever is smaller, then scroll; emptied, they shrink back", () => {
+	const html = page("n");
+	const src = html.slice(html.indexOf("var GROW_LINES = 10;"), html.indexOf("function boxKey(thread)"));
+	const win = { innerHeight: 1000 };
+	const style = { lineHeight: "20px", fontSize: "14px", paddingTop: "8px", paddingBottom: "8px", borderTopWidth: "1px", borderBottomWidth: "1px" };
+	const grow = new Function("getComputedStyle", "window", `${src}; return grow;`)(() => style, win) as (b: unknown) => void;
+	// A fake textarea: its scrollHeight is its lines' height plus padding.
+	const box = (lines: number) => ({ style: { height: "", overflowY: "" }, get scrollHeight() { return lines * 20 + 16; } });
+	const short = box(2);
+	grow(short);
+	assert.deepEqual([short.style.height, short.style.overflowY], ["58px", "hidden"], "two lines: their height, no scrollbar");
+	const long = box(30);
+	grow(long);
+	assert.deepEqual([long.style.height, long.style.overflowY], ["218px", "auto"], "capped at 10 lines (200 + 18), scrolling inside");
+	win.innerHeight = 400;
+	grow(long);
+	assert.deepEqual([long.style.height, long.style.overflowY], ["160px", "auto"], "a short window caps it at 40% instead");
+	const sent = box(0);
+	grow(sent);
+	assert.equal(sent.style.overflowY, "hidden", "emptied after a send: back to its smallest");
+	assert.ok(html.includes("textarea{flex:1;min-height:44px;max-height:40vh;"), "the CSS cap matches");
+	assert.ok(html.includes(".box>textarea{flex:none}"), "in the column, its height sizes it: flex:1 had pinned it at two lines");
+	// Every fill grows the box: typing and paste (input), a sent box emptied, an undo put back, a draft, a command picked, a resize.
+	for (const text of ['$("text").addEventListener("input", function () { saveDraft("main", $("text").value); grow($("text"));', 'replyText.addEventListener("input", function () { saveDraft(boxKey(S.replyTo), replyText.value); grow(replyText);', 'if (box) { box.value = ""; grow(box); }', '$("text").value = "/katy:" + name;\n\tgrow($("text"));', 'window.addEventListener("resize", function () { grow($("text")); if (replyText.parentNode) grow(replyText); });']) assert.ok(html.includes(text), text);
+});
 /** The page's effort picker, Check out… and switch notes, run against the fake DOM. */
 function picker(S: Record<string, unknown>, o: { ready?: boolean } = {}) {
 	const html = page("n");

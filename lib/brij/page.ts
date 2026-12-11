@@ -83,6 +83,8 @@ body.dragging iframe{pointer-events:none}body.dragging{user-select:none;cursor:c
 @media (max-width:900px){header{flex-wrap:nowrap;gap:8px;padding:6px 10px}header.bad{flex-wrap:wrap}header:not(.bad) #conn{display:none}#home .brand,header .sep,#heroname{display:none}#presence button{padding:3px 8px}#views{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin;padding-bottom:4px}#views>*{flex:none}body.sheet #main{display:flex;position:fixed;inset:0;z-index:40;background:var(--bg)}body.sheet #leftclose{display:inline-flex}body.sheet #lefthero{display:inline-block;flex:none;max-width:40%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;font-size:13px;color:var(--accent)}}
 #feed{flex:1;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:10px}
 .box{flex:1;display:flex;flex-direction:column;gap:6px;min-width:0}
+/* In the column a textarea sizes by its height (grow), not by flex: flex:1 there ignored it, so the box never grew. */
+.box>textarea{flex:none}
 .attach{display:flex;gap:8px;flex-wrap:wrap}.attach:empty{display:none}
 .attachhint{font-size:12px;color:var(--mute)}textarea:disabled~.attachhint{display:none}
 .thumb{position:relative;display:inline-flex}.thumb img{height:56px;max-width:120px;object-fit:cover;border-radius:6px;border:1px solid var(--line)}
@@ -108,7 +110,7 @@ form.drop{outline:2px dashed var(--accent);outline-offset:-4px}
 .state.heard{color:var(--accent)}.state.answered{color:var(--ok)}.state.late{background:var(--warn);color:var(--on)}
 .reply{margin:6px 0 0;padding:6px 10px;border-left:3px solid var(--ok);background:var(--panel);border-radius:6px;overflow-wrap:anywhere}
 form{display:flex;gap:8px;align-items:flex-end;padding:12px;background:var(--panel);border-top:1px solid var(--line)}
-textarea{flex:1;min-height:44px;max-height:30vh;resize:none;overflow-y:auto;padding:8px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:inherit}
+textarea{flex:1;min-height:44px;max-height:40vh;resize:none;overflow-y:auto;padding:8px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:inherit}
 button{font:inherit;padding:5px 12px;border-radius:7px;border:1px solid var(--line);background:var(--chip);color:var(--ink);cursor:pointer}
 button:hover{border-color:var(--accent)}button.primary{background:var(--accent);color:var(--on);border-color:var(--accent)}
 button:disabled{opacity:.5;cursor:default}
@@ -1160,10 +1162,21 @@ function saveDraft(key, text) {
 function loadDraft(key) {
 	try { return localStorage.getItem(draftKey(key)) || ""; } catch (e) { return ""; }
 }
-// The box grows with what's typed, up to its max height.
+// The box grows with what's in it (typed, pasted or put back), up to GROW_LINES lines or 40% of the window, whichever is
+// smaller, then scrolls inside; emptied (sent), it shrinks back. Every fill that sets .value calls it.
+var GROW_LINES = 10;
+function growCap(box) {
+	var cs = getComputedStyle(box);
+	var px = function (k) { return parseFloat(cs[k]) || 0; };
+	var line = px("lineHeight") || px("fontSize") * 1.45 || 20;
+	return Math.min(line * GROW_LINES + px("paddingTop") + px("paddingBottom") + px("borderTopWidth") + px("borderBottomWidth"), window.innerHeight * 0.4);
+}
 function grow(box) {
 	box.style.height = "auto";
-	box.style.height = box.scrollHeight + 2 + "px";
+	var want = box.scrollHeight + 2;
+	var cap = growCap(box);
+	box.style.height = Math.min(want, cap) + "px";
+	box.style.overflowY = want > cap ? "auto" : "hidden";
 }
 function boxKey(thread) { return thread || "main"; }
 // Attachments: images pasted or dropped into a box, uploaded at once (POST /api/image), shown as thumbnails until sent.
@@ -2789,6 +2802,7 @@ function renderCmds() {
 }
 function pickCmd(name) {
 	$("text").value = "/katy:" + name;
+	grow($("text"));
 	saveDraft("main", $("text").value);
 	CMD.err = "";
 	$("text").focus();
@@ -2815,6 +2829,8 @@ $("text").addEventListener("keydown", function (ev) {
 $("text").addEventListener("input", function () { saveDraft("main", $("text").value); grow($("text")); typing(); });
 $("text").value = loadDraft("main");
 grow($("text"));
+// The cap follows the window: a resize (or a phone's keyboard) re-fits both boxes.
+window.addEventListener("resize", function () { grow($("text")); if (replyText.parentNode) grow(replyText); });
 acceptImages($("text"), $("composer"), function () { return "main"; });
 renderAttach("main");
 // "/" anywhere but a box jumps to the composer.
