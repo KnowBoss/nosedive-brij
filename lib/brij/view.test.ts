@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { chatView } from "./view.ts";
+import { chatView, threadFeat } from "./view.ts";
 
 // Dan Stace, 2026-12-10 16:41 UTC: "somehow an answer came in on the wrong message" (goal katy-ask-anchoring). katy's
 // question 3 was composed before katy read his message, and landed 0.3 s after it; brij hung it under his message.
@@ -68,4 +68,15 @@ test("a find-work request for the idle slots names every agent; the single-agent
 	const single = one({ action: "find-work", agent: "ada-ash", category: "tidy" });
 	assert.equal(single.text, "Find work for ada-ash: tidy");
 	assert.deepEqual(single.findWork, { agent: "ada-ash", category: "tidy", effort: null });
+});
+
+// An expanded thread shows its feat (katy-rpc 1.26.15: katy:thread's threads carry `feat`, `{ id, name }` or null).
+test("a thread's feat reaches the page as { id, name } when katy sends one; none, null, an older katy or a bare id string: no feat", () => {
+	const FEAT = "01A25000-0000-7000-8000-0000000F0001";
+	const at = "2026-12-11T10:00:00.000Z";
+	const one = (extra: Record<string, unknown>) => chatView({ threads: [{ id: T, state: "open", checking: false, new: false, at, updatedAt: at, ...extra }], items: [] }).threads[T]!;
+	assert.deepEqual(one({ feat: { id: FEAT, name: "Threads carry a feat" } }).feat, { id: FEAT.toLowerCase(), name: "Threads carry a feat" });
+	assert.deepEqual(one({ feat: { id: FEAT, name: null } }).feat, { id: FEAT.toLowerCase(), name: FEAT.toLowerCase() }, "no name known: its id");
+	for (const older of [{}, { feat: null }, { feat: FEAT }, { feat: { id: "not-an-id", name: "x" } }]) assert.equal("feat" in one(older), false, JSON.stringify(older));
+	assert.deepEqual(threadFeat({ id: FEAT, name: `  <img src=x onerror=alert(1)>  ` }), { id: FEAT.toLowerCase(), name: "<img src=x onerror=alert(1)>" }, "the name as text; the page puts it in a text node");
 });

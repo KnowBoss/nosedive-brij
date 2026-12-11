@@ -783,7 +783,7 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 			const id = threadActions[1]!;
 			const held = feed.view().threads[id];
 			if (!held || held.state !== "open") return deny(res, 404, "no such open thread");
-			const thread: ActionThread = { id, title: held.title ?? id, effort: held.effort ?? null, feat: held.feat ?? null };
+			const thread: ActionThread = { id, title: held.title ?? id, effort: held.effort ?? null, feat: held.feat?.id ?? null };
 			return json(res, 200, { actions: await actionsFor(thread) });
 		}
 		const vend = req.method === "GET" ? url.pathname.match(/^\/vendor\/([a-z]+\.js)$/) : null;
