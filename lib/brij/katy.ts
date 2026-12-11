@@ -35,7 +35,8 @@ export type KatyPresence =
  */
 export type LinkState = "starting" | "ready" | "missing" | "refused";
 /** The pilot's presence as katy holds it (katy-rpc 1.9.0): here, away (afk) or stop (the kill switch). */
-export type PilotPresence = { presence: "here" | "away" | "stop"; since: string | null; by: string | null; from?: string | null };
+/** `until`: when a timed away ends (katy-rpc 1.12.0); null when open-ended. */
+export type PilotPresence = { presence: "here" | "away" | "stop"; since: string | null; by: string | null; from?: string | null; until?: string | null };
 export type KatyLink = { state: LinkState; why: string | null; presence: KatyPresence | null; version: string | null; hero: { id: string; name: string; title: string | null } | null; pilot?: PilotPresence | null };
 
 /** The katy commands that write the conversation: each gets a `key` (katy's idempotency key) when the caller gave none. */
@@ -137,7 +138,7 @@ export function startKaty(main: string, opts: { launch?: KatyLaunch; onChange?: 
 					opts.onSwitch?.({ thread: m.thread, to: m.to, from: typeof m.from === "string" ? m.from : null, state: m.state, ...(typeof m.branch === "string" ? { branch: m.branch } : {}), ...(typeof m.error === "string" ? { error: m.error } : {}), ...(typeof m.code === "string" ? { code: m.code } : {}) });
 				}
 			} else if (m.event === "presence") {
-				if (m.presence) setLink({ pilot: { presence: m.presence, since: m.since ?? null, by: m.by ?? null, from: m.from ?? null } });
+				if (m.presence) setLink({ pilot: { presence: m.presence, since: m.since ?? null, by: m.by ?? null, from: m.from ?? null, until: m.until ?? null } });
 				opts.onChange?.();
 			} else if (m.event === "refused") {
 				setLink({ state: "refused", why: `katy refused brij (${m.code}): ${m.error}` });

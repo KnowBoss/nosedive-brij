@@ -126,6 +126,8 @@ export function katyView(link: KatyLink) {
 	const presence = !p ? null : p.state === "disconnected" ? { state: "disconnected" as const, name: "katy" } : { state: p.state, name: "katy", session: p.session, harness: p.harness, host: p.host, since: p.connectedAt, mode: p.mode };
 	return {
 		katy: link.state === "ready" ? presence : null,
+		// Whether katy takes a timed away (katy-rpc 1.14.0): the page asks how long only then.
+		timedAway: link.state === "ready" && supports(link.version, 1, 14),
 		// The pilot's presence (katy-rpc 1.9.0): here, away or stop; null before katy is ready or when katy predates it.
 		presence: link.state === "ready" && link.pilot ? link.pilot : null,
 		conversation: {
@@ -164,11 +166,11 @@ export async function chatRoute(deps: ChatDeps & { feed: ChatFeed; json: Json; p
 			deps.err(`brij: couldn't bring the pilot back from away: ${(e as Error).message}`);
 		}
 	};
-	const run = async (method: string, params: Record<string, unknown>, answer: (r: Record<string, any>) => unknown) => {
+	const run = async (method: string, params: Record<string, unknown>, answer: (r: Record<string, any>) => unknown, o: { stayAway?: boolean } = {}) => {
 		try {
 			const r = await katy.call(method, params);
 			// Opening a thread (seen) is reading, not acting.
-			if (method !== "seen") await back();
+			if (method !== "seen" && !o.stayAway) await back();
 			feed.refresh();
 			deps.wrote?.();
 			json(res, 200, answer(r));
@@ -234,14 +236,20 @@ export async function chatRoute(deps: ChatDeps & { feed: ChatFeed; json: Json; p
 	}
 	if (path === "/api/presence") {
 		const presence = str(b.presence, 10);
-		if (!["here", "away", "stop"].includes(presence)) return (json(res, 400, { error: 'presence is "here", "away" or "stop"' }), true);
+		// The header's +1 h on a timed away (katy-rpc 1.12.0 --extend); Away's duration (--until: 2h, 17:30, open).
+		const extend = str(b.extend, 20);
+		const until = str(b.until, 40);
+		if (!extend && !["here", "away", "stop"].includes(presence)) return (json(res, 400, { error: 'presence is "here", "away" or "stop"' }), true);
 		if (!deps.pageOnly) return (json(res, 403, { error: "only brij's page can set your presence: reload it", reload: true }), true);
+		// A timed away (until, extend) is katy-rpc 1.14.0: an older katy gets a plain away, and no extend.
+		if (extend && !supports(katy.link().version, 1, 14)) return (json(res, 409, { error: "this katy predates timed aways (katy-rpc 1.14.0): update the katy cape", code: "katy-version" }), true);
+		const timed = supports(katy.link().version, 1, 14);
 		try {
-			const r = await katy.call("presence", { presence, ...who });
-			const p = r.presence as { presence: string; since: string | null; by: string | null; from?: string | null } | undefined;
-			if (p) katy.setPilot?.({ presence: p.presence as "here" | "away" | "stop", since: p.since, by: p.by, from: p.from ?? null });
+			const r = await katy.call("presence", extend ? { extend, ...who } : { presence, ...(presence === "away" && until && timed ? { until } : {}), ...who });
+			const p = r.presence as { presence: string; since: string | null; by: string | null; from?: string | null; until?: string | null } | undefined;
+			if (p) katy.setPilot?.({ presence: p.presence as "here" | "away" | "stop", since: p.since, by: p.by, from: p.from ?? null, until: p.until ?? null });
 			deps.wrote?.();
-			json(res, 200, { presence: p?.presence ?? presence, changed: Boolean(r.changed) });
+			json(res, 200, { presence: p?.presence ?? presence, until: p?.until ?? null, changed: Boolean(r.changed) });
 		} catch (e) {
 			refused(res, json, e);
 		}
@@ -279,7 +287,8 @@ export async function chatRoute(deps: ChatDeps & { feed: ChatFeed; json: Json; p
 		if (!o) return (json(res, 404, { error: `no options ${question}` }), true);
 		if (o.state !== "pending") return (json(res, 409, { error: o.state === "chosen" ? "already picked" : "replaced by newer options", state: o.state }), true);
 		if (!o.items.some((x) => x.key === option)) return (json(res, 400, { error: `no option ${option}` }), true);
-		return run("answer", { question, option, ...who }, (r) => ({ id: r.id, thread: r.thread ?? null, state: "queued", choice: { reply: question, key: option }, label: r.label }));
+		// A timed away's +1 h (its wind-down or end thread) keeps the pilot away: no auto-return for it.
+		return run("answer", { question, option, ...who }, (r) => ({ id: r.id, thread: r.thread ?? null, state: "queued", choice: { reply: question, key: option }, label: r.label }), { stayAway: Boolean(o.away) });
 	}
 	if (path === "/api/proposal") {
 		const id = str(b.id, 80);
