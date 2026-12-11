@@ -1123,7 +1123,7 @@ test("page on a phone: a one-line header, the tabs in one scrolling row, and Kat
 	assert.ok(phone.includes("header{flex-wrap:nowrap;") && phone.includes("header:not(.bad) #conn{display:none}") && phone.includes("#home .brand,header .sep,#heroname{display:none}"), "one line: the icon without the word, the hero name in the sheet; katy's status stays on the Katy button");
 	assert.ok(phone.includes("header.bad{flex-wrap:wrap}"), "disconnected: the header still shows why, and Retry");
 	assert.ok(phone.includes("#views{flex-wrap:nowrap;overflow-x:auto;"), "tabs and Collapse all in one row; the efforts are the View and Focus rows");
-	assert.ok(html.includes('<div id="views" role="toolbar" aria-label="Threads"></div>\n<div id="viewsnote" data-testid="views-note"></div>') && html.includes('renderHidden($("viewsnote"));'), "what the filter hides stays on its own line, not off screen in the row");
+	assert.ok(html.includes('<div id="views" role="toolbar" aria-label="Threads"></div></div>\n<div id="viewsnote" data-testid="views-note"></div>') && html.includes('renderHidden($("viewsnote"));'), "what the filter hides stays on its own line, not off screen in the row");
 	assert.ok(html.includes('if (!cards[a.id]) { cards[a.id] = approvalCard(a); sheet(false); }'), "a new approve card closes the sheet");
 	assert.ok(html.includes('window.matchMedia("(max-width:900px)").addEventListener("change", function (ev) { if (!ev.matches) sheet(false); });'), "so does a window widened past 900 px");
 	assert.ok(phone.includes("body.sheet #main{display:flex;position:fixed;inset:0;"), "the left frame as a full-screen sheet");
@@ -1479,6 +1479,17 @@ test("page marks katy's focused effort with a crosshair icon, named and titled w
 	assert.ok(css.includes("#efforts .cur{display:inline-flex;align-items:center;flex:none;color:var(--accent);line-height:0}") && css.includes("#efforts button.on,#efforts button.on .cur{color:var(--on)}"), "accent, and --on on a selected button");
 });
 
+// The pilot: "there's wasted space here" (the Threads picker had a row of its own).
+test("page puts the Threads picker on the tabs' row: picker, tabs, then Expand all; narrow, the tabs wrap beside it and none scrolls out of sight", () => {
+	const html = page("n");
+	assert.ok(html.includes('<div id="threadsbar" data-testid="threads-bar"><div id="efforts" role="toolbar" aria-label="Efforts" data-testid="efforts" hidden></div><div id="views" role="toolbar" aria-label="Threads"></div></div>'), "one row, the picker first in focus order");
+	const css = html.match(/<style>([\s\S]*?)<\/style>/)![1]!;
+	assert.ok(css.includes("#threadsbar{display:flex;flex-wrap:wrap;align-items:flex-start;gap:6px;padding:10px 12px 0}"));
+	assert.ok(css.includes("#threadsbar #efforts{flex:none}#threadsbar #efforts:has(>.where){flex:1 1 100%}"), "a note in place of the picker takes the row");
+	assert.ok(css.includes("#threadsbar #views{flex:1 1 0;min-width:0;flex-wrap:wrap;overflow:visible;padding-bottom:0}"), "wraps, never a sideways scroll that hides Decide");
+	assert.ok(html.includes('var lab = el("span", "lbl sr", "Threads");'), "its label is read, not shown");
+});
+
 // Dan Stace, 2026-12-10: "i think we need to put a header above the threads that makes it clear this is the comms panel,
 // otherwise the "view" picker feels ambiguous .. like, view of what?"
 test("page heads the chat panel as Comms with katy, names the panel by it, and labels the picker Threads", () => {
@@ -1487,7 +1498,7 @@ test("page heads the chat panel as Comms with katy, names the panel by it, and l
 	assert.ok(panel.startsWith('<aside id="panel" aria-labelledby="comms-title">'), "the panel's accessible name is its header");
 	assert.ok(panel.includes('<h2 id="comms-title">Comms <span class="with">with katy</span></h2>'), "a heading, first in the panel, above approvals, efforts and threads");
 	assert.ok(html.indexOf('id="commshead"') < html.indexOf('id="approvals"') && html.indexOf('id="approvals"') < html.indexOf('id="efforts"'));
-	assert.ok(html.includes('var lab = el("span", "lbl", "Threads");') && !html.includes('el("span", "lbl", "View")'), "the picker says what it filters");
+	assert.ok(html.includes('var lab = el("span", "lbl sr", "Threads");') && html.includes('btn.setAttribute("aria-labelledby", "effort-view-label effort-view-btn");') && !html.includes('el("span", "lbl", "View")'), "the picker says what it filters");
 	const css = html.match(/<style>([\s\S]*?)<\/style>/)![1]!;
 	assert.ok(css.includes("#commshead h2{margin:0;font-size:14px;font-weight:700;color:var(--ink)}") && css.includes("#commshead .with{font-weight:400;color:var(--mute)}"), "theme colours (AA in light and dark)");
 	assert.ok(css.includes("@media (max-width:600px){#commshead{padding:6px 10px 4px}#commshead .hint{display:none}}"), "one short line on a phone");
