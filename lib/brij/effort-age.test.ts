@@ -33,8 +33,10 @@ test("ageEfforts: a branch merged into the trunk with its root gone is retired; 
 			{ name: "done", stage: "evaluate", branch: "effort/done", heroPr: 3, path: "efforts/done/root.md" },
 			{ name: "live", stage: "implement", branch: "effort/live", heroPr: null, path: "efforts/live/root.md" },
 			{ name: "gone", stage: "design", branch: "effort/gone", heroPr: null, path: "efforts/gone/root.md" },
+			// Its branch is the trunk, its root not on it yet: never retired.
+			{ name: "example-spike", stage: "design", branch: "main", heroPr: null, path: "efforts/example-spike/root.md" },
 		] }, now);
-		assert.deepEqual(v.efforts.map((e) => [e.name, e.retired, e.quietDays]), [["done", true, v.efforts[0]!.quietDays], ["live", false, 39], ["gone", false, null]]);
+		assert.deepEqual(v.efforts.map((e) => [e.name, e.retired, e.quietDays]), [["done", true, v.efforts[0]!.quietDays], ["live", false, 39], ["gone", false, null], ["example-spike", false, v.efforts[3]!.quietDays]]);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}

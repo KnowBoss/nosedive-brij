@@ -24,6 +24,9 @@ export function ageEfforts(main: string, view: EffortsView, now = Date.now()): E
 		...view,
 		efforts: view.efforts.map((e) => {
 			if (!e.branch) return e;
+			// An effort recording to the trunk itself is always "merged", and its root may live on another branch until that
+			// merges: never call it retired.
+			const onTrunk = e.branch === (view.trunk ?? "main");
 			const ref = firstRef(main, [`refs/remotes/origin/${e.branch}`, `refs/heads/${e.branch}`]);
 			// No ref under the effort's own name: a local branch may still record to it (as katy reads it); never call that retired.
 			if (!ref) return { ...e, retired: false, quietDays: null };
@@ -31,7 +34,7 @@ export function ageEfforts(main: string, view: EffortsView, now = Date.now()): E
 			const rootOnTrunk = trunk && e.path ? git(main, "cat-file", "-e", `${trunk}:${e.path}`).ok : true;
 			const at = Number(git(main, "log", "-1", "--format=%ct", ref).out) * 1000;
 			const quietDays = Number.isFinite(at) && at > 0 ? Math.floor((now - at) / 86_400_000) : null;
-			return { ...e, retired: merged && !rootOnTrunk && e.name !== view.current, quietDays };
+			return { ...e, retired: !onTrunk && merged && !rootOnTrunk && e.name !== view.current, quietDays };
 		}),
 	};
 }
