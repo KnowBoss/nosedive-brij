@@ -3,7 +3,7 @@
 // Kept as String.raw so the client's regexes stay as written; the client avoids backticks and "${".
 
 import { AGENT_NAME, findWorkWhy, prLabel, repoName, suggestName, type Pool, type PoolAgent, type PoolDoc } from "./agents.ts";
-import { brainHref, brainLabel, type BrainRow, type Brains, size } from "./brains.ts";
+import { brainHref, brainLabel, type BrainRow, type Brains, LEFTOVER_TITLE, ORPHANED_TITLE, size } from "./brains.ts";
 
 const CSS = String.raw`
 :root{--bg:#f7f7f5;--panel:#fff;--ink:#1d1f23;--mute:#666b75;--line:#e3e3df;--accent:#2a63cc;--ok:#17703d;--warn:#8a5a00;--bad:#c53030;--chip:#eef0f3;--mine:#e6f0ff;--new:#b33c00;--on:#fff;color-scheme:light}
@@ -3131,7 +3131,7 @@ button.fire{margin-left:8px;padding:0 10px;font-size:12px;color:var(--bad);borde
 section h2{font-size:14px;margin:0 0 8px}.brains{list-style:none;margin:0;padding:0;display:grid;gap:6px}
 .brain a{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:baseline;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:7px 12px;color:var(--ink);text-decoration:none;min-height:24px}
 .brain a:hover{border-color:var(--accent)}.brain .name{font-weight:600;overflow-wrap:anywhere}.brain .when{margin-left:auto;font-size:12px;color:var(--mute)}
-.brain .tag{font-size:12px;border-radius:9px;padding:0 7px;border:1px solid var(--line);color:var(--mute)}.brain .tag.current{color:var(--on);background:var(--busy);border-color:var(--busy)}.brain .tag.orphaned{color:var(--warn);border-color:var(--warn)}
+.brain .tag{font-size:12px;border-radius:9px;padding:0 7px;border:1px solid var(--line);color:var(--mute)}.brain .tag.current{color:var(--on);background:var(--busy);border-color:var(--busy)}.brain .tag.orphaned{color:var(--warn);border-color:var(--warn)}.brain .tag.leftover{color:var(--mute);border-style:dashed}
 @media (pointer:coarse){.brain a{min-height:44px;align-items:center}}
 .doc{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}
 button.copy{display:inline-grid;place-items:center;padding:0;width:24px;height:24px;color:var(--mute);border-radius:5px}button.copy:hover{color:var(--accent)}
@@ -3306,9 +3306,11 @@ function poolAgent(a: PoolAgent, now: number, canFire = false): string {
 
 /**
  * `/katy`'s Brains (nosedive-brij#65): katy's local brains as katy:status lists them, the current one first, then each
- * parked effort's by last change; each its effort's name (or "main", or for an orphan the folder katy kept), a current or
- * orphaned tag, when it last changed and its size, linked to its read-only page. An older katy (no `brains`) gets a short
- * note; no katy, nothing.
+ * parked effort's by last change; each its effort's name (or "main", or for an orphan the folder katy kept), a current,
+ * leftover or orphaned tag, when it last changed and its size, linked to its read-only page. A leftover (a copy under its
+ * effort's old name, beside the effort's own brain) shares its effort's name, so its tag tells the two apart; a legacy one
+ * (katy hasn't moved it to the id yet) looks like any other. An older katy (no `brains`) gets a short note, as does one
+ * that couldn't read them (`brainsError`); no katy, nothing.
  */
 function brainsSection(brains: Brains | null, now: number): string {
 	if (!brains) return "";
@@ -3316,10 +3318,10 @@ function brainsSection(brains: Brains | null, now: number): string {
 	if (!brains.rows) return `<section data-testid="katy-brains">${head}<p class="mute" data-testid="katy-brains-why">Katy's brains: ${esc(brains.why)}.</p></section>`;
 	if (!brains.rows.length) return `<section data-testid="katy-brains">${head}<p class="mute">Katy keeps no brains yet.</p></section>`;
 	const row = (b: BrainRow) => {
-		const tag = b.current ? `<span class="tag current">current</span>` : b.orphaned ? `<span class="tag orphaned" title="Its effort no longer exists: katy keeps the brain under its old folder">orphaned</span>` : "";
+		const tag = b.current ? `<span class="tag current">current</span>` : b.orphaned ? `<span class="tag orphaned" title="${esc(ORPHANED_TITLE)}">orphaned</span>` : b.leftover ? `<span class="tag leftover" title="${esc(LEFTOVER_TITLE)}">leftover</span>` : "";
 		const when = [b.changedAt ? `changed ${ago(b.changedAt, now)}` : "", size(b.bytes)].filter(Boolean).join(" · ");
 		const label = brainLabel(b);
-		return `<li class="brain" data-testid="katy-brain" data-key="${esc(b.key)}" data-current="${b.current}" data-orphaned="${b.orphaned}"><a href="${esc(brainHref(b.key))}" title="Open ${esc(label)}'s brain, read-only"><span class="name">${esc(label)}</span>${tag}${when ? `<span class="when">${esc(when)}</span>` : ""}</a></li>`;
+		return `<li class="brain" data-testid="katy-brain" data-key="${esc(b.key)}" data-current="${b.current}" data-orphaned="${b.orphaned}" data-leftover="${b.leftover}" data-legacy="${b.legacy}"><a href="${esc(brainHref(b.key))}" title="Open ${esc(label)}'s brain, read-only"><span class="name">${esc(label)}</span>${tag}${when ? `<span class="when">${esc(when)}</span>` : ""}</a></li>`;
 	};
 	return `<section data-testid="katy-brains">${head}<ul class="brains">${brains.rows.map(row).join("")}</ul></section>`;
 }

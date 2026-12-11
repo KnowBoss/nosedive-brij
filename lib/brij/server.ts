@@ -572,7 +572,7 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 			return { rows: null, why: `brij couldn't read them from katy (${(e as Error).message})` };
 		}
 	};
-	/** `/katy/brain/<key>`: one brain, read-only, from `katy:brain <key>`, rendered as the reader renders a doc. */
+	/** `/katy/brain/<key>`: one brain, read-only, from `katy:brain <brain>`, rendered as the reader renders a doc. */
 	const brainRoute = async (res: ServerResponse, url: URL, nonce: string) => {
 		let key = "";
 		try {
@@ -589,7 +589,8 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 		if (link.state === "missing" || link.state === "refused") return missing(503, link.why ?? "brij can't reach katy");
 		let r: Record<string, unknown>;
 		try {
-			r = await Promise.race([katy.call("brain", { key }), katyTimeout("katy:brain")]);
+			// `brain`, never `key`: an rpc's `key` is the call's idempotency key. A bad one is katy's `no-brain`, a 404.
+			r = await Promise.race([katy.call("brain", { brain: key }), katyTimeout("katy:brain")]);
 		} catch (e) {
 			const b = e as BrijError;
 			return b.code === "no-brain" ? missing(404, "katy keeps no brain by that key") : missing(502, `brij couldn't read it from katy (${b.message})`);

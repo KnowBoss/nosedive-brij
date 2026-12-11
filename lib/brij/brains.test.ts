@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { brainHref, brainsView, OLDER_KATY, size } from "./brains.ts";
+import { brainHref, brainsView, LEFTOVER_TITLE, OLDER_KATY, ORPHANED_TITLE, size } from "./brains.ts";
 import { katyPage } from "./page.ts";
 import { call, until, withServer } from "./test-hero.ts";
 
@@ -16,16 +16,33 @@ const NOW = Date.parse("2026-12-11T12:00:00Z");
 const BRAINS = [
 	{ key: "main", effortId: null, effort: "main", current: true, orphaned: false, path: ".nosedive/local/katy/efforts/main/BRAIN.md", changedAt: "2026-12-11T11:58:00Z", bytes: 812 },
 	{ key: A, effortId: A, effort: "brij-ui", current: false, orphaned: false, path: `.nosedive/local/katy/efforts/${A}/BRAIN.md`, changedAt: "2026-12-11T09:00:00Z", bytes: 3482 },
-	{ key: B, effortId: B, effort: "katy-core", current: false, orphaned: false, path: `.nosedive/local/katy/efforts/${B}/BRAIN.md`, changedAt: "2026-12-09T12:00:00Z", bytes: 2048 },
+	// An older katy parked it by name: listed under the id (`legacy`), read where it lies.
+	{ key: B, effortId: B, effort: "katy-core", current: false, orphaned: false, leftover: false, legacy: true, path: ".nosedive/local/katy/efforts/katy-core/BRAIN.md", changedAt: "2026-12-09T12:00:00Z", bytes: 2048 },
+	// A copy left under the effort's old name, beside the effort's own brain.
+	{ key: "brij-ui", effortId: A, effort: "brij-ui", current: false, orphaned: false, leftover: true, legacy: false, path: ".nosedive/local/katy/efforts/brij-ui/BRAIN.md", changedAt: "2026-12-05T12:00:00Z", bytes: 640 },
 	{ key: "old-name", effortId: null, effort: null, current: false, orphaned: true, path: ".nosedive/local/katy/efforts/old-name/BRAIN.md", changedAt: "2026-11-30T12:00:00Z", bytes: 120 },
 ];
 
-test("brainsView keeps katy's order and fields; an orphan has no effort name; junk rows drop", () => {
+test("brainsView keeps katy's order and fields; an orphan has no effort name; a leftover and a legacy one are flagged; junk rows drop", () => {
 	const v = brainsView({ ok: true, brains: [...BRAINS, { effort: "no key" }, null] });
 	assert.equal(v.why, null);
-	assert.deepEqual(v.rows!.map((b) => [b.key, b.effort, b.current, b.orphaned]), [["main", "main", true, false], [A, "brij-ui", false, false], [B, "katy-core", false, false], ["old-name", null, false, true]]);
+	assert.deepEqual(v.rows!.map((b) => [b.key, b.effort, b.current, b.orphaned, b.leftover, b.legacy]), [
+		["main", "main", true, false, false, false],
+		[A, "brij-ui", false, false, false, false],
+		[B, "katy-core", false, false, false, true],
+		["brij-ui", "brij-ui", false, false, true, false],
+		["old-name", null, false, true, false, false],
+	]);
 	assert.equal(v.rows![1]!.effortId, A);
 	assert.equal(v.rows![1]!.bytes, 3482);
+	assert.equal(v.rows![3]!.effortId, A, "a leftover names its effort");
+	// Were both set, orphaned wins: there is no effort to name.
+	assert.deepEqual(brainsView({ brains: [{ key: "x", orphaned: true, leftover: true, effort: "x" }] }).rows!.map((b) => [b.orphaned, b.leftover, b.effort]), [[true, false, null]]);
+});
+
+test("brainsView: katy's brainsError with no brains is the reason, not an empty list", () => {
+	assert.deepEqual(brainsView({ brains: [], brainsError: "katy can't read x (EACCES)" }), { rows: null, why: "katy couldn't read them (katy can't read x (EACCES))" });
+	assert.deepEqual(brainsView({ brains: [] }), { rows: [], why: null });
 });
 
 test("brainsView: katy:status without brains (an older katy) is a note, never an error", () => {
@@ -38,11 +55,21 @@ test("size reads bytes, KB and MB", () => {
 	assert.deepEqual([size(812), size(3482), size(5 * 1024 * 1024), size(null)], ["812 B", "3.4 KB", "5.0 MB", ""]);
 });
 
-test("/katy lists the brains: current first and tagged, parked ones by effort name, an orphan tagged, each with when and size, linked read-only", () => {
+test("/katy lists the brains: current first and tagged, parked ones by effort name, a leftover and an orphan tagged apart, each with when and size, linked read-only", () => {
 	const html = katyPage({ agents: [], why: null }, NOW, "n", null, false, brainsView({ brains: BRAINS }));
-	const rows = [...html.matchAll(/<li class="brain" data-testid="katy-brain" data-key="([^"]+)" data-current="(\w+)" data-orphaned="(\w+)">([\s\S]*?)<\/li>/g)];
-	assert.deepEqual(rows.map((r) => [r[1], r[2], r[3]]), [["main", "true", "false"], [A, "false", "false"], [B, "false", "false"], ["old-name", "false", "true"]]);
-	const [main, a, , orphan] = rows.map((r) => r[4]!);
+	const rows = [...html.matchAll(/<li class="brain" data-testid="katy-brain" data-key="([^"]+)" data-current="(\w+)" data-orphaned="(\w+)" data-leftover="(\w+)" data-legacy="(\w+)">([\s\S]*?)<\/li>/g)];
+	assert.deepEqual(rows.map((r) => [r[1], r[2], r[3], r[4], r[5]]), [
+		["main", "true", "false", "false", "false"],
+		[A, "false", "false", "false", "false"],
+		[B, "false", "false", "false", "true"],
+		["brij-ui", "false", "false", "true", "false"],
+		["old-name", "false", "true", "false", "false"],
+	]);
+	const [main, a, legacy, leftover, orphan] = rows.map((r) => r[6]!);
+	assert.ok(legacy.includes(`<a href="/katy/brain/${B}"`) && legacy.includes('<span class="name">katy-core</span>') && !legacy.includes("tag"), "a legacy one links by its effort's id and looks like any other");
+	assert.ok(leftover.includes('<a href="/katy/brain/brij-ui"') && leftover.includes(`<span class="name">brij-ui</span><span class="tag leftover" title="${LEFTOVER_TITLE.replace(/'/g, "&#39;")}">leftover</span>`), leftover);
+	assert.ok(!leftover.includes("orphaned"), "a leftover is not an orphan");
+	assert.ok(orphan.includes(`title="${ORPHANED_TITLE.replace(/'/g, "&#39;")}"`), orphan);
 	assert.ok(main.includes('<span class="name">main</span><span class="tag current">current</span>'), main);
 	assert.ok(main.includes("changed 2 min ago · 812 B"), main);
 	assert.ok(a.includes(`<a href="/katy/brain/${A}"`) && a.includes('<span class="name">brij-ui</span>') && !a.includes("tag"), a);
@@ -80,8 +107,9 @@ createInterface({ input: process.stdin }).on("line", (line) => {
 	const m = JSON.parse(line);
 	if (m.method === "status") return out({ id: m.id, ok: true, result: brains ? { state: "listening", brains } : { state: "listening" } });
 	if (m.method === "brain") {
-		const b = brains && brains.find((x) => x.key === m.params.key);
-		if (!b) return out({ id: m.id, ok: false, error: "no brain " + m.params.key, code: "no-brain", status: 404 });
+		// As katy: the brain is params.brain; params.key is the call's idempotency key, never a brain.
+		const b = brains && typeof m.params.brain === "string" && brains.find((x) => x.key === m.params.brain);
+		if (!b) return out({ id: m.id, ok: false, error: "no brain " + m.params.brain, code: "no-brain", status: 404 });
 		return out({ id: m.id, ok: true, result: { key: b.key, effort: b.effort, text: texts[b.key] ?? "" } });
 	}
 	if (m.method === "agents") return out({ id: m.id, ok: true, result: { roster: [] } });
@@ -111,6 +139,12 @@ test("GET /katy shows katy's brains from katy:status, and /katy/brain/<key> open
 			const none = await call(s.port, "GET", "/katy/brain/nope", { cookie });
 			assert.equal(none.status, 404);
 			assert.ok(none.body.includes("katy keeps no brain by that key") && none.body.includes('href="/katy"'), none.body);
+			// A malformed name is katy's no-brain too: the same 404 page.
+			const bad = await call(s.port, "GET", `/katy/brain/${encodeURIComponent("../a b")}`, { cookie });
+			assert.equal(bad.status, 404);
+			assert.ok(bad.body.includes("katy keeps no brain by that key"), bad.body);
+			// A leftover opens by its folder's name.
+			assert.equal((await call(s.port, "GET", "/katy/brain/brij-ui", { cookie })).status, 200);
 		},
 		{ katy: standIn() },
 	);
