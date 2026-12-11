@@ -55,3 +55,19 @@ test("a replyTo brij has no message for (another device's, a deleted one) stands
 	assert.deepEqual(v.messages.find((m) => m.id === lost.id)?.from, "session");
 	assert.deepEqual(v.messages.filter((m) => m.thread === note.id).map((m) => [m.id, m.from, m.title ?? null, m.replies.length]), [[note.id, "session", "Landed", 0], [follow.id, "session", null, 0]]);
 });
+
+// The pilot asked for a Decide's chip to go once it is answered, the choice kept somewhere quiet.
+test("an answered Decide says so, with the option picked; one a later pilot message answered has no choice; an open one asks still", () => {
+	const v = view(items);
+	const q2 = v.messages.find((m) => m.id === Q2)!;
+	assert.deepEqual([q2.kind, q2.answered], ["decide", { choice: "Keep 238644" }]);
+	assert.equal(v.messages.find((m) => m.id === Q3)!.answered, undefined, "question 3 is still open");
+	const ask = { kind: "message", id: "f1f1f1f1-0000-4000-8000-000000000001", at: "2026-12-10T16:42:00.000Z", from: "katy", thread: T, replyTo: WHY, text: "Which name?", attention: "decide" };
+	const open = view([...items, ask]);
+	assert.equal(open.messages.find((m) => m.id === WHY)!.replies.find((r) => r.id === ask.id)!.answered, undefined);
+	assert.ok(open.decisions.some((d) => d.id === ask.id), "an open Decide");
+	const word = { kind: "message", id: "f2f2f2f2-0000-4000-8000-000000000002", at: "2026-12-10T16:43:00.000Z", from: "pilot", thread: T, text: "the short one", status: "sent" };
+	const done = view([...items, ask, word]);
+	assert.deepEqual(done.messages.find((m) => m.id === WHY)!.replies.find((r) => r.id === ask.id)!.answered, { choice: null });
+	assert.ok(!done.decisions.some((d) => d.id === ask.id), "no longer a Decide");
+});

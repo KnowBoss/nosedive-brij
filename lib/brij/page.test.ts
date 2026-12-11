@@ -666,6 +666,60 @@ function fakeDom() {
 	const querySelector = (sel: string) => { const m = /^\[data-testid="([^"]+)"\]$/.exec(sel); return (m && find(m[1]!)) || null; };
 	return { box: ids.efforts!, find, el, $: (id: string) => ids[id] ?? null, focused: () => dom.focused, document: { querySelector, createElementNS: (_ns: string, tag: string) => make(tag) } };
 }
+// The pilot asked for a Decide's chip to go once it is answered, and for the composer to say what it takes on paste.
+test("page drops an answered Decide's chip for a quiet Answered mark with the choice, and an answered Decide marks no folded line", () => {
+	const html = page("n");
+	const src = html.slice(html.indexOf("function kindChip(k, answered)"), html.indexOf("function messageCard(m)"));
+	const dom = fakeDom();
+	const kindChip = new Function("el", `${src}; return kindChip;`)(dom.el) as (k: string, a?: unknown) => { className: string; textContent: string; attrs: Record<string, string> };
+	const open = kindChip("decide");
+	assert.deepEqual([open.className, open.textContent, open.attrs["data-testid"]], ["kind decide", "Decide", "kind-decide"]);
+	const picked = kindChip("decide", { choice: "Merge" });
+	assert.deepEqual([picked.className, picked.textContent, picked.attrs["data-testid"]], ["kind answered", "Answered: Merge", "kind-answered"]);
+	assert.equal(kindChip("decide", { choice: null }).textContent, "Answered", "a message answered it: no option to name");
+	assert.equal(kindChip("look", { choice: "x" }).textContent, "Look", "only a Decide is answered");
+	assert.ok(html.includes("if (m.kind) mw.appendChild(kindChip(m.kind, m.answered));") && html.includes("if (rp.kind) who.appendChild(kindChip(rp.kind, rp.answered));"), "katy's cards and replies");
+	assert.ok(html.includes('function asks(x) { if (x.kind && !(x.kind === "decide" && x.answered)) kinds.push(x.kind); }'), "the folded line skips an answered Decide");
+	assert.ok(html.includes(".kind.answered{background:none;color:var(--mute)"), "quiet: no fill");
+});
+
+test("page's composer and reply box say what paste and drop attach, tied to the box by aria-describedby", () => {
+	const html = page("n");
+	assert.ok(html.includes('aria-describedby="texthint"') && html.includes('<div class="attachhint" id="texthint" data-testid="attach-hint">Paste or drop a screenshot or image (PNG, JPEG, GIF or WebP, up to 10 MB)</div>'));
+	assert.ok(html.includes('replyText.setAttribute("aria-describedby", "replyhint");') && html.includes('replyHint.id = "replyhint";'), "the reply box too");
+	// Its own row under the box and Send, so Send stays bottom-aligned with the textarea, not with the hint.
+	assert.ok(/<form id="composer"><div class="box">(?:(?!attachhint)[\s\S])*<\/div><button class="primary" id="send"[^>]*>Send<\/button><div class="attachhint" id="texthint"[^>]*>[^<]*<\/div><\/form>/.test(html), "composer: box, Send, then the hint");
+	assert.ok(html.includes("replyForm.appendChild(replySend);\nreplyForm.appendChild(replyHint);"), "reply: box, Send, then the hint");
+	assert.ok(html.includes("#composer,.replyform{flex-wrap:wrap;row-gap:4px}.attachhint{flex:0 0 100%;"), "the hint wraps to a row of its own");
+	assert.ok(html.includes('var IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];'), "the hint names what attachFiles takes");
+});
+
+// The pilot asked for the text box to grow as lines are added, up to a limit.
+test("page's boxes grow with their text up to 10 lines or 40% of the window, whichever is smaller, then scroll; emptied, they shrink back", () => {
+	const html = page("n");
+	const src = html.slice(html.indexOf("var GROW_LINES = 10;"), html.indexOf("function boxKey(thread)"));
+	const win = { innerHeight: 1000 };
+	const style = { lineHeight: "20px", fontSize: "14px", paddingTop: "8px", paddingBottom: "8px", borderTopWidth: "1px", borderBottomWidth: "1px" };
+	const grow = new Function("getComputedStyle", "window", `${src}; return grow;`)(() => style, win) as (b: unknown) => void;
+	// A fake textarea: its scrollHeight is its lines' height plus padding.
+	const box = (lines: number) => ({ style: { height: "", overflowY: "" }, get scrollHeight() { return lines * 20 + 16; } });
+	const short = box(2);
+	grow(short);
+	assert.deepEqual([short.style.height, short.style.overflowY], ["58px", "hidden"], "two lines: their height, no scrollbar");
+	const long = box(30);
+	grow(long);
+	assert.deepEqual([long.style.height, long.style.overflowY], ["218px", "auto"], "capped at 10 lines (200 + 18), scrolling inside");
+	win.innerHeight = 400;
+	grow(long);
+	assert.deepEqual([long.style.height, long.style.overflowY], ["160px", "auto"], "a short window caps it at 40% instead");
+	const sent = box(0);
+	grow(sent);
+	assert.equal(sent.style.overflowY, "hidden", "emptied after a send: back to its smallest");
+	assert.ok(html.includes("textarea{flex:1;min-height:44px;max-height:40vh;"), "the CSS cap matches");
+	assert.ok(html.includes(".box>textarea{flex:none}"), "in the column, its height sizes it: flex:1 had pinned it at two lines");
+	// Every fill grows the box: typing and paste (input), a sent box emptied, an undo put back, a draft, a command picked, a resize.
+	for (const text of ['$("text").addEventListener("input", function () { saveDraft("main", $("text").value); grow($("text"));', 'replyText.addEventListener("input", function () { saveDraft(boxKey(S.replyTo), replyText.value); grow(replyText);', 'if (box) { box.value = ""; grow(box); }', '$("text").value = "/katy:" + name;\n\tgrow($("text"));', 'window.addEventListener("resize", function () { grow($("text")); if (replyText.parentNode) grow(replyText); });']) assert.ok(html.includes(text), text);
+});
 /** The page's effort picker, Check out… and switch notes, run against the fake DOM. */
 function picker(S: Record<string, unknown>, o: { ready?: boolean } = {}) {
 	// The focus popover open, as the pilot's click on the header's Focus opens it: the Focus row and Check out… are in it.
