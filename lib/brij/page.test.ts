@@ -144,21 +144,116 @@ test("page's left frame has a Back button: a page-kept stack of what the frame s
 	assert.deepEqual([$("left").src, $("leftback").disabled], ["/katy", true], "back to the start, then disabled");
 });
 
-test("page cools a send down: the box locks with a countdown, Enter halves it, Esc unlocks, then it sends", () => {
+test("page cools a send down: the box locks with a countdown, a second Enter or Send sends now, Esc unlocks, then it sends", () => {
 	const html = page("n");
-	assert.ok(html.includes("var COOL_MS = 10000;"));
+	assert.ok(html.includes("var COOL_MS = 10000;") && html.includes("var AGAIN_MS = 500;"));
 	assert.ok(html.includes('id="cool"') && html.includes('var replyCool = el("div", "cool");'), "a countdown under the composer and the reply box");
 	assert.ok(html.includes("b[1].readOnly = Boolean(c);"), "the box locks, its text kept");
-	assert.ok(html.includes("if (c) { if (now) { c.endsAt = 0; tickCool(); } else hurry(key); return; }") && html.includes("var left = (c.endsAt - Date.now()) / 2;"), "Enter while locked halves the time left; Send sends it now");
+	assert.ok(!html.includes("hurry(") && !html.includes("/ 2;"), "Enter no longer halves the time left");
+	assert.ok(html.includes('": Enter or Send sends now, Esc to edit"'), "the hint");
 	assert.ok(html.includes('endsAt: now ? 0 : Date.now() + COOL_MS'), "the Send button skips the countdown (Dan Stace, 2026-12-07)");
 	assert.ok(html.includes('$("composer").addEventListener("submit", function (ev) { ev.preventDefault(); sendText($("text"), null, true); });'), "the composer's Send sends at once");
-	assert.ok(html.includes('if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); sendText($("text"), null); }'), "the composer's Enter counts down");
+	assert.ok(html.includes('if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); sendText($("text"), null, false, ev.repeat); }'), "the composer's Enter counts down, a repeat flagged");
+	assert.ok(html.includes('if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); sendText(replyText, S.replyTo, false, ev.repeat); }'), "a reply's Enter counts down, a repeat flagged");
 	assert.ok(html.includes("replyForm.addEventListener(\"submit\", function (ev) { ev.preventDefault(); sendText(replyText, S.replyTo, true); });"), "a reply's Send sends at once");
 	assert.ok(html.includes('id="send" type="submit" title="Send now, no countdown"') && html.includes('replySend.title = "Send now, no countdown";'));
 	assert.ok(html.includes('if (ev.key === "Escape" && S.cool.main) { ev.preventDefault(); cancelCool("main"); }'), "Esc in the composer cancels");
 	assert.ok(html.includes("if (S.cool[boxKey(S.replyTo)]) cancelCool(boxKey(S.replyTo));"), "Esc in a reply box cancels");
 	assert.ok(html.includes("deliver(c.text, c.pics, c.thread);"), "the countdown's end sends, images included");
 	assert.ok(html.includes("it's about to send: Esc to edit it first"), "no attaching to a locked box");
+});
+
+/** The page's send countdown (sendText to fireCool), run with a fake clock and boxes; deliver only records. */
+function countdown() {
+	const html = page("n");
+	const src = html.slice(html.indexOf("var COOL_MS = 10000;"), html.indexOf("function deliver("));
+	const dom = fakeDom();
+	const box = () => Object.assign(dom.el("textarea"), { readOnly: false, placeholder: "", classList: { toggle: () => {}, remove: () => {} } });
+	const boxes: Record<string, ReturnType<typeof box>> = { text: box(), cool: dom.el("div") as ReturnType<typeof box> };
+	const clock = { t: 1_000_000 };
+	const sent: unknown[] = [];
+	const S: { cool: Record<string, { endsAt: number }>; replyTo: string | null } = { cool: {}, replyTo: null };
+	const deps: Record<string, unknown> = {
+		S, $: (id: string) => boxes[id], el: dom.el, Date: { now: () => clock.t }, setInterval: () => 0,
+		boxKey: (t: string | null) => t || "main", attached: () => [], setAttached: () => {}, cmdKnown: () => true, commands: () => [], CMD: {}, renderCmds: () => {}, notify: () => {},
+		saveDraft: () => {}, renderAttach: () => {}, grow: () => {}, replyForm: { isConnected: false }, replyText: box(), replyCool: dom.el("div"),
+		deliver: (text: string) => sent.push(text),
+	};
+	const fns = new Function(...Object.keys(deps), `${src}; return { sendText, cancelCool, tickCool };`)(...Object.values(deps)) as {
+		sendText: (box: unknown, thread: string | null, now?: boolean, repeat?: boolean) => void; cancelCool: (key: string) => void; tickCool: () => void;
+	};
+	const text = boxes.text!;
+	text.value = "hello";
+	return {
+		...fns, S, sent, clock, text, note: () => boxes.cool!.textContent,
+		enter: (repeat = false) => fns.sendText(text, null, false, repeat), send: () => fns.sendText(text, null, true),
+		wait: (ms: number) => { clock.t += ms; fns.tickCool(); },
+	};
+}
+
+test("page's countdown: a fresh second Enter sends at once, and the hint says so", () => {
+	const c = countdown();
+	c.enter();
+	assert.ok(c.S.cool.main && c.text.readOnly, "the first Enter starts the countdown and locks the box");
+	assert.match(c.note(), /^Sending in 10\.0 s: Enter or Send sends now, Esc to edit$/);
+	c.wait(800);
+	assert.deepEqual(c.sent, [], "nothing sent yet");
+	c.enter();
+	assert.deepEqual([c.sent, c.S.cool.main, c.text.value, c.text.readOnly], [["hello"], undefined, "", false], "sent now, the box emptied and unlocked");
+});
+
+test("page's countdown: a repeated Enter (held) never counts, and holding Enter no longer sends early", () => {
+	const c = countdown();
+	c.enter();
+	const endsAt = c.S.cool.main!.endsAt;
+	// A held Enter: the browser repeats it about every 33 ms for 9 s.
+	for (let ms = 0; ms < 9000; ms += 33) { c.wait(33); c.enter(true); }
+	assert.deepEqual([c.sent, c.S.cool.main?.endsAt], [[], endsAt], "still counting down, its end unmoved");
+	c.wait(1000);
+	assert.deepEqual(c.sent, ["hello"], "it sends when the 10 s are up, not before");
+	const d = countdown();
+	d.enter(true);
+	assert.equal(d.S.cool.main, undefined, "a repeat doesn't start a countdown either");
+});
+
+test("page's countdown: a second Enter within 500 ms of the first is ignored, so a double tap keeps the undo window", () => {
+	const c = countdown();
+	c.enter();
+	c.wait(120);
+	c.enter();
+	c.wait(370);
+	c.enter();
+	assert.deepEqual(c.sent, [], "both presses inside 500 ms ignored");
+	assert.ok(c.S.cool.main, "still counting down");
+	c.wait(10);
+	c.enter();
+	assert.deepEqual(c.sent, ["hello"], "at 500 ms a press counts");
+});
+
+test("page's countdown: Send during the countdown sends at once; Send with none running skips it", () => {
+	const c = countdown();
+	c.enter();
+	c.wait(100);
+	c.send();
+	assert.deepEqual([c.sent, c.S.cool.main], [["hello"], undefined], "Send counts at once, even inside 500 ms");
+	const d = countdown();
+	d.send();
+	assert.deepEqual(d.sent, ["hello"], "no countdown at all");
+});
+
+test("page's countdown: Esc still undoes: no send, the box editable with its text", () => {
+	const c = countdown();
+	c.enter();
+	c.wait(2000);
+	c.cancelCool("main");
+	assert.deepEqual([c.S.cool.main, c.text.readOnly, c.text.value, c.note()], [undefined, false, "hello", ""], "unlocked, the text kept");
+	c.wait(20000);
+	assert.deepEqual(c.sent, [], "never sent");
+	c.enter();
+	assert.ok(c.S.cool.main, "Enter starts a new countdown");
+	c.wait(100);
+	c.enter();
+	assert.deepEqual(c.sent, [], "a fresh countdown has its own 500 ms");
 });
 
 test("page makes typing pleasant: Esc or Undo cancels a pending send back into its box, drafts persist, boxes grow", () => {
