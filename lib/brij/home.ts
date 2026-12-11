@@ -4,6 +4,7 @@ import { basename, join } from "node:path";
 import { git, readText } from "./hero.ts";
 import { prLabel, repoName, type PoolAgent } from "./agents.ts";
 import { parseWorktrees, readFile } from "./read.ts";
+import type { MountRow } from "./mount.ts";
 import { READ_HREF } from "./reader.ts";
 
 // The header's two targets (goal brij-bridge-icon, nosedive-dev 01a260c3; Dan Stace, 2026-12-08: "can we turn the bridge
@@ -357,6 +358,8 @@ export type HomeView = {
 	/** brij's own PRs an agent is on, waiting on the pilot's preview; and the branch this brij runs from, if a checkout's. */
 	previews: { agent: string; pr: string; branch: string | null }[];
 	previewing: { branch: string; sha: string } | null;
+	/** The pages the hero's capes mount (`<cape>:brij-mount`), served or refused with the reason. */
+	mounts?: MountRow[];
 };
 
 const PRESENCE: Record<string, [string, string, string]> = {
@@ -414,6 +417,14 @@ export function homePage(v: HomeView, now = Date.now(), nonce = ""): string {
 		// No katy: only what brij reads itself.
 		const c = v.checkout;
 		parts.push(`<section data-testid="home-checkout"><h2>The checkout</h2><dl class="facts"><dt>branch</dt><dd>${c.branch ? `<code>${esc(c.branch)}</code>` : `<span class="mute">detached</span>`}</dd><dt>worktrees</dt><dd>${c.worktrees.length ? `<ul class="rows">${c.worktrees.map((w) => `<li><code>${esc(w.path)}</code>${w.branch ? ` <span class="mute">on</span> <code>${esc(w.branch)}</code>` : ""}</li>`).join("")}</ul>` : `<span class="mute">none</span>`}</dd></dl></section>`);
+	}
+	if (v.mounts?.length) {
+		const rows = v.mounts.map((m) =>
+			m.refused
+				? `<li class="row" data-testid="home-mount" data-refused="1"><span class="chip bad">refused</span><b>${esc(m.cape)}</b>${m.path ? `<code>${esc(m.path)}</code>` : ""}<span class="grow mute">${esc(m.refused)}</span></li>`
+				: `<li class="row" data-testid="home-mount"><span class="chip ok">mounted</span><b>${esc(m.cape)}</b>${left(`${m.path}/`, `<code>${esc(m.path ?? "")}</code>`, ` title="Opens ${esc(m.path ?? "")} here"`)}<span class="grow mute">${esc(m.title ?? "")}, contract v${m.version ?? "?"}${m.commit ? ` @ ${esc(m.commit.slice(0, 7))}` : ""}</span></li>`,
+		);
+		parts.push(`<section data-testid="home-mounts"><h2>Mounted pages</h2><ul class="rows">${rows.join("")}</ul></section>`);
 	}
 	const body = `<main id="content" data-live="1" data-testid="home" aria-live="off">${parts.join("\n")}</main>`;
 	return shell("Home", "Where things stand", left("/hero", "The hero"), body, nonce);

@@ -10,12 +10,17 @@ const CSS = String.raw`
 *{box-sizing:border-box}
 html,body{height:100%}
 body{margin:0;display:flex;flex-direction:column;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,Segoe UI,sans-serif}
-header{display:flex;gap:12px;align-items:center;padding:8px 16px;background:var(--panel);border-bottom:1px solid var(--line)}
-header{flex-wrap:wrap;border-bottom-width:3px}header.ok{border-bottom-color:var(--ok)}header.warn{border-bottom-color:var(--warn)}header.bad{border-bottom-color:var(--bad)}
+header{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:12px;align-items:center;padding:8px 16px;background:var(--panel);border-bottom:1px solid var(--line)}
+header{border-bottom-width:3px}header.ok{border-bottom-color:var(--ok)}header.warn{border-bottom-color:var(--warn)}header.bad{border-bottom-color:var(--bad)}
 header .brand{font-weight:700;letter-spacing:.02em}
 #home{display:inline-flex;gap:6px;align-items:center;padding:2px 6px;margin-left:-6px;border:0;border-radius:7px;background:none;color:var(--ink);font:inherit;cursor:pointer}#home:hover{color:var(--accent)}#home svg{display:block;flex:none}
 #home:focus-visible,#heroname:focus-visible,#lefthero:focus-visible,#leftkaty:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 header .sep{color:var(--mute);margin:0 -6px}#heroname{min-width:0;max-width:28ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink);font-weight:600;text-decoration:none}#heroname:hover{color:var(--accent);text-decoration:underline}header .spacer{flex:1 1 0;min-width:0}
+/* Three columns (1fr auto 1fr, each side allowed to shrink to nothing so the middle stays centred on the page): brand and hero left, the mounted page's title centre, presence, Focus and Katy right. Each side clips before it reaches the centre. */
+.hside{display:flex;gap:12px;align-items:center;min-width:0;grid-row:1}#hl{grid-column:1;overflow:hidden}#hr{grid-column:3;justify-content:flex-end}header.bad #hr{flex-wrap:wrap}
+#hr>*{flex:none}#hr #conn{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}header.bad #hr #conn{white-space:normal}#hr #focuswrap{flex:0 1 auto;min-width:0}#hr #focus{min-width:0}
+#dashtitle{grid-column:2;grid-row:1;max-width:40ch;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:center;font-weight:600;color:var(--ink);text-decoration:none}#dashtitle:empty{display:block;width:0}#dashtitle:hover{color:var(--accent);text-decoration:underline}#dashtitle.muted{color:var(--mute);font-weight:400}#dashtitle:focus-visible,#leftdash:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#leftdash{display:none}#leftdash:empty{display:none!important}@media (pointer:coarse){#dashtitle:not(:empty){display:inline-flex;align-items:center;min-height:44px}}
 .focuswrap{position:relative;flex:none;display:inline-flex}.focuswrap[hidden]{display:none}#focus{display:inline-flex;gap:5px;align-items:center;max-width:24ch;padding:3px 10px;border-radius:999px;font-size:12.5px;color:var(--ink)}#focus svg{flex:none;color:var(--accent)}#focus.none svg{color:var(--mute)}#focus .fname{font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#focus:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 #focuspop .checkoutbox .acts{justify-content:flex-end}#focuspop .checkoutbox .acts.armed{padding-top:8px;border-top:1px dashed var(--warn)}#focuspop .checkoutbox .confirm{text-align:right;color:var(--warn)}
 .focusnew{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding-top:8px;border-top:1px solid var(--line)}.focusnew input{flex:1 1 14em;min-width:0;font:inherit;font-size:13px;padding:5px 8px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}.focusnew .mute{flex-basis:100%;font-size:12px}@media (max-width:900px){.focusnew input{font-size:16px}}
@@ -86,7 +91,7 @@ form#leftbar{display:flex;gap:6px;align-items:center;padding:6px 10px;border-top
 body.dragging iframe{pointer-events:none}body.dragging{user-select:none;cursor:col-resize}
 @media (max-width:900px){#main,#grip{display:none}#panel{width:100%;max-width:none}}
 #leftclose{display:none}
-@media (max-width:900px){header{flex-wrap:nowrap;gap:8px;padding:6px 10px}header.bad{flex-wrap:wrap}header:not(.bad) #conn{display:none}#home .brand,header .sep,#heroname{display:none}#presence button{padding:3px 8px}#views{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin;padding-bottom:4px}#views>*{flex:none}body.sheet #main{display:flex;position:fixed;inset:0;z-index:40;background:var(--bg)}body.sheet #leftclose{display:inline-flex}body.sheet #lefthero{display:inline-block;flex:none;max-width:40%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;font-size:13px;color:var(--accent)}}
+@media (max-width:900px){header{display:flex;gap:8px;padding:6px 10px}header.bad{flex-wrap:wrap}#hl{flex:1 1 0}header.bad #hr{flex:1 1 100%}#dashtitle{display:none!important}header:not(.bad) #conn{display:none}#home .brand,header .sep,#heroname{display:none}#presence button{padding:3px 8px}#views{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin;padding-bottom:4px}#views>*{flex:none}body.sheet #main{display:flex;position:fixed;inset:0;z-index:40;background:var(--bg)}body.sheet #leftclose{display:inline-flex}body.sheet #lefthero,body.sheet #leftdash{display:inline-block;flex:none;max-width:40%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;font-size:13px;color:var(--accent)}}
 #feed{flex:1;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:10px}
 .box{flex:1;display:flex;flex-direction:column;gap:6px;min-width:0}
 .attach{display:flex;gap:8px;flex-wrap:wrap}.attach:empty{display:none}
@@ -474,6 +479,20 @@ function renderHeader() {
 		var a = $(id);
 		if (a.textContent !== h.name) a.textContent = h.name;
 		a.title = "The hero: " + h.name + (h.title ? " \u2014 " + h.title : "") + ". Opens /hero";
+	});
+	// The mounted page's title (a cape's header(): the current dash's title, or a muted "No dash"): the header's centre, and
+	// on a phone the sheet's top line after the hero name. Empty without a mount, the column kept.
+	var dh = b && b.header;
+	["dashtitle", "leftdash"].forEach(function (id) {
+		var a = $(id);
+		var text = dh ? dh.text : "";
+		if (a.textContent !== text) a.textContent = text;
+		a.className = dh && dh.tone === "muted" ? "muted" : "";
+		["href", "title", "aria-label"].forEach(function (n) { a.removeAttribute(n); });
+		if (!dh) return;
+		a.setAttribute("href", dh.href);
+		a.setAttribute("title", dh.tooltip + ". Opens " + dh.mount);
+		a.setAttribute("aria-label", dh.label);
 	});
 	var conn = $("conn");
 	conn.textContent = "";
@@ -2702,6 +2721,17 @@ $("home").onclick = function () { setLeft("/brij"); if (narrow()) sheet(true, "h
 function plainClick(ev) { return !(ev.button || ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey); }
 $("heroname").onclick = function (ev) { if (!plainClick(ev)) return; ev.preventDefault(); setLeft("/hero"); if (narrow()) sheet(true, "home"); };
 $("lefthero").onclick = function (ev) { if (!plainClick(ev)) return; ev.preventDefault(); setLeft("/hero"); };
+// The mounted page's title (goal brij-header-dash) opens its page in the left frame, or its sheet on a phone.
+$("dashtitle").onclick = function (ev) { var h = this.getAttribute("href"); if (!h || !plainClick(ev)) return; ev.preventDefault(); setLeft(h); if (narrow()) sheet(true, "home"); };
+$("leftdash").onclick = function (ev) { var h = this.getAttribute("href"); if (!h || !plainClick(ev)) return; ev.preventDefault(); setLeft(h); };
+// The title is read again when this window regains focus (the cape's answer can change under it: a commit, a fetch), at
+// most once in three seconds; brij pushes the new one with the state. Never on a timer.
+var headerAt = 0;
+window.addEventListener("focus", function () {
+	if (!S.brij || !S.brij.header || Date.now() - headerAt < 3000) return;
+	headerAt = Date.now();
+	fetch("/api/header", { cache: "no-store" }).catch(function () {});
+});
 // A view in the frame (/brij's Decides) opens a thread in the chat: every effort shown, the thread unfolded and in view.
 window.brijOpenThread = function (id) {
 	if (typeof id !== "string" || !/^[A-Za-z0-9_.:-]{1,80}$/.test(id)) return;
@@ -3034,11 +3064,11 @@ export function page(nonce: string, approverKey = "", meta: { boot?: string; ver
 <style>${CSS}${TOAST_CSS}</style>
 </head>
 <body>
-<header id="bar"><button type="button" id="home" data-testid="home" aria-label="Brij home" title="Home: where things stand"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 10.5V6.8Q12 1.6 21 6.8v3.7Q12 6.2 3 10.5Z"/><path d="M1.8 19.5Q12 12.2 22.2 19.5"/><path d="M9.2 21.5v-5.2a2.8 2.8 0 0 1 5.6 0v5.2"/></svg><span class="brand">Brij</span></button><span class="sep" aria-hidden="true">\u00b7</span><a id="heroname" data-testid="hero-name" href="/hero" title="${esc(heroTip)}">${esc(heroName)}</a><span class="spacer"></span><span id="conn" class="conn">connecting...</span><span id="presence" role="radiogroup" aria-label="Your presence" data-testid="presence"></span><span id="focuswrap" class="focuswrap" hidden><button type="button" id="focus" data-testid="focus" aria-haspopup="dialog" aria-expanded="false" aria-controls="focuspop"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="5"/><circle cx="8" cy="8" r="1.6" fill="currentColor" stroke="none"/><path d="M8 .8v2.6M8 12.6v2.6M.8 8h2.6M12.6 8h2.6"/></svg><span class="fname" id="focusname"></span></button><div id="focuspop" class="focuspop" role="dialog" aria-label="Katy's focus: the main checkout, and Focus on" data-testid="focus-pop" hidden></div></span><button type="button" class="glyph" id="leftkaty" data-testid="left-katy" title="Katy: connecting..." aria-label="Katy (connecting...)"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg><span class="dot" id="session" data-testid="katy-status"></span></button></header>
+<header id="bar"><div id="hl" class="hside"><button type="button" id="home" data-testid="home" aria-label="Brij home" title="Home: where things stand"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 10.5V6.8Q12 1.6 21 6.8v3.7Q12 6.2 3 10.5Z"/><path d="M1.8 19.5Q12 12.2 22.2 19.5"/><path d="M9.2 21.5v-5.2a2.8 2.8 0 0 1 5.6 0v5.2"/></svg><span class="brand">Brij</span></button><span class="sep" aria-hidden="true">\u00b7</span><a id="heroname" data-testid="hero-name" href="/hero" title="${esc(heroTip)}">${esc(heroName)}</a></div><a id="dashtitle" data-testid="dash-title"></a><div id="hr" class="hside"><span id="conn" class="conn">connecting...</span><span id="presence" role="radiogroup" aria-label="Your presence" data-testid="presence"></span><span id="focuswrap" class="focuswrap" hidden><button type="button" id="focus" data-testid="focus" aria-haspopup="dialog" aria-expanded="false" aria-controls="focuspop"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="5"/><circle cx="8" cy="8" r="1.6" fill="currentColor" stroke="none"/><path d="M8 .8v2.6M8 12.6v2.6M.8 8h2.6M12.6 8h2.6"/></svg><span class="fname" id="focusname"></span></button><div id="focuspop" class="focuspop" role="dialog" aria-label="Katy's focus: the main checkout, and Focus on" data-testid="focus-pop" hidden></div></span><button type="button" class="glyph" id="leftkaty" data-testid="left-katy" title="Katy: connecting..." aria-label="Katy (connecting...)"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg><span class="dot" id="session" data-testid="katy-status"></span></button></div></header>
 <div id="banner" role="status"></div>
 <div id="body">
 <main id="main" aria-label="View">
-<form id="leftbar" data-testid="left-bar"><button type="button" id="leftclose" data-testid="left-close" title="Back to the chat">Close</button><a id="lefthero" data-testid="left-hero" href="/hero" title="${esc(heroTip)}">${esc(heroName)}</a><button type="button" id="leftback" data-testid="left-back" title="Back: what this frame showed before" aria-label="Back" disabled>\u2190</button><input id="lefturl" data-testid="left-url" aria-label="URL shown on the left" spellcheck="false"><button type="submit" data-testid="left-go">Go</button><a id="leftopen" class="glyph" data-testid="left-open" target="_blank" rel="noopener noreferrer" title="Open in a new tab" aria-label="Open in a new tab"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><path d="M15 3h6v6"/><path d="M10 14 21 3"/></svg></a></form>
+<form id="leftbar" data-testid="left-bar"><button type="button" id="leftclose" data-testid="left-close" title="Back to the chat">Close</button><a id="lefthero" data-testid="left-hero" href="/hero" title="${esc(heroTip)}">${esc(heroName)}</a><a id="leftdash" data-testid="left-dash"></a><button type="button" id="leftback" data-testid="left-back" title="Back: what this frame showed before" aria-label="Back" disabled>\u2190</button><input id="lefturl" data-testid="left-url" aria-label="URL shown on the left" spellcheck="false"><button type="submit" data-testid="left-go">Go</button><a id="leftopen" class="glyph" data-testid="left-open" target="_blank" rel="noopener noreferrer" title="Open in a new tab" aria-label="Open in a new tab"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><path d="M15 3h6v6"/><path d="M10 14 21 3"/></svg></a></form>
 <iframe id="left" data-testid="left-frame" title="View" referrerpolicy="no-referrer"></iframe>
 </main>
 <div id="grip" role="separator" aria-orientation="vertical" aria-label="Resize the chat (double-click resets)" title="Drag to resize the chat; double-click resets"></div>

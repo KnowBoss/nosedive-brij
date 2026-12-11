@@ -1120,7 +1120,7 @@ test("page on a phone: a one-line header, the tabs in one scrolling row, and Kat
 	const html = page("n");
 	const css = html.match(/<style>([\s\S]*?)<\/style>/)![1]!;
 	const phone = css.match(/@media \(max-width:900px\)\{header\{[^\n]*\n/)![0];
-	assert.ok(phone.includes("header{flex-wrap:nowrap;") && phone.includes("header:not(.bad) #conn{display:none}") && phone.includes("#home .brand,header .sep,#heroname{display:none}"), "one line: the icon without the word, the hero name in the sheet; katy's status stays on the Katy button");
+	assert.ok(phone.includes("header{display:flex;") && phone.includes("header:not(.bad) #conn{display:none}") && phone.includes("#home .brand,header .sep,#heroname{display:none}"), "one line: the icon without the word, the hero name in the sheet; katy's status stays on the Katy button");
 	assert.ok(phone.includes("header.bad{flex-wrap:wrap}"), "disconnected: the header still shows why, and Retry");
 	assert.ok(phone.includes("#views{flex-wrap:nowrap;overflow-x:auto;"), "tabs and Collapse all in one row; the efforts are the View and Focus rows");
 	assert.ok(html.includes('<div id="views" role="toolbar" aria-label="Threads"></div>\n<div id="viewsnote" data-testid="views-note"></div>') && html.includes('renderHidden($("viewsnote"));'), "what the filter hides stays on its own line, not off screen in the row");
@@ -1371,7 +1371,7 @@ test("page: an answer katy settled from the pilot's message reads 'Picked by you
 test("page's header: the bridge icon and Brij are one Home button, then the hero name linking to /hero, then presence and Katy with katy's dot", () => {
 	const html = page("n", "", { heroName: "team-<x>" });
 	const header = html.match(/<header id="bar">[\s\S]*?<\/header>/)![0];
-	assert.match(header, /^<header id="bar"><button type="button" id="home" data-testid="home" aria-label="Brij home" title="Home: where things stand"><svg [^>]*stroke="currentColor"[^>]*aria-hidden="true" focusable="false">[\s\S]*?<\/svg><span class="brand">Brij<\/span><\/button>/, "icon and word, one button, drawn in currentColor");
+	assert.match(header, /^<header id="bar"><div id="hl" class="hside"><button type="button" id="home" data-testid="home" aria-label="Brij home" title="Home: where things stand"><svg [^>]*stroke="currentColor"[^>]*aria-hidden="true" focusable="false">[\s\S]*?<\/svg><span class="brand">Brij<\/span><\/button>/, "icon and word, one button, drawn in currentColor");
 	assert.ok(header.includes('<a id="heroname" data-testid="hero-name" href="/hero" title="The hero: team-&lt;x&gt;. Opens /hero">team-&lt;x&gt;</a>'), "the hero name, escaped, linking to /hero");
 	assert.ok(header.indexOf('id="heroname"') < header.indexOf('id="presence"') && header.indexOf('id="presence"') < header.indexOf('id="leftkaty"'), "[icon] Brij · hero … [Here/Away/Stop] [katy●]");
 	assert.ok(!header.includes('class="pill"'), "no session pill: its text is the Katy button's tooltip, and /katy's top line");
@@ -1383,7 +1383,7 @@ test("page's header: the bridge icon and Brij are one Home button, then the hero
 	assert.ok(css.includes("#heroname{min-width:0;max-width:28ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"), "a long name is truncated (in full in its tooltip)");
 	assert.ok(html.includes('$("home").onclick = function () { setLeft("/brij"); if (narrow()) sheet(true, "home"); };'), "the icon opens /brij in the left frame, the sheet on a phone");
 	assert.ok(html.includes('$("heroname").onclick = function (ev) { if (!plainClick(ev)) return; ev.preventDefault(); setLeft("/hero");'), "the name opens /hero there; a modified click opens it as a page");
-	assert.ok(html.includes("body.sheet #lefthero{display:inline-block;"), "on a phone the name moves to the sheet's top line");
+	assert.ok(html.includes("body.sheet #lefthero,body.sheet #leftdash{display:inline-block;"), "on a phone the name moves to the sheet's top line");
 });
 
 test("page: katy's status as the Katy button's dot: green listening, amber busy or starting, red stale or disconnected, grey with no session", () => {
