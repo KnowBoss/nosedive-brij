@@ -657,7 +657,7 @@ test("/katy, the left frame's default, shows katy's agent pool: busy first with 
 	}, now, "N0NCE");
 	assert.ok(html.includes('data-testid="katy-pool"') && html.includes("<title>katy - Brij</title>"));
 	assert.deepEqual([...html.matchAll(/<script([^>]*)>/g)].map((m) => m[1]), [' nonce="N0NCE"'], "one script, with the response's nonce");
-	assert.ok(html.includes('<noscript><meta http-equiv="refresh" content="10"></noscript>') && html.includes("setInterval(function () { if (!busy && !(input && (document.activeElement === input || input.value !== input.defaultValue)) && !(say && say.textContent)) location.reload(); }, 10000);"), "it reloads itself, not while the pilot types a name or a request runs");
+	assert.ok(html.includes('<noscript><meta http-equiv="refresh" content="10"></noscript>') && html.includes("setInterval(function () { if (!busy && !(input && (document.activeElement === input || input.value !== input.defaultValue)) && !(say && say.textContent) && !(findSay && findSay.textContent)) location.reload(); }, 10000);"), "it reloads itself, not while the pilot types a name, a request runs or a word shows");
 	assert.ok(html.includes("2 agents, 1 busy: katy runs up to 2 at once"));
 	assert.ok(html.indexOf('data-agent="milo-hart" data-busy="true"') < html.indexOf('data-agent="ada-voss" data-busy="false"'), "katy's order kept");
 	assert.ok(html.includes("<code>/w/feat-a</code>") && html.includes("<code>work/&lt;a&gt;</code>"), "worktree and branch, escaped");
@@ -1464,44 +1464,88 @@ test("/katy's Find work for idle agents: on while katy serves and a roster slot 
 	const many = findWorkIdle(Array.from({ length: 40 }, (_, i) => agent(`ada-n${i}`, false)), "main", cats);
 	assert.ok("hint" in many && many.hint.length <= 300, "within katy's hint limit");
 	// The frame asks through brij's page (brijFindWork), which sends the Focus chip's effort with the approver key and opens the thread.
-	assert.ok(KATY_JS.includes("host.brijFindWork().then("));
+	assert.ok(KATY_JS.includes("host.brijFindWork(findIdem).then("));
 	const p = page("n", "KEY");
-	const fw = p.slice(p.indexOf("window.brijFindWork = function () {"), p.indexOf("// This device's UI state"));
-	assert.ok(fw.includes("var effort = katyEffort();") && fw.includes('api("/api/find-work", { effort: effort,') && fw.includes("key: APPROVER"), "the focused effort, page-only");
+	const fw = p.slice(p.indexOf("window.brijFindWork = function (idem) {"), p.indexOf("// This device's UI state"));
+	assert.ok(fw.includes("var effort = katyEffort();") && fw.includes('api("/api/find-work", { effort: effort, idem: idem, key: APPROVER })'), "the focused effort, page-only");
+	assert.ok(fw.includes('window.brijFindWork = function (idem) {') && fw.includes('idem = typeof idem === "string" && idem ? idem :'), "the /katy page's key, else one of its own");
 	assert.ok(fw.includes("window.brijOpenThread(r.body.thread)"), "the thread katy answers in opens");
 	assert.doesNotThrow(() => new Function(KATY_JS));
 });
 
+// /katy's Find work script in a stand-in frame: its elements, the auto-reload's tick, and how often it reloaded.
+type FindEl = { hidden?: boolean; disabled?: boolean; title?: string; className?: string; textContent?: string; parentNode?: { title?: string }; attrs: Record<string, string>; on: Record<string, (ev?: unknown) => void>; addEventListener: (e: string, f: (ev?: unknown) => void) => void; getAttribute: (k: string) => string | null; setAttribute: (k: string, v: string) => void };
+function findWorkFrame(parent: unknown) {
+	const mk = (attrs: Record<string, string> = {}): FindEl => ({ attrs, on: {}, parentNode: {}, addEventListener(e, f) { this.on[e] = f; }, getAttribute(k) { return this.attrs[k] ?? null; }, setAttribute(k, v) { this.attrs[k] = v; } });
+	let tick = () => {};
+	let reloads = 0;
+	const els: Record<string, FindEl> = { findwork: { ...mk(), disabled: false }, findsay: { ...mk(), textContent: "" } };
+	const location = { origin: "http://localhost:1", reload: () => { reloads++; } };
+	const win: Record<string, unknown> = { parent: parent && { ...(parent as object), location } };
+	if (parent === undefined) win.parent = win;
+	const document = { getElementById: (id: string) => els[id] ?? null, querySelectorAll: (q: string) => (q === "[data-fire]" ? [] : [els.findwork]), activeElement: null };
+	new Function("window", "document", "location", "setInterval", "confirm", KATY_JS)(win, document, location, (f: () => void) => { tick = f; }, () => true);
+	return { els, tick: () => tick(), reloads: () => reloads };
+}
+const settle = () => new Promise((r) => setTimeout(r, 0));
+
 test("/katy's Find work script: framed, a click calls brij's page and says where Katy answers; standalone or an older page, it stays off", async () => {
-	type El = { hidden?: boolean; disabled?: boolean; title?: string; className?: string; textContent?: string; parentNode?: { title?: string }; attrs: Record<string, string>; on: Record<string, (ev?: unknown) => void>; addEventListener: (e: string, f: (ev?: unknown) => void) => void; getAttribute: (k: string) => string | null; setAttribute: (k: string, v: string) => void };
-	const mk = (attrs: Record<string, string> = {}): El => ({ attrs, on: {}, parentNode: {}, addEventListener(e, f) { this.on[e] = f; }, getAttribute(k) { return this.attrs[k] ?? null; }, setAttribute(k, v) { this.attrs[k] = v; } });
-	const run = (parent: unknown) => {
-		const els: Record<string, El> = { findwork: { ...mk(), disabled: false }, findsay: { ...mk(), textContent: "" } };
-		const location = { origin: "http://localhost:1", reload: () => {} };
-		const win: Record<string, unknown> = { parent: parent && { ...(parent as object), location } };
-		if (parent === undefined) win.parent = win;
-		const document = { getElementById: (id: string) => els[id] ?? null, querySelectorAll: (q: string) => (q === "[data-fire]" ? [] : [els.findwork]), activeElement: null };
-		new Function("window", "document", "location", "setInterval", "confirm", KATY_JS)(win, document, location, () => {}, () => true);
-		return els;
-	};
-	const lone = run(undefined);
+	const lone = findWorkFrame(undefined).els;
 	assert.equal(lone.findwork!.disabled, true, "standalone: off");
 	assert.match(lone.findwork!.title!, /left frame/);
-	const old = run({ brijHire: () => Promise.resolve({ ok: true }) });
+	const old = findWorkFrame({ brijHire: () => Promise.resolve({ ok: true }) }).els;
 	assert.deepEqual([old.findwork!.disabled, /Reload brij/.test(old.findwork!.title!)], [true, true], "a brij page from before the button: reload it");
 	let calls = 0;
-	let answer: Record<string, unknown> = { ok: true, effort: "brij-polish", thread: "t1" };
-	const els = run({ brijHire: () => Promise.resolve({ ok: true }), brijFindWork: () => (calls++, Promise.resolve(answer)) });
+	let answer: Record<string, unknown> = { ok: false, error: "Every agent is busy: no free roster slot" };
+	const { els } = findWorkFrame({ brijHire: () => Promise.resolve({ ok: true }), brijFindWork: () => (calls++, Promise.resolve(answer)) });
 	assert.equal(els.findwork!.disabled, false);
 	els.findwork!.on.click!();
-	await new Promise((r) => setTimeout(r, 0));
-	assert.equal(calls, 1);
-	assert.equal(els.findsay!.textContent, "Asked Katy to find work in the brij-polish effort: Katy answers in the thread now open in the chat.");
-	assert.equal(els.findwork!.disabled, false, "on again after");
-	answer = { ok: false, error: "Every agent is busy: no free roster slot" };
-	els.findwork!.on.click!();
-	await new Promise((r) => setTimeout(r, 0));
+	await settle();
 	assert.deepEqual([els.findsay!.className, els.findsay!.textContent], ["say err", "Every agent is busy: no free roster slot"], "katy's or brij's reason, shown");
+	assert.equal(els.findwork!.disabled, false, "refused: on again, to ask again");
+	answer = { ok: true, effort: "brij-polish", thread: "t1" };
+	els.findwork!.on.click!();
+	await settle();
+	assert.equal(calls, 2);
+	assert.equal(els.findsay!.textContent, "Asked Katy to find work in the brij-polish effort: Katy answers in the thread now open in the chat.");
+});
+
+test("/katy's Find work script: once Katy is asked, the button stays off until the page reloads, and every ask from one page load carries one key", async () => {
+	const idems: unknown[] = [];
+	let answer: Record<string, unknown> = { ok: false, error: "brij isn't answering: nothing was sent" };
+	const parent = { brijHire: () => Promise.resolve({ ok: true }), brijFindWork: (idem: unknown) => (idems.push(idem), Promise.resolve(answer)) };
+	const { els } = findWorkFrame(parent);
+	els.findwork!.on.click!();
+	await settle();
+	answer = { ok: true, effort: "main", thread: "t1" };
+	els.findwork!.on.click!();
+	await settle();
+	assert.equal(idems.length, 2);
+	assert.ok(typeof idems[0] === "string" && /^fw[a-z0-9]+$/.test(idems[0]), "a key brij takes");
+	assert.equal(idems[1], idems[0], "one key per page load: a retry is the same request, so katy keeps it once");
+	assert.equal(els.findwork!.disabled, true, "off after asking");
+	els.findwork!.on.click!();
+	els.findwork!.on.click!();
+	await settle();
+	assert.equal(idems.length, 2, "repeat clicks send nothing, so open no more threads");
+	const again: unknown[] = [];
+	const next = findWorkFrame({ ...parent, brijFindWork: (idem: unknown) => (again.push(idem), Promise.resolve(answer)) }).els;
+	assert.equal(next.findwork!.disabled, false, "a reload: on again");
+	next.findwork!.on.click!();
+	await settle();
+	assert.ok(typeof again[0] === "string" && again[0] !== idems[0], "a new load, a new key");
+});
+
+test("/katy's Find work script: the confirmation under the button stays, as Hire's word does: no auto-reload while it shows", async () => {
+	const frame = findWorkFrame({ brijHire: () => Promise.resolve({ ok: true }), brijFindWork: () => Promise.resolve({ ok: true, effort: "brij-polish", thread: "t1" }) });
+	frame.tick();
+	assert.equal(frame.reloads(), 1, "idle, nothing showing: it reloads itself");
+	frame.els.findwork!.on.click!();
+	await settle();
+	assert.match(frame.els.findsay!.textContent!, /^Asked Katy to find work in the brij-polish effort/);
+	frame.tick();
+	frame.tick();
+	assert.deepEqual([frame.reloads(), Boolean(frame.els.findsay!.textContent)], [1, true], "kept past the 10 s reload");
 });
 
 // Dan Stace, 2026-12-10: "i think i need a help button on messages. that will have katy explain the thing and make a

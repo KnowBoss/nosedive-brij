@@ -1283,9 +1283,11 @@ window.brijHire = function (name) { return roster("/api/hire", String(name || ""
 window.brijFire = function (name) { return roster("/api/fire", String(name || ""), "Fired"); };
 // /katy's Find work for idle agents (brij#58): katy's find-work for the effort the Focus chip shows (main for none), to
 // fill the idle roster slots; the thread katy answers in opens in the chat. Resolves { ok, error, effort, thread }.
-window.brijFindWork = function () {
+// idem: the /katy page's one key per load, so a repeat from that page is one request (katy keeps it once).
+window.brijFindWork = function (idem) {
 	var effort = katyEffort();
-	return api("/api/find-work", { effort: effort, idem: "fw" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), key: APPROVER }).then(function (r) {
+	idem = typeof idem === "string" && idem ? idem : "fw" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+	return api("/api/find-work", { effort: effort, idem: idem, key: APPROVER }).then(function (r) {
 		if (!r.ok) {
 			notify((r.body && r.body.error) || "Katy didn't get it");
 			if (r.body && r.body.reload) { notify("this page is older than brij: reloading", "info"); setTimeout(function () { location.reload(); }, 800); }
@@ -3178,6 +3180,8 @@ export const KATY_JS = String.raw`
 	var fires = document.querySelectorAll("[data-fire]");
 	var find = document.getElementById("findwork");
 	var findSay = document.getElementById("findsay");
+	// One key per page load: a second ask from this page is the same request, never a second thread.
+	var findIdem = "fw" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 	var busy = false;
 	// Find work for idle agents asks through brij's page too (brijFindWork, which sends the Focus chip's effort).
 	if (find && !find.disabled && !(host && typeof host.brijFindWork === "function")) {
@@ -3186,8 +3190,8 @@ export const KATY_JS = String.raw`
 		find.title = framed ? "Reload brij to ask Katy from here: its page is older than this view" : "Open this in brij's left frame to ask Katy for work";
 		if (find.parentNode) find.parentNode.title = find.title;
 	}
-	// Not while the pilot types or has typed a name, a request runs, or katy's refusal is showing.
-	setInterval(function () { if (!busy && !(input && (document.activeElement === input || input.value !== input.defaultValue)) && !(say && say.textContent)) location.reload(); }, 10000);
+	// Not while the pilot types or has typed a name, a request runs, or katy's refusal or Find work's word is showing.
+	setInterval(function () { if (!busy && !(input && (document.activeElement === input || input.value !== input.defaultValue)) && !(say && say.textContent) && !(findSay && findSay.textContent)) location.reload(); }, 10000);
 	if (!host) {
 		if (form) form.hidden = true;
 		fires.forEach(function (b) { b.hidden = true; });
@@ -3210,13 +3214,18 @@ export const KATY_JS = String.raw`
 	if (find) find.addEventListener("click", function () {
 		if (find.disabled) return;
 		start();
-		host.brijFindWork().then(function (r) {
+		host.brijFindWork(findIdem).then(function (r) {
 			busy = false;
-			document.querySelectorAll("button").forEach(function (b) { if (b.getAttribute("data-off") === null) b.disabled = false; });
+			// Asked: the button stays off until the page reloads, so a repeat click can't open a second thread.
+			document.querySelectorAll("button").forEach(function (b) { if (b.getAttribute("data-off") === null && !(b === find && r && r.ok)) b.disabled = false; });
 			if (!findSay) return;
 			findSay.className = r && r.ok ? "say" : "say err";
 			findSay.textContent = r && r.ok ? "Asked Katy to find work in " + (r.effort === "main" ? "main" : "the " + r.effort + " effort") + ": Katy answers in the thread now open in the chat." : (r && r.error) || "brij isn't answering";
-		}, function () { busy = false; if (findSay) { findSay.className = "say err"; findSay.textContent = "brij isn't answering"; } });
+		}, function () {
+			busy = false;
+			document.querySelectorAll("button").forEach(function (b) { if (b.getAttribute("data-off") === null) b.disabled = false; });
+			if (findSay) { findSay.className = "say err"; findSay.textContent = "brij isn't answering"; }
+		});
 	});
 	if (form) form.addEventListener("submit", function (ev) {
 		ev.preventDefault();

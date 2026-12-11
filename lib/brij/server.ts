@@ -788,9 +788,12 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 			// Focus, else where brij has the checkout; main for none), for the first idle roster name, with a hint naming the
 			// idle slots to fill. The pilot's own word, so page-only, as Hire is; katy answers in the request's thread.
 			if (!pageOnly) return json(res, 403, { error: "only brij's page can ask Katy to find work: reload it", reload: true });
+			// An effort given must be a name; none given is the focused effort (where brij has the checkout), else main.
+			const given = b.effort !== undefined && b.effort !== null;
+			if (given && !(typeof b.effort === "string" && EFFORT_NAME.test(b.effort))) return json(res, 400, { error: `say which effort to find work in (or main), not ${JSON.stringify(String(b.effort).slice(0, 64))}`, code: "invalid" });
 			const link = katy.link();
 			if (link.state !== "ready") return json(res, 503, { error: `katy isn't serving brij (${link.why ?? link.state})`, code: "no-katy" });
-			const effort = typeof b.effort === "string" && EFFORT_NAME.test(b.effort) ? b.effort : efforts?.mode === "effort" && efforts.current ? efforts.current : "main";
+			const effort = given ? (b.effort as string) : efforts?.mode === "effort" && efforts.current ? efforts.current : "main";
 			const pool = await readPool();
 			const why = findWorkWhy(true, pool);
 			if (why || !pool.agents) return json(res, 409, { error: why ?? pool.why, code: "no-idle" });

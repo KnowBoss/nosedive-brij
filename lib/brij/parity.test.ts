@@ -457,6 +457,19 @@ test("Find work for idle agents: page-only; katy's find-work for the first idle 
 	});
 });
 
+test("Find work for idle agents: a bad effort name is refused with why, as Switch refuses one, never swapped for main", async () => {
+	await withServer(async (s) => {
+		await ready(s);
+		const page = await pageOf(s);
+		for (const effort of ["Not An Effort", "", 7, "../main"]) {
+			const bad = await page("/api/find-work", { effort });
+			assert.equal(bad.status, 400, `${JSON.stringify(effort)}: ${JSON.stringify(bad.body)}`);
+			assert.equal(bad.body.code, "invalid");
+			assert.match(bad.body.error, /^say which effort to find work in \(or main\), not /);
+		}
+	});
+});
+
 test("Fire refuses a busy agent with katy's reason; an older katy's unknown command reads as an update hint", async () => {
 	let wt = "";
 	await withServer(
