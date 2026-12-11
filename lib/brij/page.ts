@@ -543,7 +543,7 @@ function renderBanner() {
 			(m.replies || []).forEach(function (r) { if (r.kind === "look" && r.at >= since) prs++; });
 		});
 		al.appendChild(el("b", "", "You're away."));
-		al.appendChild(el("span", "", "katy is shipping: " + prs + (prs === 1 ? " PR" : " PRs") + " for you so far, " + S.decisions.length + (S.decisions.length === 1 ? " decision" : " decisions") + " waiting." + (S.brij.presence.by === "timeout" ? " (Your idle timer ran out.)" : "") + " Do anything here to come back."));
+		al.appendChild(el("span", "", "katy is carrying on with the work: " + prs + (prs === 1 ? " PR" : " PRs") + " for you so far, " + S.decisions.length + (S.decisions.length === 1 ? " decision" : " decisions") + " waiting." + (S.brij.presence.by === "timeout" ? " (Your idle timer ran out.)" : "") + " Do anything here to come back."));
 		box.appendChild(al);
 	}
 	if (stale()) {
@@ -565,7 +565,7 @@ function renderBanner() {
 // A preview (Dan Stace, 2026-12-10: "is there a control i have in brij to do this? or have you do it?"; "also if i could
 // collapse that banner that would be nice"): brij run from a checkout says which branch and commit it runs, not the
 // hero's pin; it and the update line collapse to one line, kept collapsed (per update, per preview commit) until a newer
-// one comes; Ask Katy to restart sends her a message.
+// one comes; Ask Katy to restart sends Katy a message.
 var BANNER_KEY = "brij-banner-folded-" + location.port;
 function bannerFolded(key) { try { return localStorage.getItem(BANNER_KEY + "-" + key.kind) === key.id; } catch (e) { return false; } }
 function foldBanner(key, on) { try { if (on) localStorage.setItem(BANNER_KEY + "-" + key.kind, key.id); else localStorage.removeItem(BANNER_KEY + "-" + key.kind); } catch (e) {} renderBanner(); }
@@ -609,7 +609,7 @@ function updateLine(b, up) {
 	var ask = el("button", "small", "Ask Katy to restart");
 	ask.type = "button";
 	ask.setAttribute("data-testid", "ask-restart");
-	ask.title = "Sends Katy a message asking her to restart brij, at the same port and token, so this page just reloads";
+	ask.title = "Sends Katy a message asking Katy to restart brij, at the same port and token, so this page just reloads";
 	ask.disabled = stale() || !conversationReady();
 	ask.onclick = function () {
 		ask.disabled = true;
@@ -797,9 +797,9 @@ function renderFocus(info) {
 	if (checkoutPanel && focusNew && focusNew.parentNode === pop) pop.appendChild(focusNew);
 	renderFocusNew(pop);
 }
-// Focus on something new: the pilot says in words what Katy should focus on, and she starts a new effort with the pilot
+// Focus on something new: the pilot says in words what Katy should focus on, and Katy starts a new effort with the pilot
 // as lead. The pilot's words go to Katy as one message (command
-// new-effort); she proposes a name and branch, and creates and switches only on the pilot's yes. One node across redraws,
+// new-effort); Katy proposes a name and branch, and creates and switches only on the pilot's yes. One node across redraws,
 // so a half-typed line survives.
 var focusNew = null;
 function renderFocusNew(pop) {
@@ -832,7 +832,7 @@ function renderFocusNew(pop) {
 				if (!r.ok) { notify((r.body && r.body.error) || "Katy didn't get it"); return; }
 				input.value = "";
 				openFocus(false);
-				toast("Asked Katy for a new effort: her proposal comes in a new thread, and nothing changes until you say yes", "info");
+				toast("Asked Katy for a new effort: the proposal comes in a new thread, and nothing changes until you say yes", "info");
 				if (r.body.thread && typeof window.brijOpenThread === "function") window.brijOpenThread(r.body.thread);
 			}, function () { S.newEffortAsking = false; send.disabled = false; notify("brij isn't answering: nothing was sent"); });
 		};
@@ -1087,7 +1087,7 @@ function renderWhere(put, info) {
 	b.setAttribute("data-testid", "checkout-open");
 	b.setAttribute("aria-expanded", S.checkout ? "true" : "false");
 	b.disabled = !!busy || !!S.switchAsking;
-	b.title = busy ? "katy is preparing your environment for " + effortLabel(sw.to) + ": see its thread" : "Focus Katy on another effort (or the trunk): she moves your main checkout to its branch, after you confirm";
+	b.title = busy ? "katy is preparing your environment for " + effortLabel(sw.to) + ": see its thread" : "Focus Katy on another effort (or the trunk): Katy moves your main checkout to its branch, after you confirm";
 	b.onclick = function () { if (S.checkout) closeCheckout(); else openCheckout(); renderEfforts(); };
 	row.appendChild(b);
 	put(row);
@@ -1156,7 +1156,7 @@ function renderCheckout(box, info) {
 		say.appendChild(el("code", "", to.branch));
 		say.appendChild(el("span", "", ", the " + to.key + " effort's branch."));
 	}
-	say.appendChild(el("span", "", " She checks for uncommitted changes first; if there are any she stops and changes nothing."));
+	say.appendChild(el("span", "", " Katy checks for uncommitted changes first; if there are any, Katy stops and changes nothing."));
 	p.appendChild(say);
 	// Two steps, never one, so an accidental click never moves the checkout: the first
 	// click only reveals the confirm, which sits apart from the list (bottom right) and ignores a click in its first half
@@ -1892,8 +1892,8 @@ function anyExpanded(threads) { return threads.some(function (t) { return !Fold.
 // Sweep (goal brij-sweep; Dan Stace, 2026-12-10: "a button near the top that lets the pilot ask Katy ... for her take on
 // all open threads in view. that will start a new thread ... with an opportunity to rebut before you clean house"; "maybe
 // we call it Sweep (broom icon)"): one request for the threads in view (this tab, under the Threads filter); Katy answers
-// in a new thread with keep or close for each and asks before she closes anything. Page-only (the pilot's word).
-var SWEEP_TIP = "Katy reviews the threads in view and proposes keep or close; you can push back before she cleans up";
+// in a new thread with keep or close for each and asks before closing anything. Page-only (the pilot's word).
+var SWEEP_TIP = "Katy reviews the threads in view and proposes keep or close; you can push back before Katy cleans up";
 function sweepScope() { return S.view === "approvals" ? [] : threadList().filter(inEffort).filter(function (t) { return inView(t, S.view); }); }
 function sweepLabel() { return (S.view === "resolved" ? "closed" : S.view === "decisions" ? "Decide" : "open") + " threads in " + effortLabel(filterEffort()); }
 function renderSweep() {
@@ -1923,7 +1923,7 @@ function sweep() {
 		var tries = 0;
 		var find = function () { var n = document.querySelector('[data-thread="' + t + '"]'); if (n) n.scrollIntoView({ block: "start", behavior: "smooth" }); else if (++tries < 25) setTimeout(find, 200); };
 		if (typeof t === "string" && /^[A-Za-z0-9_.:-]{1,80}$/.test(t)) find();
-		toast("Asked Katy to sweep " + (r.body.threads || ts.length) + " threads: her proposal comes in the new thread, and nothing closes until you agree", "info");
+		toast("Asked Katy to sweep " + (r.body.threads || ts.length) + " threads: the proposal comes in the new thread, and nothing closes until you agree", "info");
 	}, function () { S.sweeping = false; renderSweep(); notify("brij isn't answering: the sweep wasn't sent"); });
 }
 $("sweep").onclick = sweep;
@@ -3208,7 +3208,7 @@ function poolTask(a: PoolAgent, now: number): string {
 	const t = a.task;
 	const started = t ? [t.type ? `${t.type} subagent` : "subagent", t.since ? `started by Katy ${ago(t.since, now)}` : "started by Katy"].join(", ") : "";
 	const task = t
-		? `<details class="task" data-task="${esc(a.name)}" data-testid="katy-task"><summary><span class="ttl">${esc(t.title)}</span>${t.brief ? `<span class="brief" data-testid="katy-brief">${esc(t.brief)}</span>` : ""}</summary><p class="more mute">${esc(started)}. Only this line of Katy's brief is kept; the rest stays between her and the agent.</p></details>`
+		? `<details class="task" data-task="${esc(a.name)}" data-testid="katy-task"><summary><span class="ttl">${esc(t.title)}</span>${t.brief ? `<span class="brief" data-testid="katy-brief">${esc(t.brief)}</span>` : ""}</summary><p class="more mute">${esc(started)}. Only this line of Katy's brief is kept; the rest stays between Katy and the agent.</p></details>`
 		: "";
 	const note = !a.worktree && !a.pr ? `<p class="note mute" data-testid="katy-note">${t ? "Details arrive as it reports back." : "Katy hasn't said what it's on: details arrive as it reports back."}</p>` : "";
 	return task + note;

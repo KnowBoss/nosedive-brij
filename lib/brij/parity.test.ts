@@ -351,14 +351,18 @@ test("idle timer: with the pilot's Take over after and no action, katy's clock i
 			await ready(s);
 			const page = await pageOf(s);
 			await page("/api/message", { text: "hi" });
-			const shipped = (v: any) => v.messages.flatMap((m: any) => [m, ...m.replies]).some((m: any) => /^You're away; I'm shipping\./.test(m.text));
+			// katy-rpc 1.26.4 says "carry on with the work" where an older katy said "shipping".
+			const carryOn = katyRpcAtLeast(1, 26, 4);
+			const awayNote = carryOn ? /^You're away; I'm carrying on with the work\./ : /^You're away; I'm shipping\./;
+			const warnTitle = carryOn ? /^You look away: in \d+ min I'll carry on with the work$/ : /^You look away: in \d+ min I'll start shipping$/;
+			const shipped = (v: any) => v.messages.flatMap((m: any) => [m, ...m.replies]).some((m: any) => awayNote.test(m.text));
 			const st = await until(() => state(s), (v) => v.brij.presence?.presence === "away" && shipped(v), 10000, "away by timeout, said in the thread");
 			assert.equal(st.brij.presence.by, "timeout");
 			assert.equal(st.decisions.length, 0, "the settled warning is no Decide waiting");
 			const titles = st.messages.map((m: any) => m.title).filter(Boolean);
-			assert.ok(titles.some((t: string) => /^You look away: in \d+ min I'll start shipping$/.test(t)), JSON.stringify(titles));
+			assert.ok(titles.some((t: string) => warnTitle.test(t)), JSON.stringify(titles));
 			const notes = st.messages.flatMap((m: any) => [m, ...m.replies]).map((m: any) => m.text);
-			assert.ok(notes.some((t: string) => /^You're away; I'm shipping\./.test(t)));
+			assert.ok(notes.some((t: string) => awayNote.test(t)));
 		}, {}, (dir) => writeFileSync(join(dir, ".nosedive", "local", "KATY.md"), "- **Take over after**: 2s\n- **Warn before**: 1s\n"));
 	} finally {
 		if (was === undefined) delete process.env.KATY_TAKEOVER_TICK_MS;
@@ -617,7 +621,7 @@ test("Sweep: page-only, one tell with command sweep naming the threads in view; 
 			assert.equal(req.text, "Sweep: review these 3 threads (open threads in All) and propose keep or close for each");
 			for (const t of [a, b, c]) assert.ok(req.command.instruction.includes(t), `names ${t}`);
 			assert.match(req.command.instruction, /Nothing closes until the pilot agrees/);
-			// Katy follows it: the proposal, then the question; the pilot applies; she closes the agreed ones with a finding.
+			// Katy follows it: the proposal, then the question; the pilot applies; Katy closes the agreed ones with a finding.
 			await katy.call("say", { session: "s1", thread: sweep, text: "1. is the deploy done?: close (it shipped at 14:02)\n2. rename the reader?: keep (waiting on your pick)\n3. flaky test in CI: close (fixed in #31)" });
 			const q = await katy.call("ask", { session: "s1", thread: sweep, question: "Apply these closes?", options: ["Apply as proposed", "Hold off"], recommended: "Apply as proposed" });
 			assert.equal((await page("/api/choose", { options: q.id, choice: q.options[0].id })).status, 200);
