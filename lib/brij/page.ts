@@ -60,7 +60,7 @@ button.small{padding:2px 8px;font-size:12px}
 .conn{display:inline-flex;gap:8px;align-items:center;flex-wrap:wrap}
 header.bad .conn b{color:var(--bad)}
 textarea.locked{border-style:dashed;border-color:var(--warn);background:var(--chip);cursor:default}textarea.locked:focus{outline:2px dashed var(--warn);outline-offset:1px}
-#composer .box{position:relative}.cmds{position:absolute;left:0;right:0;bottom:100%;margin-bottom:6px;background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 4px 16px rgba(0,0,0,.12);padding:4px;max-height:40vh;overflow:auto;z-index:5}.cmds[hidden]{display:none}
+#composer .box{position:relative}.newbelow{position:absolute;bottom:calc(100% + 8px);left:50%;transform:translateX(-50%);z-index:5;padding:4px 12px;border-radius:999px;border:1px solid var(--accent);background:var(--panel);color:var(--accent);font-size:12.5px;font-weight:600;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.15)}.newbelow[hidden]{display:none}.cmds{position:absolute;left:0;right:0;bottom:100%;margin-bottom:6px;background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 4px 16px rgba(0,0,0,.12);padding:4px;max-height:40vh;overflow:auto;z-index:5}.cmds[hidden]{display:none}
 .cmd{display:flex;gap:10px;align-items:baseline;padding:5px 8px;border-radius:6px;cursor:pointer}.cmd.on,.cmd:hover{background:var(--chip)}.cmd b{font:600 12.5px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:nowrap}.cmd span{font-size:12px;color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.cmds .err{padding:5px 8px;font-size:12.5px;color:var(--bad)}
 .cool{font-size:12px;color:var(--warn)}.cool:empty{display:none}.cool b{font-variant-numeric:tabular-nums}
 .state.draft{color:var(--warn)}.state.active{color:var(--ok)}.state.queued{color:var(--warn)}
@@ -1978,36 +1978,68 @@ function syncComposer() {
 // with its top in view); only new words (a message, a reply, a queued send) move it, to the bottom, and only while the
 // pilot follows it: at the bottom when they last scrolled, or at the start. Scrolling up stops following; back down
 // follows again. A tab switch goes to the bottom.
+// A long thread no longer jumps back up while the pilot scrolls down it (#68): brij never moves the view while the pilot
+// scrolls or reads. The thread just opened keeps its top in view only until the pilot scrolls; a redraw keeps the card
+// (a message or a reply) at the top of the view where it was, not just its thread, so a change above it inside a long
+// thread moves nothing; following needs the pilot at the bottom now, not just when they last scrolled (an expand at
+// the bottom still follows, while less than a view is below); and new words out of view show "New below" instead.
 var follow = true;
 var words = -1;
 var toBottomNext = false;
 var heldId = "";
 var heldAt = 0;
 var ourTop = -1;
+var scrolledAt = 0;
+var atBottomLast = true;
+var SCROLL_QUIET_MS = 1000;
 function holdOn(id) { heldId = id; heldAt = Date.now(); }
 function wordCount() { return S.messages.reduce(function (n, m) { return n + 1 + (m.replies || []).length; }, 0) + S.outbox.length; }
-// What a redraw does with the scroll: "bottom" (new words while following, or a tab switch), else "keep".
-function scrollPlan(grew, following, toBottom) { return toBottom || (grew && following) ? "bottom" : "keep"; }
+// What a redraw does with the scroll: "bottom" (a tab switch; new words while the pilot is at the bottom, or still
+// following with less than a view below and not mid-scroll), else "keep". below: the px under the view before it.
+function scrollPlan(grew, following, toBottom, below, view, scrolling) {
+	if (toBottom) return "bottom";
+	if (!grew) return "keep";
+	if (below < 2) return "bottom";
+	return following && !scrolling && below < view ? "bottom" : "keep";
+}
+function below(feed) { return Math.max(0, feed.scrollHeight - feed.scrollTop - feed.clientHeight); }
 function feedScrolled() {
 	var feed = $("feed");
 	if (Math.abs(feed.scrollTop - ourTop) < 1) return; // where brij put it: not the pilot's scroll
-	follow = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 80;
+	scrolledAt = Date.now();
+	heldId = ""; // the pilot moved on from the thread they opened: it no longer pins the view
+	follow = below(feed) < 80;
+	if (below(feed) < 2) newBelow(false);
 }
-function setScroll(feed, top) { feed.scrollTop = top; ourTop = feed.scrollTop; }
+function setScroll(feed, top) { if (Math.abs(feed.scrollTop - top) >= 1) feed.scrollTop = top; ourTop = feed.scrollTop; }
+// "New below": katy's new words arrived under the view while the pilot reads; a click goes to the newest.
+function newBelow(on) { var c = $("newbelow"); if (c) c.hidden = !on; }
+function toNewest() { var feed = $("feed"); setScroll(feed, feed.scrollHeight); follow = true; newBelow(false); }
 // After a redraw, the focus goes back to the thread's toggle (Enter or Space on it), now its line or its head.
 function refocus(id, was) {
 	if (!was) return;
 	var n = document.querySelector('[data-thread="' + id + '"] [data-testid="thread-head"], [data-thread="' + id + '"] [data-testid="thread-line"]');
 	if (n) n.focus({ preventScroll: true });
 }
+// The innermost thread, message card or reply crossing the view's top, as a selector a redraw finds again, and its
+// offset from that top: a long thread's top is far above the view, so its own card is the anchor, not the thread.
+function anchorKey(n) {
+	var t = n.getAttribute("data-thread");
+	if (t) return '[data-thread="' + t + '"]';
+	var w = n.getAttribute("data-word");
+	return w ? '[data-word="' + w + '"]' : '[id="' + n.id + '"]';
+}
 function feedAnchor(feed) {
 	var top = feed.getBoundingClientRect().top;
-	var kids = feed.querySelectorAll("[data-thread]");
+	var kids = feed.querySelectorAll("[data-thread], .msg[id], [data-word]");
+	var best = null;
+	var off = 0;
 	for (var i = 0; i < kids.length; i++) {
+		if (best && !best.contains(kids[i])) break;
 		var r = kids[i].getBoundingClientRect();
-		if (r.bottom > top) return { id: kids[i].getAttribute("data-thread"), off: r.top - top };
+		if (r.bottom > top) { best = kids[i]; off = r.top - top; }
 	}
-	return null;
+	return best ? { key: anchorKey(best), off: off } : null;
 }
 // An open thread's gist heads it: a second click on it (or Enter, Space) collapses it again (Dan Stace, 2026-12-09: "i want
 // to be able to click on a thread's gist (what's shown in the collapsed view) a second time to collapse it").
@@ -2029,12 +2061,13 @@ function renderFeed() {
 	var n = wordCount();
 	var grew = n > words;
 	words = n;
-	var plan = scrollPlan(grew, follow, toBottomNext);
+	var toBottom = toBottomNext;
+	var plan = scrollPlan(grew, follow, toBottom, below(feed), feed.clientHeight, Date.now() - scrolledAt < SCROLL_QUIET_MS);
 	toBottomNext = false;
 	var anchor = feedAnchor(feed);
-	// The thread the pilot just opened or closed is the one that stays put, its top kept in view.
+	// The thread the pilot just opened or closed is the one that stays put, its top kept in view, until they scroll.
 	var mine = heldId && Date.now() - heldAt < 3000 ? feed.querySelector('[data-thread="' + heldId + '"]') : null;
-	if (mine) anchor = { id: heldId, off: Math.max(0, mine.getBoundingClientRect().top - feed.getBoundingClientRect().top) };
+	if (mine) anchor = { key: '[data-thread="' + heldId + '"]', off: Math.max(0, mine.getBoundingClientRect().top - feed.getBoundingClientRect().top) };
 	// A thread's toggle (its line or head) with the keyboard focus keeps it through the redraw.
 	var ae = document.activeElement;
 	var focusT = ae && ae.matches && ae.matches('[data-testid="thread-line"], [data-testid="thread-head"]') && ae.closest("[data-thread]") ? ae.closest("[data-thread]").getAttribute("data-thread") : "";
@@ -2173,17 +2206,26 @@ function renderFeed() {
 	}
 	syncLocks();
 	if (typing && replyForm.isConnected) {
-		replyText.focus();
+		replyText.focus({ preventScroll: true });
 		try { replyText.setSelectionRange(caret[0], caret[1]); } catch (err) {}
 	}
 	if (focusT) refocus(focusT, true);
 	if (focusK) { var fk = document.querySelector('[data-focus="' + focusK + '"]'); if (fk) fk.focus({ preventScroll: true }); }
-	if (plan === "bottom") { setScroll(feed, feed.scrollHeight); follow = true; }
-	else if (anchor) {
-		var back = feed.querySelector('[data-thread="' + anchor.id + '"]');
-		if (back) setScroll(feed, feed.scrollTop + back.getBoundingClientRect().top - feed.getBoundingClientRect().top - anchor.off);
-	}
+	placeFeed(feed, plan, anchor, grew);
 	armClosed();
+}
+// After a redraw: to the bottom, or the anchor back where it was on screen, with "New below" for new words under the view.
+function placeFeed(feed, plan, anchor, grew) {
+	if (plan === "bottom") { setScroll(feed, feed.scrollHeight); follow = true; newBelow(false); }
+	else {
+		if (anchor) {
+			var back = feed.querySelector(anchor.key);
+			if (back) setScroll(feed, feed.scrollTop + back.getBoundingClientRect().top - feed.getBoundingClientRect().top - anchor.off);
+		}
+		if (grew && below(feed) >= 2) newBelow(true);
+	}
+	atBottomLast = below(feed) < 2;
+	if (atBottomLast) newBelow(false);
 }
 function queuedCard(q) {
 	var card = el("div", "msg pilot queued");
@@ -2600,6 +2642,8 @@ function showClosed() {
 		if (!S.closed[id].show) return;
 		S.closed[id].show = false;
 		var bar = document.querySelector('[data-thread="' + id + '"] .threadbar');
+		// Not while the pilot reads or scrolls elsewhere (#68): "New below" says it's there.
+		if (!atBottomLast || Date.now() - scrolledAt < SCROLL_QUIET_MS) return;
 		if (bar) bar.scrollIntoView({ block: "end", behavior: "smooth" });
 	});
 }
@@ -3047,6 +3091,7 @@ setInterval(function () {
 }, 1000);
 window.addEventListener("online", retryNow);
 $("feed").addEventListener("scroll", feedScrolled, { passive: true });
+$("newbelow").onclick = toNewest;
 render();
 connect();
 // brij's copy of this device's UI state fills in what this browser lost (a cleared browser): never over what it has.
@@ -3094,7 +3139,7 @@ export function page(nonce: string, approverKey = "", meta: { boot?: string; ver
 <div id="viewsnote" data-testid="views-note"></div>
 <div id="announce" class="sr" role="status" aria-live="polite" data-testid="announce"></div>
 <div id="feed"></div>
-<form id="composer"><div class="box"><div class="newin" id="newin" data-testid="new-thread-in" aria-live="polite" hidden></div><div class="cmds" id="cmds" role="listbox" aria-label="Commands" data-testid="commands" hidden></div><div class="attach" id="attach"></div><textarea id="text" rows="2" placeholder="New thread: Enter sends, Shift+Enter for a new line" title="Enter sends after a 10 s countdown (Enter again or Send sends it now, Esc stops it to edit); the Send button sends at once. Shift+Enter adds a line. Paste or drop a screenshot to attach it." autofocus></textarea><div class="cool" id="cool" aria-live="polite"></div></div><button class="primary" id="send" type="submit" title="Send now, no countdown">Send</button></form>
+<form id="composer"><div class="box"><button type="button" id="newbelow" class="newbelow" data-testid="new-below" title="New messages below: go to the newest" hidden>New below &#8595;</button><div class="newin" id="newin" data-testid="new-thread-in" aria-live="polite" hidden></div><div class="cmds" id="cmds" role="listbox" aria-label="Commands" data-testid="commands" hidden></div><div class="attach" id="attach"></div><textarea id="text" rows="2" placeholder="New thread: Enter sends, Shift+Enter for a new line" title="Enter sends after a 10 s countdown (Enter again or Send sends it now, Esc stops it to edit); the Send button sends at once. Shift+Enter adds a line. Paste or drop a screenshot to attach it." autofocus></textarea><div class="cool" id="cool" aria-live="polite"></div></div><button class="primary" id="send" type="submit" title="Send now, no countdown">Send</button></form>
 </aside>
 </div>
 <div id="toasts" data-testid="toasts"></div>
