@@ -20,6 +20,7 @@ import { describeTaken } from "./port.ts";
 import { deviceUi, patchUi } from "./ui.ts";
 import { type EffortsView, effortsView } from "./view.ts";
 import { ageEfforts } from "./effort-age.ts";
+import { type DiscoverOpts, type Found, type HeaderCentre, OWNED, dayIn, discoverMounts, nosediveCommand, guard as mountGuard, pilotZone, readHeader, serveMount, under } from "./mount.ts";
 
 // brij:serve's server, ported from team-nosedive's bridge cape (`bridge --serve`, frozen 2026-12-09) with its behaviour
 // kept: a token-guarded page on 127.0.0.1, on the hero's fixed port, one per hero. What changed (the brij memo, "What
@@ -61,6 +62,8 @@ export type ServeOpts = {
 	 * katy's ready or failed event, if it comes later, still wins.
 	 */
 	switchTimeoutMs?: number;
+	/** How brij finds the hero's mounted pages (`<cape>:brij-mount`; default: runs the action); `off` mounts none. */
+	mount?: DiscoverOpts & { off?: boolean; /** The clock the date change is read from (tests). */ now?: () => Date };
 };
 export type Served = {
 	url: string;
@@ -308,6 +311,42 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 	};
 	// The conversation is katy's: one katy:rpc for brij's life, its `changed` events rebuilding the chat (chat.ts).
 	const pilot = resolvePilot(main);
+	// The pages capes mount (mount.ts): found once brij listens (the cape's action runs nosedive), the header centre read
+	// from the first mount on start, after a save, on focus and when the pilot's date changes, never on a timer.
+	let mounted: Found = { mounts: [], rows: [] };
+	let discovered = false;
+	let headerCentre: HeaderCentre | null = null;
+	let headerDay = "";
+	const today = () => dayIn(pilotZone(pilot.doc), opts.mount?.now?.());
+	const mountCtx = () => ({ main, timeZone: pilotZone(pilot.doc), nosedive: nosediveCommand(), onSaved: () => void refreshHeader() });
+	const refreshHeader = async () => {
+		const m = mounted.mounts[0];
+		const day = today();
+		if (!m) {
+			headerCentre = null;
+			headerDay = day;
+			return;
+		}
+		headerCentre = await readHeader(m, mountCtx(), err);
+		headerDay = day;
+		refresh();
+	};
+	const discovery: Promise<void> = (opts.mount?.off ? Promise.resolve({ mounts: [], rows: [] } as Found) : discoverMounts(main, { err, ...(opts.mount?.run ? { run: opts.mount.run } : {}) })).then(
+		async (f) => {
+			mounted = f;
+			discovered = true;
+			await refreshHeader();
+		},
+		(e) => {
+			discovered = true;
+			err(`brij: finding mounted pages failed: ${(e as Error).message}`);
+		},
+	);
+	// A new day for the pilot (their zone's midnight) reads the header again; checked on the state poll that already runs, so
+	// it needs no timer of its own.
+	const checkDay = () => {
+		if (discovered && mounted.mounts.length && today() !== headerDay) void refreshHeader();
+	};
 	// The conversation crosses machines through katy's state code (katy:restore-state on start, katy:save-state after
 	// brij's writes): brij holds no state-ref code of its own.
 	let saveTimer: NodeJS.Timeout | null = null;
@@ -406,6 +445,14 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 		feed.refresh();
 		refresh();
 	};
+	// A signal before brij listens (katy:rpc is already starting) is held, then stops brij cleanly once it can: without
+	// this, a SIGTERM in that window killed brij outright and could leave its katy:rpc running.
+	const EARLY_SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
+	let earlySignal = false;
+	const onEarlySignal = () => {
+		earlySignal = true;
+	};
+	for (const s of EARLY_SIGNALS) process.on(s, onEarlySignal);
 	const katy = startKaty(main, {
 		launch: opts.katy,
 		err,
@@ -438,7 +485,7 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 		const h = katy.link().hero;
 		return { name: (h?.name || ownHero).slice(0, 200), title: h?.title ? h.title.slice(0, 400) : null };
 	};
-	const build = () => ({ brij: { pid: process.pid, port, since, boot, version, update, ...katyView(katy.link()), pilot: pilot.user, commands: pilotCommands(pilot), efforts, switching: shownSwitching(), hero: shownHero(), preview: preview ? { branch: preview.branch, sha: version?.hash ?? preview.sha, dir: CAPE_DIR, pinned: pinned?.hash ?? null } : null } });
+	const build = () => ({ brij: { pid: process.pid, port, since, boot, version, update, ...katyView(katy.link()), pilot: pilot.user, commands: pilotCommands(pilot), efforts, switching: shownSwitching(), hero: shownHero(), header: headerCentre, preview: preview ? { branch: preview.branch, sha: version?.hash ?? preview.sha, dir: CAPE_DIR, pinned: pinned?.hash ?? null } : null } });
 	const refresh = () => {
 		const j = JSON.stringify(build());
 		if (j === stateJson) return;
@@ -553,6 +600,7 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 			diffsWhy: process.platform === "linux" ? null : "brij finds running difits through /proc, which this system lacks: katy:agent --difit would name them",
 			previews: [],
 			previewing: previewing(),
+			mounts: mounted.rows,
 		};
 		const [pool, pr] = serving ? await Promise.all([readPool(), readPrs()]) : [{ agents: null, why: "katy is not here" } as Pool, null];
 		const agents = pool.agents ?? [];
@@ -587,7 +635,10 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 			res.writeHead(302, { location: `/brij${url.search}`, "cache-control": "no-store", "referrer-policy": "no-referrer" });
 			return res.end();
 		}
-		const pageGet = req.method === "GET" && (url.pathname === "/" || url.pathname === "/katy" || url.pathname === "/brij" || url.pathname === "/hero" || reading);
+		// A cape's mounted page (mount.ts): known once the hero's mounts are found, so a path brij doesn't own waits for that.
+		if (!discovered && !OWNED.some((o) => o !== "/" && (url.pathname === o || url.pathname.startsWith(`${o}/`)))) await discovery;
+		const hit = under(mounted.mounts, url.pathname);
+		const pageGet = req.method === "GET" && (url.pathname === "/" || url.pathname === "/katy" || url.pathname === "/brij" || url.pathname === "/hero" || reading || Boolean(hit));
 		if (!sameOrigin(req, pageGet)) return deny(res, 403, "requests from other origins are refused");
 		const given = url.searchParams.get("t") ?? (req.headers["x-brij-token"] as string | undefined) ?? cookieOf(req, cookie());
 		const ok = Boolean(given && eq(given, token));
@@ -597,9 +648,12 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 				return res.end("<!doctype html><title>Brij</title><p>Brij: open the link <code>brij:serve</code> or <code>brij:status</code> prints; it carries this server's token.</p>");
 			}
 			if (url.searchParams.has("t")) {
-				res.writeHead(302, { "set-cookie": `${cookie()}=${token}; HttpOnly; SameSite=Lax; Path=/`, location: url.pathname, "cache-control": "no-store", "referrer-policy": "no-referrer" });
+				url.searchParams.delete("t");
+				const back = hit ? `${url.pathname}${url.searchParams.size ? `?${url.searchParams}` : ""}` : url.pathname;
+				res.writeHead(302, { "set-cookie": `${cookie()}=${token}; HttpOnly; SameSite=Lax; Path=/`, location: back, "cache-control": "no-store", "referrer-policy": "no-referrer" });
 				return res.end();
 			}
+			if (hit) return serveMount(req, res, url, hit, mountCtx(), err);
 			if (url.pathname === "/katy") {
 				// The left frame's default: framable by this origin only (brij's page), and standalone too.
 				// Its one script (Hire, Fire, the reload) carries this response's nonce; it posts nothing itself (brij's page does).
@@ -634,6 +688,17 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 			return res.end();
 		}
 		if (!ok) return deny(res, 401, "this needs brij's token");
+		if (hit) {
+			// The one guard before a module sees a write: the page key, and katy's Stop.
+			const refused = mountGuard(req, hit.mount, katyView(katy.link()).presence?.presence ?? null);
+			if (refused) return json(res, refused.status, { error: refused.error });
+			return serveMount(req, res, url, hit, mountCtx(), err);
+		}
+		if (req.method === "GET" && url.pathname === "/api/header") {
+			// The header's centre, read again: the page asks when its window regains focus.
+			await refreshHeader();
+			return json(res, 200, { header: headerCentre });
+		}
 		const vend = req.method === "GET" ? url.pathname.match(/^\/vendor\/([a-z]+\.js)$/) : null;
 		if (vend) {
 			// The reader's packages, from the cape's node_modules (never a CDN); versioned URLs, so cached for good.
@@ -752,6 +817,9 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 	await new Promise<void>((ok, fail) => {
 		server.once("error", () => katy.stop());
 		server.once("error", () => dropStale(main, stale));
+		server.once("error", () => {
+			for (const s of EARLY_SIGNALS) process.off(s, onEarlySignal);
+		});
 		server.once("error", (e: NodeJS.ErrnoException) =>
 			fail(e.code === "EADDRINUSE" ? portTaken(main, wanted) : new BrijError(`brij: ${e.message}`, "failed", 500)),
 		);
@@ -814,7 +882,12 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 		server.closeAllConnections();
 	};
 	for (const s of SIGNALS) process.on(s, onSignal);
-	timers.push(setInterval(refresh, opts.pollMs ?? 5000));
+	for (const s of EARLY_SIGNALS) process.off(s, onEarlySignal);
+	if (earlySignal) stop("signal");
+	timers.push(setInterval(() => {
+		checkDay();
+		refresh();
+	}, opts.pollMs ?? 5000));
 	timers.push(setInterval(() => send("ping", { at: now() }), 5000));
 	timers.push(setInterval(checkUpdate, opts.version?.checkMs ?? 60_000));
 	// Unsent attachments go after a day: images no message names.

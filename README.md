@@ -154,6 +154,12 @@ should have <hero name katy is shipping from> in the header, after Brij, and cli
   the capes the root wears with their ref and commit; the `pilot` docs; the hero's `KATY.md`, rendered as the reader
   renders it; and the newest `katy:assessment` quality report, when there is one. On a phone the name moves to the sheet's
   top line.
+- **Three columns** (`1fr auto 1fr`, the sides allowed to shrink so the middle stays centred on the page): the left holds
+  the bridge icon, Brij and the hero name; the centre holds the **mounted page's title**; the right holds the connection
+  note, presence, Focus and Katy. Each side clips with an ellipsis before it reaches the centre, the centre at about 40
+  characters, and the coloured bottom border and the disconnected note's wrap are kept. On a phone the centre folds away
+  and the title moves to the sheet's top line, after the hero name.
+
 - **katy's status** is a dot on the Katy button: green listening, amber busy or starting, red stale or brij disconnected,
   grey with no katy session. The session in full (harness, session, since when) is the button's tooltip and label, and
   `/katy`'s top line; there is no session pill.
@@ -197,6 +203,23 @@ when threads were last seen; the browser keeps a copy) in the hero's `.nosedive/
 pilot's state. The port is fixed
 per hero: `--port`, else `brij.port` in `.nosedive/local/config.yaml` or `.nosedive/config.yaml`, else one derived from
 the hero's id.
+
+## A cape's page under brij
+
+A cape that has a page of its own can mount it here: it provides a `brij-mount` action printing one JSON line,
+`{"version":1,"path":"/dash","module":"<file in the cape>","title":"Dash"}`. brij finds the hero's worn capes that
+provide it (from `.nosedive/capes/manifest.json`), refuses a `version` it doesn't know or a path it can't give (its own,
+or another cape's), loads `module` from the **installed revision** (the build's commit, extracted from the cape's
+checkout into `.nosedive/local/brij/mounts/`, never a working tree), and serves the path and everything under it in its
+own process, behind its own token, framable by brij's page only. `/brij` lists each cape's page, or why it was refused.
+brij hands the module a **narrowed request** (method, path under the mount, query, parsed body and `content-type`,
+`accept` and `x-page-key`: no cookie, no `Authorization`, no token), requires the **page key** on every write, refuses a
+write while katy's presence is Stop, and sets the CSP and frame headers itself.
+
+The mounted module's `header(ctx)` gives the header's centre: the page's title linking to its path (a muted "No dash"
+when the cape has no current one), read when brij starts, after a save from the page, when the window regains focus and
+when the pilot's date changes, never on a timer. The contract, with its version, is in
+[the mount memo](kb/01a2656f-be27-7a52-b930-59d5c698650b.md). Chips for the other columns are later.
 
 ## Develop
 
