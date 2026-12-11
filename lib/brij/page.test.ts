@@ -993,7 +993,7 @@ test("/katy says what a busy agent is on: Katy's task and its brief's line, expa
 			{ name: "bo-reed", busy: false, activeAt: null, worktree: null, started: null },
 		],
 	}, link);
-	assert.deepEqual(agents[0]!.task, { title: "Spec brij <sweep>", brief: "Your job: spec Sweep, then build it as draft PRs.", type: "general-purpose", since: "2026-12-10T18:20:00Z" });
+	assert.deepEqual(agents[0]!.task, { title: "Spec brij <sweep>", brief: "Your job: spec Sweep, then build it as draft PRs.", type: "general-purpose", since: "2026-12-10T18:20:00Z", set: "2026-12-10T18:20:00Z", current: false });
 	assert.equal(agents[0]!.since, "2026-12-10T18:20:00Z", "no worktree: busy since Katy started it");
 	assert.equal(agents[1]!.task?.brief, "", "a Katy before 1.24.0: the title alone");
 	assert.deepEqual([agents[2]!.feat, agents[2]!.dive], [{ id: FEAT, name: "brij-pool-task", title: "Brij pool task", href: `/read/kb/${FEAT}.md` }, { id: NAMED, name: "no-title", title: null, href: `/read/kb/${NAMED}.md` }]);
@@ -1002,12 +1002,12 @@ test("/katy says what a busy agent is on: Katy's task and its brief's line, expa
 	const html = katyPage({ why: null, agents }, now, "n");
 	const card = (name: string) => html.slice(html.indexOf(`data-agent="${name}"`), html.indexOf("</li>", html.indexOf(`data-agent="${name}"`)));
 	const remy = card("remy-calder");
-	assert.ok(remy.includes('<details class="task" data-task="remy-calder" data-testid="katy-task"><summary><span class="ttl">Spec brij &lt;sweep&gt;</span><span class="brief" data-testid="katy-brief">Your job: spec Sweep, then build it as draft PRs.</span></summary>'), "the task's title and brief line, escaped, in a disclosure");
+	assert.ok(remy.includes(`<summary><span class="first" title="Katy's later messages to it aren't tracked by this Katy: it may be on something else now">first task:</span> <span class="ttl">Spec brij &lt;sweep&gt;</span> <span class="set" data-testid="katy-task-set">set 10 min ago</span><span class="brief" data-testid="katy-brief">Your job: spec Sweep, then build it as draft PRs.</span></summary>`), "the task's title and brief line, escaped, in a disclosure; a Katy without taskAt: its first task");
 	assert.ok(remy.includes("general-purpose subagent, started by Katy 10 min ago."), "expanded: its type and start");
 	assert.ok(remy.includes('<p class="note mute" data-testid="katy-note">Details arrive as it reports back.</p>'), "the quiet note, no worktree or PR yet");
 	assert.ok(remy.includes("since 10 min ago"));
 	const nell = card("nell-yates");
-	assert.ok(nell.includes('<span class="ttl">Old katy</span></summary>') && !nell.includes("katy-brief"), "no brief line: the title alone");
+	assert.ok(nell.includes('<span class="ttl">Old katy</span> <span class="set" data-testid="katy-task-set">set 5 min ago</span></summary>') && !nell.includes("katy-brief"), "no brief line: the title alone");
 	assert.ok(!nell.includes("katy-note"), "a worktree landed: no note");
 	assert.ok(nell.includes(`<span title="The doc is only in this agent's own clone, which brij's reader doesn't open">Outside &lt;goal&gt;</span>`), "an outside clone's doc by title, unlinked");
 	const ada = card("ada-voss");
@@ -1022,6 +1022,30 @@ test("/katy says what a busy agent is on: Katy's task and its brief's line, expa
 	assert.ok(KATY_JS.includes("navigator.clipboard.writeText(id).then(ok, fallback)") && KATY_JS.includes('document.execCommand("copy")'), "copies, with a fallback off a secure origin");
 	assert.ok(KATY_JS.includes('var OPEN = "brij.katy.open";') && KATY_JS.indexOf("data-copy") < KATY_JS.indexOf("if (!host)"), "an expanded task stays open across reloads; copy works standalone too");
 	assert.doesNotThrow(() => new Function(KATY_JS));
+});
+
+// An agent's name showed twice on its row: Katy's descriptions start with "<name>: ", and her later SendMessage had
+// moved the agent to other work.
+test("/katy: a task without the agent's own name in front; the current task with when it was set, else 'first task:'", async () => {
+	const { poolView, withoutName } = await import("./agents.ts");
+	assert.equal(withoutName("remy-calder: build brij header/hero", "remy-calder"), "build brij header/hero");
+	assert.equal(withoutName("Remy-Calder — fix the banner", "remy-calder"), "fix the banner");
+	assert.equal(withoutName("remy-calder - fix it", "remy-calder"), "fix it");
+	assert.equal(withoutName("remy-calderx: y", "remy-calder"), "remy-calderx: y", "another name stays");
+	assert.equal(withoutName("ask remy-calder: why", "remy-calder"), "ask remy-calder: why", "only in front");
+	assert.equal(withoutName("remy-calder:", "remy-calder"), "remy-calder:", "never empty");
+	const now = Date.parse("2026-12-10T18:40:00Z");
+	const agents = poolView("/nowhere", { roster: [
+		{ name: "remy-calder", busy: true, worktree: null, started: { description: "remy-calder: fix the banner overlap", brief: "remy-calder: the header covers it at 390 px.", taskAt: "2026-12-10T18:35:00Z", type: "general-purpose", since: "2026-12-10T18:00:00Z" } },
+		{ name: "ada-voss", busy: true, worktree: null, started: { description: "ada-voss: build brij header/hero", type: "general-purpose", since: "2026-12-10T18:00:00Z" } },
+	] });
+	assert.deepEqual(agents.map((a) => [a.task?.title, a.task?.brief, a.task?.set, a.task?.current]), [["fix the banner overlap", "the header covers it at 390 px.", "2026-12-10T18:35:00Z", true], ["build brij header/hero", "", "2026-12-10T18:00:00Z", false]]);
+	const html = katyPage({ why: null, agents }, now, "n");
+	const card = (name: string) => html.slice(html.indexOf(`data-agent="${name}"`), html.indexOf("</li>", html.indexOf(`data-agent="${name}"`)));
+	assert.ok(card("remy-calder").includes('<summary><span class="ttl">fix the banner overlap</span> <span class="set" data-testid="katy-task-set">task set 5 min ago</span>'), "the current task, when Katy set it");
+	assert.ok(!/class="(?:ttl|brief)"[^>]*>remy-calder/.test(card("remy-calder")), "its name only in the head, not in the task");
+	assert.ok(card("remy-calder").includes("since 40 min ago"), "busy since its start");
+	assert.ok(card("ada-voss").includes('first task:</span> <span class="ttl">build brij header/hero</span> <span class="set" data-testid="katy-task-set">set 40 min ago</span>'), "a Katy without taskAt: its first task, not shown as current");
 });
 
 // M10 (goal brij-ux-polish): a switch's thread is filed under its target. The latest one shows in every effort while it

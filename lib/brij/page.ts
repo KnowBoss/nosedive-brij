@@ -3081,7 +3081,7 @@ button.fire{margin-left:8px;padding:0 10px;font-size:12px;color:var(--bad);borde
 .hire .say{flex-basis:100%;font-size:12.5px}.hire .say.err{color:var(--bad)}.hire .say:empty{display:none}
 .agent{min-width:0}.agent .name{white-space:nowrap}.task{margin:6px 0 0;font-size:13px;min-width:0}.task summary{cursor:pointer;display:list-item;border-radius:4px}.task .ttl{font-weight:600}
 .task .brief{display:block;margin-left:1.1em;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.task[open] .brief{white-space:normal;overflow-wrap:anywhere}
-.task .more{margin:2px 0 0 1.1em;font-size:12px}.note{margin:4px 0 0;font-size:12.5px;font-style:italic}
+.task .more{margin:2px 0 0 1.1em;font-size:12px}.task .first,.task .set{color:var(--mute);font-size:12px;font-weight:400}.task .set{white-space:nowrap}.note{margin:4px 0 0;font-size:12.5px;font-style:italic}
 .doc{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}
 button.copy{display:inline-grid;place-items:center;padding:0;width:24px;height:24px;color:var(--mute);border-radius:5px}button.copy:hover{color:var(--accent)}
 button.copy .ok{display:none;color:var(--busy);font-size:13px;line-height:1}button.copy.done svg{display:none}button.copy.done .ok{display:block}
@@ -3200,7 +3200,8 @@ function poolDoc(d: PoolDoc, kind: "feat" | "dive"): string {
 /**
  * What a busy agent is on (goal brij-pool-task; Dan Stace, 2026-12-10: "show what you think they are doing (or what you
  * told them) and make it clear that more info will trickle in when they report"): the task Katy gave it, its brief's
- * line clipped under it, the row expanding for the whole line, its type and start; and, until a worktree or PR lands,
+ * line clipped under it, when it was set ("first task:" when Katy doesn't follow her later messages to it), the row
+ * expanding for the whole line, its type and start; and, until a worktree or PR lands,
  * a quiet note that details arrive as it reports back.
  */
 function poolTask(a: PoolAgent, now: number): string {
@@ -3208,7 +3209,7 @@ function poolTask(a: PoolAgent, now: number): string {
 	const t = a.task;
 	const started = t ? [t.type ? `${t.type} subagent` : "subagent", t.since ? `started by Katy ${ago(t.since, now)}` : "started by Katy"].join(", ") : "";
 	const task = t
-		? `<details class="task" data-task="${esc(a.name)}" data-testid="katy-task"><summary><span class="ttl">${esc(t.title)}</span>${t.brief ? `<span class="brief" data-testid="katy-brief">${esc(t.brief)}</span>` : ""}</summary><p class="more mute">${esc(started)}. Only this line of Katy's brief is kept; the rest stays between her and the agent.</p></details>`
+		? `<details class="task" data-task="${esc(a.name)}" data-testid="katy-task"><summary>${t.current ? "" : `<span class="first" title="Katy's later messages to it aren't tracked by this Katy: it may be on something else now">first task:</span> `}<span class="ttl">${esc(t.title)}</span>${t.set ? ` <span class="set" data-testid="katy-task-set">${t.current ? "task set" : "set"} ${esc(ago(t.set, now))}</span>` : ""}${t.brief ? `<span class="brief" data-testid="katy-brief">${esc(t.brief)}</span>` : ""}</summary><p class="more mute">${esc(started)}. Only this line of Katy's brief is kept; the rest stays between her and the agent.</p></details>`
 		: "";
 	const note = !a.worktree && !a.pr ? `<p class="note mute" data-testid="katy-note">${t ? "Details arrive as it reports back." : "Katy hasn't said what it's on: details arrive as it reports back."}</p>` : "";
 	return task + note;
