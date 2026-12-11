@@ -212,7 +212,7 @@ export async function chatRoute(deps: ChatDeps & { feed: ChatFeed; json: Json; p
 		return run("tell", params, (r) => ({ id: r.id, thread: r.thread ?? r.id, state: "queued" }));
 	}
 	if (path === "/api/sweep") {
-		// Sweep (goal brij-sweep): the pilot asks Katy for her take on the threads in view. One pilot message, a new thread,
+		// Sweep (goal brij-sweep): the pilot asks Katy to weigh in on the threads in view. One pilot message, a new thread,
 		// with the structured command `sweep` whose instruction lists the threads and the protocol (katy-rpc 1.0.0's tell
 		// --command/--instruction: no katy change). Page-only: the pilot's own word.
 		if (!deps.pageOnly) return (json(res, 403, { error: "only brij's page can ask Katy to sweep: reload it", reload: true }), true);
@@ -465,9 +465,8 @@ const oneLine = (t: string, n: number) => {
 };
 
 /**
- * Sweep's message to Katy (goal brij-sweep; Dan Stace, 2026-12-10: "ask Katy ... for her take on all open threads in view.
- * that will start a new thread ... with an opportunity to rebut before you clean house"; "maybe we call it Sweep (broom
- * icon)"): the pilot's line, and the instruction Katy follows: propose keep or close per thread, ask before closing, close
+ * Sweep's message to Katy (goal brij-sweep: ask Katy for their take on all open threads in view, in a new thread, with a
+ * chance for the pilot to push back before Katy cleans house): the pilot's line, and the instruction Katy follows: propose keep or close per thread, ask before closing, close
  * only what the pilot agreed, each with its finding, then sum up.
  */
 export function sweepRequest(threads: { id: string; title: string; state?: string }[], scope: string): { text: string; instruction: string } {
@@ -489,7 +488,7 @@ export function sweepRequest(threads: { id: string; title: string; state?: strin
 }
 
 /**
- * Focus on something new (the pilot says in words what Katy should focus on, and she starts a new effort with the pilot as
+ * Focus on something new (the pilot says in words what Katy should focus on, and Katy starts a new effort with the pilot as
  * lead): the pilot's line, and Katy's instruction: propose a name and
  * branch, create with katy:effort --new (the pilot as lead) and switch only on their yes.
  */

@@ -842,7 +842,7 @@ test("page's Check out… names the branch it leaves and the one it goes to, ask
 		["reader-search", "reader-search (nosedive/effort/reader-search)", true],
 		["main", "No effort: the trunk (main)", false],
 	], "every effort and the trunk; the filtered effort first picked");
-	assert.equal(p.dom.find("checkout-say")!.textContent, "Katy moves your main checkout from brij to nosedive/effort/reader-search, the reader-search effort's branch. She checks for uncommitted changes first; if there are any she stops and changes nothing.");
+	assert.equal(p.dom.find("checkout-say")!.textContent, "Katy moves your main checkout from brij to nosedive/effort/reader-search, the reader-search effort's branch. Katy checks for uncommitted changes first; if there are any, Katy stops and changes nothing.");
 	assert.equal(p.asked.length, 0, "opening asks nothing");
 	// A redraw (an SSE update) keeps the same panel node, so its select keeps its focus.
 	const panel = p.dom.find("checkout");
@@ -850,7 +850,7 @@ test("page's Check out… names the branch it leaves and the one it goes to, ask
 	assert.equal(p.dom.find("checkout"), panel);
 	target.value = "main";
 	target.onchange!();
-	assert.match(p.dom.find("checkout-say")!.textContent, /^Katy moves your main checkout from brij to main, the trunk \(no effort\)\. She checks/);
+	assert.match(p.dom.find("checkout-say")!.textContent, /^Katy moves your main checkout from brij to main, the trunk \(no effort\)\. Katy checks/);
 	// Two steps, so an accidental click never moves the checkout: the first click only reveals the confirm.
 	assert.equal(p.dom.find("checkout-go"), undefined, "no confirm yet");
 	const target2 = p.dom.find("checkout-target")!;
@@ -1498,7 +1498,7 @@ test("page: Sweep, a broom button in the Comms header, covers the threads in vie
 	const html = page("n");
 	const head = html.match(/<div id="commshead"[^\n]*<\/div>/)![0];
 	assert.match(head, /<button type="button" id="sweep" class="sweep" data-testid="sweep" disabled title="Sweep: Katy isn't serving the chat yet" aria-label="Sweep"><svg [^>]*stroke="currentColor"[^>]*aria-hidden="true" focusable="false">[\s\S]*?<\/svg><span>Sweep<\/span><span class="n" id="sweep-n" data-testid="sweep-count"><\/span><\/button>/);
-	assert.ok(html.includes('var SWEEP_TIP = "Katy reviews the threads in view and proposes keep or close; you can push back before she cleans up";'));
+	assert.ok(html.includes('var SWEEP_TIP = "Katy reviews the threads in view and proposes keep or close; you can push back before Katy cleans up";'));
 	assert.ok(html.includes('api("/api/sweep", { threads: ts.map(function (t) { return t.id; }), scope: sweepLabel(), effort: selectedEffort(), idem: idem, key: APPROVER })'), "page-only: the approver key");
 	const css = html.match(/<style>([\s\S]*?)<\/style>/)![1]!;
 	assert.ok(css.includes("@media (pointer:coarse){#commshead .sweep{min-height:44px;min-width:44px}}") && css.includes("#commshead .sweep:focus-visible{outline:2px solid var(--accent)"));
@@ -1514,7 +1514,7 @@ test("page: Sweep, a broom button in the Comms header, covers the threads in vie
 		S, (id: string) => (id === "sweep" ? b : n), () => all, (t: { effort: string }) => t.effort === "x", (t: { state: string }, v: string) => (v === "resolved" ? t.state === "resolved" : t.state !== "resolved"), (k: string) => k, () => "x", () => ready, () => false,
 	) as { renderSweep: () => void; sweepScope: () => { id: string }[] };
 	f.renderSweep();
-	assert.deepEqual([b.disabled, b.title, b.attrs["aria-label"], n.textContent], [false, "Katy reviews the threads in view and proposes keep or close; you can push back before she cleans up: the 1 open threads in x", "Sweep: ask Katy to review the 1 open threads in x", "1"], "this tab under the Threads filter only");
+	assert.deepEqual([b.disabled, b.title, b.attrs["aria-label"], n.textContent], [false, "Katy reviews the threads in view and proposes keep or close; you can push back before Katy cleans up: the 1 open threads in x", "Sweep: ask Katy to review the 1 open threads in x", "1"], "this tab under the Threads filter only");
 	S.view = "approvals";
 	f.renderSweep();
 	assert.deepEqual([b.disabled, b.title], [true, "Sweep: approvals aren't swept"]);
@@ -1643,7 +1643,7 @@ test("page: Esc anywhere in the focus chip or its popover closes it, focus back 
 	assert.deepEqual([S.focusOpen, p.dom.find("checkout"), p.asked.length], [false, undefined, 0]);
 });
 
-// "Focus on <effort>", never "switch to"; and the popover lets the pilot say in words what Katy should focus on, so she
+// "Focus on <effort>", never "switch to"; and the popover lets the pilot say in words what Katy should focus on, so Katy
 // starts a new effort with the pilot as lead.
 test("page: the focus popover offers Focus on something new…, page-only to Katy (new-effort); its words survive a redraw", () => {
 	const html = page("n");

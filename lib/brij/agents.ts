@@ -23,7 +23,7 @@ export type PoolAgent = {
 	feat: PoolDoc | null;
 	dive: PoolDoc | null;
 	/**
-	 * What Katy gave it (katy:agents' `started`, from her agent hooks): the Agent call's description as `title` and, from
+	 * What Katy gave it (katy:agents' `started`, from Katy's agent hooks): the Agent call's description as `title` and, from
 	 * katy-rpc 1.24.0, one clipped line of its brief. Null when no hook holds the name (a name `katy:agent` gave, an older
 	 * Katy).
 	 */

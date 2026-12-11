@@ -158,10 +158,12 @@ export async function gone(pid: number, ms = 10000) {
 }
 
 /** Whether the katy brij tests against speaks katy-rpc `major.minor` or later (a test waits for a katy PR until it merges). */
-export function katyRpcAtLeast(major: number, minor: number): boolean {
+export function katyRpcAtLeast(major: number, minor: number, patch = 0): boolean {
 	try {
-		const m = /RPC_VERSION = "(\d+)\.(\d+)\./.exec(readFileSync(join(katyDir(), "lib", "katy", "rpc.ts"), "utf8"));
-		return Boolean(m) && (Number(m![1]) > major || (Number(m![1]) === major && Number(m![2]) >= minor));
+		const m = /RPC_VERSION = "(\d+)\.(\d+)\.(\d+)/.exec(readFileSync(join(katyDir(), "lib", "katy", "rpc.ts"), "utf8"));
+		if (!m) return false;
+		const [a, b, c] = [Number(m[1]), Number(m[2]), Number(m[3])];
+		return a > major || (a === major && (b > minor || (b === minor && c >= patch)));
 	} catch {
 		return false;
 	}
