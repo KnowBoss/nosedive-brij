@@ -53,7 +53,7 @@ Close anyway is gone), Reopen, Delete (closed only), an option's button (`answer
 and the recommended one shown; one katy settled from the pilot's typed word reads "Picked by your message", linked, with
 Undo, `unsettle`), Help ("?" on katy's messages, questions and each thread's head: katy explains it and recommends a safe
 way on, "katy is explaining…" until it does, `help-request`, katy-rpc 1.18.0), New cleared when the page opens the thread (`seen`), a find-work proposal's Approve or
-Decline. The page keeps the bridge's send cooldown (Enter, Esc, Send now), collapse (Collapse all while any thread is
+Decline. The page keeps the bridge's send cooldown (Enter counts down 10 s; a second, separate Enter or Send sends now, a held or double-tapped Enter doesn't; Esc undoes), collapse (Collapse all while any thread is
 open), katy's close counted down (from when its finding is on screen and the page visible; a declined close says
 katy kept it open), toasts and banners. The pilot's own word (an option, seen, a close request, a
 proposal's verdict) comes only from brij's page (a same-origin fetch with its approver key).

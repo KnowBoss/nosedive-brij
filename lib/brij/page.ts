@@ -1483,7 +1483,7 @@ replyForm.appendChild(replySend);
 acceptImages(replyText, replyForm, function () { return boxKey(S.replyTo); });
 replyForm.addEventListener("submit", function (ev) { ev.preventDefault(); sendText(replyText, S.replyTo, true); });
 replyText.addEventListener("keydown", function (ev) {
-	if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); sendText(replyText, S.replyTo); }
+	if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); sendText(replyText, S.replyTo, false, ev.repeat); }
 	if (ev.key === "Escape") {
 		ev.preventDefault();
 		if (S.cool[boxKey(S.replyTo)]) cancelCool(boxKey(S.replyTo));
@@ -2815,10 +2815,12 @@ function flush() {
 	}).catch(function () { S.flushing = false; });
 }
 // The send cooldown (Dan Stace, 2026-12-07): sending locks the box (read-only, the text kept, a countdown) and nothing
-// posts until the countdown ends. Each Enter while locked halves the time left; Esc cancels and unlocks it to edit.
+// posts until the countdown ends. A second, separate Enter while locked sends it at once; a held Enter (key repeat) never
+// counts, nor does one within AGAIN_MS of the first, so a double tap can't skip the undo window. Esc cancels and unlocks it to edit.
 // Clicking Send skips it (Dan Stace, 2026-12-07: "clicking send should send it now (skip the cooldown)"): it sends at
 // once, a countdown already running included. A box's cooldown lives in S.cool[key] (key "main" or a thread id), so the reply box can move between threads.
 var COOL_MS = 10000;
+var AGAIN_MS = 500;
 var COMPOSER_HINT = $("text").placeholder;
 function visibleBox(key) { return key === "main" ? $("text") : S.replyTo === key && replyForm.isConnected ? replyText : null; }
 function coolNote(key) { return key === "main" ? $("cool") : replyCool; }
@@ -2837,14 +2839,16 @@ function syncLocks() {
 		if (!c) return;
 		b[2].appendChild(el("span", "", "Sending in "));
 		b[2].appendChild(el("b", "", (Math.max(0, c.endsAt - Date.now()) / 1000).toFixed(1) + " s"));
-		b[2].appendChild(el("span", "", ": Enter sends sooner, Send sends now, Esc to edit"));
+		b[2].appendChild(el("span", "", ": Enter or Send sends now, Esc to edit"));
 	});
 }
-// Enter: starts the box's cooldown, or halves what's left of one already running. now (the Send button): sends at once.
-function sendText(box, thread, now) {
+// Enter: starts the box's cooldown; once it runs, a fresh Enter (not a repeat, and AGAIN_MS or more after the first)
+// sends at once. now (the Send button): sends at once, a countdown already running included. repeat: a held Enter, ignored.
+function sendText(box, thread, now, repeat) {
 	var key = boxKey(thread);
 	var c = S.cool[key];
-	if (c) { if (now) { c.endsAt = 0; tickCool(); } else hurry(key); return; }
+	if (repeat && !now) return;
+	if (c) { if (now || Date.now() - c.at >= AGAIN_MS) { c.endsAt = 0; tickCool(); } return; }
 	var text = box.value.trim();
 	var pics = attached(key);
 	if (!text && !pics.length) return;
@@ -2855,16 +2859,9 @@ function sendText(box, thread, now) {
 		return;
 	}
 	saveDraft(key, box.value);
-	S.cool[key] = { text: text, pics: pics.slice(), thread: thread || null, endsAt: now ? 0 : Date.now() + COOL_MS };
+	S.cool[key] = { text: text, pics: pics.slice(), thread: thread || null, at: Date.now(), endsAt: now ? 0 : Date.now() + COOL_MS };
 	if (now) tickCool();
 	else syncLocks();
-}
-function hurry(key) {
-	var c = S.cool[key];
-	if (!c) return;
-	var left = (c.endsAt - Date.now()) / 2;
-	c.endsAt = Date.now() + (left < 150 ? 0 : left);
-	tickCool();
 }
 // Esc while locked: no send; the box is editable again, its text and images as they were.
 function cancelCool(key) {
@@ -2967,7 +2964,7 @@ $("text").addEventListener("input", function () { CMD.at = 0; CMD.err = ""; CMD.
 $("text").addEventListener("focus", renderCmds);
 $("text").addEventListener("blur", function () { CMD.err = ""; renderCmds(); });
 $("text").addEventListener("keydown", function (ev) {
-	if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); sendText($("text"), null); }
+	if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); sendText($("text"), null, false, ev.repeat); }
 	if (ev.key === "Escape" && S.cool.main) { ev.preventDefault(); cancelCool("main"); }
 	else if (ev.key === "Escape" && escUndo(null)) ev.preventDefault();
 });
@@ -3079,7 +3076,7 @@ export function page(nonce: string, approverKey = "", meta: { boot?: string; ver
 <div id="viewsnote" data-testid="views-note"></div>
 <div id="announce" class="sr" role="status" aria-live="polite" data-testid="announce"></div>
 <div id="feed"></div>
-<form id="composer"><div class="box"><div class="newin" id="newin" data-testid="new-thread-in" aria-live="polite" hidden></div><div class="cmds" id="cmds" role="listbox" aria-label="Commands" data-testid="commands" hidden></div><div class="attach" id="attach"></div><textarea id="text" rows="2" placeholder="New thread: Enter sends, Shift+Enter for a new line" title="Enter sends after a 10 s countdown (Enter again hurries it, Esc stops it to edit); the Send button sends at once. Shift+Enter adds a line. Paste or drop a screenshot to attach it." autofocus></textarea><div class="cool" id="cool" aria-live="polite"></div></div><button class="primary" id="send" type="submit" title="Send now, no countdown">Send</button></form>
+<form id="composer"><div class="box"><div class="newin" id="newin" data-testid="new-thread-in" aria-live="polite" hidden></div><div class="cmds" id="cmds" role="listbox" aria-label="Commands" data-testid="commands" hidden></div><div class="attach" id="attach"></div><textarea id="text" rows="2" placeholder="New thread: Enter sends, Shift+Enter for a new line" title="Enter sends after a 10 s countdown (Enter again or Send sends it now, Esc stops it to edit); the Send button sends at once. Shift+Enter adds a line. Paste or drop a screenshot to attach it." autofocus></textarea><div class="cool" id="cool" aria-live="polite"></div></div><button class="primary" id="send" type="submit" title="Send now, no countdown">Send</button></form>
 </aside>
 </div>
 <div id="toasts" data-testid="toasts"></div>
