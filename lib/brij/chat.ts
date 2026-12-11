@@ -375,10 +375,12 @@ export async function chatRoute(deps: ChatDeps & { feed: ChatFeed; json: Json; p
 
 // ---- images: pasted or dropped into a box, kept machine-local in katy's images folder, which `katy:tell --images` names
 
-/** Whether katy's rpc version is at least major.minor (`1.13.0` for activity and auto-return). */
-export function supports(version: string | null | undefined, major: number, minor: number): boolean {
-	const m = /^(\d+)\.(\d+)/.exec(version ?? "");
-	return Boolean(m) && (Number(m![1]) > major || (Number(m![1]) === major && Number(m![2]) >= minor));
+/** Whether katy's rpc version is at least major.minor.patch (`1.13.0` for activity and auto-return; patch 0 if not given). */
+export function supports(version: string | null | undefined, major: number, minor: number, patch = 0): boolean {
+	const m = /^(\d+)\.(\d+)(?:\.(\d+))?/.exec(version ?? "");
+	if (!m) return false;
+	const [a, b, c] = [Number(m[1]), Number(m[2]), Number(m[3] ?? 0)];
+	return a !== major ? a > major : b !== minor ? b > minor : c >= patch;
 }
 
 /** katy's images folder in the hero (`.nosedive/local/katy/images/`): an app puts a message's images there first. */

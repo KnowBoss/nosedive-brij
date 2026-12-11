@@ -5,12 +5,12 @@ import type { AddressInfo } from "node:net";
 import { dirname, join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { body, chatFeed, chatRoute, imageRoute, katyView, pruneImages } from "./chat.ts";
+import { body, chatFeed, chatRoute, imageRoute, katyView, pruneImages, supports } from "./chat.ts";
 import { BrijError, brijDir, git, mainCheckout, pidAlive, readText } from "./hero.ts";
 import { type KatyLaunch, type SwitchEvent, startKaty } from "./katy.ts";
 import { katyPage, page } from "./page.ts";
 import { checkoutFacts, heroFacts, heroName, heroPage, type HomeView, homePage, prRows, type PrRow, prUrl } from "./home.ts";
-import { AGENT_NAME, EFFORT_NAME, findWorkIdle, findWorkWhy, type Pool, poolView, repoName } from "./agents.ts";
+import { AGENT_NAME, EFFORT_NAME, FIND_WORK_AGENTS, findWorkIdle, findWorkWho, findWorkWhy, type Pool, poolView, repoName } from "./agents.ts";
 import { heroDifits } from "./difit.ts";
 import { docRegistry, findVendor, resolveRead, VENDOR } from "./read.ts";
 import { readMissing, readPage, type ReadVendor } from "./reader.ts";
@@ -785,8 +785,9 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 		}
 		if (url.pathname === "/api/find-work") {
 			// /katy's Find work for idle agents (brij#58): katy's own find-work request, scoped to the focused effort (the page's
-			// Focus, else where brij has the checkout; main for none), for the first idle roster name, with a hint naming the
-			// idle slots to fill. The pilot's own word, so page-only, as Hire is; katy answers in the request's thread.
+			// Focus, else where brij has the checkout; main for none), for every idle roster name (brij#61; a katy before
+			// katy-rpc 1.26.11 takes one, so the first), with a hint naming the idle slots to fill. The pilot's own word, so
+			// page-only, as Hire is; katy answers in the request's thread.
 			if (!pageOnly) return json(res, 403, { error: "only brij's page can ask Katy to find work: reload it", reload: true });
 			// An effort given must be a name; none given is the focused effort (where brij has the checkout), else main.
 			const given = b.effort !== undefined && b.effort !== null;
@@ -803,10 +804,11 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 				const ask = findWorkIdle(pool.agents, effort, Array.isArray(cats.categories) ? cats.categories : []);
 				if ("why" in ask) return json(res, 409, { error: ask.why, code: "no-idle" });
 				const key = typeof b.idem === "string" && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$/.test(b.idem) ? `brij-${b.idem}` : undefined;
-				const r = await katy.call("find-work", { agent: ask.agent, category: ask.category, effort: ask.effort, hint: ask.hint, pilot: pilot.user, ...(pilot.device ? { device: pilot.device } : {}), via: "brij", ...(key ? { key } : {}) });
+				const many = supports(link.version, ...FIND_WORK_AGENTS);
+				const r = await katy.call("find-work", { ...findWorkWho(ask, many), category: ask.category, effort: ask.effort, hint: ask.hint, pilot: pilot.user, ...(pilot.device ? { device: pilot.device } : {}), via: "brij", ...(key ? { key } : {}) });
 				feed.refresh();
 				wrote();
-				return json(res, 200, { thread: typeof r.thread === "string" ? r.thread : typeof r.id === "string" ? r.id : null, agent: ask.agent, category: ask.category, effort: ask.effort, idle: ask.idle });
+				return json(res, 200, { thread: typeof r.thread === "string" ? r.thread : typeof r.id === "string" ? r.id : null, agent: ask.agent, ...(many ? { agents: ask.idle } : {}), category: ask.category, effort: ask.effort, idle: ask.idle });
 			} catch (e) {
 				const x = e as BrijError;
 				return json(res, typeof x.status === "number" && x.status >= 400 && x.status < 600 ? x.status : 500, { error: x.message ?? String(e), code: x.code ?? "failed" });
