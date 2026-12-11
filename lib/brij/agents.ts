@@ -4,7 +4,7 @@ import { findDoc, readFile } from "./read.ts";
 // Katy's agent pool on `/katy` (brij-katy-and-overview-views): brij reads `katy:agents` over its katy:rpc each time the
 // frame loads (it reloads itself), and shows each roster name busy or idle, with its worktree, branch, feat and dive; and,
 // since katy-rpc 1.11.0, the repo and PR of work outside the hero (a cape clone, a dock) and the PR a hero worktree names;
-// and what Katy gave each busy one (goal brij-pool-task): its task's description (katy-rpc 1.17.0) and brief line (1.24.0).
+// and what Katy gave each busy one: its task's description (katy-rpc 1.17.0) and brief line (1.24.0).
 
 /** One roster name as `/katy` shows it. */
 export type PoolAgent = {

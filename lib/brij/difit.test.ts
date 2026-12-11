@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { difitArgs, heroDifits, isDifit, listeners, runningDifits } from "./difit.ts";
 
-// Dan Stace, 2026-12-10: "can we add something to /home that shows outstanding diffs. maybe in waiting on you?"
+// Outstanding diffs show under "Waiting on you": brij finds the difits running for the hero's worktrees.
 
 test("isDifit knows difit itself, run by node or as its bin, not npx or a shell naming it", () => {
 	assert.ok(isDifit(["/usr/bin/node", "/home/u/.npm/_npx/x/node_modules/.bin/difit", "HEAD", "main"]));

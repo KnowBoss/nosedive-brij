@@ -21,7 +21,7 @@ import { deviceUi, patchUi } from "./ui.ts";
 import { type EffortsView, effortsView } from "./view.ts";
 import { ageEfforts } from "./effort-age.ts";
 
-// brij:serve's server, ported from team-nosedive's bridge cape (`bridge --serve`, frozen 2026-12-09) with its behaviour
+// brij:serve's server, ported from the bridge cape (`bridge --serve`, frozen 2026-12-09) with its behaviour
 // kept: a token-guarded page on 127.0.0.1, on the hero's fixed port, one per hero. What changed (the brij memo, "What
 // moves"): it runs on its own until `brij:stop` (no session holds it, so no claim and no exit with a parent), its machine
 // names say brij (`brij_t_<port>`, `X-Brij-Token`, `.nosedive/local/brij/`), and the conversation is katy's
@@ -137,7 +137,7 @@ export function vendorDirs(main: string): string[] {
 export const holderFile = (main: string) => join(brijDir(main), "serve.json");
 /** Brij's token, kept across starts so its link never changes: gitignored, mode 0600, never in the pilot's state. */
 export const tokenFile = (main: string) => join(brijDir(main), "token");
-/** The bridge's token file, read once: a hero that ran team-nosedive's bridge keeps its link's token. */
+/** The bridge's token file, read once: a hero that ran the bridge cape keeps its link's token. */
 export const bridgeTokenFile = (main: string) => join(main, ".nosedive", "local", "bridge-token");
 const TOKEN = /^[A-Za-z0-9_-]{32,}$/;
 
@@ -212,7 +212,7 @@ export function defaultPort(main: string): number {
 		const m = text?.match(/^brij:[ \t]*\n(?:[ \t]+.*\n)*?[ \t]+port:[ \t]*(\d+)/m);
 		if (m) return Number(m[1]);
 	}
-	// The bridge's derivation, unchanged, so a hero keeps its port and its open tabs (team-nosedive's is 47862).
+	// The bridge's derivation, unchanged, so a hero keeps its port and its open tabs.
 	const id = config?.match(/^id:\s*(\S+)/m)?.[1] ?? main;
 	return 47000 + (parseInt(createHash("sha1").update(id).digest("hex").slice(0, 6), 16) % 1000);
 }
@@ -276,8 +276,7 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 		const h = git(CAPE_DIR, "rev-parse", "--short", "HEAD");
 		return b.ok && h.ok ? { branch: b.out, sha: h.out } : null;
 	};
-	// A preview (Dan Stace, 2026-12-10: "is there a control i have in brij to do this? or have you do it?", of "Brij update:
-	// restart brij to get it" on a preview build): brij run from a checkout of a branch says "preview <branch> <sha>", its
+	// A preview (so a preview build's "restart brij to get it" has a control in brij): brij run from a checkout of a branch says "preview <branch> <sha>", its
 	// version and updates are that checkout's, never the hero's pinned cape build's.
 	const preview = previewing();
 	const pinDir = capeSources(main)[0] ?? null;
@@ -365,7 +364,7 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 		}
 		refresh();
 	};
-	// The switchover the pilot's Switch started (goal brij-effort-switchover): brij never switches; katy does, in a thread
+	// The switchover the pilot's Switch started: brij never switches; katy does, in a thread
 	// of its own, and says how it goes by its `effort-switch` events. Ready: the efforts are read again; failed: the page
 	// says why, the picker stays where it was.
 	// brij frees the picker itself when katy can't say how it ended: katy:rpc stopping mid-switch (the switch ran in it),
@@ -432,7 +431,7 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 	const feed = chatFeed({ katy, pilot, send: (event, data) => send(event, data), err });
 	// brij's own switch while it prepares; else one katy runs without brij; else brij's last (ended) one.
 	const shownSwitching = () => (switching?.state === "preparing" || !katySwitching || katySwitching.thread === switching?.thread ? switching : { thread: katySwitching.thread ?? "", to: katySwitching.to, from: null, state: "preparing" as const, at: katySwitching.since ?? now(), byKaty: true });
-	// The hero brij's header names (goal brij-bridge-icon): the one katy ships from (its ready event's hero), else brij's own.
+	// The hero brij's header names: the one katy ships from (its ready event's hero), else brij's own.
 	const ownHero = heroName(main);
 	const shownHero = () => {
 		const h = katy.link().hero;
@@ -580,8 +579,8 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 	const handle = async (req: IncomingMessage, res: ServerResponse) => {
 		const url = new URL(req.url ?? "/", "http://localhost");
 		const reading = url.pathname.startsWith("/read/");
-		// The home view is /brij (Dan Stace, 2026-12-10: "any reason not to ahve the route be /brij ?"); /home (its first
-		// name) and /bridge (Dan's first words) go there, the token (if any) along.
+		// The home view is /brij, after the app; /home (its first name) and /bridge (the bridge cape's) go there, the token
+		// (if any) along.
 		if (req.method === "GET" && (url.pathname === "/bridge" || url.pathname === "/home")) {
 			if (!sameOrigin(req, true)) return deny(res, 403, "requests from other origins are refused");
 			res.writeHead(302, { location: `/brij${url.search}`, "cache-control": "no-store", "referrer-policy": "no-referrer" });
@@ -608,7 +607,7 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 				return res.end(katyPage(await readPool(), Date.now(), kn, katyView(katy.link()).katy));
 			}
 			if (url.pathname === "/brij" || url.pathname === "/hero") {
-				// The header's two views (goal brij-bridge-icon), framable by brij's page only, standalone too. /home reloads its
+				// The header's two views, framable by brij's page only, standalone too. /home reloads its
 				// content in place (a same-origin fetch of itself); /hero loads the reader's scripts to render KATY.md.
 				const vn = randomBytes(16).toString("base64");
 				res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-frame-options": "SAMEORIGIN", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff", "content-security-policy": `default-src 'none'; script-src 'nonce-${vn}'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'` });
@@ -719,7 +718,7 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 			}
 		}
 		if (url.pathname === "/api/hire" || url.pathname === "/api/fire") {
-			// /katy's Hire and Fire (goal brij-hire-fire): katy's pilot-side hire and fire over brij's rpc, the pilot's own
+			// /katy's Hire and Fire: katy's pilot-side hire and fire over brij's rpc, the pilot's own
 			// word, so page-only, as switching is. katy refuses a taken name, a busy agent and the last one, and says why.
 			const hiring = url.pathname === "/api/hire";
 			if (!pageOnly) return json(res, 403, { error: `only brij's page can ${hiring ? "hire" : "fire"} an agent: reload it`, reload: true });

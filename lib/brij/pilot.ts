@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { git } from "./hero.ts";
 
 // Who the pilot is, for katy's app-side writes (`--pilot <user>`), and the pilot's `/katy:<name>` commands, ported from
-// team-nosedive's bridge cape (frozen 2026-12-09): the `kind: pilot` doc whose `meta.git-email` is the hero's git
+// the bridge cape it replaced (frozen 2026-12-09): the `kind: pilot` doc whose `meta.git-email` is the hero's git
 // `user.email` (its name), else that email, else "pilot".
 
 export type Pilot = { user: string; doc: string | null; device: string };
@@ -62,8 +62,8 @@ function yamlScalar(v: string): string {
 	return v.replace(/\s+#.*$/, "");
 }
 /**
- * The commands in a pilot doc's front matter, `meta.katy.commands` (Dan Stace, 2026-12-09: "my quick actions should by
- * exposed in the chat box via /katy:sleep"; "lets call it katy.commands"): a map of name to instruction, or a list of `{name, instruction}`
+ * The commands in a pilot doc's front matter, `meta.katy.commands`, the pilot's quick actions offered in the chat box as
+ * `/katy:<name>`: a map of name to instruction, or a list of `{name, instruction}`
  * (or one-key `- name: instruction`) items. Values may be plain, quoted or block scalars (`|`, `>`). No YAML library: only
  * these shapes are read; anything else yields none.
  */

@@ -4,8 +4,8 @@ import { join } from "node:path";
 import { brijDir, readText } from "./hero.ts";
 import type { Katy } from "./katy.ts";
 
-// The team bridge's chat, moved into katy's conversation once (goal brij-chat-moves-to-katy; the brij memo, "Chat state":
-// "Migration: the first brij start reads team-nosedive's .nosedive/local/bridge-chat.json and the ref's bridge-chat.json
+// A hero's old bridge chat, moved into katy's conversation once (the brij memo, "Chat state":
+// "Migration: the first brij start reads the hero's .nosedive/local/bridge-chat.json and the ref's bridge-chat.json
 // (and its older chat/messages.json), merged by message, then katy's next save writes the conversation and drops the old
 // paths, once"). brij reads the state ref's copies through `katy:state-file` and writes through `katy:import`: no
 // state-ref code here. The bridge's ids become uuids derived from them, so two machines import the same events once.

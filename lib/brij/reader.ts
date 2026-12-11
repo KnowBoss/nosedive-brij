@@ -1,6 +1,5 @@
-// brij's Markdown reader, ported from team-nosedive's bridge cape with its behaviour kept (Dan Stace, 2026-12-08: "we
-// need a markdown viewer and it should be used when i click on any md link that resides in the hero repo. we need to
-// pick one that will be able to render mermaid charts. something off the shelf preferred"): `/read/<path>`'s page. The
+// brij's Markdown reader, ported from the bridge cape with its behaviour kept (any .md link into the hero opens here, Mermaid
+// charts render, and the renderer is off the shelf): `/read/<path>`'s page. The
 // server parses the frontmatter; the browser renders the body with marked (GFM), sanitizes it with DOMPurify, then hands
 // ```mermaid blocks to mermaid (securityLevel strict). The three are the cape's npm packages, served by brij itself from
 // `/vendor/` (no CDN). The client is inline, under the nonce.

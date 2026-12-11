@@ -10,7 +10,7 @@ import { serve } from "./server.ts";
 import { call, katyClient, katyRpcAtLeast, makeHero, opts, until } from "./test-hero.ts";
 import { uiFile } from "./ui.ts";
 
-// brij-chat-moves-to-katy: the team bridge's chat moved into katy's conversation once; brij keeps only its UI state,
+// The old bridge chat moved into katy's conversation once; brij keeps only its UI state,
 // and the conversation crosses machines through katy's state code.
 
 const sh = (dir: string, ...args: string[]) => {
@@ -46,19 +46,19 @@ function bridgeChat(): BridgeChat {
 }
 
 test("bridgeToKaty: the bridge's chat as katy events, its ids made uuids the same on every machine, heard where the bridge's session heard", () => {
-	const { events, heard, images } = bridgeToKaty(bridgeChat(), "dan-stace");
+	const { events, heard, images } = bridgeToKaty(bridgeChat(), "test-pilot");
 	assert.equal(U("m1"), U("m1"));
 	assert.match(U("m1"), /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
 	const by = (id: string) => events.find((e) => e.id === id)!;
-	assert.deepEqual(by(U("m1")), { kind: "message", id: U("m1"), at: "2026-12-08T10:00:00.000Z", from: "pilot", text: "start my day", user: "dan-stace", images: ["mabc12345.png"] });
+	assert.deepEqual(by(U("m1")), { kind: "message", id: U("m1"), at: "2026-12-08T10:00:00.000Z", from: "pilot", text: "start my day", user: "test-pilot", images: ["mabc12345.png"] });
 	assert.equal(by(U("m1:r0")).replyTo, U("m1"), "a reply under the pilot's message names it, so brij keeps it nested there");
 	assert.equal(by(U("m1:r0")).thread, U("m1"));
 	assert.deepEqual(by(U("o1")), { kind: "question", id: U("o1"), at: "2026-12-08T10:01:00.000Z", text: "Land it?", options: [{ id: U("o1:land"), label: "Land", hint: "as shown" }, { id: U("o1:later"), label: "Not yet" }], session: "bridge", thread: U("m1"), replyTo: U("m1"), recommended: U("o1:land") });
-	assert.deepEqual(by(U("m1b")), { kind: "answer", id: U("m1b"), at: "2026-12-08T10:02:00.000Z", question: U("o1"), option: U("o1:land"), user: "dan-stace" }, "the pick is katy's answer");
+	assert.deepEqual(by(U("m1b")), { kind: "answer", id: U("m1b"), at: "2026-12-08T10:02:00.000Z", question: U("o1"), option: U("o1:land"), user: "test-pilot" }, "the pick is katy's answer");
 	assert.ok(events.some((e) => e.kind === "withdraw" && e.id === U("m1c")), "a retracted message is withdrawn");
 	assert.equal(by(U("n1")).from, "katy", "the session's note is katy's");
 	assert.ok(!events.some((e) => e.id === U("x1")), "a deleted thread's messages stay gone");
-	assert.deepEqual(by(U("gone:deleted")), { kind: "thread", id: U("gone:deleted"), at: "2026-12-08T09:00:00.000Z", thread: U("gone"), action: "deleted", by: "pilot", user: "dan-stace", count: 0 });
+	assert.deepEqual(by(U("gone:deleted")), { kind: "thread", id: U("gone:deleted"), at: "2026-12-08T09:00:00.000Z", thread: U("gone"), action: "deleted", by: "pilot", user: "test-pilot", count: 0 });
 	assert.deepEqual([by(U("m1:closed")).action, by(U("m1:closed")).by], ["closed", "katy"]);
 	assert.equal(by(U("m2:close-request:2026-12-08T11:00:00.000Z")).action, "close-request");
 	assert.deepEqual(heard.sort(), [U("m1"), U("m1b"), U("m1:closed"), U("gone:deleted")].sort(), "the unheard message and the pending close request wait for katy");
@@ -100,10 +100,10 @@ function machines() {
 	}
 	return { remote, a, b, done: () => [remote, a, b].forEach((d) => rmSync(d, { recursive: true, force: true })) };
 }
-const stateRef = "refs/nosedive/pilot/dan/state";
+const stateRef = "refs/nosedive/pilot/test-pilot/state";
 
 async function withPilot<T>(fn: () => Promise<T>): Promise<T> {
-	process.env.KATY_STATE_PILOT = "dan";
+	process.env.KATY_STATE_PILOT = "test-pilot";
 	try {
 		return await fn();
 	} finally {

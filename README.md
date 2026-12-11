@@ -2,7 +2,7 @@
 
 Brij is the pilot's local web app for a [nosedive](https://nosedive.dev) hero: a token-guarded page on localhost with
 the chat with katy, approval cards, a left frame (katy's agent pool, the worktrees overview, the pilot's home, the hero, a Markdown reader, any URL)
-and a header reading "[bridge icon] Brij · <hero name>". It is a nosedive cape, split out of team-nosedive's local `bridge` cape with its behaviour
+and a header reading "[bridge icon] Brij · <hero name>". It is a nosedive cape, split out of a hero's local `bridge` cape with its behaviour
 kept; it works without katy, and a katy in hook mode talks to the pilot through it, over katy's commands.
 
 ## Wear it
@@ -42,10 +42,9 @@ from "no katy" (no session).
 katy's message, question or proposal hangs under a pilot message only when its `replyTo` names that message
 (`katy:say`, `katy:ask` and `katy:propose --reply-to`, katy-rpc 1.20.0 for the last two). One that names nothing, or a
 message brij doesn't have, is katy's own card at thread level, in time order: a question katy wrote before reading the
-pilot's newest message never reads as the answer to it (Dan Stace, 2026-12-10: "somehow an answer came in on the wrong
-message"; goal katy-ask-anchoring).
+pilot's newest message never reads as the answer to it (an answer once showed up under the wrong message).
 
-Every chat feature of team-nosedive's bridge is one of katy's commands: a message (`tell`, with images pasted or
+Every chat feature of the old bridge cape is one of katy's commands: a message (`tell`, with images pasted or
 dropped into katy's `images/` and `/katy:<name>` commands from the pilot doc's `meta.katy.commands`), Retract until
 katy heard it (`withdraw`), a thread's Actions (Where's this at?, Explain / help, Go with your recommendation, Snooze, Wrap up and Drop it,
 `thread-request`; Wrap up is the close request, "katy is checking…", `close-request`, redelivered to the next katy;
@@ -58,8 +57,8 @@ open), katy's close counted down (from when its finding is on screen and the pag
 katy kept it open), toasts and banners. The pilot's own word (an option, seen, a close request, a
 proposal's verdict) comes only from brij's page (a same-origin fetch with its approver key).
 
-**Sweep** (goal brij-sweep; Dan Stace, 2026-12-10: "ask Katy ... for her take on all open threads in view ... with an
-opportunity to rebut before you clean house"; "maybe we call it Sweep (broom icon)"): a broom button in the Comms header,
+**Sweep** (so the pilot can have Katy review the open threads at once, with a chance to push back before any
+close): a broom button in the Comms header,
 "Katy reviews the threads in view and proposes keep or close; you can push back before she cleans up". It covers the
 threads in view (this tab under the Threads filter), says how many, and sends Katy one message that opens a new thread: a
 `tell` with the command `sweep`, whose instruction lists the threads and how to proceed (page-only `POST /api/sweep`; no
@@ -67,11 +66,11 @@ katy change, katy-rpc 1.0.0's `tell --command --instruction`). Katy posts a numb
 asks "Apply these closes?" (Apply as proposed / Hold off), takes the pilot's push-back in the thread, and only on Apply
 closes the agreed threads, each with its finding, then sums up. Every closed thread can be reopened.
 
-The chat panel is headed **Comms with katy** (threads, Decides and approvals), which is also its accessible name (Dan
-Stace, 2026-12-10: "the "view" picker feels ambiguous .. like, view of what?"); the picker under it is labelled **Threads**.
+The chat panel is headed **Comms with katy** (threads, Decides and approvals), which is also its accessible name; the picker under it is labelled **Threads**, since "View" alone didn't say a view
+of what.
 
 Threads by effort (katy-rpc 1.3.0): katy tags each thread with an effort, or none (main). Two controls, each with its
-own indicator (goal brij-ux-polish, batch 2). **Focus** is where katy has the main checkout and what it ships; it sits in
+own indicator. **Focus** is where katy has the main checkout and what it ships; it sits in
 the header to the left of the Katy button, reading [crosshair] <effort> in currentColor, with no word, so it doesn't
 read as a second hero name,
 "Katy's focus: <effort>" in its name and tooltip, the icon alone on a phone. On the trunk it reads "trunk"; on a branch
@@ -98,7 +97,7 @@ none), and the composer says which ("New thread in <effort>"); a reply stays in 
 katy's focused effort, read again on katy's `effort` event, until the pilot picks another, and again whenever katy
 switches. With no effort roots, or a hero whose pilot katy can't name, neither control shows.
 
-Switching (katy-rpc 1.11.0, goal brij-effort-switchover): picking only filters; brij never switches the checkout itself.
+Switching (katy-rpc 1.11.0): picking only filters; brij never switches the checkout itself.
 **Check out…** (beside Focus), once confirmed, sends `effort-switch` to katy
 (`POST /api/effort-switch {to}`). Katy opens a "Switching to <effort>" thread, tells the pilot to stand by while their
 environment is prepared, sets up the git environment (the main checkout on the effort's branch, `nosedive.hero`, the
@@ -117,23 +116,21 @@ without brij (katy's session's `katy:effort`, or one under way when brij restart
 
 The conversation crosses machines through katy: brij asks katy to restore it from the pilot's state ref when it starts
 (`katy:restore-state`) and to save it after brij's writes (`katy:save-state`); brij has no state-ref code of its own.
-Its first start moves team-nosedive's bridge chat into katy's conversation, once: `.nosedive/local/bridge-chat.json` and
+Its first start moves a hero's old bridge chat into katy's conversation, once: `.nosedive/local/bridge-chat.json` and
 the state ref's `bridge-chat.json` and older `chat/messages.json` (read through `katy:state-file`), merged by message,
 the bridge's ids turned into uuids that are the same on every machine, its images copied into katy's, imported with
 `katy:import` (what the bridge's session heard stays heard; the rest reaches the next katy), and katy's next save drops
 the old paths from the ref. `.nosedive/local/brij/migrated.json` records it.
 
-**Previews** (Dan Stace, 2026-12-10: "is there a control i have in brij to do this? or have you do it?"; "also if i could
-collapse that banner that would be nice"): brij run from a checkout of nosedive-brij (`node lib/brij/serve-main.ts`), not
+**Previews** (so the pilot can restart a preview from brij and fold its banner away): brij run from a checkout of nosedive-brij (`node lib/brij/serve-main.ts`), not
 the hero's cape build, is a preview: a banner says "Preview <branch> <sha>" and which pin it stands in for, and its version
 and updates are the checkout's own (a "Preview update" when the checkout moves), never "restart to update" from the hero's
 pin. The preview and update lines each collapse to one line, kept collapsed in this browser until a newer commit or update
 comes; the update line's **Ask Katy to restart** sends Katy a message asking her to restart brij on the same port (the
 one brij listens on, even when the page comes through a forwarded port) and token, so the open page just reloads.
 
-The header (goal brij-bridge-icon; Dan Stace, 2026-12-08: "can we turn the bridge word in the header into an icon
-reminiscent of a spaceship's bridge ... and have it render a new view in the iframe /bridge"; 2026-12-10: "consider if we
-should have <hero name katy is shipping from> in the header, after Brij, and clicking it goes to /hero") reads
+The header (an icon in place of the word "bridge" that opens the pilot's own view, and the hero katy ships from,
+which opens `/hero`) reads
 `[bridge icon] Brij · <hero name> … [Here/Away/Stop] [katy●]`:
 
 - **The bridge icon** (an inline SVG in `currentColor`: a viewscreen arc over a curved console, behind the captain's chair)
@@ -158,8 +155,7 @@ should have <hero name katy is shipping from> in the header, after Brij, and cli
   grey with no katy session. The session in full (harness, session, since when) is the button's tooltip and label, and
   `/katy`'s top line; there is no session pill.
 
-The header's three-way switch sets the pilot's presence, which katy holds (katy-rpc 1.9.0, `katy:presence`; Dan Stace,
-2026-12-09: "i want an afk toggle", "a tri-state thing, or we need a katy kill-switch"): **Here** (katy serves Decides
+The header's three-way switch sets the pilot's presence, which katy holds (katy-rpc 1.9.0, `katy:presence`; an away toggle that is also katy's kill switch): **Here** (katy serves Decides
 one at a time), **Away** (katy keeps working within the pilot's rules and queues its Decides; an amber banner) and
 **Stop** (the kill switch: katy starts no subagents and makes no pushes, merges, lands or PRs, and its publishing
 commands refuse with `stopped`; a red banner until the pilot leaves it). It is page-only (`/api/presence` with the
@@ -167,11 +163,9 @@ approver key), and follows katy's `presence` event. katy's messages carry their 
 Decide, Look or FYI chips; the **Decide** view lists threads with an open Decide (a question not answered yet, or a
 message of kind decide with no answer of the pilot's after it), from the state's `decisions`.
 
-Presence is the pilot's: **Away** means the pilot is away from the keyboard and katy is shipping (Dan Stace, 2026-12-10:
-"it's the pilot who is away in that scenario, and katy is shipping"). The Away banner says so from their side: "You're
+Presence is the pilot's: **Away** means the pilot is away from the keyboard and katy is shipping. The Away banner says so from their side: "You're
 away. katy is shipping: N PRs for you so far, M decisions waiting" (N: katy's Look messages since they left).
-**Auto-return** (Dan Stace, 2026-12-10: "detect when i am back from afk automatically? like when i click a button or
-type in chat?"): every write from brij's page carries its approver key, and while the pilot is away, their own action
+**Auto-return** (so a pilot back at the keyboard needn't flip the switch by hand): every write from brij's page carries its approver key, and while the pilot is away, their own action
 there (a send, an answer, a button, a retract, a close or reopen) brings them back first (`katy:presence here --auto`,
 `by: auto`). Typing counts too: while the pilot types in the composer or a reply box, the page sends `/api/active` (page-only, the
 first keystroke at once, then at most every 10 s), which katy (1.13.0, `presence --active`) logs for its idle timer and
