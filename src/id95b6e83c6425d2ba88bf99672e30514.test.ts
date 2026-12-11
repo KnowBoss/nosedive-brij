@@ -10,7 +10,7 @@ import { CAPE_DIR, holderFile, readHolder } from "../lib/brij/server.ts";
 import { gone, katyClient, katyLaunch, makeHero, mainLaunch, runImpl, until } from "../lib/brij/test-hero.ts";
 import { id95b6e83c6425d2ba88bf99672e30514 as restartImpl } from "./id95b6e83c6425d2ba88bf99672e30514.ts";
 
-type Fake = { cmd: string; cwd: string; env?: Record<string, string>; stubborn?: boolean; started?: number };
+type Fake = { cmd: string; cwd: string; env?: Record<string, string>; stubborn?: boolean; started?: number; ticks?: number };
 /** When the records these tests write say brij began serving; a fake process started a second before it. */
 const SINCE = "2026-12-01T10:00:00.000Z";
 /** A process table of its own: SIGTERM removes a process (a stubborn one only dies of SIGKILL); every signal is logged. */
@@ -21,6 +21,7 @@ function table(rows: Record<number, Fake>) {
 		alive: (pid) => pid in rows,
 		argv: (pid) => rows[pid]?.cmd.split(" ") ?? null,
 		started: (pid) => (rows[pid] ? (rows[pid]!.started ?? Date.parse(SINCE) - 1000) : null),
+		ticks: (pid) => (rows[pid] ? (rows[pid]!.ticks ?? 4242) : null),
 		cwd: (pid) => rows[pid]?.cwd ?? null,
 		env: (pid, key) => rows[pid]?.env?.[key] ?? null,
 		signal: (pid, sig) => {
@@ -133,7 +134,7 @@ test("restart refuses a pid that is not this hero's brij, presence stop and a no
 			900002: { cmd: "node /x/lib/brij/serve-main.ts", cwd: "/other" },
 			900003: { cmd: "node /x/lib/brij/serve-main.ts", cwd },
 			900004: { cmd: "grep brij:serve --foreground notes.md", cwd }, // brij's words, not brij's argv
-			900005: { cmd: "node /x/lib/brij/serve-main.ts", cwd, started: Date.parse(SINCE) + 60_000 }, // a pid reused after brij's record
+			900005: { cmd: "node /x/lib/brij/serve-main.ts", cwd, started: Date.parse(SINCE) + 3600_000 }, // a pid reused an hour after brij's (older) record
 			900006: { cmd: "node /x/lib/brij/serve-main.ts.bak", cwd },
 		});
 		for (const pid of [900001, 900002, 900004, 900005, 900006]) {
@@ -147,6 +148,64 @@ test("restart refuses a pid that is not this hero's brij, presence stop and a no
 		rmSync(plain, { recursive: true });
 		assert.deepEqual(t.log, []);
 		assert.ok(existsSync(holderFile(hero)), "the record is left as it was");
+	} finally {
+		await cleanup(hero);
+	}
+});
+
+test("the record's start ticks name the process exactly; a brij is the hero's by its cwd or its NOSEDIVE_HERO", async () => {
+	const hero = makeHero();
+	const cwd = realpathSync(hero);
+	try {
+		// A stepped wall clock (a VM paused, a laptop asleep) moves `since` far from the start time: the ticks still match.
+		const t = table({
+			900001: { cmd: "node /x/lib/brij/serve-main.ts", cwd, started: Date.parse(SINCE) + 86_400_000, ticks: 777 },
+			900002: { cmd: "node /x/lib/brij/serve-main.ts", cwd, ticks: 778 }, // a reused pid: other ticks
+			900003: { cmd: "node nosedive brij:serve --foreground", cwd: "/", env: { NOSEDIVE_HERO: hero }, ticks: 777 }, // started from elsewhere
+			900004: { cmd: "node nosedive brij:serve --foreground", cwd: "/", env: { NOSEDIVE_HERO: "/elsewhere" }, ticks: 777 },
+		});
+		for (const [pid, ok] of [[900001, true], [900002, false], [900003, true], [900004, false]] as const) {
+			asHeld(hero, pid, { startTicks: 777 });
+			const r = restart(hero, { procs: t.procs, state: ready, presence: here, dryRun: true });
+			if (ok) assert.deepEqual((await r).wouldStop, [pid]);
+			else await assert.rejects(r, (e: BrijError) => e.code === "not-brij" && /brij:stop/.test(e.message) && !/by hand/.test(e.message));
+		}
+		assert.deepEqual(t.log, []);
+	} finally {
+		await cleanup(hero);
+	}
+});
+
+test("only brij's rpc goes: never a process without the hero in NOSEDIVE_HERO, nor one whose argv only quotes katy:rpc --app brij", async () => {
+	const hero = makeHero();
+	const cwd = realpathSync(hero);
+	try {
+		const t = table({
+			900001: { cmd: "node /x/lib/brij/serve-main.ts", cwd },
+			900002: { cmd: "node nosedive katy:rpc --app brij --protocol 1", cwd }, // no NOSEDIVE_HERO (or unreadable): not ours
+			900003: { cmd: "bash", cwd, env: { NOSEDIVE_HERO: hero } }, // a shell whose -c string quotes brij's rpc (its argv below)
+			900004: { cmd: "node rpc-main.ts --app brijx", cwd, env: { NOSEDIVE_HERO: hero } },
+			900005: { cmd: "node /k/lib/katy/rpc-main.ts --app brij --protocol 1", cwd, env: { NOSEDIVE_HERO: hero } }, // an older brij's: goes
+		});
+		const procs: Procs = { ...t.procs, argv: (pid) => (pid === 900003 ? ["bash", "-c", "npx nosedive katy:rpc --app brij"] : t.procs.argv(pid)) };
+		asHeld(hero, 900001);
+		const r = await restart(hero, { procs, ...real });
+		assert.deepEqual(r.stopped, [900001, 900005]);
+		assert.deepEqual(t.log, ["SIGTERM 900001", "SIGTERM 900005"]);
+	} finally {
+		await cleanup(hero);
+	}
+});
+
+test("a record that changes while the presence is read is not signalled", async () => {
+	const hero = makeHero();
+	const cwd = realpathSync(hero);
+	try {
+		const t = table({ 900001: { cmd: "node /x/lib/brij/serve-main.ts", cwd } });
+		asHeld(hero, 900001);
+		const slow = async () => (asHeld(hero, 900099), "here");
+		await assert.rejects(restart(hero, { procs: t.procs, state: ready, presence: slow }), { code: "changed" });
+		assert.deepEqual(t.log, []);
 	} finally {
 		await cleanup(hero);
 	}
@@ -287,6 +346,7 @@ test("restart on a real brij keeps its port and link, leaves no katy:rpc behind 
 		assert.deepEqual([third.connected, third.port, third.previous.stale], [true, first.port, true]);
 		for (const p of rpc2) assert.ok(await gone(p, 15_000), `orphan ${p} is gone`);
 		assert.equal(readHolder(hero)!.pid, third.pid);
+		assert.equal(readHolder(hero)!.startTicks, procfs.ticks(third.pid), "the record names its process by start ticks");
 	} finally {
 		if (was === undefined) delete process.env.BRIJ_KATY_RPC;
 		else process.env.BRIJ_KATY_RPC = was;
