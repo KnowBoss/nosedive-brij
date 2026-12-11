@@ -172,7 +172,7 @@ the command and its args), in a process group of its own with `KATY_APP_PID` set
 SIGTERM, SIGINT, SIGHUP) ends its stdin, then signals the whole group after 8 s (what's in flight, such as a state
 save's push, finishes first; brij:stop waits 10 s), so a launcher's layers (`npx` runs node, then `sh -c`, then katy)
 leave no rpc behind; a second signal signals it at once. Windows has no process groups to signal: there brij signals
-only the child it started, and relies on katy ending an rpc whose app (`KATY_APP_PID`) is gone (katy-rpc 1.26.1).
+only the child it started, and relies on katy ending an rpc whose app (`KATY_APP_PID`) is gone (katy-rpc 1.26.2).
 Refused `rpc-running` (an earlier brij's rpc still holds the slot), brij tries again after 1, 2, 4, then every 5 s,
 for a minute; held longer, brij says refused and tries every 30 s. Its tests run katy from the
 `nosedive-katy` dev dependency (katy's main, katy-rpc 1.13.0: the effort switchover since KnowBoss/nosedive-katy#39,
