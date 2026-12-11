@@ -200,14 +200,34 @@ test("brij starts katy:rpc through the nosedive it runs in, else BRIJ_KATY_RPC, 
 	assert.ok(!existsSync("/nonexistent-brij"));
 });
 
-test("sweepRequest: the pilot's line and Katy's instruction: numbered keep-or-close proposals, one Apply question, closes only on Apply, each with a finding", async () => {
+test("sweepRequest: the pilot's line and Katy's instruction: icon rows under a legend set off by a rule, one Apply question, closes only on Apply, each with a finding, then the Sweep thread", async () => {
 	const { sweepRequest } = await import("./chat.ts");
-	const r = sweepRequest([{ id: "t1", title: "is the\n deploy done?" }, { id: "t2", title: "x".repeat(200), state: "resolved" }], "open threads in launchpad");
+	const r = sweepRequest([{ id: "t1", title: "is the\n deploy done?" }, { id: "t2", title: "x".repeat(200), state: "resolved" }], "open threads in launchpad", "1.26.6");
 	assert.equal(r.text, "Sweep: review these 2 threads (open threads in launchpad) and propose keep or close for each");
 	assert.match(r.instruction, /^Sweep, from the pilot's Sweep button in brij\. Nothing closes until the pilot agrees\./);
+	assert.ok(r.instruction.includes("first the legend `✅ close · ⏳ waiting on your answer · 👀 waiting on your look · 🔧 in progress`, then a blank line, a line `---`, a blank line, then each thread below as a numbered row, `<icon> N. <title>: <one-line reason>`"));
 	assert.match(r.instruction, /katy:ask "Apply these closes\?" with the options "Apply as proposed" \(recommended\) and "Hold off"/);
+	assert.ok(r.instruction.includes("`katy:close <session> <thread> --since <proposal id> --finding <its one-line finding>`"));
+	assert.ok(r.instruction.includes("list it as skipped: changed since the proposal"));
+	assert.ok(r.instruction.includes("and close this Sweep thread. On Hold off, close nothing, say so, and leave this Sweep thread open."));
 	assert.ok(r.instruction.includes("\n1. t1: is the deploy done?\n2. t2 (closed): " + "x".repeat(119) + "…"));
 	assert.equal(sweepRequest([{ id: "t1", title: "a" }], "s").text, "Sweep: review this thread (s) and propose keep or close for each");
+});
+
+test("sweepRequest: a katy before 1.26.6 (no close --since) is told to read each thread and skip one that changed, same format", async () => {
+	const { sweepRequest } = await import("./chat.ts");
+	for (const version of ["1.26.5", "1.25.9", "0.9.0", null, undefined, "junk"]) {
+		const r = sweepRequest([{ id: "t1", title: "a" }], "s", version);
+		assert.ok(!r.instruction.includes("--since"), String(version));
+		assert.ok(r.instruction.includes("first read it (katy:thread): if anything happened in it after your proposal (a message, an answer, a close, a reopen or a request), don't close it; list it as skipped: changed since the proposal."), String(version));
+		assert.ok(r.instruction.includes("`<icon> N. <title>: <one-line reason>`") && r.instruction.includes("close this Sweep thread"), String(version));
+	}
+	for (const version of ["1.26.6", "1.27.0", "2.0.0"]) assert.ok(sweepRequest([{ id: "t1", title: "a" }], "s", version).instruction.includes("--since <proposal id>"), version);
+});
+
+test("supportsPatch: semver at least major.minor.patch", async () => {
+	const { supportsPatch } = await import("./chat.ts");
+	assert.deepEqual(["1.26.6", "1.26.10", "1.27.0", "2.0.0", "1.26.5", "1.9.9", "0.99.99", "", null].map((v) => supportsPatch(v, 1, 26, 6)), [true, true, true, true, false, false, false, false, false]);
 });
 
 test("newEffortRequest: the pilot's words, and Katy's steps: propose, ask, katy:effort --new with the pilot as lead, ask again before focusing", async () => {

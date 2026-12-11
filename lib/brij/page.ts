@@ -1893,7 +1893,7 @@ function anyExpanded(threads) { return threads.some(function (t) { return !Fold.
 // all open threads in view. that will start a new thread ... with an opportunity to rebut before you clean house"; "maybe
 // we call it Sweep (broom icon)"): one request for the threads in view (this tab, under the Threads filter); Katy answers
 // in a new thread with keep or close for each and asks before she closes anything. Page-only (the pilot's word).
-var SWEEP_TIP = "Katy reviews the threads in view and proposes keep or close; you can push back before she cleans up";
+var SWEEP_TIP = "Katy reviews the threads in view and proposes keep or close; you can push back before anything closes";
 function sweepScope() { return S.view === "approvals" ? [] : threadList().filter(inEffort).filter(function (t) { return inView(t, S.view); }); }
 function sweepLabel() { return (S.view === "resolved" ? "closed" : S.view === "decisions" ? "Decide" : "open") + " threads in " + effortLabel(filterEffort()); }
 function renderSweep() {

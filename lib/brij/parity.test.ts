@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { imagesDir, pruneImages } from "./chat.ts";
+import { imagesDir, pruneImages, supportsPatch, SWEEP_SINCE } from "./chat.ts";
 import { call, katyClient, katyDir, katyRpcAtLeast, until, withServer } from "./test-hero.ts";
 
 // brij-chat-parity: the team bridge's chat tests (capes/bridge/src/i92dab55a…test.ts, frozen 2026-12-09) carried over to
@@ -592,9 +592,8 @@ test("katy's ask names the pilot's message it answers (--reply-to): brij hangs i
 	});
 });
 
-// Sweep (goal brij-sweep, nosedive-dev 01a2612c; Dan Stace, 2026-12-10: "ask Katy ... for her take on all open threads in
-// view ... with an opportunity to rebut before you clean house"; "maybe we call it Sweep (broom icon)").
-test("Sweep: page-only, one tell with command sweep naming the threads in view; Katy proposes, asks, and closes only what the pilot agreed, each with its finding", async () => {
+// Sweep (goal brij-sweep): the pilot asks Katy for their take on the threads in view, with room to push back before any close.
+test("Sweep: page-only, one tell with command sweep naming the threads in view; Katy proposes icon rows, asks, closes only what the pilot agreed and is unchanged, each with its finding, then the Sweep thread", async () => {
 	await withServer(async (s, _t, dir) => {
 		await ready(s);
 		const page = await pageOf(s);
@@ -617,19 +616,29 @@ test("Sweep: page-only, one tell with command sweep naming the threads in view; 
 			assert.equal(req.text, "Sweep: review these 3 threads (open threads in All) and propose keep or close for each");
 			for (const t of [a, b, c]) assert.ok(req.command.instruction.includes(t), `names ${t}`);
 			assert.match(req.command.instruction, /Nothing closes until the pilot agrees/);
-			// Katy follows it: the proposal, then the question; the pilot applies; she closes the agreed ones with a finding.
-			await katy.call("say", { session: "s1", thread: sweep, text: "1. is the deploy done?: close (it shipped at 14:02)\n2. rename the reader?: keep (waiting on your pick)\n3. flaky test in CI: close (fixed in #31)" });
+			assert.ok(req.command.instruction.includes("✅ close · ⏳ waiting on your answer · 👀 waiting on your look · 🔧 in progress"));
+			// The katy brij links to picks the close step: close --since from katy-rpc 1.26.6, else read the thread first.
+			const since = supportsPatch(/RPC_VERSION = "([^"]+)"/.exec(readFileSync(join(katyDir(), "lib", "katy", "rpc.ts"), "utf8"))?.[1], ...SWEEP_SINCE);
+			assert.equal(req.command.instruction.includes("--since <proposal id>"), since);
+			// Katy follows it: the proposal, then the question; the pilot writes in one thread, then applies.
+			const proposal = await katy.call("say", { session: "s1", thread: sweep, text: "✅ close · ⏳ waiting on your answer · 👀 waiting on your look · 🔧 in progress\n\n---\n\n✅ 1. is the deploy done?: it shipped at 14:02\n⏳ 2. rename the reader?: waiting on your pick\n✅ 3. flaky test in CI: fixed in #31" });
 			const q = await katy.call("ask", { session: "s1", thread: sweep, question: "Apply these closes?", options: ["Apply as proposed", "Hold off"], recommended: "Apply as proposed" });
+			assert.equal((await post(s, "/api/message", { text: "keep this one open, I'm still on it", thread: c })).status, 200);
 			assert.equal((await page("/api/choose", { options: q.id, choice: q.options[0].id })).status, 200);
 			const heard = await katy.wait();
-			assert.deepEqual(heard.map((i) => [i.kind, i.label]), [["answer", "Apply as proposed"]]);
-			for (const [t, finding] of [[a, "Closed: it shipped at 14:02."], [c, "Closed: fixed in #31."]] as const) {
-				await katy.call("say", { session: "s1", thread: t, text: finding });
-				await katy.call("close", { session: "s1", thread: t });
+			assert.deepEqual(heard.map((i) => [i.kind, i.label ?? i.text]), [["message", "keep this one open, I'm still on it"], ["answer", "Apply as proposed"]]);
+			if (since) {
+				await katy.call("close", { session: "s1", thread: a, since: proposal.id, finding: "Closed: it shipped at 14:02." });
+				assert.equal((await katy.call("close", { session: "s1", thread: c, since: proposal.id, finding: "Closed: fixed in #31." }).catch((e: { code?: string }) => e)).code, "changed", "katy refuses a thread that changed after the proposal");
+			} else {
+				// An older katy: Katy reads the threads (the pilot's message in c came after the proposal) and closes only a.
+				await katy.call("say", { session: "s1", thread: a, text: "Closed: it shipped at 14:02." });
+				await katy.call("close", { session: "s1", thread: a });
 			}
-			await katy.call("say", { session: "s1", thread: sweep, text: "Swept: closed 2 (is the deploy done?, flaky test in CI), kept 1 (rename the reader?)." });
-			const st = await until(() => state(s), (v) => thread(v, a).state === "resolved" && thread(v, c).state === "resolved", 5000, "the closes");
-			assert.deepEqual([thread(st, b).state, thread(st, sweep).state], ["open", "open"], "the kept thread and the Sweep thread stay open");
+			await katy.call("say", { session: "s1", thread: sweep, text: "Swept: closed 1 (is the deploy done?), kept 1 (rename the reader?), skipped 1 (flaky test in CI: changed since the proposal)." });
+			await katy.call("close", { session: "s1", thread: sweep });
+			const st = await until(() => state(s), (v) => thread(v, a).state === "resolved" && thread(v, sweep).state === "resolved", 5000, "the closes");
+			assert.deepEqual([thread(st, b).state, thread(st, c).state], ["open", "open"], "the kept thread and the changed one stay open");
 			assert.equal((await page("/api/reopen", { thread: a })).status, 200, "nothing is irreversible: a swept thread reopens");
 		} finally {
 			await katy.close();

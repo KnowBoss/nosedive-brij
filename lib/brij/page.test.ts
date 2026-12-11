@@ -1498,7 +1498,7 @@ test("page: Sweep, a broom button in the Comms header, covers the threads in vie
 	const html = page("n");
 	const head = html.match(/<div id="commshead"[^\n]*<\/div>/)![0];
 	assert.match(head, /<button type="button" id="sweep" class="sweep" data-testid="sweep" disabled title="Sweep: Katy isn't serving the chat yet" aria-label="Sweep"><svg [^>]*stroke="currentColor"[^>]*aria-hidden="true" focusable="false">[\s\S]*?<\/svg><span>Sweep<\/span><span class="n" id="sweep-n" data-testid="sweep-count"><\/span><\/button>/);
-	assert.ok(html.includes('var SWEEP_TIP = "Katy reviews the threads in view and proposes keep or close; you can push back before she cleans up";'));
+	assert.ok(html.includes('var SWEEP_TIP = "Katy reviews the threads in view and proposes keep or close; you can push back before anything closes";'));
 	assert.ok(html.includes('api("/api/sweep", { threads: ts.map(function (t) { return t.id; }), scope: sweepLabel(), effort: selectedEffort(), idem: idem, key: APPROVER })'), "page-only: the approver key");
 	const css = html.match(/<style>([\s\S]*?)<\/style>/)![1]!;
 	assert.ok(css.includes("@media (pointer:coarse){#commshead .sweep{min-height:44px;min-width:44px}}") && css.includes("#commshead .sweep:focus-visible{outline:2px solid var(--accent)"));
@@ -1514,7 +1514,7 @@ test("page: Sweep, a broom button in the Comms header, covers the threads in vie
 		S, (id: string) => (id === "sweep" ? b : n), () => all, (t: { effort: string }) => t.effort === "x", (t: { state: string }, v: string) => (v === "resolved" ? t.state === "resolved" : t.state !== "resolved"), (k: string) => k, () => "x", () => ready, () => false,
 	) as { renderSweep: () => void; sweepScope: () => { id: string }[] };
 	f.renderSweep();
-	assert.deepEqual([b.disabled, b.title, b.attrs["aria-label"], n.textContent], [false, "Katy reviews the threads in view and proposes keep or close; you can push back before she cleans up: the 1 open threads in x", "Sweep: ask Katy to review the 1 open threads in x", "1"], "this tab under the Threads filter only");
+	assert.deepEqual([b.disabled, b.title, b.attrs["aria-label"], n.textContent], [false, "Katy reviews the threads in view and proposes keep or close; you can push back before anything closes: the 1 open threads in x", "Sweep: ask Katy to review the 1 open threads in x", "1"], "this tab under the Threads filter only");
 	S.view = "approvals";
 	f.renderSweep();
 	assert.deepEqual([b.disabled, b.title], [true, "Sweep: approvals aren't swept"]);
