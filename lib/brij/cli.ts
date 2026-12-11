@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { unlinkSync } from "node:fs";
 import type { Args, Ctx } from "nosedive-core";
 import { BrijError, heroDir, pidAlive, readText } from "./hero.ts";
+import { restart } from "./restart.ts";
 import { holderFile, readHolder, serve, tokenFile } from "./server.ts";
 
 // brij's actions (decision brij-action-surface: split JSON actions, none of `nosedive bridge`'s flags kept): each prints
@@ -144,6 +145,14 @@ export function status(main: string): Record<string, unknown> {
 
 export const serveAction = (args: Args, ctx: Ctx) => cli(async () => start(heroDir(ctx.cwd), { port: portOf(args) }), ctx);
 export const stopAction = (_args: Args, ctx: Ctx) => cli(async () => stop(heroDir(ctx.cwd)), ctx);
+export const restartAction = (args: Args, ctx: Ctx) =>
+	cli(async () => {
+		const seconds = args.timeout;
+		if (seconds !== undefined && (typeof seconds !== "string" || !/^\d+$/.test(seconds) || Number(seconds) < 1)) throw new BrijError(`brij: --timeout takes whole seconds, not ${String(seconds)}`, "invalid");
+		const checkout = args.checkout;
+		if (checkout !== undefined && (typeof checkout !== "string" || !checkout)) throw new BrijError("brij: --checkout takes a directory", "invalid");
+		return restart(heroDir(ctx.cwd), { checkout, port: portOf(args), timeoutSeconds: seconds === undefined ? undefined : Number(seconds), dryRun: args.dryRun === true });
+	}, ctx);
 export const statusAction = (_args: Args, ctx: Ctx) => cli(async () => status(heroDir(ctx.cwd)), ctx);
 export async function foregroundAction(args: Args, ctx: Ctx): Promise<void> {
 	let main: string;

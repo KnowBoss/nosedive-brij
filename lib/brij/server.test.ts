@@ -16,7 +16,7 @@ import { call, katyClient, makeHero, opts, ROOT, SHAPED, until, withServer } fro
 test("brij serves on 127.0.0.1, records its hold in .nosedive/local/brij/serve.json, and its link carries the token", async () => {
 	await withServer(async (s, _t, dir) => {
 		assert.equal(s.url, `http://localhost:${s.port}/?t=${s.token}`);
-		assert.deepEqual(readHolder(dir), { pid: process.pid, port: s.port, since: s.since, version: s.version?.hash ?? null });
+		assert.deepEqual(readHolder(dir), { pid: process.pid, port: s.port, since: s.since, version: s.version?.hash ?? null, checkout: CAPE_DIR });
 		assert.equal(holderFile(dir), join(dir, ".nosedive", "local", "brij", "serve.json"));
 		assert.equal((await call(s.port, "GET", "/api/state", { "x-brij-token": s.token })).status, 200);
 	});
