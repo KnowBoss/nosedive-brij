@@ -13,7 +13,8 @@ import { checkoutFacts, heroFacts, heroName, heroPage, type HomeView, homePage, 
 import { AGENT_NAME, EFFORT_NAME, FIND_WORK_AGENTS, findWorkIdle, findWorkWho, findWorkWhy, type Pool, poolView, repoName } from "./agents.ts";
 import { heroDifits } from "./difit.ts";
 import { docRegistry, findVendor, resolveRead, VENDOR } from "./read.ts";
-import { readMissing, readPage, type ReadVendor } from "./reader.ts";
+import { brainMissing, readMissing, readPage, type ReadVendor } from "./reader.ts";
+import { type Brains, brainsView } from "./brains.ts";
 import { migrateBridgeChat } from "./migrate.ts";
 import { pilotCommands, resolvePilot } from "./pilot.ts";
 import { describeTaken } from "./port.ts";
@@ -559,6 +560,47 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 			return { agents: null, why: `brij couldn't read it from katy (${(e as Error).message})` };
 		}
 	};
+	// katy's brains for `/katy` (nosedive-brij#65): katy:status's `brains`, read with the pool; brij never reads a brain
+	// file. No katy: no section; an older katy (no `brains`): a note.
+	const katyTimeout = (what: string) => new Promise<never>((_, no) => setTimeout(() => no(new Error(`katy didn't answer ${what} in 5 s`)), 5000).unref());
+	const readBrains = async (): Promise<Brains | null> => {
+		const link = katy.link();
+		if (link.state === "missing" || link.state === "refused") return null;
+		try {
+			return brainsView(await Promise.race([katy.call("status", {}), katyTimeout("katy:status")]));
+		} catch (e) {
+			return { rows: null, why: `brij couldn't read them from katy (${(e as Error).message})` };
+		}
+	};
+	/** `/katy/brain/<key>`: one brain, read-only, from `katy:brain <brain>`, rendered as the reader renders a doc. */
+	const brainRoute = async (res: ServerResponse, url: URL, nonce: string) => {
+		let key = "";
+		try {
+			key = decodeURIComponent(url.pathname.slice("/katy/brain/".length));
+		} catch {}
+		const head = { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-frame-options": "SAMEORIGIN", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff" };
+		const csp = `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'none'; frame-src 'none'; object-src 'none'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'`;
+		const missing = (code: number, why: string) => {
+			res.writeHead(code, { ...head, "content-security-policy": csp });
+			return res.end(brainMissing(key, why));
+		};
+		if (!key) return missing(404, "no brain named");
+		const link = katy.link();
+		if (link.state === "missing" || link.state === "refused") return missing(503, link.why ?? "brij can't reach katy");
+		let r: Record<string, unknown>;
+		try {
+			// `brain`, never `key`: an rpc's `key` is the call's idempotency key. A bad one is katy's `no-brain`, a 404.
+			r = await Promise.race([katy.call("brain", { brain: key }), katyTimeout("katy:brain")]);
+		} catch (e) {
+			const b = e as BrijError;
+			return b.code === "no-brain" ? missing(404, "katy keeps no brain by that key") : missing(502, `brij couldn't read it from katy (${b.message})`);
+		}
+		const found = findVendor(vendorSearch());
+		const src = (name: string) => (found[name] ? `/vendor/${name}?v=${encodeURIComponent(found[name]!.version)}` : null);
+		const label = typeof r.effort === "string" && r.effort ? r.effort : key;
+		res.writeHead(200, { ...head, "content-security-policy": csp });
+		return res.end(readPage(nonce, "BRAIN.md", typeof r.text === "string" ? r.text : "", { marked: src("marked.js"), purify: src("purify.js"), mermaid: src("mermaid.js") }, `brain ${label}`, label));
+	};
 
 	// katy's open PRs for `/brij` (katy:pr --list asks gh or az for each, so it can be slow): kept for 5 minutes (katy's own
 	// PR cache's age), read again in the background, and waited on at most 4 s; until the first read ends, `/brij` says katy
@@ -638,7 +680,8 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 		// A cape's mounted page (mount.ts): known once the hero's mounts are found, so a path brij doesn't own waits for that.
 		if (!discovered && !OWNED.some((o) => o !== "/" && (url.pathname === o || url.pathname.startsWith(`${o}/`)))) await discovery;
 		const hit = under(mounted.mounts, url.pathname);
-		const pageGet = req.method === "GET" && (url.pathname === "/" || url.pathname === "/katy" || url.pathname === "/brij" || url.pathname === "/hero" || reading || Boolean(hit));
+		const brainGet = url.pathname.startsWith("/katy/brain/");
+		const pageGet = req.method === "GET" && (url.pathname === "/" || url.pathname === "/katy" || brainGet || url.pathname === "/brij" || url.pathname === "/hero" || reading || Boolean(hit));
 		if (!sameOrigin(req, pageGet)) return deny(res, 403, "requests from other origins are refused");
 		const given = url.searchParams.get("t") ?? (req.headers["x-brij-token"] as string | undefined) ?? cookieOf(req, cookie());
 		const ok = Boolean(given && eq(given, token));
@@ -659,7 +702,10 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 				// Its one script (Hire, Fire, the reload) carries this response's nonce; it posts nothing itself (brij's page does).
 				const kn = randomBytes(16).toString("base64");
 				res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-frame-options": "SAMEORIGIN", "referrer-policy": "no-referrer", "content-security-policy": `default-src 'none'; script-src 'nonce-${kn}'; style-src 'unsafe-inline'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'` });
-				return res.end(katyPage(await readPool(), Date.now(), kn, katyView(katy.link()).katy, katy.link().state === "ready"));
+				// The pool (katy:agents) and the brains (katy:status, timed out) in one parallel load; the link read once after.
+				const [pool, brains] = await Promise.all([readPool(), readBrains()]);
+				const link = katy.link();
+				return res.end(katyPage(pool, Date.now(), kn, katyView(link).katy, link.state === "ready", brains));
 			}
 			if (url.pathname === "/brij" || url.pathname === "/hero") {
 				// The header's two views (goal brij-bridge-icon), framable by brij's page only, standalone too. /home reloads its
@@ -673,6 +719,7 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 			}
 			const nonce = randomBytes(16).toString("base64");
 			if (reading) return readRoute(res, url, nonce);
+			if (brainGet) return brainRoute(res, url, nonce);
 			// The page frames whatever URL the pilot picks and is framed by nothing.
 			res.writeHead(200, {
 				"content-type": "text/html; charset=utf-8",

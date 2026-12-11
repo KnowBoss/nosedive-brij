@@ -141,7 +141,7 @@ function card(f) {
 	if (SRC.source) {
 		var s = el("span", "source", SRC.source);
 		s.setAttribute("data-testid", "read-source");
-		s.title = SRC.source === "local" ? "from .nosedive/local: this machine only, not in git" : /^worktree /.test(SRC.source) ? "only in this worktree of the hero, not yet on its branch here" : "from this root's kb";
+		s.title = SRC.source === "local" ? "from .nosedive/local: this machine only, not in git" : /^brain /.test(SRC.source) ? "one of katy's brains, read-only, as katy:brain returns it" : /^worktree /.test(SRC.source) ? "only in this worktree of the hero, not yet on its branch here" : "from this root's kb";
 		top.appendChild(s);
 	}
 	c.appendChild(top);
@@ -267,10 +267,12 @@ export type ReadVendor = { marked: string | null; purify: string | null; mermaid
 /**
  * `/read/<path>`'s page for a hero `.md` file: the source as JSON in a data block (never markup), DOMPurify and marked,
  * mermaid when the body has a mermaid block, then the client; every script under the response's nonce. `source` is the
- * card's label for where the file was found (`local`, `worktree <name>`, another root's folder), null for the hero's own.
+ * card's label for where the file was found (`local`, `worktree <name>`, another root's folder, `brain <effort>` for one
+ * of katy's brains), null for the hero's own. `title` names a doc with no frontmatter `name` (a brain: its effort).
  */
-export function readPage(nonce: string, path: string, text: string, vendor: ReadVendor, source: string | null = null): string {
+export function readPage(nonce: string, path: string, text: string, vendor: ReadVendor, source: string | null = null, title: string | null = null): string {
 	const front = frontmatter(text);
+	if (title && !front.name) front.name = title;
 	const data = JSON.stringify({ path, source, front }).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
 	const script = (src: string | null) => (src ? `<script nonce="${nonce}" src="${src}"></script>\n` : "");
 	const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -288,6 +290,13 @@ export function readPage(nonce: string, path: string, text: string, vendor: Read
 ${script(vendor.purify)}${script(vendor.marked)}${hasMermaid(front.body) ? script(vendor.mermaid) : ""}<script nonce="${nonce}">${READ_HREF}${READ_JS}</script>
 </body>
 </html>
+`;
+}
+
+/** A brain brij couldn't show (`/katy/brain/<key>`): its key and why, as text, and a way back to /katy. */
+export function brainMissing(key: string, why: string): string {
+	const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+	return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>no brain - Brij</title><style>${CSS}</style></head><body data-testid="brain-missing"><div class="card"><b>No brain to show:</b> <code>${esc(key || "(none)")}</code><div class="gist">${esc(why)}. <a href="/katy">Back to Katy</a></div></div></body></html>
 `;
 }
 
