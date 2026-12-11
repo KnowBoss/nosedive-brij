@@ -86,7 +86,8 @@ body.dragging iframe{pointer-events:none}body.dragging{user-select:none;cursor:c
 /* In the column a textarea sizes by its height (grow), not by flex: flex:1 there ignored it, so the box never grew. */
 .box>textarea{flex:none}
 .attach{display:flex;gap:8px;flex-wrap:wrap}.attach:empty{display:none}
-.attachhint{font-size:12px;color:var(--mute)}textarea:disabled~.attachhint{display:none}
+/* The hint is the form's second row, under the box and Send: Send stays bottom-aligned with the textarea. */
+#composer,.replyform{flex-wrap:wrap;row-gap:4px}.attachhint{flex:0 0 100%;font-size:12px;color:var(--mute)}form:has(textarea:disabled) .attachhint{display:none}
 .thumb{position:relative;display:inline-flex}.thumb img{height:56px;max-width:120px;object-fit:cover;border-radius:6px;border:1px solid var(--line)}
 .thumb button{position:absolute;top:-7px;right:-7px;padding:0 6px;line-height:18px;border-radius:50%}
 .imgs{display:flex;gap:6px;flex-wrap:wrap;margin:2px 0 4px}.imgs img{max-height:140px;max-width:100%;border-radius:6px;border:1px solid var(--line);display:block}
@@ -1331,12 +1332,12 @@ replyBox.appendChild(replyText);
 replyText.setAttribute("aria-describedby", "replyhint");
 var replyHint = el("div", "attachhint", $("texthint").textContent);
 replyHint.id = "replyhint";
-replyBox.appendChild(replyHint);
 var replyCool = el("div", "cool");
 replyCool.setAttribute("aria-live", "polite");
 replyBox.appendChild(replyCool);
 replyForm.appendChild(replyBox);
 replyForm.appendChild(replySend);
+replyForm.appendChild(replyHint);
 acceptImages(replyText, replyForm, function () { return boxKey(S.replyTo); });
 replyForm.addEventListener("submit", function (ev) { ev.preventDefault(); sendText(replyText, S.replyTo, true); });
 replyText.addEventListener("keydown", function (ev) {
@@ -2936,7 +2937,7 @@ export function page(nonce: string, approverKey = "", meta: { boot?: string; ver
 <div id="viewsnote" data-testid="views-note"></div>
 <div id="announce" class="sr" role="status" aria-live="polite" data-testid="announce"></div>
 <div id="feed"></div>
-<form id="composer"><div class="box"><div class="newin" id="newin" data-testid="new-thread-in" aria-live="polite" hidden></div><div class="cmds" id="cmds" role="listbox" aria-label="Commands" data-testid="commands" hidden></div><div class="attach" id="attach"></div><textarea id="text" rows="2" placeholder="New thread: Enter sends, Shift+Enter for a new line" title="Enter sends after a 10 s countdown (Enter again hurries it, Esc stops it to edit); the Send button sends at once. Shift+Enter adds a line. Paste or drop a screenshot to attach it." aria-describedby="texthint" autofocus></textarea><div class="attachhint" id="texthint" data-testid="attach-hint">Paste or drop a screenshot or image (PNG, JPEG, GIF or WebP, up to 10 MB)</div><div class="cool" id="cool" aria-live="polite"></div></div><button class="primary" id="send" type="submit" title="Send now, no countdown">Send</button></form>
+<form id="composer"><div class="box"><div class="newin" id="newin" data-testid="new-thread-in" aria-live="polite" hidden></div><div class="cmds" id="cmds" role="listbox" aria-label="Commands" data-testid="commands" hidden></div><div class="attach" id="attach"></div><textarea id="text" rows="2" placeholder="New thread: Enter sends, Shift+Enter for a new line" title="Enter sends after a 10 s countdown (Enter again hurries it, Esc stops it to edit); the Send button sends at once. Shift+Enter adds a line. Paste or drop a screenshot to attach it." aria-describedby="texthint" autofocus></textarea><div class="cool" id="cool" aria-live="polite"></div></div><button class="primary" id="send" type="submit" title="Send now, no countdown">Send</button><div class="attachhint" id="texthint" data-testid="attach-hint">Paste or drop a screenshot or image (PNG, JPEG, GIF or WebP, up to 10 MB)</div></form>
 </aside>
 </div>
 <div id="toasts" data-testid="toasts"></div>

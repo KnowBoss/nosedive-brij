@@ -680,6 +680,10 @@ test("page's composer and reply box say what paste and drop attach, tied to the 
 	const html = page("n");
 	assert.ok(html.includes('aria-describedby="texthint"') && html.includes('<div class="attachhint" id="texthint" data-testid="attach-hint">Paste or drop a screenshot or image (PNG, JPEG, GIF or WebP, up to 10 MB)</div>'));
 	assert.ok(html.includes('replyText.setAttribute("aria-describedby", "replyhint");') && html.includes('replyHint.id = "replyhint";'), "the reply box too");
+	// Its own row under the box and Send, so Send stays bottom-aligned with the textarea, not with the hint.
+	assert.ok(/<form id="composer"><div class="box">(?:(?!attachhint)[\s\S])*<\/div><button class="primary" id="send"[^>]*>Send<\/button><div class="attachhint" id="texthint"[^>]*>[^<]*<\/div><\/form>/.test(html), "composer: box, Send, then the hint");
+	assert.ok(html.includes("replyForm.appendChild(replySend);\nreplyForm.appendChild(replyHint);"), "reply: box, Send, then the hint");
+	assert.ok(html.includes("#composer,.replyform{flex-wrap:wrap;row-gap:4px}.attachhint{flex:0 0 100%;"), "the hint wraps to a row of its own");
 	assert.ok(html.includes('var IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];'), "the hint names what attachFiles takes");
 });
 
