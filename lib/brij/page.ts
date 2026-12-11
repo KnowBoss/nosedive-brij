@@ -386,8 +386,7 @@ function saveOutbox() {
 	try { localStorage.setItem(KEY, JSON.stringify(S.outbox)); } catch (e) {}
 }
 // Every write from this page carries its approver key: it proves the pilot acted here, which also brings them back from
-// away (auto-return; Dan Stace, 2026-12-10: "detect when i am back from afk automatically? like when i click a button or
-// type in chat?"). Scrolling and reading send nothing.
+// away (auto-return, so a pilot back at the keyboard needn't flip the switch by hand). Scrolling and reading send nothing.
 function api(path, body) {
 	var b = body || {};
 	if (b.key === undefined) b.key = APPROVER;
@@ -477,8 +476,7 @@ function renderPresence() {
 		b.setAttribute("aria-checked", now === p[0] ? "true" : "false");
 		b.setAttribute("data-testid", "presence-" + p[0]);
 		b.onclick = function () {
-			// Away asks how long (Dan Stace, 2026-12-10: "the pilot should pick an amount of time they are away for and you
-			// run for that long, then stop -- making sure everything is packed safely").
+			// Away asks how long: katy works that long, then stops with everything packed safely.
 			if (p[0] === "away" && S.brij.timedAway) { toggleAwayMenu(); return; }
 			if (presence() === p[0]) return;
 			if (p[0] === "stop" && !confirm("Stop katy? It starts nothing new, publishes nothing, and tells running subagents to stop at a safe point, until you leave Stop.")) return;
