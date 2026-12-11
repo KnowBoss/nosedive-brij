@@ -428,7 +428,9 @@ test("Hire and Fire: page-only; katy's hire adds a name (given or katy's), fire 
 });
 
 // brij#58: /katy's Find work for idle agents sends katy's own find-work, scoped to the Focus chip's effort.
-test("Find work for idle agents: page-only; katy's find-work for the first idle name, the focused effort and a hint naming the idle slots; katy answers in its thread", async () => {
+test("Find work for idle agents: page-only; katy's find-work for every idle name (the first, before katy-rpc 1.26.11), the focused effort and a hint naming the idle slots; katy answers in its thread", async () => {
+	// brij#61: a katy that takes `agents` hears every idle agent in one thread, "Find work for 2 idle agents (<effort>)".
+	const many = katyRpcAtLeast(1, 26, 11);
 	await withServer(async (s, _t, dir) => {
 		await ready(s);
 		const page = await pageOf(s);
@@ -438,16 +440,18 @@ test("Find work for idle agents: page-only; katy's find-work for the first idle 
 			await katy.wait();
 			const asked = await page("/api/find-work", { effort: "ui-polish", idem: "fw1" });
 			assert.equal(asked.status, 200, JSON.stringify(asked.body));
-			assert.deepEqual([asked.body.agent, asked.body.effort, asked.body.idle], ["ada-ash", "ui-polish", ["ada-ash", "bo-reed"]]);
+			assert.deepEqual([asked.body.agent, asked.body.agents, asked.body.effort, asked.body.idle], ["ada-ash", many ? ["ada-ash", "bo-reed"] : undefined, "ui-polish", ["ada-ash", "bo-reed"]]);
 			assert.equal(asked.body.category, "tidy", "main mode on this checkout: kb cleanup only, as katy's find-work-categories says");
 			assert.ok(asked.body.thread, "the thread katy answers in");
 			const heard = await katy.wait();
 			assert.equal(heard.length, 1);
 			const r = heard[0];
-			assert.deepEqual([r.kind, r.action, r.agent, r.category, r.effort], ["request", "find-work", "ada-ash", "tidy", "ui-polish"], JSON.stringify(r));
+			if (many) assert.deepEqual([r.kind, r.action, r.agents, r.agent, r.category, r.effort], ["request", "find-work", "ada-ash,bo-reed", undefined, "tidy", "ui-polish"], JSON.stringify(r));
+			else assert.deepEqual([r.kind, r.action, r.agent, r.agents, r.category, r.effort], ["request", "find-work", "ada-ash", undefined, "tidy", "ui-polish"], "an older katy hears the first idle agent, as before");
 			assert.match(r.hint, /^Fill the idle roster slots: find work related to the ui-polish effort for each idle agent \(ada-ash, bo-reed\)\./);
 			const st = await until(() => state(s), (v) => v.messages.some((m: any) => m.thread === asked.body.thread && m.findWork), 5000, "the find-work thread");
 			assert.equal(st.messages.find((m: any) => m.thread === asked.body.thread).findWork.effort, "ui-polish", "the thread carries the effort");
+			if (many) assert.equal(st.messages.find((m: any) => m.thread === asked.body.thread).text, "Find work for 2 idle agents (ui-polish)", "katy's title");
 			// No effort given: where brij has the checkout (main here).
 			const plain = await page("/api/find-work", {});
 			assert.equal(plain.body.effort, "main");

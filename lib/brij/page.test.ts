@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { findWorkIdle, findWorkWhy, suggestName } from "./agents.ts";
+import { FIND_WORK_AGENTS, findWorkIdle, findWorkWho, findWorkWhy, suggestName } from "./agents.ts";
+import { supports } from "./chat.ts";
 import { KATY_JS, katyPage, page, RICH, TOAST, TOAST_MS } from "./page.ts";
 
 // Ported from team-nosedive's bridge cape (capes/bridge/src/i01a242fb…test.ts, frozen 2026-12-09) with brij's names.
@@ -1471,6 +1472,19 @@ test("/katy's Find work for idle agents: on while katy serves and a roster slot 
 	assert.ok(fw.includes('window.brijFindWork = function (idem) {') && fw.includes('idem = typeof idem === "string" && idem ? idem :'), "the /katy page's key, else one of its own");
 	assert.ok(fw.includes("window.brijOpenThread(r.body.thread)"), "the thread katy answers in opens");
 	assert.doesNotThrow(() => new Function(KATY_JS));
+});
+
+// brij#61: a katy that takes `agents` (katy-rpc 1.26.11) is asked for every idle agent; an older one, the first, as before.
+test("Find work for idle agents: every idle agent as agents for katy-rpc 1.26.11 and later, the first as agent before", () => {
+	const agent = (name: string, busy: boolean) => ({ name, busy, worktree: null, branch: null, repo: null, pr: null, external: false, since: null, activeAt: null, feat: null, dive: null });
+	const ask = findWorkIdle([agent("milo-hart", true), agent("ada-voss", false), agent("bo-reed", false)], "main", [{ key: "tidy" }]);
+	assert.ok(!("why" in ask));
+	const who = (version: string | null) => findWorkWho(ask, supports(version, ...FIND_WORK_AGENTS));
+	for (const v of ["1.26.11", "1.26.12", "1.27.0", "2.0.0"]) assert.deepEqual(who(v), { agents: ["ada-voss", "bo-reed"] }, v);
+	for (const v of ["1.26.10", "1.26.0", "1.26", "1.20.0", "0.99.99", null, "", "x"]) assert.deepEqual(who(v), { agent: "ada-voss" }, String(v));
+	// supports' patch is optional, so its major.minor callers read as before.
+	assert.equal(supports("1.13.0", 1, 13), true);
+	assert.equal(supports("1.12.9", 1, 13), false);
 });
 
 // /katy's Find work script in a stand-in frame: its elements, the auto-reload's tick, and how often it reloaded.

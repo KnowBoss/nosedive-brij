@@ -139,9 +139,10 @@ export const EFFORT_NAME = /^(main|[a-z0-9][a-z0-9-]{0,39})$/;
 export type FindWorkCategory = { key: string; label?: string; hint?: string };
 
 /**
- * The find-work request /katy's Find work for idle agents sends (katy's existing `find-work`, no new rpc contract): the
- * first idle roster name as its agent, Your pick (`pick`) when the effort offers it, else its first category, the focused
- * effort (`main` for none), and a hint saying it is to fill the idle roster slots, naming them. katy clips a hint at 300.
+ * The find-work request /katy's Find work for idle agents sends: every idle roster name (`idle`, and the first as
+ * `agent`; findWorkWho picks which katy hears), Your pick (`pick`) when the effort offers it, else its first category, the
+ * focused effort (`main` for none), and a hint saying it is to fill the idle roster slots, naming them. katy clips a hint
+ * at 300.
  */
 export function findWorkIdle(agents: PoolAgent[], effort: string, categories: FindWorkCategory[]): { agent: string; category: string; effort: string; hint: string; idle: string[] } | { why: string } {
 	const idle = agents.filter((a) => !a.busy).map((a) => a.name);
@@ -152,4 +153,15 @@ export function findWorkIdle(agents: PoolAgent[], effort: string, categories: Fi
 	const note = `Fill the idle roster slots: find work ${where} for each idle agent (${idle.join(", ")}).`;
 	const hint = (chosen.hint ? `${note} ${chosen.hint}` : note).slice(0, 300);
 	return { agent: idle[0]!, category: chosen.key, effort, hint, idle };
+}
+
+/** katy-rpc 1.26.11: find-work takes `agents` (every idle roster name, one thread for them all) in place of `agent`. */
+export const FIND_WORK_AGENTS: [number, number, number] = [1, 26, 11];
+
+/**
+ * Who a find-work request names, for the katy brij talks to: every idle agent as `agents` when katy takes them
+ * (`agents` true, katy-rpc 1.26.11), else the first idle agent as `agent`, as before.
+ */
+export function findWorkWho(ask: { agent: string; idle: string[] }, agents: boolean): { agent: string } | { agents: string[] } {
+	return agents ? { agents: [...ask.idle] } : { agent: ask.agent };
 }

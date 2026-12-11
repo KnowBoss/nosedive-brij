@@ -41,7 +41,7 @@ export type Message = {
 	command?: { name: string; instruction?: string };
 	/** The pilot's pick of a question's option: the question's id and the option's id; its text is the label. */
 	choice?: { reply: string; key: string };
-	findWork?: { agent: string; category: string; effort?: string | null };
+	findWork?: { agent: string; agents?: string[]; category: string; effort?: string | null };
 	/** A request besides find work (push, an effort switch, help): its action. */
 	request?: string;
 	/** The pilot's Help (katy-rpc 1.18.0): what it asked katy to explain, a message of the thread or the thread. */
@@ -179,7 +179,10 @@ export function chatView(result: KatyThreadResult): ChatView {
 					p.decidedAt = item.at;
 				}
 			} else if (data.action === "find-work") {
-				add(pilotMessage(item, { text: item.title ?? `Find work for ${data.agent}: ${data.category}`, findWork: { agent: data.agent ?? "", category: data.category ?? "", effort: data.effort ?? null } }));
+				// katy-rpc 1.26.11's idle-slots form carries `agents`, the names comma-joined, in place of `agent` (brij#61).
+				const agents = data.agents ? data.agents.split(",").filter(Boolean) : null;
+				const who = agents ? `${agents.length} idle ${agents.length === 1 ? "agent" : "agents"}` : data.agent;
+				add(pilotMessage(item, { text: item.title ?? `Find work for ${who}: ${data.category}`, findWork: { agent: data.agent ?? agents?.[0] ?? "", ...(agents ? { agents } : {}), category: data.category ?? "", effort: data.effort ?? null } }));
 			} else if (data.action === "help") {
 				const about = data.about === "question" || data.about === "message" ? data.about : "thread";
 				const target = data.message ? byId.get(data.message) ?? messages.flatMap((m) => m.replies).find((r) => r.id === data.message) : undefined;
