@@ -44,6 +44,21 @@ export const readText = (file: string): string | null => {
 	}
 };
 
+/**
+ * When a process started, as Linux counts it: field 22 of `/proc/<pid>/stat` (clock ticks after boot), which no clock
+ * step moves; null where there is no /proc.
+ */
+export function startTicks(pid: number | "self"): number | null {
+	try {
+		const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+		// After the parenthesised name, which may hold spaces: field 3 is the first.
+		const ticks = Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19]);
+		return Number.isInteger(ticks) ? ticks : null;
+	} catch {
+		return null;
+	}
+}
+
 /** Whether a process is alive. */
 export function pidAlive(pid: number): boolean {
 	if (!Number.isInteger(pid) || pid <= 0) return false;
