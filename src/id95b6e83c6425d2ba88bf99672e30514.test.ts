@@ -4,19 +4,23 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { stop } from "../lib/brij/cli.ts";
-import { type Procs, procfs, restart } from "../lib/brij/restart.ts";
+import { BrijError } from "../lib/brij/hero.ts";
+import { type Procs, procfs, readPresence, restart } from "../lib/brij/restart.ts";
 import { CAPE_DIR, holderFile, readHolder } from "../lib/brij/server.ts";
-import { gone, katyLaunch, makeHero, mainLaunch, runImpl, until } from "../lib/brij/test-hero.ts";
+import { gone, katyClient, katyLaunch, makeHero, mainLaunch, runImpl, until } from "../lib/brij/test-hero.ts";
 import { id95b6e83c6425d2ba88bf99672e30514 as restartImpl } from "./id95b6e83c6425d2ba88bf99672e30514.ts";
 
-type Fake = { cmd: string; cwd: string; env?: Record<string, string>; stubborn?: boolean };
+type Fake = { cmd: string; cwd: string; env?: Record<string, string>; stubborn?: boolean; started?: number };
+/** When the records these tests write say brij began serving; a fake process started a second before it. */
+const SINCE = "2026-12-01T10:00:00.000Z";
 /** A process table of its own: SIGTERM removes a process (a stubborn one only dies of SIGKILL); every signal is logged. */
 function table(rows: Record<number, Fake>) {
 	const log: string[] = [];
 	const procs: Procs = {
 		list: () => Object.keys(rows).map(Number),
 		alive: (pid) => pid in rows,
-		cmdline: (pid) => rows[pid]?.cmd ?? null,
+		argv: (pid) => rows[pid]?.cmd.split(" ") ?? null,
+		started: (pid) => (rows[pid] ? (rows[pid]!.started ?? Date.parse(SINCE) - 1000) : null),
 		cwd: (pid) => rows[pid]?.cwd ?? null,
 		env: (pid, key) => rows[pid]?.env?.[key] ?? null,
 		signal: (pid, sig) => {
@@ -27,14 +31,27 @@ function table(rows: Record<number, Fake>) {
 	return { rows, log, procs };
 }
 
-const ready = async () => ({ presence: "here", rpc: "ready" });
+const ready = async () => ({ rpc: "ready" });
+const here = async () => "here";
 const asHeld = (hero: string, pid: number, extra: Record<string, unknown> = {}) => {
 	mkdirSync(dirname(holderFile(hero)), { recursive: true });
-	writeFileSync(holderFile(hero), JSON.stringify({ pid, port: 47123, since: "2026-12-01", version: null, ...extra }));
+	writeFileSync(holderFile(hero), JSON.stringify({ pid, port: 47123, since: SINCE, version: null, ...extra }));
 };
 const mark = (hero: string, brij: number) => ({ KATY_APP_PID: String(brij), NOSEDIVE_HERO: hero });
 /** What the fake table restarts into: a real brij of this checkout on a free port (the state is stubbed in these). */
-const real = { launch: () => mainLaunch(), port: 0, state: ready };
+const real = { launch: () => mainLaunch(), port: 0, state: ready, presence: here };
+
+/** Runs `fn` with brij's katy:rpc launch set to the pinned katy (what restart reads the presence through). */
+async function withKaty<T>(fn: () => Promise<T>, launch = JSON.stringify([katyLaunch().command, ...katyLaunch().args])): Promise<T> {
+	const was = process.env.BRIJ_KATY_RPC;
+	process.env.BRIJ_KATY_RPC = launch;
+	try {
+		return await fn();
+	} finally {
+		if (was === undefined) delete process.env.BRIJ_KATY_RPC;
+		else process.env.BRIJ_KATY_RPC = was;
+	}
+}
 
 /** Stops whatever brij the test left running in the hero. */
 const cleanup = async (hero: string) => {
@@ -47,21 +64,23 @@ test("restart stops exactly brij and the katy:rpc it started, and nothing else",
 	const cwd = realpathSync(hero);
 	try {
 		const t = table({
-			900001: { cmd: "node serve-main.ts --port 47123", cwd },
+			900001: { cmd: "node /x/lib/brij/serve-main.ts --port 47123", cwd },
 			900002: { cmd: "sh -c katy:rpc --app brij", cwd, env: mark(hero, 900001) },
 			900003: { cmd: "node rpc-main.ts --app brij", cwd, env: mark(hero, 900001) },
 			900004: { cmd: "node rpc-main.ts --app brij", cwd: "/", env: mark("/elsewhere/hero", 900001) }, // another hero's
 			900005: { cmd: "node rpc-main.ts --app brij", cwd, env: mark(hero, 900099) }, // another brij's
-			900006: { cmd: "node serve-main.ts", cwd: "/somewhere/else" }, // a brij of another hero
+			900006: { cmd: "node /x/lib/brij/serve-main.ts", cwd: "/somewhere/else" }, // a brij of another hero
 			900007: { cmd: "vim notes.md", cwd },
+			900008: { cmd: "node nosedive katy:rpc --app brij --protocol 1", cwd, env: { NOSEDIVE_HERO: hero } }, // an older brij's, unmarked
+			900009: { cmd: "node nosedive katy:rpc --app other --protocol 1", cwd, env: { NOSEDIVE_HERO: hero } }, // another app's
 		});
 		asHeld(hero, 900001, { checkout: CAPE_DIR });
 		const r = await restart(hero, { procs: t.procs, ...real });
 		assert.equal(r.connected, true);
-		assert.deepEqual(r.stopped, [900001, 900002, 900003]);
+		assert.deepEqual(r.stopped, [900001, 900002, 900003, 900008]);
 		assert.deepEqual(r.previous, { pid: 900001, port: 47123, checkout: CAPE_DIR });
-		assert.deepEqual(Object.keys(t.rows).map(Number), [900004, 900005, 900006, 900007]);
-		assert.deepEqual(t.log, ["SIGTERM 900001", "SIGTERM 900002", "SIGTERM 900003"]);
+		assert.deepEqual(Object.keys(t.rows).map(Number), [900004, 900005, 900006, 900007, 900009]);
+		assert.deepEqual(t.log, ["SIGTERM 900001", "SIGTERM 900002", "SIGTERM 900003", "SIGTERM 900008"]);
 	} finally {
 		await cleanup(hero);
 	}
@@ -71,7 +90,7 @@ test("a katy:rpc that ignores SIGTERM holds brij up: it is killed, and brij star
 	const hero = makeHero();
 	const cwd = realpathSync(hero);
 	try {
-		const t = table({ 900001: { cmd: "node serve-main.ts", cwd, stubborn: true }, 900002: { cmd: "node rpc-main.ts", cwd, env: mark(hero, 900001), stubborn: true } });
+		const t = table({ 900001: { cmd: "node /x/lib/brij/serve-main.ts", cwd, stubborn: true }, 900002: { cmd: "node rpc-main.ts", cwd, env: mark(hero, 900001), stubborn: true } });
 		// brij exits when its rpc does, as it does when it waits for one.
 		const procs: Procs = { ...t.procs, signal: (pid, sig) => (t.procs.signal(pid, sig), pid === 900002 && sig === "SIGKILL" ? delete t.rows[900001] : undefined) };
 		asHeld(hero, 900001);
@@ -109,18 +128,78 @@ test("restart refuses a pid that is not this hero's brij, presence stop and a no
 	const hero = makeHero();
 	const cwd = realpathSync(hero);
 	try {
-		const t = table({ 900001: { cmd: "vim notes.md", cwd }, 900002: { cmd: "node serve-main.ts", cwd: "/other" }, 900003: { cmd: "node serve-main.ts", cwd } });
-		for (const pid of [900001, 900002]) {
+		const t = table({
+			900001: { cmd: "vim notes.md", cwd },
+			900002: { cmd: "node /x/lib/brij/serve-main.ts", cwd: "/other" },
+			900003: { cmd: "node /x/lib/brij/serve-main.ts", cwd },
+			900004: { cmd: "grep brij:serve --foreground notes.md", cwd }, // brij's words, not brij's argv
+			900005: { cmd: "node /x/lib/brij/serve-main.ts", cwd, started: Date.parse(SINCE) + 60_000 }, // a pid reused after brij's record
+			900006: { cmd: "node /x/lib/brij/serve-main.ts.bak", cwd },
+		});
+		for (const pid of [900001, 900002, 900004, 900005, 900006]) {
 			asHeld(hero, pid);
-			await assert.rejects(restart(hero, { procs: t.procs, state: ready }), { code: "not-brij" });
+			await assert.rejects(restart(hero, { procs: t.procs, state: ready, presence: here }), { code: "not-brij" });
 		}
 		asHeld(hero, 900003);
-		await assert.rejects(restart(hero, { procs: t.procs, state: async () => ({ presence: "stop", rpc: "ready" }) }), { code: "stopped" });
+		await assert.rejects(restart(hero, { procs: t.procs, state: ready, presence: async () => "stop" }), { code: "stopped" });
 		const plain = mkdtempSync(join(tmpdir(), "not-brij-"));
-		await assert.rejects(restart(hero, { procs: t.procs, state: ready, checkout: plain }), { code: "not-brij" });
+		await assert.rejects(restart(hero, { procs: t.procs, state: ready, presence: here, checkout: plain }), { code: "not-brij" });
 		rmSync(plain, { recursive: true });
 		assert.deepEqual(t.log, []);
 		assert.ok(existsSync(holderFile(hero)), "the record is left as it was");
+	} finally {
+		await cleanup(hero);
+	}
+});
+
+test("presence stop refuses a restart even when brij is dead, and a presence katy can't give refuses too (fails closed)", async () => {
+	const hero = makeHero();
+	try {
+		const t = table({ 900002: { cmd: "node rpc-main.ts --app brij", cwd: "/", env: mark(hero, 900001) } });
+		asHeld(hero, 900001); // brij is gone: the record is stale, its rpc an orphan
+		await assert.rejects(restart(hero, { procs: t.procs, state: ready, presence: async () => "stop" }), { code: "stopped" });
+		await assert.rejects(restart(hero, { procs: t.procs, state: ready, presence: async () => Promise.reject(new BrijError("no katy", "presence-unknown", 503)) }), { code: "presence-unknown" });
+		assert.deepEqual(t.log, []);
+
+		// Through katy itself: one that can't start can't say, so restart refuses; the pilot's stop, set in an app, refuses.
+		const broken = JSON.stringify([process.execPath, "-e", "console.error('katy: something broke'); process.exit(2)"]);
+		await withKaty(() => assert.rejects(readPresence(hero), (e: BrijError) => e.code === "presence-unknown" && /something broke/.test(e.message)), broken);
+		await withKaty(async () => {
+			assert.equal(await readPresence(hero), "here");
+			const app = katyClient(hero, ["--app", "test-app", "--protocol", "1"]);
+			await app.call("presence", { presence: "stop" });
+			await app.close();
+			assert.equal(await readPresence(hero), "stop");
+			const r = await runImpl(restartImpl, hero);
+			assert.deepEqual([r.failed, r.json.code], [true, "stopped"]);
+		});
+	} finally {
+		await cleanup(hero);
+	}
+});
+
+test("an rpc that ignores SIGTERM is SIGKILLed only while it still carries brij's mark: a pid reused meanwhile is left alone", async () => {
+	const hero = makeHero();
+	try {
+		const t = table({ 900002: { cmd: "node rpc-main.ts --app brij", cwd: "/", env: mark(hero, 900001), stubborn: true } });
+		// The rpc ends on SIGTERM, slowly, and its pid goes to an unrelated process before restart looks again.
+		const procs: Procs = { ...t.procs, signal: (pid, sig) => (t.procs.signal(pid, sig), pid === 900002 && sig === "SIGTERM" ? (t.rows[900002] = { cmd: "vim", cwd: "/" }) : undefined) };
+		asHeld(hero, 900001);
+		const r = await restart(hero, { procs, ...real });
+		assert.deepEqual([t.log, r.stopped, t.rows[900002]?.cmd], [["SIGTERM 900002"], [], "vim"]);
+	} finally {
+		await cleanup(hero);
+	}
+});
+
+test("a cape built from a folder of the hero reports no branch or sha (they would be the hero's)", async () => {
+	const hero = makeHero();
+	try {
+		mkdirSync(join(hero, "capes", "brij"), { recursive: true });
+		mkdirSync(join(hero, ".nosedive", "capes"), { recursive: true });
+		writeFileSync(join(hero, ".nosedive", "capes", "manifest.json"), JSON.stringify([{ shortName: "brij", source: join(hero, "capes", "brij"), builtAt: "2026-12-01" }]));
+		const d = await restart(hero, { procs: table({}).procs, state: ready, presence: here, dryRun: true });
+		assert.deepEqual([d.checkout, d.branch, d.sha, d.dirty], [null, null, null, undefined]);
 	} finally {
 		await cleanup(hero);
 	}
@@ -130,13 +209,14 @@ test("--dry-run signals nothing and starts nothing; a failed start says so and n
 	const hero = makeHero();
 	const cwd = realpathSync(hero);
 	try {
-		const t = table({ 900001: { cmd: "node serve-main.ts", cwd }, 900002: { cmd: "node rpc-main.ts", cwd, env: mark(hero, 900001) } });
+		const t = table({ 900001: { cmd: "node /x/lib/brij/serve-main.ts", cwd }, 900002: { cmd: "node rpc-main.ts", cwd, env: mark(hero, 900001) } });
 		asHeld(hero, 900001);
-		const d = await restart(hero, { procs: t.procs, state: ready, dryRun: true });
+		const d = await restart(hero, { procs: t.procs, state: ready, presence: here, dryRun: true });
 		assert.deepEqual([d.dryRun, d.wouldStop, t.log, Object.keys(t.rows).length], [true, [900001, 900002], [], 2]);
 
-		const failing = { command: process.execPath, args: ["-e", "console.error('boom'); process.exit(3)"] };
-		await assert.rejects(restart(hero, { procs: t.procs, state: ready, launch: () => failing }), (e: Error) => /boom/.test(e.message) && /"pid":900001/.test(e.message) && /not running/.test(e.message));
+		// node ends a crash with its version line: the error quotes the error's line.
+		const failing = { command: process.execPath, args: ["-e", "console.error('    at x\\nError: boom\\n    at y\\n\\nNode.js v24.0.0'); process.exit(3)"] };
+		await assert.rejects(restart(hero, { procs: t.procs, state: ready, presence: here, launch: () => failing }), (e: Error) => /: Error: boom;/.test(e.message) && !/Node\.js/.test(e.message) && /"pid":900001/.test(e.message) && /not running/.test(e.message));
 	} finally {
 		await cleanup(hero);
 	}
@@ -150,10 +230,10 @@ test("a start that fails on another checkout starts the previous one again, and 
 		mkdirSync(join(other, "lib", "brij"), { recursive: true });
 		writeFileSync(join(other, "package.json"), JSON.stringify({ name: "nosedive-brij" }));
 		writeFileSync(join(other, "lib", "brij", "serve-main.ts"), "");
-		const t = table({ 900001: { cmd: "node serve-main.ts", cwd } });
+		const t = table({ 900001: { cmd: "node /x/lib/brij/serve-main.ts", cwd } });
 		asHeld(hero, 900001, { checkout: CAPE_DIR });
 		const failing = { command: process.execPath, args: ["-e", "console.error('no deps'); process.exit(3)"] };
-		await assert.rejects(restart(hero, { procs: t.procs, state: ready, checkout: other, launch: (c) => (c === CAPE_DIR ? mainLaunch() : failing) }), (e: Error) => /no deps/.test(e.message) && e.message.includes(`brij runs again on ${CAPE_DIR}`));
+		await assert.rejects(restart(hero, { procs: t.procs, state: ready, presence: here, checkout: other, launch: (c) => (c === CAPE_DIR ? mainLaunch() : failing) }), (e: Error) => /no deps/.test(e.message) && e.message.includes(`brij runs again on ${CAPE_DIR}`));
 		assert.equal(readHolder(hero)?.checkout, CAPE_DIR);
 	} finally {
 		await cleanup(hero);
@@ -168,7 +248,7 @@ test("restart takes --port and --timeout as numbers, and --checkout as a directo
 			const r = await runImpl(restartImpl, hero, args);
 			assert.deepEqual([r.failed, r.json.ok, r.json.code], [true, false, "invalid"]);
 		}
-		const dry = await runImpl(restartImpl, hero, { dryRun: true });
+		const dry = await withKaty(() => runImpl(restartImpl, hero, { dryRun: true }));
 		assert.deepEqual([dry.failed, dry.json.ok, dry.json.dryRun, dry.json.wouldStop], [false, true, true, []]);
 	} finally {
 		await cleanup(hero);

@@ -35,6 +35,13 @@ const portOf = (args: Args): number | undefined => {
 	return Number(v);
 };
 
+/** What a failed start said, for its error: the line naming the error (node ends with its own version line), else the last. */
+export function errorLine(stderr: string): string {
+	const lines = stderr.trim().split("\n").map((l) => l.trim()).filter(Boolean);
+	const line = [...lines].reverse().find((l) => /^\w*(Error|Exception)\b|^error\b|^brij:/i.test(l)) ?? lines.filter((l) => !/^Node\.js v\d/.test(l)).pop();
+	return line ? `: ${line}` : "";
+}
+
 /** Brij's link: its port and the hero's token, when there is one. */
 export function link(main: string, port: number): string {
 	const token = readText(tokenFile(main))?.trim();
@@ -61,7 +68,7 @@ export async function start(main: string, opts: { port?: number; launch?: Launch
 	const ready = await new Promise<Record<string, unknown>>((done, fail) => {
 		const timer = setTimeout(() => {
 			child.kill();
-			fail(new BrijError(`brij: it didn't start within ${Math.round((opts.timeoutMs ?? 30_000) / 1000)} s${stderr.trim() ? `: ${stderr.trim().split("\n").pop()}` : ""}`, "failed", 500));
+			fail(new BrijError(`brij: it didn't start within ${Math.round((opts.timeoutMs ?? 30_000) / 1000)} s${errorLine(stderr)}`, "failed", 500));
 		}, opts.timeoutMs ?? 30_000);
 		child.stdout!.on("data", (d) => {
 			stdout += d;
@@ -86,7 +93,7 @@ export async function start(main: string, opts: { port?: number; launch?: Launch
 		});
 		child.on("exit", (code) => {
 			clearTimeout(timer);
-			fail(new BrijError(`brij: it exited (code ${code}) before it served${stderr.trim() ? `: ${stderr.trim().split("\n").pop()}` : ""}`, "failed", 500));
+			fail(new BrijError(`brij: it exited (code ${code}) before it served${errorLine(stderr)}`, "failed", 500));
 		});
 	});
 	// It runs on alone: nothing of this process keeps it, or waits for it.
