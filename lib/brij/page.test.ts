@@ -1063,8 +1063,8 @@ function picker(S: Record<string, unknown>, o: { ready?: boolean } = {}) {
 		toast: (t: string) => said.push(`toast:${t}`), notify: (t: string) => said.push(`notify:${t}`),
 		api: (path: string, body: unknown) => { asked.push([path, body]); return new Promise(() => {}); }, APPROVER: "key", renderFeed: () => {}, Fold: undefined, setTimeout,
 	};
-	const fns = new Function(...Object.keys(deps), `${src}; return { inEffort, renderEfforts, noteSwitch, checkoutTargets, switchFailedText, filterEffort, selectedEffort, switchOf, followEffort };`)(...Object.values(deps)) as {
-		switchOf: (t: unknown) => unknown; followEffort: () => void; checkoutTargets: (info: unknown) => { key: string; label: string }[]; inEffort: (t: unknown) => boolean; renderEfforts: () => void; noteSwitch: (sw: unknown) => void; switchFailedText: (sw: unknown) => string; filterEffort: () => string; selectedEffort: () => string;
+	const fns = new Function(...Object.keys(deps), `${src}; return { inEffort, renderEfforts, noteSwitch, checkoutTargets, switchFailedText, filterEffort, selectedEffort, askEffort, switchOf, followEffort };`)(...Object.values(deps)) as {
+		switchOf: (t: unknown) => unknown; followEffort: () => void; checkoutTargets: (info: unknown) => { key: string; label: string }[]; inEffort: (t: unknown) => boolean; renderEfforts: () => void; noteSwitch: (sw: unknown) => void; switchFailedText: (sw: unknown) => string; filterEffort: () => string; selectedEffort: () => string; askEffort: () => string;
 	};
 	return { ...fns, dom, said, asked };
 }
@@ -1115,22 +1115,31 @@ test("page's View menu filters the threads (No effort: untagged; All: every one)
 	assert.equal(p.filterEffort(), "reader-search");
 });
 
-// Batch 2: "new threads go where you're looking": the effort in view; under All or No effort, the focused one.
-test("page sends a new thread to the effort in view, or the focused one under All or No effort, and the composer says which", () => {
+// Batch 2: "new threads go where you're looking": the effort in view; under All, the focused one; under Hero (no
+// effort), no effort (#63).
+test("page sends a new thread to the effort in view, no effort under Hero (no effort), the focused one under All, and the composer says which", () => {
 	const S: Record<string, unknown> = { brij: { efforts: { current: "audit-log", mode: "effort", branch: "audit-log", efforts: EFFORTS } }, threads: {}, effort: null };
 	const p = picker(S);
 	const newIn = () => { p.renderEfforts(); const n = p.dom.$("newin")!; return n.hidden ? null : n.textContent; };
+	const tip = () => p.dom.$("newin")!.title;
 	assert.deepEqual([p.selectedEffort(), newIn()], ["audit-log", "New thread in audit-log"]);
 	S.effort = "reader-search";
 	assert.deepEqual([p.selectedEffort(), newIn()], ["reader-search", "New thread in reader-search"], "viewing an effort: there");
+	assert.equal(tip(), "A new thread goes to reader-search, the effort you're viewing. Replies stay in their thread.");
+	assert.equal(p.askEffort(), "reader-search", "a sweep or restart ask: the effort in view");
 	S.effort = "*";
 	assert.deepEqual([p.selectedEffort(), newIn()], ["audit-log", "New thread in audit-log (focused; you're viewing All)"], "All: the focused effort");
+	assert.equal(tip(), "A new thread goes to audit-log, the focused effort, as you're viewing All. Replies stay in their thread.");
+	assert.equal(p.askEffort(), "audit-log");
 	S.effort = "hero";
-	assert.deepEqual([p.selectedEffort(), newIn()], ["audit-log", "New thread in audit-log (focused; you're viewing Hero (no effort))"], "Hero (no effort): the focused effort");
+	assert.deepEqual([p.selectedEffort(), newIn()], ["hero", "New thread in Hero (no effort)"], "Hero (no effort): no effort, not the focused one (#63)");
+	assert.equal(tip(), "A new thread goes to Hero (no effort), as you're viewing Hero (no effort). Replies stay in their thread.");
+	assert.equal(p.askEffort(), "audit-log", "a sweep or restart ask under Hero (no effort) still goes where Katy is working");
 	// Focused on the trunk (or a branch no effort records to), All and No effort file new threads under no effort.
 	S.brij = { efforts: { current: null, mode: "none", branch: "brij", efforts: EFFORTS } };
 	S.effort = "*";
 	assert.deepEqual([p.selectedEffort(), newIn()], ["hero", "New thread in Hero (no effort) (nothing is focused; you're viewing All)"], "on a branch no effort records to, nothing is focused");
+	assert.equal(tip(), "A new thread goes to Hero (no effort), as you're viewing All and nothing is focused. Replies stay in their thread.");
 	S.effort = "audit-log";
 	assert.deepEqual([p.selectedEffort(), newIn()], ["audit-log", "New thread in audit-log"]);
 	// No efforts: no filter, no line (katy files it under the checkout's effort).
@@ -2085,7 +2094,7 @@ test("page: Sweep, a broom button in the Comms header, covers the threads in vie
 	assert.ok(!html.includes("sweep-n") && !html.includes("sweep-count"), "the button shows no count of its own");
 	assert.ok(html.includes("var SWEEP_MAX = 60;"), "the cap, from chat.ts");
 	assert.ok(html.includes('var SWEEP_TIP = "Katy reviews the threads in view and proposes keep or close; you can push back before Katy cleans up";'));
-	assert.ok(html.includes('api("/api/sweep", { threads: ts.map(function (t) { return t.id; }), scope: sweepLabel(), effort: selectedEffort(), idem: idem, key: APPROVER })'), "page-only: the approver key");
+	assert.ok(html.includes('api("/api/sweep", { threads: ts.map(function (t) { return t.id; }), scope: sweepLabel(), effort: askEffort(), idem: idem, key: APPROVER })'), "page-only: the approver key");
 	const css = html.match(/<style>([\s\S]*?)<\/style>/)![1]!;
 	assert.ok(css.includes("@media (pointer:coarse){#commshead .sweep{min-height:44px;min-width:44px}}") && css.includes("#commshead .sweep:focus-visible{outline:2px solid var(--accent)"));
 	// renderSweep against a fake button.
@@ -2127,7 +2136,7 @@ function sweepPage(opts: { stale?: () => boolean } = {}) {
 		st.sent.push(body.threads);
 		return Promise.resolve({ ok: true, body: { thread: "sw", threads: Math.min(body.threads.length, 60) } });
 	};
-	const f = new Function("S", "$", "threadList", "inEffort", "inView", "effortLabel", "filterEffort", "conversationReady", "stale", "SWEEP_MAX", "byActivity", "localStorage", "location", "api", "selectedEffort", "APPROVER", "renderFeed", "toast", "notify", "document", "setTimeout",
+	const f = new Function("S", "$", "threadList", "inEffort", "inView", "effortLabel", "filterEffort", "conversationReady", "stale", "SWEEP_MAX", "byActivity", "localStorage", "location", "api", "askEffort", "APPROVER", "renderFeed", "toast", "notify", "document", "setTimeout",
 		`${html.slice(start, end)}; return { renderSweep: renderSweep, sweepLoad: sweepLoad, sweepScope: sweepScope, sweep: sweep };`)(
 		S, (id: string) => (id === "sweep" ? b : null), () => st.all, () => true, (t: { state: string }) => t.state !== "resolved", (k: string) => k, () => "x", () => st.ready, opts.stale ?? (() => false), 60,
 		(x: { at: number }, y: { at: number }) => x.at - y.at, st.storage, { port: "1" }, api, () => "x", "k", () => {}, () => {}, () => {}, { querySelector: () => ({ scrollIntoView() {} }) }, () => 0,
@@ -2188,7 +2197,7 @@ test("page: a preview says its branch and commit; the preview and update lines c
 	assert.ok(html.includes('if (b && b.preview) box.appendChild(previewLine(b.preview));') && html.includes('if (b && b.update) box.appendChild(updateLine(b, b.update));'));
 	assert.ok(html.includes('t.appendChild(el("b", "", "Preview"));') && html.includes("not the hero's pinned brij"), "preview <branch> <sha>, not the pin");
 	assert.ok(html.includes('up.preview ? "Preview update" : "Brij update"'), "a preview's update is its checkout's, never the pin's");
-	assert.ok(html.includes('api("/api/message", { text: text, effort: selectedEffort(), key: APPROVER })') && html.includes('"Ask Katy to restart"'));
+	assert.ok(html.includes('api("/api/message", { text: text, effort: askEffort(), key: APPROVER })') && html.includes('"Ask Katy to restart"'));
 	// The fold, per update and per preview commit, against a fake localStorage.
 	const start = html.indexOf("var BANNER_KEY");
 	const end = html.indexOf("function foldButton(");
