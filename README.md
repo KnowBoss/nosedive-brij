@@ -45,9 +45,7 @@ message brij doesn't have, is katy's own card at thread level, in time order: a 
 pilot's newest message never reads as the answer to it (Dan Stace, 2026-12-10: "somehow an answer came in on the wrong
 message"; goal katy-ask-anchoring).
 
-The ✓ beside a thread's Actions is "Leave this to katy" (goal brij-thread-ack, katy-rpc 1.22.0; Dan Stace, 2026-12-10:
-"so maybe it's [checkmark] then you post what you'll do next and close it on the timer, and i see an icon that's like
-no-entry or something to hold it"): a click folds the thread at once ("katy is planning…", `thread-request carry-on`);
+The ✓ beside a thread's Actions is "Leave this to katy" (katy-rpc 1.22.0): a click folds the thread at once ("katy is planning…", `thread-request carry-on`);
 katy posts its plan in the thread (`katy:say --plan`), and the folded line shows its first line, "closes in m:ss" from
 katy's `holdUntil` and the no-entry **hold** (`thread-request hold`), which keeps the thread open and katy off its plan.
 When the window runs out (2 minutes, or the pilot's `.nosedive/local/KATY.md` `- **Hold window**: 90s`, 30 s to 30

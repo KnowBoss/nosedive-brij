@@ -1662,7 +1662,7 @@ function renderViews(list) {
 	var done = list.filter(function (t) { return inView(t, "resolved"); }).length;
 	var aps = list.filter(isApproval).length;
 	var fresh = list.filter(function (t) { return inView(t, "open") && isNew(t); }).length;
-	// Threads left to katy whose window runs count in Open, said so: nothing moves silently (brij-ux-polish H2).
+	// Threads left to katy whose window runs count in Open, said so: nothing moves silently (H2).
 	var closing = list.filter(function (t) { return inView(t, "open") && closingSoon(t.id); }).length;
 	var views = [["open", openLabel(open, fresh, closing)], ["resolved", "Closed (" + done + ")"]];
 	var decs = list.filter(function (t) { return inView(t, "decisions"); }).length;
@@ -1953,7 +1953,7 @@ function renderFeed() {
 				zz.setAttribute("data-testid", "snoozed");
 				bar.appendChild(zz);
 			}
-			// The ✓ beside Actions; while its window runs, the hold in its place (goal brij-thread-ack).
+			// The ✓ beside Actions; while its window runs, the hold in its place.
 			var cr = carriedOf(t.id);
 			if (cr && (cr.state === "planning" || cr.state === "holding")) {
 				if (cr.state === "holding") { bar.appendChild(carryNote(cr)); bar.className += " carrying"; }
@@ -2166,8 +2166,7 @@ function closeButton(b, id) {
 	}
 	b.setAttribute("data-close", id);
 }
-// Wrap up, for a katy before the ✓ (Dan Stace, 2026-12-07: "clicking close should just issue a request for you to close the
-// thing, but in terms of "close this if it's done""): a page-only request; katy answers in the thread and closes it only if
+// Wrap up, for a katy before the ✓, asks katy to close the thread if it's done: a page-only request; katy answers in the thread and closes it only if
 // it's done.
 function requestClose(id) {
 	if (S.requesting[id]) return;
@@ -2257,9 +2256,8 @@ function askedNote(bar, id) {
 	bar.appendChild(ex);
 }
 var ASKED = { help: " is explaining\u2026", status: " is checking where it's at\u2026", proceed: " is going ahead\u2026", drop: " is dropping it\u2026", "carry-on": " is planning\u2026" };
-// The pilot's ✓ and its hold (goal brij-thread-ack, katy-rpc 1.22.0; Dan Stace, 2026-12-10: "so maybe it's [checkmark]
-// then you post what you'll do next and close it on the timer, and i see an icon that's like no-entry or something to
-// hold it"). Neither is a word: a checkmark and a no-entry sign, inline SVG, real buttons, each with an accessible name
+// The pilot's ✓ and its hold (katy-rpc 1.22.0): katy says what it will do, then closes the thread on a timer, and the
+// hold keeps it open. Neither is a word: a checkmark and a no-entry sign, inline SVG, real buttons, each with an accessible name
 // and a tooltip saying what it does, shown on hover and on keyboard focus, 44 px on touch. The window is katy's clock:
 // the page only counts it down from katy's holdUntil.
 var ACK_TIP = "Leave this to katy: it says what it will do, then closes this and does it; you can hold it until then";

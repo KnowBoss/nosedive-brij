@@ -4,9 +4,8 @@ import { nextHoldEnd, THREAD_KINDS } from "./chat.ts";
 import { page } from "./page.ts";
 import { chatView } from "./view.ts";
 
-// The pilot's ✓ and its hold (goal brij-thread-ack, katy-rpc 1.22.0; Dan Stace, 2026-12-10: "so maybe it's [checkmark]
-// then you post what you'll do next and close it on the timer, and i see an icon that's like no-entry or something to
-// hold it").
+// The pilot's ✓ and its hold (katy-rpc 1.22.0): katy says what it will do, then closes the thread on a timer; the
+// no-entry hold keeps it open.
 const T = "11111111-1111-4111-8111-111111111111";
 const at = (n: number) => `2026-12-10T17:30:${String(n).padStart(2, "0")}.000Z`;
 const told = { kind: "message", id: T, at: at(0), from: "pilot", text: "tidy the release notes", status: "answered" };

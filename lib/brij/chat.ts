@@ -332,7 +332,7 @@ export async function chatRoute(deps: ChatDeps & { feed: ChatFeed; json: Json; p
 		// The thread's quick actions (Dan Stace, 2026-12-10: "i think we need a quick action picker where Close currently sits
 		// on a thread ... lets me pick, in two clicks, some way i want you to engage with this thread"): Where's this at?,
 		// Explain / help, Go with your recommendation, Snooze, Wrap up (the close request, for older pages) and Drop it; and the
-		// ✓ (carry-on: "Leave this to katy") and its hold (katy-rpc 1.22.0, goal brij-thread-ack).
+		// ✓ (carry-on: "Leave this to katy") and its hold (katy-rpc 1.22.0).
 		if (!supports(katy.link().version, 1, 18)) return (json(res, 409, { error: "this katy predates quick actions (katy-rpc 1.18.0): update the katy cape", code: "unsupported" }), true);
 		if (!known(thread)) return (json(res, 404, { error: `no thread ${thread}` }), true);
 		const kind = str(b.kind, 20);

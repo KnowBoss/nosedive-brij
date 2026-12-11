@@ -300,9 +300,8 @@ test("page carries its brij's boot and version, and shows New version, a restart
 	assert.ok(html.includes("S.brij.boot !== BOOT"), "a stale approver key is caught by the boot id");
 });
 
-// Dan Stace, 2026-12-07: "clicking close should just issue a request for you to close the thing, but in terms of "close
-// this if it's done"". Dan Stace, 2026-12-10: Close was Wrap up, in the thread's quick actions; then the ✓ replaced it
-// (goal brij-thread-ack: "i wonder if "Close" on a thread is jsut an "Ack" message from me?").
+// Close asks the session to close the thread if it's done; it became Wrap up, in the thread's quick actions, and then
+// the ✓ replaced it, since Close was mostly a way to leave a thread to katy.
 test("page's Wrap up leaves Actions for the ✓ (katy-rpc 1.22.0), and stays with an older katy; '<name> is checking…' meanwhile", () => {
 	const html = page("n", "KEY");
 	assert.ok(html.includes('if (!ackOn()) add("wrap", "Wrap up", k + " gives its finding, then closes the thread; work it started carries on", function () { requestClose(id); }, checking);'), "Wrap up only before the ✓");

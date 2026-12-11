@@ -7,7 +7,7 @@
 export type KatyItem = { kind: string; id?: string; at: string; [key: string]: any };
 export type KatyThread = { id: string; title?: string; state: "open" | "resolved" | "deleted"; checking: boolean; asked?: string | null; snoozed?: string | null; carried?: Carried | null; new: boolean; at: string; updatedAt: string; effort?: string | null };
 /**
- * The pilot's ✓ on a thread (katy-rpc 1.22.0, goal brij-thread-ack): `planning` until katy posts its plan, `holding` while
+ * The pilot's ✓ on a thread (katy-rpc 1.22.0): `planning` until katy posts its plan, `holding` while
  * its hold window runs (until `holdUntil`, katy's clock), `held` after the pilot's hold, `going` once katy closed it and
  * follows the plan, until its finding.
  */

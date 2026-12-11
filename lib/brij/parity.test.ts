@@ -637,8 +637,7 @@ test("Sweep: page-only, one tell with command sweep naming the threads in view; 
 	});
 });
 
-// Dan Stace, 2026-12-10: "so maybe it's [checkmark] then you post what you'll do next and close it on the timer, and i see
-// an icon that's like no-entry or something to hold it" (goal brij-thread-ack).
+// The ✓ leaves a thread to katy: katy says what it will do, then closes it on a timer; the no-entry hold keeps it open.
 const needs122 = katyRpcAtLeast(1, 22) ? {} : { skip: "brij's pinned katy predates katy-rpc 1.22.0 (the ✓ and hold)" };
 test("the ✓ and hold reach katy page-only: carry-on, katy's plan with its window, a hold that keeps it open; the go closes another as left to katy, and a late hold is too-late", needs122, async () => {
 	await withServer(async (s, _t, dir) => {
