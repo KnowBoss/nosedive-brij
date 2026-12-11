@@ -61,7 +61,10 @@ textarea.locked{border-style:dashed;border-color:var(--warn);background:var(--ch
 .state.draft{color:var(--warn)}.state.active{color:var(--ok)}.state.queued{color:var(--warn)}
 .msg.queued{border-style:dotted;border-color:var(--warn)}
 #efforts{display:flex;gap:6px;padding:10px 12px 0;flex-wrap:wrap}#efforts[hidden]{display:none}#efforts button{display:inline-flex;gap:6px;align-items:center}#efforts button.on{background:var(--accent);color:#fff;border-color:var(--accent)}#efforts .cur{font-size:9px;color:var(--accent)}#efforts button.on .cur{color:#fff}#efforts .badge{background:#d9480f;color:#fff;border-radius:9px;padding:0 6px;font-size:11px}#efforts button.switch{border-style:dashed}#efforts button.switch:disabled{opacity:.7;cursor:progress}#efforts .where{flex-basis:100%;font-size:12px;color:var(--muted,#666)}
-#efforts .cur{display:inline-flex;align-items:center;flex:none;color:var(--accent);line-height:0}#efforts .cur svg{display:block}#efforts button.here{box-shadow:inset 0 0 0 1px var(--accent)}:is(#efforts,#focuspop) .where{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12px;color:var(--mute)}:is(#efforts,#focuspop) .where .branch{display:inline-flex;gap:4px;align-items:center;padding:1px 8px;border-radius:999px;background:var(--chip);color:var(--ink);font-size:12px}:is(#efforts,#focuspop) .where .branch code{font-weight:600}:is(#efforts,#focuspop) button.checkout{margin-left:auto}:is(#efforts,#focuspop) .checkoutbox{flex-basis:100%;display:flex;flex-direction:column;gap:6px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}:is(#efforts,#focuspop) .checkoutbox .say{margin:0;font-size:12.5px}:is(#efforts,#focuspop) .checkoutbox .acts{display:flex;gap:6px}:is(#efforts,#focuspop) .checkoutbox select{font:inherit;padding:3px 6px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink);max-width:100%}#viewsnote{padding:6px 12px 0}#viewsnote:empty{display:none}.hidden-note{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px;color:var(--mute)}button.linkish{border:0;background:none;padding:0;white-space:nowrap;color:var(--accent);text-decoration:underline;cursor:pointer;font-size:inherit}.state.failed{color:var(--bad)}
+#efforts .cur{display:inline-flex;align-items:center;flex:none;color:var(--accent);line-height:0}#efforts .cur svg{display:block}#efforts button.here{box-shadow:inset 0 0 0 1px var(--accent)}:is(#efforts,#focuspop) .where{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12px;color:var(--mute)}:is(#efforts,#focuspop) .where .branch{display:inline-flex;gap:4px;align-items:center;padding:1px 8px;border-radius:999px;background:var(--chip);color:var(--ink);font-size:12px}:is(#efforts,#focuspop) .where .branch code{font-weight:600}:is(#efforts,#focuspop) button.checkout{margin-left:auto}:is(#efforts,#focuspop) .checkoutbox{flex-basis:100%;display:flex;flex-direction:column;gap:6px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}:is(#efforts,#focuspop) .checkoutbox .say{margin:0;font-size:12.5px}:is(#efforts,#focuspop) .checkoutbox .acts{display:flex;gap:6px}:is(#efforts,#focuspop) .checkoutbox select{font:inherit;padding:3px 6px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink);max-width:100%}#viewsnote{padding:6px 12px 0}
+/* The Threads picker and the tabs share one row (the pilot: "there's wasted space here"): the picker left, the tabs, Expand all right. A note in place of the picker takes the row; the tabs go under it. */
+#threadsbar{display:flex;flex-wrap:wrap;align-items:flex-start;gap:6px;padding:10px 12px 0}#threadsbar #efforts,#threadsbar #views{padding-top:0;padding-left:0;padding-right:0}#threadsbar #efforts{flex:none}#threadsbar #efforts:has(>.where){flex:1 1 100%}/* Too narrow for one row (a narrow panel, a phone): the tabs wrap beside the picker, Expand all last at the right; none scrolls out of sight. */
+#threadsbar #views{flex:1 1 0;min-width:0;flex-wrap:wrap;overflow:visible;padding-bottom:0}#threadsbar #views>*{flex:none}#viewsnote:empty{display:none}.hidden-note{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px;color:var(--mute)}button.linkish{border:0;background:none;padding:0;white-space:nowrap;color:var(--accent);text-decoration:underline;cursor:pointer;font-size:inherit}.state.failed{color:var(--bad)}
 #commshead{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;padding:8px 12px 6px;border-bottom:1px solid var(--line);background:var(--panel)}#commshead h2{margin:0;font-size:14px;font-weight:700;color:var(--ink)}#commshead .with{font-weight:400;color:var(--mute)}#commshead .hint{font-size:12px;color:var(--mute);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#commshead{align-items:center}#commshead .sweep{margin-left:auto;display:inline-flex;gap:6px;align-items:center;padding:3px 10px;font-size:12.5px}#commshead .sweep svg{flex:none}#commshead .sweep .n:empty{display:none}#commshead .sweep:focus-visible{outline:2px solid var(--accent);outline-offset:2px}@media (pointer:coarse){#commshead .sweep{min-height:44px;min-width:44px}}@media (max-width:600px){#commshead{padding:6px 10px 4px}#commshead .hint{display:none}}
 #efforts{align-items:center}#efforts .lbl{font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--mute)}#efforts .viewpick{position:relative;display:flex;gap:6px;align-items:center;flex:none}#efforts .viewbtn{max-width:min(46vw,280px)}#efforts .viewbtn .name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}#efforts .viewbtn .caret{font-size:10px;color:var(--mute)}#efforts .viewmenu{position:absolute;left:0;top:100%;margin-top:4px;z-index:20;width:min(340px,calc(100vw - 24px));display:flex;flex-direction:column;gap:4px;padding:6px;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,.18)}#efforts .viewmenu[hidden]{display:none}#efforts .viewmenu input{font:inherit;font-size:16px;padding:6px 8px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}#efforts .opts{max-height:min(55vh,360px);overflow:auto;overscroll-behavior:contain}#efforts .opts .grp{padding:6px 8px 2px;font-size:11px;font-weight:600;color:var(--mute);text-transform:uppercase;letter-spacing:.04em}#efforts .opt{display:flex;gap:6px;align-items:center;min-height:34px;padding:4px 8px;border-radius:6px;cursor:pointer;font-size:13px}#efforts .opt .name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#efforts .opt:hover,#efforts .opt.active{background:var(--chip)}#efforts .opt.active{outline:2px solid var(--accent);outline-offset:-2px}#efforts .opt.on .name{font-weight:700}#efforts .opt.on .name::before{content:"\2713  "}#efforts .opts .none{padding:8px;font-size:12.5px;color:var(--mute)}#efforts .badge{white-space:nowrap}#efforts .where{flex:1 1 100%;min-width:0;flex-wrap:nowrap;white-space:nowrap}#efforts .where .branch{flex-shrink:0;max-width:55%;overflow:hidden}#efforts .where .branch code{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#efforts .where .about{min-width:0;overflow:hidden;text-overflow:ellipsis}#efforts .where button.checkout{flex:none}.newin{font-size:12px;color:var(--mute);padding:0 2px 4px}.newin[hidden]{display:none}.newin strong{color:var(--ink)}@media (max-width:600px){#efforts .viewbtn{max-width:calc(100vw - 80px)}}
 #views{display:flex;gap:6px;padding:10px 12px 0;flex-wrap:wrap}#views button.on{background:var(--accent);color:var(--on);border-color:var(--accent)}
@@ -437,7 +440,7 @@ function katyText() {
 	if (convState() === "missing" || convState() === "refused") return "no katy cape: no chat until this hero wears it";
 	if (convState() === "starting") return "starting katy...";
 	if (!k || k.state === "disconnected") return "no katy: messages wait for the next katy";
-	if (k.state === "busy") return katyName() + " is busy: messages wait for its next wait";
+	if (k.state === "busy") return katyName() + " is busy: your messages are queued for their next check";
 	if (k.state === "stale") return katyName() + " has gone quiet (stale)";
 	return "connected: listening";
 }
@@ -477,12 +480,11 @@ function renderHeader() {
 	});
 	var conn = $("conn");
 	conn.textContent = "";
-	if (connected()) {
-		// Listening is just the green dot (its tooltip says so); anything else is spelled out.
-		if (!listening()) conn.appendChild(el("span", "", katyText()));
-	} else if (S.conn === "connecting") {
+	// Katy's own status is the Katy button's dot, its tooltip and /katy's top line, never header text (the pilot: it
+	// "doesn't belong in the header"); the header spells out only brij's own connection.
+	if (S.conn === "connecting") {
 		conn.appendChild(el("span", "", "connecting..."));
-	} else {
+	} else if (!connected()) {
 		conn.appendChild(el("b", "", "disconnected: commands won't be heard"));
 		var secs = Math.max(0, Math.ceil((S.nextAt - Date.now()) / 1000));
 		conn.appendChild(el("span", "mute", (S.why ? S.why + "; " : "") + (secs > 0 ? "reconnecting in " + secs + " s" : "reconnecting now") + " (attempt " + S.attempt + ")" + (S.outbox.length ? "; messages wait here until then" : "")));
@@ -609,7 +611,7 @@ function updateLine(b, up) {
 	var ask = el("button", "small", "Ask Katy to restart");
 	ask.type = "button";
 	ask.setAttribute("data-testid", "ask-restart");
-	ask.title = "Sends Katy a message asking her to restart brij, at the same port and token, so this page just reloads";
+	ask.title = "Sends Katy a message asking them to restart brij, at the same port and token, so this page just reloads";
 	ask.disabled = stale() || !conversationReady();
 	ask.onclick = function () {
 		ask.disabled = true;
@@ -832,7 +834,7 @@ function renderFocusNew(pop) {
 				if (!r.ok) { notify((r.body && r.body.error) || "Katy didn't get it"); return; }
 				input.value = "";
 				openFocus(false);
-				toast("Asked Katy for a new effort: her proposal comes in a new thread, and nothing changes until you say yes", "info");
+				toast("Asked Katy for a new effort: their proposal comes in a new thread, and nothing changes until you say yes", "info");
 				if (r.body.thread && typeof window.brijOpenThread === "function") window.brijOpenThread(r.body.thread);
 			}, function () { S.newEffortAsking = false; send.disabled = false; notify("brij isn't answering: nothing was sent"); });
 		};
@@ -936,7 +938,8 @@ function renderView(box, info) {
 		p.setAttribute("data-testid", "effort-viewpick");
 		// "Threads", not "View" (Dan Stace, 2026-12-10: "the "view" picker feels ambiguous .. like, view of what?"): under
 		// the Comms header, it says what it filters.
-		var lab = el("span", "lbl", "Threads");
+		// Read with the button (aria-labelledby), not shown: the picker shares the tabs' row, and its tooltip says what it filters.
+		var lab = el("span", "lbl sr", "Threads");
 		lab.id = "effort-view-label";
 		var btn = el("button", "viewbtn");
 		btn.type = "button";
@@ -1087,7 +1090,7 @@ function renderWhere(put, info) {
 	b.setAttribute("data-testid", "checkout-open");
 	b.setAttribute("aria-expanded", S.checkout ? "true" : "false");
 	b.disabled = !!busy || !!S.switchAsking;
-	b.title = busy ? "katy is preparing your environment for " + effortLabel(sw.to) + ": see its thread" : "Focus Katy on another effort (or the trunk): she moves your main checkout to its branch, after you confirm";
+	b.title = busy ? "katy is preparing your environment for " + effortLabel(sw.to) + ": see its thread" : "Focus Katy on another effort (or the trunk): they move your main checkout to its branch, after you confirm";
 	b.onclick = function () { if (S.checkout) closeCheckout(); else openCheckout(); renderEfforts(); };
 	row.appendChild(b);
 	put(row);
@@ -1156,7 +1159,7 @@ function renderCheckout(box, info) {
 		say.appendChild(el("code", "", to.branch));
 		say.appendChild(el("span", "", ", the " + to.key + " effort's branch."));
 	}
-	say.appendChild(el("span", "", " She checks for uncommitted changes first; if there are any she stops and changes nothing."));
+	say.appendChild(el("span", "", " They check for uncommitted changes first; if there are any they stop and change nothing."));
 	p.appendChild(say);
 	// Two steps, never one, so an accidental click never moves the checkout: the first
 	// click only reveals the confirm, which sits apart from the list (bottom right) and ignores a click in its first half
@@ -1893,7 +1896,7 @@ function anyExpanded(threads) { return threads.some(function (t) { return !Fold.
 // all open threads in view. that will start a new thread ... with an opportunity to rebut before you clean house"; "maybe
 // we call it Sweep (broom icon)"): one request for the threads in view (this tab, under the Threads filter); Katy answers
 // in a new thread with keep or close for each and asks before she closes anything. Page-only (the pilot's word).
-var SWEEP_TIP = "Katy reviews the threads in view and proposes keep or close; you can push back before she cleans up";
+var SWEEP_TIP = "Katy reviews the threads in view and proposes keep or close; you can push back before they clean up";
 function sweepScope() { return S.view === "approvals" ? [] : threadList().filter(inEffort).filter(function (t) { return inView(t, S.view); }); }
 function sweepLabel() { return (S.view === "resolved" ? "closed" : S.view === "decisions" ? "Decide" : "open") + " threads in " + effortLabel(filterEffort()); }
 function renderSweep() {
@@ -1923,7 +1926,7 @@ function sweep() {
 		var tries = 0;
 		var find = function () { var n = document.querySelector('[data-thread="' + t + '"]'); if (n) n.scrollIntoView({ block: "start", behavior: "smooth" }); else if (++tries < 25) setTimeout(find, 200); };
 		if (typeof t === "string" && /^[A-Za-z0-9_.:-]{1,80}$/.test(t)) find();
-		toast("Asked Katy to sweep " + (r.body.threads || ts.length) + " threads: her proposal comes in the new thread, and nothing closes until you agree", "info");
+		toast("Asked Katy to sweep " + (r.body.threads || ts.length) + " threads: their proposal comes in the new thread, and nothing closes until you agree", "info");
 	}, function () { S.sweeping = false; renderSweep(); notify("brij isn't answering: the sweep wasn't sent"); });
 }
 $("sweep").onclick = sweep;
@@ -3045,8 +3048,7 @@ export function page(nonce: string, approverKey = "", meta: { boot?: string; ver
 <aside id="panel" aria-labelledby="comms-title">
 <div id="commshead" data-testid="comms-head"><h2 id="comms-title">Comms <span class="with">with katy</span></h2><span class="hint" id="comms-hint">threads, Decides and approvals</span><button type="button" id="sweep" class="sweep" data-testid="sweep" disabled title="Sweep: Katy isn't serving the chat yet" aria-label="Sweep"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M21 3l-8.5 8.5"/><path d="M10 10l4 4-2.6 2.6a4.6 4.6 0 0 1-6.5 0l-1.5-1.5a4.6 4.6 0 0 1 0-6.5z"/><path d="M3.4 15.6 1.5 17.5M6 18.2 4.6 21M8.6 19.5 8 22.5"/></svg><span>Sweep</span><span class="n" id="sweep-n" data-testid="sweep-count"></span></button></div>
 <div id="approvals" aria-live="assertive"></div>
-<div id="efforts" role="toolbar" aria-label="Efforts" data-testid="efforts" hidden></div>
-<div id="views" role="toolbar" aria-label="Threads"></div>
+<div id="threadsbar" data-testid="threads-bar"><div id="efforts" role="toolbar" aria-label="Efforts" data-testid="efforts" hidden></div><div id="views" role="toolbar" aria-label="Threads"></div></div>
 <div id="viewsnote" data-testid="views-note"></div>
 <div id="announce" class="sr" role="status" aria-live="polite" data-testid="announce"></div>
 <div id="feed"></div>
@@ -3183,6 +3185,8 @@ export function ago(iso: string | null, now: number): string {
 /** katy's session as brij's state carries it (chat.ts katyView): its state, and who holds it. */
 export type KatySession = { state: string; session?: string; harness?: string; host?: string; since?: string; mode?: string };
 const SESSION_STATE: Record<string, string> = { listening: "listening", busy: "busy", stale: "stale", disconnected: "no session" };
+/** What a session state means for the pilot's messages: /katy says it in full, since the header shows only the Katy button's dot. */
+const SESSION_SAYS: Record<string, string> = { busy: "Katy is busy: your messages are queued for their next check.", stale: "Katy has gone quiet (stale): your messages wait until they're back or the next Katy connects." };
 /**
  * A feat or dive on an agent's card (Dan Stace, 2026-12-10: "what i want is the feat title (fall back to name) as a link to
  * open the doc"): its title, else its name, linked to brij's reader when brij can serve it; the quid only behind a copy
@@ -3244,7 +3248,7 @@ export function katyPage(pool: Pool = { agents: null, why: "brij hasn't read kat
 		? `<p class="mute" data-testid="katy-session">katy:rpc isn't serving brij yet.</p>`
 		: !session.session
 			? `<p class="mute" data-testid="katy-session"><span class="st">no session</span> No katy session: messages wait for the next katy.</p>`
-			: `<p data-testid="katy-session"><span class="st ${esc(session.state)}">${esc(state ?? "")}</span> katy · ${esc(session.harness ?? "")} session <code>${esc(String(session.session).slice(0, 8))}</code>${session.since ? `, connected ${esc(ago(session.since, now))}` : ""}${session.mode ? ` (${esc(session.mode)} mode)` : ""}</p>`;
+			: `<p data-testid="katy-session"><span class="st ${esc(session.state)}">${esc(state ?? "")}</span> katy · ${esc(session.harness ?? "")} session <code>${esc(String(session.session).slice(0, 8))}</code>${session.since ? `, connected ${esc(ago(session.since, now))}` : ""}${session.mode ? ` (${esc(session.mode)} mode)` : ""}</p>${SESSION_SAYS[session.state] ? `<p class="mute" data-testid="katy-session-says">${SESSION_SAYS[session.state]}</p>` : ""}`;
 	const names = pool.agents?.map((a) => a.name) ?? [];
 	const hire = pool.agents
 		? `<form class="hire" id="hire" data-testid="katy-hire" novalidate><label for="hirename">Hire an agent</label><input id="hirename" name="name" value="${esc(suggestName(names))}" placeholder="first-last, or empty for katy to pick" pattern="${AGENT_NAME.source}" autocomplete="off" spellcheck="false" aria-describedby="hiresay"><button type="submit">Hire</button><span class="say" id="hiresay" role="status"></span></form><p class="mute" id="standalone" hidden>Open this in brij's left frame to hire or fire.</p>`

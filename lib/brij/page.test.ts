@@ -262,7 +262,9 @@ test("page's header says Brij, and shows katy as a status dot with a tooltip: li
 	assert.ok(html.includes('<span class="brand">Brij</span>') && html.includes("<title>Brij</title>"));
 	assert.ok(!/>Bridge</.test(html), "never Bridge (the word is overloaded)");
 	assert.ok(html.includes('$("leftkaty").title = "Katy: " + status') && html.includes('$("leftkaty").setAttribute("aria-label", "Katy: " + status);'), "katy's session in full is the Katy button's tooltip and label");
-	assert.ok(html.includes("if (!listening()) conn.appendChild(el(\"span\", \"\", katyText()));"), "no 'connected: listening' text when listening");
+	// Katy's status is never header text (the pilot: it "doesn't belong in the header"): only brij's own connection is.
+	const render = html.slice(html.indexOf("function renderHeader() {"), html.indexOf("function renderPresence"));
+	assert.ok(!render.includes("katyText()") && render.includes('if (S.conn === "connecting") {') && render.includes("} else if (!connected()) {"), "connected, the header spells out nothing of Katy's");
 	const start = html.indexOf("function katy() {");
 	const end = html.indexOf("function renderHeader() {", start);
 	const S = { brij: { katy: null as null | Record<string, string>, conversation: { state: "starting" } } };
@@ -277,7 +279,7 @@ test("page's header says Brij, and shows katy as a status dot with a tooltip: li
 	S.brij.katy = { state: "listening", name: "KATY", session: "s1" };
 	assert.deepEqual([f.listening(), f.text(), f.name()], [true, "connected: listening", "KATY"]);
 	S.brij.katy = { state: "busy", name: "KATY" };
-	assert.deepEqual([f.listening(), f.text()], [false, "KATY is busy: messages wait for its next wait"]);
+	assert.deepEqual([f.listening(), f.text()], [false, "KATY is busy: your messages are queued for their next check"]);
 	S.brij.katy = { state: "stale", name: "KATY" };
 	assert.equal(f.text(), "KATY has gone quiet (stale)");
 });
@@ -842,7 +844,7 @@ test("page's Check out… names the branch it leaves and the one it goes to, ask
 		["reader-search", "reader-search (nosedive/effort/reader-search)", true],
 		["main", "No effort: the trunk (main)", false],
 	], "every effort and the trunk; the filtered effort first picked");
-	assert.equal(p.dom.find("checkout-say")!.textContent, "Katy moves your main checkout from brij to nosedive/effort/reader-search, the reader-search effort's branch. She checks for uncommitted changes first; if there are any she stops and changes nothing.");
+	assert.equal(p.dom.find("checkout-say")!.textContent, "Katy moves your main checkout from brij to nosedive/effort/reader-search, the reader-search effort's branch. They check for uncommitted changes first; if there are any they stop and change nothing.");
 	assert.equal(p.asked.length, 0, "opening asks nothing");
 	// A redraw (an SSE update) keeps the same panel node, so its select keeps its focus.
 	const panel = p.dom.find("checkout");
@@ -850,7 +852,7 @@ test("page's Check out… names the branch it leaves and the one it goes to, ask
 	assert.equal(p.dom.find("checkout"), panel);
 	target.value = "main";
 	target.onchange!();
-	assert.match(p.dom.find("checkout-say")!.textContent, /^Katy moves your main checkout from brij to main, the trunk \(no effort\)\. She checks/);
+	assert.match(p.dom.find("checkout-say")!.textContent, /^Katy moves your main checkout from brij to main, the trunk \(no effort\)\. They check/);
 	// Two steps, so an accidental click never moves the checkout: the first click only reveals the confirm.
 	assert.equal(p.dom.find("checkout-go"), undefined, "no confirm yet");
 	const target2 = p.dom.find("checkout-target")!;
@@ -1123,7 +1125,7 @@ test("page on a phone: a one-line header, the tabs in one scrolling row, and Kat
 	assert.ok(phone.includes("header{flex-wrap:nowrap;") && phone.includes("header:not(.bad) #conn{display:none}") && phone.includes("#home .brand,header .sep,#heroname{display:none}"), "one line: the icon without the word, the hero name in the sheet; katy's status stays on the Katy button");
 	assert.ok(phone.includes("header.bad{flex-wrap:wrap}"), "disconnected: the header still shows why, and Retry");
 	assert.ok(phone.includes("#views{flex-wrap:nowrap;overflow-x:auto;"), "tabs and Collapse all in one row; the efforts are the View and Focus rows");
-	assert.ok(html.includes('<div id="views" role="toolbar" aria-label="Threads"></div>\n<div id="viewsnote" data-testid="views-note"></div>') && html.includes('renderHidden($("viewsnote"));'), "what the filter hides stays on its own line, not off screen in the row");
+	assert.ok(html.includes('<div id="views" role="toolbar" aria-label="Threads"></div></div>\n<div id="viewsnote" data-testid="views-note"></div>') && html.includes('renderHidden($("viewsnote"));'), "what the filter hides stays on its own line, not off screen in the row");
 	assert.ok(html.includes('if (!cards[a.id]) { cards[a.id] = approvalCard(a); sheet(false); }'), "a new approve card closes the sheet");
 	assert.ok(html.includes('window.matchMedia("(max-width:900px)").addEventListener("change", function (ev) { if (!ev.matches) sheet(false); });'), "so does a window widened past 900 px");
 	assert.ok(phone.includes("body.sheet #main{display:flex;position:fixed;inset:0;"), "the left frame as a full-screen sheet");
@@ -1456,6 +1458,11 @@ test("/katy's top line says katy's session in full: who holds it, since when, it
 	assert.ok(html.includes('<span class="st listening">listening</span> katy · claude-code session <code>abcdef01</code>, connected 1 h ago (hook mode)'));
 	assert.ok(katyPage({ agents: [], why: null }, now, "n", { state: "disconnected" }).includes("No katy session: messages wait for the next katy."));
 	assert.ok(katyPage({ agents: [], why: null }, now, "n", null).includes("katy:rpc isn't serving brij yet."));
+	// What busy or stale means for the pilot's messages, here rather than in the header (Katy is they/them).
+	const busy = katyPage({ agents: [], why: null }, now, "n", { state: "busy", session: "abcdef0123456" });
+	assert.ok(busy.includes('<p class="mute" data-testid="katy-session-says">Katy is busy: your messages are queued for their next check.</p>'));
+	assert.ok(katyPage({ agents: [], why: null }, now, "n", { state: "stale", session: "abcdef0123456" }).includes("Katy has gone quiet (stale): your messages wait until they're back or the next Katy connects."));
+	assert.ok(!html.includes("katy-session-says"), "listening needs no words");
 });
 
 // Dan Stace, 2026-12-10: "can we make the current pill an icon that shows this is the one katy has in focus right now? and
@@ -1479,6 +1486,17 @@ test("page marks katy's focused effort with a crosshair icon, named and titled w
 	assert.ok(css.includes("#efforts .cur{display:inline-flex;align-items:center;flex:none;color:var(--accent);line-height:0}") && css.includes("#efforts button.on,#efforts button.on .cur{color:var(--on)}"), "accent, and --on on a selected button");
 });
 
+// The pilot: "there's wasted space here" (the Threads picker had a row of its own).
+test("page puts the Threads picker on the tabs' row: picker, tabs, then Expand all; narrow, the tabs wrap beside it and none scrolls out of sight", () => {
+	const html = page("n");
+	assert.ok(html.includes('<div id="threadsbar" data-testid="threads-bar"><div id="efforts" role="toolbar" aria-label="Efforts" data-testid="efforts" hidden></div><div id="views" role="toolbar" aria-label="Threads"></div></div>'), "one row, the picker first in focus order");
+	const css = html.match(/<style>([\s\S]*?)<\/style>/)![1]!;
+	assert.ok(css.includes("#threadsbar{display:flex;flex-wrap:wrap;align-items:flex-start;gap:6px;padding:10px 12px 0}"));
+	assert.ok(css.includes("#threadsbar #efforts{flex:none}#threadsbar #efforts:has(>.where){flex:1 1 100%}"), "a note in place of the picker takes the row");
+	assert.ok(css.includes("#threadsbar #views{flex:1 1 0;min-width:0;flex-wrap:wrap;overflow:visible;padding-bottom:0}"), "wraps, never a sideways scroll that hides Decide");
+	assert.ok(html.includes('var lab = el("span", "lbl sr", "Threads");'), "its label is read, not shown");
+});
+
 // Dan Stace, 2026-12-10: "i think we need to put a header above the threads that makes it clear this is the comms panel,
 // otherwise the "view" picker feels ambiguous .. like, view of what?"
 test("page heads the chat panel as Comms with katy, names the panel by it, and labels the picker Threads", () => {
@@ -1487,7 +1505,7 @@ test("page heads the chat panel as Comms with katy, names the panel by it, and l
 	assert.ok(panel.startsWith('<aside id="panel" aria-labelledby="comms-title">'), "the panel's accessible name is its header");
 	assert.ok(panel.includes('<h2 id="comms-title">Comms <span class="with">with katy</span></h2>'), "a heading, first in the panel, above approvals, efforts and threads");
 	assert.ok(html.indexOf('id="commshead"') < html.indexOf('id="approvals"') && html.indexOf('id="approvals"') < html.indexOf('id="efforts"'));
-	assert.ok(html.includes('var lab = el("span", "lbl", "Threads");') && !html.includes('el("span", "lbl", "View")'), "the picker says what it filters");
+	assert.ok(html.includes('var lab = el("span", "lbl sr", "Threads");') && html.includes('btn.setAttribute("aria-labelledby", "effort-view-label effort-view-btn");') && !html.includes('el("span", "lbl", "View")'), "the picker says what it filters");
 	const css = html.match(/<style>([\s\S]*?)<\/style>/)![1]!;
 	assert.ok(css.includes("#commshead h2{margin:0;font-size:14px;font-weight:700;color:var(--ink)}") && css.includes("#commshead .with{font-weight:400;color:var(--mute)}"), "theme colours (AA in light and dark)");
 	assert.ok(css.includes("@media (max-width:600px){#commshead{padding:6px 10px 4px}#commshead .hint{display:none}}"), "one short line on a phone");
@@ -1498,7 +1516,7 @@ test("page: Sweep, a broom button in the Comms header, covers the threads in vie
 	const html = page("n");
 	const head = html.match(/<div id="commshead"[^\n]*<\/div>/)![0];
 	assert.match(head, /<button type="button" id="sweep" class="sweep" data-testid="sweep" disabled title="Sweep: Katy isn't serving the chat yet" aria-label="Sweep"><svg [^>]*stroke="currentColor"[^>]*aria-hidden="true" focusable="false">[\s\S]*?<\/svg><span>Sweep<\/span><span class="n" id="sweep-n" data-testid="sweep-count"><\/span><\/button>/);
-	assert.ok(html.includes('var SWEEP_TIP = "Katy reviews the threads in view and proposes keep or close; you can push back before she cleans up";'));
+	assert.ok(html.includes('var SWEEP_TIP = "Katy reviews the threads in view and proposes keep or close; you can push back before they clean up";'));
 	assert.ok(html.includes('api("/api/sweep", { threads: ts.map(function (t) { return t.id; }), scope: sweepLabel(), effort: selectedEffort(), idem: idem, key: APPROVER })'), "page-only: the approver key");
 	const css = html.match(/<style>([\s\S]*?)<\/style>/)![1]!;
 	assert.ok(css.includes("@media (pointer:coarse){#commshead .sweep{min-height:44px;min-width:44px}}") && css.includes("#commshead .sweep:focus-visible{outline:2px solid var(--accent)"));
@@ -1514,7 +1532,7 @@ test("page: Sweep, a broom button in the Comms header, covers the threads in vie
 		S, (id: string) => (id === "sweep" ? b : n), () => all, (t: { effort: string }) => t.effort === "x", (t: { state: string }, v: string) => (v === "resolved" ? t.state === "resolved" : t.state !== "resolved"), (k: string) => k, () => "x", () => ready, () => false,
 	) as { renderSweep: () => void; sweepScope: () => { id: string }[] };
 	f.renderSweep();
-	assert.deepEqual([b.disabled, b.title, b.attrs["aria-label"], n.textContent], [false, "Katy reviews the threads in view and proposes keep or close; you can push back before she cleans up: the 1 open threads in x", "Sweep: ask Katy to review the 1 open threads in x", "1"], "this tab under the Threads filter only");
+	assert.deepEqual([b.disabled, b.title, b.attrs["aria-label"], n.textContent], [false, "Katy reviews the threads in view and proposes keep or close; you can push back before they clean up: the 1 open threads in x", "Sweep: ask Katy to review the 1 open threads in x", "1"], "this tab under the Threads filter only");
 	S.view = "approvals";
 	f.renderSweep();
 	assert.deepEqual([b.disabled, b.title], [true, "Sweep: approvals aren't swept"]);
