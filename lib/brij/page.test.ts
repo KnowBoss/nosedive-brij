@@ -689,7 +689,7 @@ test("page lists Open and Closed threads by their last word, the newest last, as
 	// expand at the bottom must still be followed, and later ones too).
 	assert.ok(html.includes("var plan = scrollPlan(grew, follow, toBottom, below(feed), feed.clientHeight, Date.now() - scrolledAt < SCROLL_QUIET_MS);"));
 	assert.ok(html.includes('if (plan === "bottom") { setScroll(feed, feed.scrollHeight); follow = true; newBelow(false); }'));
-	assert.ok(html.includes("if (back) setScroll(feed, feed.scrollTop + back.getBoundingClientRect().top - feed.getBoundingClientRect().top - anchor.off);"), "else the card on top of the view stays put");
+	assert.ok(html.includes("if (back) setScroll(feed, feed.scrollTop + back.getBoundingClientRect().top - feed.getBoundingClientRect().top - off);"), "else the card on top of the view stays put");
 	assert.ok(html.includes("if (mine) anchor = { key: '[data-thread=\"' + heldId + '\"]', off: Math.max(0, mine.getBoundingClientRect().top - feed.getBoundingClientRect().top) };"), "the thread the pilot clicked, its top in view");
 	assert.ok(html.includes('$("feed").addEventListener("scroll", feedScrolled, { passive: true });') && html.includes("if (Math.abs(feed.scrollTop - ourTop) < 1) return;"), "following is the pilot's scroll, not brij's");
 	assert.ok(!html.includes("heldAt < 3000;\n\tholdScroll"), "no time window suppressing the follow");
@@ -720,9 +720,11 @@ function scrollFns(html: string) {
 		querySelector: (k: string) => boxes.find((b) => b.key === k) ?? null,
 	};
 	const chip = { hidden: true };
-	const $ = (id: string) => (id === "feed" ? feed : id === "newbelow" ? chip : null);
+	const doc = { activeElement: null as unknown };
+	const text = { focused: null as unknown, focus(o: unknown) { this.focused = o; doc.activeElement = this; } };
+	const $ = (id: string) => (id === "feed" ? feed : id === "newbelow" ? chip : id === "text" ? text : null);
 	const S = { messages: [] as { replies?: unknown[] }[], outbox: [] as unknown[] };
-	const fns = new Function("$", "S", `${src}; return { scrollPlan, feedScrolled, feedAnchor, placeFeed, holdOn, toNewest, below, wordCount, state: function () { return { follow: follow, heldId: heldId, words: words }; }, setWords: function (n) { words = n; }, setScrolledAt: function (t) { scrolledAt = t; } };`)($, S) as {
+	const fns = new Function("$", "S", "document", `${src}; return { scrollPlan, feedScrolled, feedAnchor, placeFeed, holdOn, toNewest, below, wordCount, state: function () { return { follow: follow, heldId: heldId, words: words }; }, setWords: function (n) { words = n; }, setScrolledAt: function (t) { scrolledAt = t; } };`)($, S, doc) as {
 		scrollPlan: (g: boolean, f: boolean, b: boolean, below: number, view: number, scrolling: boolean) => string;
 		feedScrolled: () => void; feedAnchor: (f: unknown) => { key: string; off: number } | null; placeFeed: (f: unknown, plan: string, a: unknown, grew: boolean) => void;
 		holdOn: (id: string) => void; toNewest: () => void; below: (f: unknown) => number; wordCount: () => number;
@@ -768,7 +770,7 @@ function scrollFns(html: string) {
 	const wheel = (top: number, quiet = false) => { feed.scrollTop = top; fns.feedScrolled(); at = quiet ? 0 : Date.now(); fns.setScrolledAt(at); };
 	/** What the pilot sees at the top of the view: the card there and its offset. */
 	const seen = () => { const a = fns.feedAnchor(feed)!; return `${a.key} ${Math.round(a.off)}`; };
-	return { ...fns, feed, chip, layout, redraw, wheel, seen };
+	return { ...fns, feed, chip, doc, text, layout, redraw, wheel, seen };
 }
 const longThread = (n: number, grow: Record<number, number> = {}): Thread => ({ id: "long", cards: Array.from({ length: n }, (_, i) => ({ id: `c${i}`, h: 150 + (grow[i] ?? 0), word: i % 2 === 0 })) });
 
@@ -834,11 +836,46 @@ test("page: the thread just opened pins the view only until the pilot scrolls, a
 
 test("page: New below is a button over the composer; a session's close scrolls to its thread only for a pilot at the bottom (#68)", () => {
 	const html = page("n");
-	assert.ok(html.includes('<button type="button" id="newbelow" class="newbelow" data-testid="new-below"') && html.includes(">New below &#8595;</button>"));
+	assert.ok(html.includes('<button type="button" id="newbelow" class="newbelow" data-testid="new-below"'));
+	assert.ok(html.includes('>New below <span aria-hidden="true">&#8595;</span></button>'), "its accessible name is the words, not the arrow");
 	assert.ok(html.includes('$("newbelow").onclick = toNewest;'));
-	assert.ok(html.includes(".newbelow[hidden]{display:none}"));
+	assert.ok(html.includes(".newbelow[hidden],#composer .box:has(.cmds:not([hidden])) .newbelow{display:none}"), "hidden, and under an open commands list it gives way");
+	assert.ok(html.includes("@media (pointer:coarse){.newbelow{min-height:44px;min-width:44px}}"), "a 44 px touch target");
 	assert.ok(html.includes("if (!atBottomLast || Date.now() - scrolledAt < SCROLL_QUIET_MS) return;\n\t\tif (bar) bar.scrollIntoView("), "a reader isn't pulled to a closing thread");
 	assert.ok(html.includes("replyText.focus({ preventScroll: true });"), "a redraw while typing a reply doesn't scroll to its box");
+});
+
+test("page: New below's click hands the keyboard focus to the composer, not the page's body (#68)", () => {
+	const f = scrollFns(page("n"));
+	f.redraw([longThread(40)]);
+	f.wheel(1500, true);
+	f.redraw([longThread(41)]);
+	assert.equal(f.chip.hidden, false);
+	f.toNewest();
+	assert.equal(f.text.focused, null, "a mouse click (focus elsewhere): the focus is left alone");
+	f.wheel(1500, true);
+	f.redraw([longThread(42)]);
+	f.doc.activeElement = f.chip;
+	f.toNewest();
+	assert.deepEqual([f.chip.hidden, f.doc.activeElement === f.text, f.text.focused], [true, true, { preventScroll: true }], "the chip had the focus: the composer takes it, without a scroll");
+	assert.equal(f.below(f.feed), 0);
+});
+
+test("page: a card folded away under the view (Collapse all, a close countdown) leaves its thread's line at the view's top (#68)", () => {
+	const tail = (n: number): Thread[] => Array.from({ length: n }, (_, i) => ({ id: `t${i}`, cards: [{ id: `t${i}c`, h: 120 }] }));
+	const other = { id: "other", cards: [{ id: "o1", h: 80 }] };
+	const f = scrollFns(page("n"));
+	f.redraw([other, longThread(40), ...tail(40)]);
+	f.wheel(3000, true);
+	assert.match(f.seen(), /^\[(id|data-word)=/, "a card of the long thread tops the view");
+	f.redraw([other, { id: "long", cards: [] }, ...tail(40)]);
+	assert.equal(f.seen(), '[data-thread="long"] 0', "folded: its line at the view's top, its old offset (far above) clamped to 0");
+	// The thread gone too: nothing to hold, the view stays where it was.
+	const g = scrollFns(page("n"));
+	g.redraw([other, longThread(40), ...tail(40)]);
+	g.wheel(3000, true);
+	g.redraw([other, ...tail(40)]);
+	assert.equal(g.feed.scrollTop, 3000);
 });
 
 // Dan Stace, 2026-12-09: "i want to be able to click on a thread's gist (what's shown in the collapsed view) a second time to

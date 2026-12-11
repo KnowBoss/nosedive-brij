@@ -60,7 +60,7 @@ button.small{padding:2px 8px;font-size:12px}
 .conn{display:inline-flex;gap:8px;align-items:center;flex-wrap:wrap}
 header.bad .conn b{color:var(--bad)}
 textarea.locked{border-style:dashed;border-color:var(--warn);background:var(--chip);cursor:default}textarea.locked:focus{outline:2px dashed var(--warn);outline-offset:1px}
-#composer .box{position:relative}.newbelow{position:absolute;bottom:calc(100% + 8px);left:50%;transform:translateX(-50%);z-index:5;padding:4px 12px;border-radius:999px;border:1px solid var(--accent);background:var(--panel);color:var(--accent);font-size:12.5px;font-weight:600;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.15)}.newbelow[hidden]{display:none}.cmds{position:absolute;left:0;right:0;bottom:100%;margin-bottom:6px;background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 4px 16px rgba(0,0,0,.12);padding:4px;max-height:40vh;overflow:auto;z-index:5}.cmds[hidden]{display:none}
+#composer .box{position:relative}.newbelow{position:absolute;bottom:calc(100% + 8px);left:50%;transform:translateX(-50%);z-index:5;padding:4px 12px;border-radius:999px;border:1px solid var(--accent);background:var(--panel);color:var(--accent);font-size:12.5px;font-weight:600;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.15)}.newbelow[hidden],#composer .box:has(.cmds:not([hidden])) .newbelow{display:none}@media (pointer:coarse){.newbelow{min-height:44px;min-width:44px}}.cmds{position:absolute;left:0;right:0;bottom:100%;margin-bottom:6px;background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 4px 16px rgba(0,0,0,.12);padding:4px;max-height:40vh;overflow:auto;z-index:5}.cmds[hidden]{display:none}
 .cmd{display:flex;gap:10px;align-items:baseline;padding:5px 8px;border-radius:6px;cursor:pointer}.cmd.on,.cmd:hover{background:var(--chip)}.cmd b{font:600 12.5px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:nowrap}.cmd span{font-size:12px;color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.cmds .err{padding:5px 8px;font-size:12.5px;color:var(--bad)}
 .cool{font-size:12px;color:var(--warn)}.cool:empty{display:none}.cool b{font-variant-numeric:tabular-nums}
 .state.draft{color:var(--warn)}.state.active{color:var(--ok)}.state.queued{color:var(--warn)}
@@ -2014,7 +2014,17 @@ function feedScrolled() {
 function setScroll(feed, top) { if (Math.abs(feed.scrollTop - top) >= 1) feed.scrollTop = top; ourTop = feed.scrollTop; }
 // "New below": katy's new words arrived under the view while the pilot reads; a click goes to the newest.
 function newBelow(on) { var c = $("newbelow"); if (c) c.hidden = !on; }
-function toNewest() { var feed = $("feed"); setScroll(feed, feed.scrollHeight); follow = true; newBelow(false); }
+// The chip hides once clicked: a keyboard user's focus goes to the composer, not dropped to the page's body.
+function toNewest() {
+	var feed = $("feed");
+	var chip = $("newbelow");
+	var had = !!chip && document.activeElement === chip;
+	setScroll(feed, feed.scrollHeight);
+	follow = true;
+	newBelow(false);
+	var box = had ? $("text") : null;
+	if (box) box.focus({ preventScroll: true });
+}
 // After a redraw, the focus goes back to the thread's toggle (Enter or Space on it), now its line or its head.
 function refocus(id, was) {
 	if (!was) return;
@@ -2022,7 +2032,8 @@ function refocus(id, was) {
 	if (n) n.focus({ preventScroll: true });
 }
 // The innermost thread, message card or reply crossing the view's top, as a selector a redraw finds again, and its
-// offset from that top: a long thread's top is far above the view, so its own card is the anchor, not the thread.
+// offset from that top: a long thread's top is far above the view, so its own card is the anchor, not the thread. Its
+// thread rides along: a card folded away (Collapse all, a close countdown) falls back to its thread's line.
 function anchorKey(n) {
 	var t = n.getAttribute("data-thread");
 	if (t) return '[data-thread="' + t + '"]';
@@ -2034,12 +2045,17 @@ function feedAnchor(feed) {
 	var kids = feed.querySelectorAll("[data-thread], .msg[id], [data-word]");
 	var best = null;
 	var off = 0;
+	var thread = null;
 	for (var i = 0; i < kids.length; i++) {
 		if (best && !best.contains(kids[i])) break;
 		var r = kids[i].getBoundingClientRect();
-		if (r.bottom > top) { best = kids[i]; off = r.top - top; }
+		if (r.bottom > top) {
+			best = kids[i];
+			off = r.top - top;
+			if (!thread && best.getAttribute("data-thread")) thread = { key: anchorKey(best), off: off };
+		}
 	}
-	return best ? { key: anchorKey(best), off: off } : null;
+	return best ? { key: anchorKey(best), off: off, thread: thread } : null;
 }
 // An open thread's gist heads it: a second click on it (or Enter, Space) collapses it again (Dan Stace, 2026-12-09: "i want
 // to be able to click on a thread's gist (what's shown in the collapsed view) a second time to collapse it").
@@ -2220,7 +2236,10 @@ function placeFeed(feed, plan, anchor, grew) {
 	else {
 		if (anchor) {
 			var back = feed.querySelector(anchor.key);
-			if (back) setScroll(feed, feed.scrollTop + back.getBoundingClientRect().top - feed.getBoundingClientRect().top - anchor.off);
+			var off = anchor.off;
+			// The card is gone (its thread folded): its thread's line goes where the thread's top was, or at the view's top.
+			if (!back && anchor.thread) { back = feed.querySelector(anchor.thread.key); off = Math.max(0, anchor.thread.off); }
+			if (back) setScroll(feed, feed.scrollTop + back.getBoundingClientRect().top - feed.getBoundingClientRect().top - off);
 		}
 		if (grew && below(feed) >= 2) newBelow(true);
 	}
@@ -3139,7 +3158,7 @@ export function page(nonce: string, approverKey = "", meta: { boot?: string; ver
 <div id="viewsnote" data-testid="views-note"></div>
 <div id="announce" class="sr" role="status" aria-live="polite" data-testid="announce"></div>
 <div id="feed"></div>
-<form id="composer"><div class="box"><button type="button" id="newbelow" class="newbelow" data-testid="new-below" title="New messages below: go to the newest" hidden>New below &#8595;</button><div class="newin" id="newin" data-testid="new-thread-in" aria-live="polite" hidden></div><div class="cmds" id="cmds" role="listbox" aria-label="Commands" data-testid="commands" hidden></div><div class="attach" id="attach"></div><textarea id="text" rows="2" placeholder="New thread: Enter sends, Shift+Enter for a new line" title="Enter sends after a 10 s countdown (Enter again or Send sends it now, Esc stops it to edit); the Send button sends at once. Shift+Enter adds a line. Paste or drop a screenshot to attach it." autofocus></textarea><div class="cool" id="cool" aria-live="polite"></div></div><button class="primary" id="send" type="submit" title="Send now, no countdown">Send</button></form>
+<form id="composer"><div class="box"><button type="button" id="newbelow" class="newbelow" data-testid="new-below" title="New messages below: go to the newest" hidden>New below <span aria-hidden="true">&#8595;</span></button><div class="newin" id="newin" data-testid="new-thread-in" aria-live="polite" hidden></div><div class="cmds" id="cmds" role="listbox" aria-label="Commands" data-testid="commands" hidden></div><div class="attach" id="attach"></div><textarea id="text" rows="2" placeholder="New thread: Enter sends, Shift+Enter for a new line" title="Enter sends after a 10 s countdown (Enter again or Send sends it now, Esc stops it to edit); the Send button sends at once. Shift+Enter adds a line. Paste or drop a screenshot to attach it." autofocus></textarea><div class="cool" id="cool" aria-live="polite"></div></div><button class="primary" id="send" type="submit" title="Send now, no countdown">Send</button></form>
 </aside>
 </div>
 <div id="toasts" data-testid="toasts"></div>
