@@ -246,6 +246,13 @@ own view in the left frame, and the name of the hero katy ships from follows Bri
   grey with no katy session. The session in full (harness, session, since when) is the button's tooltip and label, and
   `/katy`'s top line; there is no session pill.
 
+**Brains** on `/katy`, under the agent pool: katy's local brains as `katy:status` lists them (its `brains`, brains keyed
+by effort id), the current one first, then each parked effort's by last change. Each row shows the effort's name (or
+"main"), a **current** or **orphaned** tag (an orphan's effort no longer exists, so it shows the folder katy kept it under,
+never hidden), when it last changed and its size. Clicking one opens it read-only at `/katy/brain/<key>`, rendered as the
+reader renders a doc, from `katy:brain <key>`: brij never reads a brain file itself. A katy whose `katy:status` has no
+`brains` gets a short note that it needs a newer katy; with no katy the section is left out.
+
 The header's three-way switch sets the pilot's presence, which katy holds (katy-rpc 1.9.0, `katy:presence`; an
 away-from-keyboard toggle with a third state that winds katy's team down): three states named for what
 katy's team does (katy#154), stored as before as `here`, `away` and `stop`:
