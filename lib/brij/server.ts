@@ -1,5 +1,5 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { chmodSync, type FSWatcher, mkdirSync, readFileSync, statSync, unlinkSync, watch, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, type FSWatcher, mkdirSync, readFileSync, statSync, unlinkSync, watch, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { dirname, join } from "node:path";
@@ -30,7 +30,8 @@ import { type DiscoverOpts, type Found, type HeaderCentre, OWNED, dayIn, discove
 // keeping none of it here.
 
 /** Who holds the hero's brij: `.nosedive/local/brij/serve.json`. A dead pid is stale, and taken over. */
-export type Holder = { pid: number; port: number; since: string; version: string | null };
+/** `checkout` is the brij checkout it runs from: absent for a built cape (nothing to run again but itself) and in a record an older brij wrote. */
+export type Holder = { pid: number; port: number; since: string; version: string | null; checkout?: string };
 /** A version of brij: the last commit touching the cape, as `git log -1 -- <cape>` has it. */
 export type Version = { hash: string; subject: string; date: string };
 export type ServeOpts = {
@@ -869,7 +870,7 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 	} catch {}
 
 	// Record the hold (a gitignored, machine-local file).
-	const holder: Holder = { pid: process.pid, port, since, version: version?.hash ?? null };
+	const holder: Holder = { pid: process.pid, port, since, version: version?.hash ?? null, checkout: existsSync(join(CAPE_DIR, "lib", "brij", "serve-main.ts")) ? CAPE_DIR : undefined };
 	writeFileSync(holderFile(main), `${JSON.stringify(holder, null, 2)}\n`);
 
 	let finish!: () => void;
