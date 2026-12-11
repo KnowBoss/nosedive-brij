@@ -1001,8 +1001,8 @@ test("/katy says what a busy agent is on: Katy's task and its brief's line, expa
 	assert.doesNotThrow(() => new Function(KATY_JS));
 });
 
-// Dan Stace, 2026-12-10 18:40 UTC, previewing #35: "why is remy's name in here twice?": Katy's descriptions start with
-// "<name>: ", and her later SendMessage had moved remy to other work.
+// An agent's name showed twice on its row: Katy's descriptions start with "<name>: ", and her later SendMessage had
+// moved the agent to other work.
 test("/katy: a task without the agent's own name in front; the current task with when it was set, else 'first task:'", async () => {
 	const { poolView, withoutName } = await import("./agents.ts");
 	assert.equal(withoutName("remy-calder: build brij header/hero", "remy-calder"), "build brij header/hero");

@@ -37,8 +37,8 @@ export type PoolAgent = {
 export type PoolTask = { title: string; brief: string; type: string | null; since: string | null; set: string | null; current: boolean };
 
 /**
- * A task's text without a leading "<agent name>:" (or " - ", " – ", " — "), as Katy often starts a description (Dan
- * Stace, 2026-12-10: "why is remy's name in here twice?").
+ * A task's text without a leading "<agent name>:" (or " - ", " – ", " — "), as Katy often starts a description,
+ * so the agent's name doesn't show twice.
  */
 export function withoutName(text: string, name: string): string {
 	const esc = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
