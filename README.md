@@ -164,6 +164,13 @@ should have <hero name katy is shipping from> in the header, after Brij, and cli
   grey with no katy session. The session in full (harness, session, since when) is the button's tooltip and label, and
   `/katy`'s top line; there is no session pill.
 
+**Brains** on `/katy`, under the agent pool: katy's local brains as `katy:status` lists them (its `brains`, brains keyed
+by effort id), the current one first, then each parked effort's by last change. Each row shows the effort's name (or
+"main"), a **current** or **orphaned** tag (an orphan's effort no longer exists, so it shows the folder katy kept it under,
+never hidden), when it last changed and its size. Clicking one opens it read-only at `/katy/brain/<key>`, rendered as the
+reader renders a doc, from `katy:brain <key>`: brij never reads a brain file itself. A katy whose `katy:status` has no
+`brains` gets a short note that it needs a newer katy; with no katy the section is left out.
+
 The header's three-way switch sets the pilot's presence, which katy holds (katy-rpc 1.9.0, `katy:presence`; Dan Stace,
 2026-12-09: "i want an afk toggle", "a tri-state thing, or we need a katy kill-switch"): **Here** (katy serves Decides
 one at a time), **Away** (katy keeps working within the pilot's rules and queues its Decides; an amber banner) and
