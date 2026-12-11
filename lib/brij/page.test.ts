@@ -262,7 +262,9 @@ test("page's header says Brij, and shows katy as a status dot with a tooltip: li
 	assert.ok(html.includes('<span class="brand">Brij</span>') && html.includes("<title>Brij</title>"));
 	assert.ok(!/>Bridge</.test(html), "never Bridge (the word is overloaded)");
 	assert.ok(html.includes('$("leftkaty").title = "Katy: " + status') && html.includes('$("leftkaty").setAttribute("aria-label", "Katy: " + status);'), "katy's session in full is the Katy button's tooltip and label");
-	assert.ok(html.includes("if (!listening()) conn.appendChild(el(\"span\", \"\", katyText()));"), "no 'connected: listening' text when listening");
+	// Katy's status is never header text (the pilot: it "doesn't belong in the header"): only brij's own connection is.
+	const render = html.slice(html.indexOf("function renderHeader() {"), html.indexOf("function renderPresence"));
+	assert.ok(!render.includes("katyText()") && render.includes('if (S.conn === "connecting") {') && render.includes("} else if (!connected()) {"), "connected, the header spells out nothing of Katy's");
 	const start = html.indexOf("function katy() {");
 	const end = html.indexOf("function renderHeader() {", start);
 	const S = { brij: { katy: null as null | Record<string, string>, conversation: { state: "starting" } } };
@@ -277,7 +279,7 @@ test("page's header says Brij, and shows katy as a status dot with a tooltip: li
 	S.brij.katy = { state: "listening", name: "KATY", session: "s1" };
 	assert.deepEqual([f.listening(), f.text(), f.name()], [true, "connected: listening", "KATY"]);
 	S.brij.katy = { state: "busy", name: "KATY" };
-	assert.deepEqual([f.listening(), f.text()], [false, "KATY is busy: messages wait for its next wait"]);
+	assert.deepEqual([f.listening(), f.text()], [false, "KATY is busy: your messages are queued for their next check"]);
 	S.brij.katy = { state: "stale", name: "KATY" };
 	assert.equal(f.text(), "KATY has gone quiet (stale)");
 });
@@ -842,7 +844,7 @@ test("page's Check out… names the branch it leaves and the one it goes to, ask
 		["reader-search", "reader-search (nosedive/effort/reader-search)", true],
 		["main", "No effort: the trunk (main)", false],
 	], "every effort and the trunk; the filtered effort first picked");
-	assert.equal(p.dom.find("checkout-say")!.textContent, "Katy moves your main checkout from brij to nosedive/effort/reader-search, the reader-search effort's branch. She checks for uncommitted changes first; if there are any she stops and changes nothing.");
+	assert.equal(p.dom.find("checkout-say")!.textContent, "Katy moves your main checkout from brij to nosedive/effort/reader-search, the reader-search effort's branch. They check for uncommitted changes first; if there are any they stop and change nothing.");
 	assert.equal(p.asked.length, 0, "opening asks nothing");
 	// A redraw (an SSE update) keeps the same panel node, so its select keeps its focus.
 	const panel = p.dom.find("checkout");
@@ -850,7 +852,7 @@ test("page's Check out… names the branch it leaves and the one it goes to, ask
 	assert.equal(p.dom.find("checkout"), panel);
 	target.value = "main";
 	target.onchange!();
-	assert.match(p.dom.find("checkout-say")!.textContent, /^Katy moves your main checkout from brij to main, the trunk \(no effort\)\. She checks/);
+	assert.match(p.dom.find("checkout-say")!.textContent, /^Katy moves your main checkout from brij to main, the trunk \(no effort\)\. They check/);
 	// Two steps, so an accidental click never moves the checkout: the first click only reveals the confirm.
 	assert.equal(p.dom.find("checkout-go"), undefined, "no confirm yet");
 	const target2 = p.dom.find("checkout-target")!;
@@ -1456,6 +1458,11 @@ test("/katy's top line says katy's session in full: who holds it, since when, it
 	assert.ok(html.includes('<span class="st listening">listening</span> katy · claude-code session <code>abcdef01</code>, connected 1 h ago (hook mode)'));
 	assert.ok(katyPage({ agents: [], why: null }, now, "n", { state: "disconnected" }).includes("No katy session: messages wait for the next katy."));
 	assert.ok(katyPage({ agents: [], why: null }, now, "n", null).includes("katy:rpc isn't serving brij yet."));
+	// What busy or stale means for the pilot's messages, here rather than in the header (Katy is they/them).
+	const busy = katyPage({ agents: [], why: null }, now, "n", { state: "busy", session: "abcdef0123456" });
+	assert.ok(busy.includes('<p class="mute" data-testid="katy-session-says">Katy is busy: your messages are queued for their next check.</p>'));
+	assert.ok(katyPage({ agents: [], why: null }, now, "n", { state: "stale", session: "abcdef0123456" }).includes("Katy has gone quiet (stale): your messages wait until they're back or the next Katy connects."));
+	assert.ok(!html.includes("katy-session-says"), "listening needs no words");
 });
 
 // Dan Stace, 2026-12-10: "can we make the current pill an icon that shows this is the one katy has in focus right now? and
@@ -1509,7 +1516,7 @@ test("page: Sweep, a broom button in the Comms header, covers the threads in vie
 	const html = page("n");
 	const head = html.match(/<div id="commshead"[^\n]*<\/div>/)![0];
 	assert.match(head, /<button type="button" id="sweep" class="sweep" data-testid="sweep" disabled title="Sweep: Katy isn't serving the chat yet" aria-label="Sweep"><svg [^>]*stroke="currentColor"[^>]*aria-hidden="true" focusable="false">[\s\S]*?<\/svg><span>Sweep<\/span><span class="n" id="sweep-n" data-testid="sweep-count"><\/span><\/button>/);
-	assert.ok(html.includes('var SWEEP_TIP = "Katy reviews the threads in view and proposes keep or close; you can push back before she cleans up";'));
+	assert.ok(html.includes('var SWEEP_TIP = "Katy reviews the threads in view and proposes keep or close; you can push back before they clean up";'));
 	assert.ok(html.includes('api("/api/sweep", { threads: ts.map(function (t) { return t.id; }), scope: sweepLabel(), effort: selectedEffort(), idem: idem, key: APPROVER })'), "page-only: the approver key");
 	const css = html.match(/<style>([\s\S]*?)<\/style>/)![1]!;
 	assert.ok(css.includes("@media (pointer:coarse){#commshead .sweep{min-height:44px;min-width:44px}}") && css.includes("#commshead .sweep:focus-visible{outline:2px solid var(--accent)"));
@@ -1525,7 +1532,7 @@ test("page: Sweep, a broom button in the Comms header, covers the threads in vie
 		S, (id: string) => (id === "sweep" ? b : n), () => all, (t: { effort: string }) => t.effort === "x", (t: { state: string }, v: string) => (v === "resolved" ? t.state === "resolved" : t.state !== "resolved"), (k: string) => k, () => "x", () => ready, () => false,
 	) as { renderSweep: () => void; sweepScope: () => { id: string }[] };
 	f.renderSweep();
-	assert.deepEqual([b.disabled, b.title, b.attrs["aria-label"], n.textContent], [false, "Katy reviews the threads in view and proposes keep or close; you can push back before she cleans up: the 1 open threads in x", "Sweep: ask Katy to review the 1 open threads in x", "1"], "this tab under the Threads filter only");
+	assert.deepEqual([b.disabled, b.title, b.attrs["aria-label"], n.textContent], [false, "Katy reviews the threads in view and proposes keep or close; you can push back before they clean up: the 1 open threads in x", "Sweep: ask Katy to review the 1 open threads in x", "1"], "this tab under the Threads filter only");
 	S.view = "approvals";
 	f.renderSweep();
 	assert.deepEqual([b.disabled, b.title], [true, "Sweep: approvals aren't swept"]);

@@ -60,7 +60,7 @@ proposal's verdict) comes only from brij's page (a same-origin fetch with its ap
 
 **Sweep** (goal brij-sweep; Dan Stace, 2026-12-10: "ask Katy ... for her take on all open threads in view ... with an
 opportunity to rebut before you clean house"; "maybe we call it Sweep (broom icon)"): a broom button in the Comms header,
-"Katy reviews the threads in view and proposes keep or close; you can push back before she cleans up". It covers the
+"Katy reviews the threads in view and proposes keep or close; you can push back before they clean up". It covers the
 threads in view (this tab under the Threads filter), says how many, and sends Katy one message that opens a new thread: a
 `tell` with the command `sweep`, whose instruction lists the threads and how to proceed (page-only `POST /api/sweep`; no
 katy change, katy-rpc 1.0.0's `tell --command --instruction`). Katy posts a numbered keep-or-close list with a reason each,
@@ -68,7 +68,8 @@ asks "Apply these closes?" (Apply as proposed / Hold off), takes the pilot's pus
 closes the agreed threads, each with its finding, then sums up. Every closed thread can be reopened.
 
 The chat panel is headed **Comms with katy** (threads, Decides and approvals), which is also its accessible name (Dan
-Stace, 2026-12-10: "the "view" picker feels ambiguous .. like, view of what?"); the picker under it is labelled **Threads**.
+Stace, 2026-12-10: "the "view" picker feels ambiguous .. like, view of what?"); the picker under it is labelled **Threads** (read with it, not shown) and shares the tabs' row: the picker, the tabs,
+then Expand all; too narrow, the tabs wrap beside it.
 
 Threads by effort (katy-rpc 1.3.0): katy tags each thread with an effort, or none (main). Two controls, each with its
 own indicator (goal brij-ux-polish, batch 2). **Focus** is where katy has the main checkout and what it ships; it sits in
@@ -128,7 +129,7 @@ collapse that banner that would be nice"): brij run from a checkout of nosedive-
 the hero's cape build, is a preview: a banner says "Preview <branch> <sha>" and which pin it stands in for, and its version
 and updates are the checkout's own (a "Preview update" when the checkout moves), never "restart to update" from the hero's
 pin. The preview and update lines each collapse to one line, kept collapsed in this browser until a newer commit or update
-comes; the update line's **Ask Katy to restart** sends Katy a message asking her to restart brij on the same port (the
+comes; the update line's **Ask Katy to restart** sends Katy a message asking them to restart brij on the same port (the
 one brij listens on, even when the page comes through a forwarded port) and token, so the open page just reloads.
 
 The header (goal brij-bridge-icon; Dan Stace, 2026-12-08: "can we turn the bridge word in the header into an icon
@@ -156,7 +157,9 @@ should have <hero name katy is shipping from> in the header, after Brij, and cli
   top line.
 - **katy's status** is a dot on the Katy button: green listening, amber busy or starting, red stale or brij disconnected,
   grey with no katy session. The session in full (harness, session, since when) is the button's tooltip and label, and
-  `/katy`'s top line; there is no session pill.
+  `/katy`'s top line; there is no session pill. The header never spells Katy's status out (only brij's own connection,
+  when it is lost): `/katy` says what busy or stale means for the pilot's messages, e.g. "Katy is busy: your messages
+  are queued for their next check". Katy is they/them in brij's words.
 
 The header's three-way switch sets the pilot's presence, which katy holds (katy-rpc 1.9.0, `katy:presence`; Dan Stace,
 2026-12-09: "i want an afk toggle", "a tri-state thing, or we need a katy kill-switch"): **Here** (katy serves Decides

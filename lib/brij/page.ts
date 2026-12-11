@@ -440,7 +440,7 @@ function katyText() {
 	if (convState() === "missing" || convState() === "refused") return "no katy cape: no chat until this hero wears it";
 	if (convState() === "starting") return "starting katy...";
 	if (!k || k.state === "disconnected") return "no katy: messages wait for the next katy";
-	if (k.state === "busy") return katyName() + " is busy: messages wait for its next wait";
+	if (k.state === "busy") return katyName() + " is busy: your messages are queued for their next check";
 	if (k.state === "stale") return katyName() + " has gone quiet (stale)";
 	return "connected: listening";
 }
@@ -480,12 +480,11 @@ function renderHeader() {
 	});
 	var conn = $("conn");
 	conn.textContent = "";
-	if (connected()) {
-		// Listening is just the green dot (its tooltip says so); anything else is spelled out.
-		if (!listening()) conn.appendChild(el("span", "", katyText()));
-	} else if (S.conn === "connecting") {
+	// Katy's own status is the Katy button's dot, its tooltip and /katy's top line, never header text (the pilot: it
+	// "doesn't belong in the header"); the header spells out only brij's own connection.
+	if (S.conn === "connecting") {
 		conn.appendChild(el("span", "", "connecting..."));
-	} else {
+	} else if (!connected()) {
 		conn.appendChild(el("b", "", "disconnected: commands won't be heard"));
 		var secs = Math.max(0, Math.ceil((S.nextAt - Date.now()) / 1000));
 		conn.appendChild(el("span", "mute", (S.why ? S.why + "; " : "") + (secs > 0 ? "reconnecting in " + secs + " s" : "reconnecting now") + " (attempt " + S.attempt + ")" + (S.outbox.length ? "; messages wait here until then" : "")));
@@ -612,7 +611,7 @@ function updateLine(b, up) {
 	var ask = el("button", "small", "Ask Katy to restart");
 	ask.type = "button";
 	ask.setAttribute("data-testid", "ask-restart");
-	ask.title = "Sends Katy a message asking her to restart brij, at the same port and token, so this page just reloads";
+	ask.title = "Sends Katy a message asking them to restart brij, at the same port and token, so this page just reloads";
 	ask.disabled = stale() || !conversationReady();
 	ask.onclick = function () {
 		ask.disabled = true;
@@ -835,7 +834,7 @@ function renderFocusNew(pop) {
 				if (!r.ok) { notify((r.body && r.body.error) || "Katy didn't get it"); return; }
 				input.value = "";
 				openFocus(false);
-				toast("Asked Katy for a new effort: her proposal comes in a new thread, and nothing changes until you say yes", "info");
+				toast("Asked Katy for a new effort: their proposal comes in a new thread, and nothing changes until you say yes", "info");
 				if (r.body.thread && typeof window.brijOpenThread === "function") window.brijOpenThread(r.body.thread);
 			}, function () { S.newEffortAsking = false; send.disabled = false; notify("brij isn't answering: nothing was sent"); });
 		};
@@ -1091,7 +1090,7 @@ function renderWhere(put, info) {
 	b.setAttribute("data-testid", "checkout-open");
 	b.setAttribute("aria-expanded", S.checkout ? "true" : "false");
 	b.disabled = !!busy || !!S.switchAsking;
-	b.title = busy ? "katy is preparing your environment for " + effortLabel(sw.to) + ": see its thread" : "Focus Katy on another effort (or the trunk): she moves your main checkout to its branch, after you confirm";
+	b.title = busy ? "katy is preparing your environment for " + effortLabel(sw.to) + ": see its thread" : "Focus Katy on another effort (or the trunk): they move your main checkout to its branch, after you confirm";
 	b.onclick = function () { if (S.checkout) closeCheckout(); else openCheckout(); renderEfforts(); };
 	row.appendChild(b);
 	put(row);
@@ -1160,7 +1159,7 @@ function renderCheckout(box, info) {
 		say.appendChild(el("code", "", to.branch));
 		say.appendChild(el("span", "", ", the " + to.key + " effort's branch."));
 	}
-	say.appendChild(el("span", "", " She checks for uncommitted changes first; if there are any she stops and changes nothing."));
+	say.appendChild(el("span", "", " They check for uncommitted changes first; if there are any they stop and change nothing."));
 	p.appendChild(say);
 	// Two steps, never one, so an accidental click never moves the checkout: the first
 	// click only reveals the confirm, which sits apart from the list (bottom right) and ignores a click in its first half
@@ -1897,7 +1896,7 @@ function anyExpanded(threads) { return threads.some(function (t) { return !Fold.
 // all open threads in view. that will start a new thread ... with an opportunity to rebut before you clean house"; "maybe
 // we call it Sweep (broom icon)"): one request for the threads in view (this tab, under the Threads filter); Katy answers
 // in a new thread with keep or close for each and asks before she closes anything. Page-only (the pilot's word).
-var SWEEP_TIP = "Katy reviews the threads in view and proposes keep or close; you can push back before she cleans up";
+var SWEEP_TIP = "Katy reviews the threads in view and proposes keep or close; you can push back before they clean up";
 function sweepScope() { return S.view === "approvals" ? [] : threadList().filter(inEffort).filter(function (t) { return inView(t, S.view); }); }
 function sweepLabel() { return (S.view === "resolved" ? "closed" : S.view === "decisions" ? "Decide" : "open") + " threads in " + effortLabel(filterEffort()); }
 function renderSweep() {
@@ -1927,7 +1926,7 @@ function sweep() {
 		var tries = 0;
 		var find = function () { var n = document.querySelector('[data-thread="' + t + '"]'); if (n) n.scrollIntoView({ block: "start", behavior: "smooth" }); else if (++tries < 25) setTimeout(find, 200); };
 		if (typeof t === "string" && /^[A-Za-z0-9_.:-]{1,80}$/.test(t)) find();
-		toast("Asked Katy to sweep " + (r.body.threads || ts.length) + " threads: her proposal comes in the new thread, and nothing closes until you agree", "info");
+		toast("Asked Katy to sweep " + (r.body.threads || ts.length) + " threads: their proposal comes in the new thread, and nothing closes until you agree", "info");
 	}, function () { S.sweeping = false; renderSweep(); notify("brij isn't answering: the sweep wasn't sent"); });
 }
 $("sweep").onclick = sweep;
@@ -3186,6 +3185,8 @@ export function ago(iso: string | null, now: number): string {
 /** katy's session as brij's state carries it (chat.ts katyView): its state, and who holds it. */
 export type KatySession = { state: string; session?: string; harness?: string; host?: string; since?: string; mode?: string };
 const SESSION_STATE: Record<string, string> = { listening: "listening", busy: "busy", stale: "stale", disconnected: "no session" };
+/** What a session state means for the pilot's messages: /katy says it in full, since the header shows only the Katy button's dot. */
+const SESSION_SAYS: Record<string, string> = { busy: "Katy is busy: your messages are queued for their next check.", stale: "Katy has gone quiet (stale): your messages wait until they're back or the next Katy connects." };
 /**
  * A feat or dive on an agent's card (Dan Stace, 2026-12-10: "what i want is the feat title (fall back to name) as a link to
  * open the doc"): its title, else its name, linked to brij's reader when brij can serve it; the quid only behind a copy
@@ -3247,7 +3248,7 @@ export function katyPage(pool: Pool = { agents: null, why: "brij hasn't read kat
 		? `<p class="mute" data-testid="katy-session">katy:rpc isn't serving brij yet.</p>`
 		: !session.session
 			? `<p class="mute" data-testid="katy-session"><span class="st">no session</span> No katy session: messages wait for the next katy.</p>`
-			: `<p data-testid="katy-session"><span class="st ${esc(session.state)}">${esc(state ?? "")}</span> katy · ${esc(session.harness ?? "")} session <code>${esc(String(session.session).slice(0, 8))}</code>${session.since ? `, connected ${esc(ago(session.since, now))}` : ""}${session.mode ? ` (${esc(session.mode)} mode)` : ""}</p>`;
+			: `<p data-testid="katy-session"><span class="st ${esc(session.state)}">${esc(state ?? "")}</span> katy · ${esc(session.harness ?? "")} session <code>${esc(String(session.session).slice(0, 8))}</code>${session.since ? `, connected ${esc(ago(session.since, now))}` : ""}${session.mode ? ` (${esc(session.mode)} mode)` : ""}</p>${SESSION_SAYS[session.state] ? `<p class="mute" data-testid="katy-session-says">${SESSION_SAYS[session.state]}</p>` : ""}`;
 	const names = pool.agents?.map((a) => a.name) ?? [];
 	const hire = pool.agents
 		? `<form class="hire" id="hire" data-testid="katy-hire" novalidate><label for="hirename">Hire an agent</label><input id="hirename" name="name" value="${esc(suggestName(names))}" placeholder="first-last, or empty for katy to pick" pattern="${AGENT_NAME.source}" autocomplete="off" spellcheck="false" aria-describedby="hiresay"><button type="submit">Hire</button><span class="say" id="hiresay" role="status"></span></form><p class="mute" id="standalone" hidden>Open this in brij's left frame to hire or fire.</p>`
