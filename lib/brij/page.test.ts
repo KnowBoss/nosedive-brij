@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { FIND_WORK_AGENTS, findWorkIdle, findWorkWho, findWorkWhy, suggestName } from "./agents.ts";
 import { supports } from "./chat.ts";
-import { KATY_JS, katyPage, page, RICH, TOAST, TOAST_MS } from "./page.ts";
+import { FEAT_LINE, KATY_JS, katyPage, page, RICH, TOAST, TOAST_MS } from "./page.ts";
 
 // Ported from team-nosedive's bridge cape (capes/bridge/src/i01a242fb…test.ts, frozen 2026-12-09) with brij's names.
 
@@ -1901,4 +1901,28 @@ test("page: Focus on… lists no retired effort and says which are stale; the Th
 	p.dom.find("effort-view")!.onclick!();
 	assert.equal(p.dom.find("effort-old-pr")!.textContent, "old-pr · evaluateretired");
 	assert.equal(p.dom.find("effort-dusty")!.textContent, "dusty · designstale");
+});
+
+// An expanded thread shows its feat (katy-rpc 1.26.15): its name under the title, a reader link to the doc.
+test("page: an expanded thread with a feat shows its name under the title, and a click opens the doc in the reader; no feat or an older katy, no line", () => {
+	type Node = { tag?: string; text?: string; className?: string; href?: string; title?: string; textContent?: string; attrs: Record<string, string>; onclick?: (ev: object) => void; children: Node[]; appendChild: (c: Node) => Node; setAttribute: (k: string, v: string) => void };
+	const node = (tag?: string, t?: string): Node => ({ tag, text: t, attrs: {}, children: [], appendChild(c) { this.children.push(c); return c; }, setAttribute(k, v) { this.attrs[k] = v; } });
+	const document = { createElement: (tag: string) => node(tag), createTextNode: (t: string) => node(undefined, t) };
+	const opened: string[] = [];
+	const featLine = new Function("document", "HERO", "location", "brijOpenRead", `${RICH}${FEAT_LINE}; return featLine;`)(document, "/h", { port: "47862" }, (u: string) => opened.push(u)) as (info: unknown) => Node | null;
+	const FEAT = "01a25000-0000-7000-8000-0000000f0001";
+	const line = featLine({ state: "open", feat: { id: FEAT, name: "Threads carry a feat" } })!;
+	assert.deepEqual([line.tag, line.className, line.attrs["data-testid"]], ["div", "featline", "thread-feat"]);
+	const a = line.children[0]!;
+	assert.deepEqual([a.tag, a.className, a.textContent, a.href], ["a", "readlink", "Threads carry a feat", `/read/${FEAT}`]);
+	let prevented = false;
+	a.onclick!({ button: 0, preventDefault: () => (prevented = true) });
+	assert.deepEqual([opened, prevented], [[`/read/${FEAT}`], true], "a plain click opens the doc in the left frame's reader");
+	a.onclick!({ button: 0, metaKey: true, preventDefault: () => assert.fail("a modified click keeps the browser's own") });
+	const hostile = featLine({ feat: { id: FEAT, name: "<img src=x onerror=alert(1)>" } })!.children[0]!;
+	assert.deepEqual([hostile.textContent, hostile.children.length], ["<img src=x onerror=alert(1)>", 0], "the name is text, never HTML");
+	for (const none of [undefined, {}, { state: "open" }, { feat: null }, { feat: FEAT }, { feat: { id: "../../etc/passwd", name: "x" } }]) assert.equal(featLine(none), null, JSON.stringify(none));
+	const html = page("n");
+	assert.ok(html.includes("var fl = featLine(S.threads[t.id]);\n\t\t\tif (fl) box.appendChild(fl);"), "the page puts it under an expanded thread's head row");
+	assert.ok(html.includes("function featLine(info)"), "the page's script carries it");
 });

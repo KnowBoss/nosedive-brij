@@ -5,7 +5,21 @@
 
 /** katy's item shapes, as `katy:thread` returns them (katy-rpc 1.0.0). */
 export type KatyItem = { kind: string; id?: string; at: string; [key: string]: any };
-export type KatyThread = { id: string; title?: string; state: "open" | "resolved" | "deleted"; checking: boolean; asked?: string | null; snoozed?: string | null; new: boolean; at: string; updatedAt: string; effort?: string | null };
+export type KatyThread = { id: string; title?: string; state: "open" | "resolved" | "deleted"; checking: boolean; asked?: string | null; snoozed?: string | null; new: boolean; at: string; updatedAt: string; effort?: string | null; feat?: unknown };
+/** A thread's feat as the page shows it: the doc's id and name (its id when katy knows no name). */
+export type ThreadFeat = { id: string; name: string };
+const QUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * katy-rpc 1.26.15's `feat` on a thread, `{ id, name }` or null, as the page shows it; null for anything else (no feat, an
+ * older katy that sends none, or one that sent the bare id string).
+ */
+export function threadFeat(raw: unknown): ThreadFeat | null {
+	if (!raw || typeof raw !== "object") return null;
+	const { id, name } = raw as { id?: unknown; name?: unknown };
+	if (typeof id !== "string" || !QUID.test(id)) return null;
+	return { id: id.toLowerCase(), name: typeof name === "string" && name.trim() ? name.trim().slice(0, 200) : id.toLowerCase() };
+}
 /** katy-rpc 1.3.0 adds each thread's `effort` (null: main) and `newByEffort` (New threads per effort, `main` for untagged). */
 export type KatyThreadResult = { katy?: unknown; threads: KatyThread[]; items: KatyItem[]; newByEffort?: Record<string, number> };
 
@@ -76,6 +90,8 @@ export type ThreadView = {
 	title?: string;
 	/** The effort the thread belongs to (katy-rpc 1.3.0), null for main: the picker's selected effort filters by it. */
 	effort: string | null;
+	/** The feat the thread is about (katy-rpc 1.26.15), shown under an expanded thread's title; absent when it has none. */
+	feat?: ThreadFeat;
 };
 export type ChatView = { messages: Message[]; threads: Record<string, ThreadView>; lastAck: null; decisions: Decision[]; newByEffort: Record<string, number> };
 
@@ -232,6 +248,7 @@ export function chatView(result: KatyThreadResult): ChatView {
 	const threads: Record<string, ThreadView> = {};
 	for (const t of result.threads ?? []) {
 		const c = closed.get(t.id);
+		const feat = threadFeat(t.feat);
 		threads[t.id] = {
 			state: t.state,
 			updatedAt: t.updatedAt,
@@ -243,6 +260,7 @@ export function chatView(result: KatyThreadResult): ChatView {
 			new: t.new ? t.updatedAt : null,
 			...(t.title ? { title: t.title } : {}),
 			effort: t.effort ?? null,
+			...(feat ? { feat } : {}),
 		};
 	}
 	const decisions = decides.filter((d) => {
