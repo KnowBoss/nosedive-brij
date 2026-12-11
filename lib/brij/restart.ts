@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, realpathSync, unlinkSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import { type Launch, link, selfLaunch, start } from "./cli.ts";
-import { BrijError, git, pidAlive, readText } from "./hero.ts";
+import { BrijError, git, mainCheckout, pidAlive, readText, startTicks } from "./hero.ts";
 import { defaultLaunch, whyNoReady } from "./katy.ts";
 import { capeSources, holderFile, readHolder, tokenFile } from "./server.ts";
 
@@ -17,7 +17,9 @@ export type Procs = {
 	alive(pid: number): boolean;
 	/** The process's argv, or null when it can't be read. */
 	argv(pid: number): string[] | null;
-	/** When the process started (ms since the epoch), or null when it can't be read. */
+	/** When the process started, in clock ticks after boot (`/proc/<pid>/stat` field 22), or null when it can't be read. */
+	ticks(pid: number): number | null;
+	/** When the process started (ms since the epoch, from its ticks and the boot time), or null when it can't be read. */
 	started(pid: number): number | null;
 	cwd(pid: number): string | null;
 	/** One variable of the process's environment, null when unset or unreadable. */
@@ -45,13 +47,12 @@ export const procfs: Procs = {
 			return null;
 		}
 	},
+	ticks: (pid) => startTicks(pid),
 	started: (pid) => {
 		try {
-			// Field 22 of /proc/<pid>/stat (after the parenthesised name, which may hold spaces): clock ticks after boot.
-			const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
-			const ticks = Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19]);
+			const ticks = startTicks(pid);
 			const boot = Number(/^btime (\d+)$/m.exec(readFileSync("/proc/stat", "utf8"))?.[1]);
-			return Number.isFinite(ticks) && boot ? boot * 1000 + (ticks * 1000) / CLOCK_TICKS : null;
+			return ticks !== null && boot ? boot * 1000 + (ticks * 1000) / CLOCK_TICKS : null;
 		} catch {
 			return null;
 		}
@@ -86,19 +87,40 @@ const real = (p: string): string => {
 	}
 };
 
+/** Whether `dir` (a process's cwd or NOSEDIVE_HERO) is in the hero whose main checkout is `main`. */
+function inHero(dir: string | null, main: string): boolean {
+	if (!dir) return false;
+	try {
+		return real(mainCheckout(dir)) === real(main);
+	} catch {
+		return false;
+	}
+}
+
+/** How far a record with no `startTicks` (an older brij's) may be from when its pid started, by the wall clock. */
+const LOOSE_START_MS = 10 * 60_000;
+
 /**
  * Whether `pid` is the brij `held` records for this hero: node runs brij's serve (`brij:serve --foreground`, or a
- * `lib/brij/serve-main.ts`), its working directory is the hero's, and it started before the record's `since` (within a
- * minute), so a pid the system reused since is not taken for brij.
+ * `lib/brij/serve-main.ts`), its working directory or its `NOSEDIVE_HERO` is in the hero, and it is the process the
+ * record names: the same start time (`startTicks`, exact), or for an older record, one within 10 minutes of its `since`.
  */
-export function isHeroBrij(procs: Procs, held: { pid: number; since: string }, main: string): boolean {
+export function isHeroBrij(procs: Procs, held: { pid: number; since: string; startTicks?: number }, main: string): boolean {
 	const argv = procs.argv(held.pid) ?? [];
 	// node itself runs it (argv[0]), so another program quoting brij's words (a grep, an editor) is not taken for it.
 	const serves = /(^|[\\/])node(\.exe)?$/.test(argv[0] ?? "") && argv.some((a, i) => (a === "brij:serve" && argv[i + 1] === "--foreground") || /(^|[\\/])lib[\\/]brij[\\/]serve-main\.ts$/.test(a));
+	if (!serves || !(inHero(procs.cwd(held.pid), main) || inHero(procs.env(held.pid, "NOSEDIVE_HERO"), main))) return false;
+	if (typeof held.startTicks === "number") return procs.ticks(held.pid) === held.startTicks;
 	const started = procs.started(held.pid);
 	const since = Date.parse(held.since);
-	return serves && procs.cwd(held.pid) === real(main) && started !== null && Number.isFinite(since) && started <= since + 2000 && started >= since - 60_000;
+	return started !== null && Number.isFinite(since) && Math.abs(started - since) <= LOOSE_START_MS;
 }
+
+/** Whether `argv` runs katy:rpc (`katy:rpc`, or katy's `rpc-main.ts`) for brij: `--app` then `brij` after it, as tokens. */
+const brijRpcArgv = (argv: string[]) => {
+	const at = argv.findIndex((a) => a === "katy:rpc" || /(^|[\\/])rpc-main\.ts$/.test(a));
+	return at >= 0 && argv.some((a, i) => i > at && a === "--app" && argv[i + 1] === "brij");
+};
 
 /**
  * The katy:rpc processes brij `appPid` started in this hero (and what they started): marked with its pid and the hero;
@@ -106,11 +128,13 @@ export function isHeroBrij(procs: Procs, held: { pid: number; since: string }, m
  */
 export function rpcOf(procs: Procs, appPid: number, main: string): number[] {
 	return procs.list().filter((p) => {
-		if (p === appPid || p === process.pid || real(procs.env(p, "NOSEDIVE_HERO") ?? "") !== real(main)) return false;
+		if (p === appPid || p === process.pid) return false;
+		// brij sets NOSEDIVE_HERO for its rpc (before #43 too): none, or an environment restart can't read, is not ours.
+		const hero = procs.env(p, "NOSEDIVE_HERO");
+		if (hero === null || real(hero) !== real(main)) return false;
 		const mark = procs.env(p, "KATY_APP_PID");
 		if (mark !== null) return mark === String(appPid);
-		const cmd = (procs.argv(p) ?? []).join(" ");
-		return /katy:rpc|rpc-main\.ts/.test(cmd) && /--app brij\b/.test(cmd);
+		return brijRpcArgv(procs.argv(p) ?? []);
 	});
 }
 
@@ -234,9 +258,9 @@ export async function restart(main: string, opts: RestartOpts = {}): Promise<Rec
 	const target = opts.checkout !== undefined ? checkoutOf(opts.checkout) : heldCheckout;
 	const port = opts.port ?? held?.port;
 
-	if (running && !isHeroBrij(procs, held, main)) throw new BrijError(`brij: pid ${held.pid} in brij's record is not a brij of this hero (its command line, working directory or start time isn't), so it is left alone; fix or remove ${holderFile(main)} by hand`, "not-brij", 409);
+	if (running && !isHeroBrij(procs, held, main)) throw new BrijError(`brij: pid ${held.pid} in brij's record is not a brij of this hero (its command line, working directory or start time isn't), so it is left alone. If it is this hero's brij, \`brij:stop\` stops it; then \`brij:serve\` starts brij again`, "not-brij", 409);
 	// Read from katy itself, whether brij runs or not: a presence that can't be read refuses (fails closed).
-	if ((await (opts.presence ?? (() => readPresence(main)))()) === "stop") throw new BrijError("brij: the pilot's presence is stop, which holds back every restart; it waits for the pilot to lift it", "stopped", 409);
+	if ((await (opts.presence ?? (() => readPresence(main, timeoutMs)))()) === "stop") throw new BrijError("brij: the pilot's presence is stop, which holds back every restart; it waits for the pilot to lift it", "stopped", 409);
 
 	// What goes: brij and what it started; a dead brij's record is stale, but the rpc it left behind (a brij that was killed) still holds katy's slot.
 	const previous = held ? { pid: held.pid, port: held.port, checkout: held.checkout ?? null, ...(running ? {} : { stale: true }) } : null;
@@ -252,6 +276,9 @@ export async function restart(main: string, opts: RestartOpts = {}): Promise<Rec
 	const stopped: number[] = [];
 	if (held) {
 		if (running) {
+			// Reading the presence took a while: the pid is signalled only if the record and the process are still that brij.
+			const now = readHolder(main);
+			if (procs.alive(held.pid) && (now?.pid !== held.pid || !isHeroBrij(procs, held, main))) throw new BrijError(`brij: pid ${held.pid} changed while restart read the presence (brij's record or the process is no longer the brij it was); nothing was signalled`, "changed", 409);
 			procs.signal(held.pid, "SIGTERM");
 			// brij waits for its rpc (8 s grace, then its group): one that can't act on that (stopped, say) holds brij up, so after `graceMs` (12 s) it is killed.
 			const killed: number[] = [];
