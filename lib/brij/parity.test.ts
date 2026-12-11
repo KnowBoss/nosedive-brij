@@ -669,7 +669,7 @@ test("Sweep: page-only, one tell with command sweep naming the threads in view; 
 			for (const t of [a, b, c]) assert.ok(req.command.instruction.includes(t), `names ${t}`);
 			assert.match(req.command.instruction, /Nothing closes until the pilot agrees/);
 			// Katy follows it: the proposal, then the question; the pilot applies; Katy closes the agreed ones with a finding.
-			await katy.call("say", { session: "s1", thread: sweep, text: "1. is the deploy done?: close (it shipped at 14:02)\n2. rename the reader?: keep (waiting on your pick)\n3. flaky test in CI: close (fixed in #31)" });
+			await katy.call("say", { session: "s1", thread: sweep, text: "✅ Close (2)\n1. is the deploy done?: it shipped at 14:02\n3. flaky test in CI: fixed in #31\n⏳ Keep: waiting on you (1)\n2. rename the reader?: waiting on your pick\nClose 2, keep 1." });
 			const q = await katy.call("ask", { session: "s1", thread: sweep, question: "Apply these closes?", options: ["Apply as proposed", "Hold off"], recommended: "Apply as proposed" });
 			assert.equal((await page("/api/choose", { options: q.id, choice: q.options[0].id })).status, 200);
 			const heard = await katy.wait();

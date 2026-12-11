@@ -461,6 +461,8 @@ export async function imageRoute(main: string, req: IncomingMessage, res: Server
 
 /** At most this many threads in one Sweep (its instruction stays well under katy's 16 KB message cap). */
 export const SWEEP_MAX = 60;
+/** The group headers of Katy's Sweep proposal, in order: each header says what its icon means, so no legend is needed. */
+export const SWEEP_GROUPS = ["✅ Close", "🔁 Keep: work running", "⏳ Keep: waiting on you", "💡 Keep: parked idea or spec"] as const;
 const oneLine = (t: string, n: number) => {
 	const g = t.replace(/\s+/g, " ").trim();
 	return g.length > n ? `${g.slice(0, n - 1)}\u2026` : g;
@@ -468,7 +470,8 @@ const oneLine = (t: string, n: number) => {
 
 /**
  * Sweep's message to Katy (goal brij-sweep: ask Katy for their take on all open threads in view, in a new thread, with a
- * chance for the pilot to push back before Katy cleans house): the pilot's line, and the instruction Katy follows: propose keep or close per thread, ask before closing, close
+ * chance for the pilot to push back before Katy cleans house): the pilot's line, and the instruction Katy follows: propose keep or close per thread, grouped by
+ * action under headers that say what each icon means (rows keep their numbers), ask before closing, close
  * only what the pilot agreed, each with its finding, then sum up.
  */
 export function sweepRequest(threads: { id: string; title: string; state?: string }[], scope: string): { text: string; instruction: string } {
@@ -476,9 +479,12 @@ export function sweepRequest(threads: { id: string; title: string; state?: strin
 	const text = `Sweep: review ${n === 1 ? "this thread" : `these ${n} threads`} (${oneLine(scope, 80)}) and propose keep or close for each`;
 	const instruction = [
 		"Sweep, from the pilot's Sweep button in brij. Nothing closes until the pilot agrees.",
-		"1. In this thread, post one message listing each thread below, numbered: `N. <title>: keep` or `N. <title>: close`, each with a one-line reason (for a close, the finding you would close it with).",
+		"1. In this thread, post one message proposing close or keep for each thread below, laid out so it reads at a glance:",
+		`   - the rows grouped by action, in this order, each group headed by its header and count (e.g. \`${SWEEP_GROUPS[0]} (4)\`), leaving out empty groups: ${SWEEP_GROUPS.map((g) => `\`${g} (count)\``).join(", ")};`,
+		"   - under its header, one thread per line, in every group (never several threads packed into one line): each row `N. <title>: <one-line reason>`, keeping its number N from the list below (for a close, the reason is the finding you would close it with);",
+		"   - last, the line `Close N, keep M.`",
 		'2. Then, in this thread, katy:ask "Apply these closes?" with the options "Apply as proposed" (recommended) and "Hold off".',
-		"3. If the pilot replies to flip a row or push back, take it, restate the numbered list, and ask again.",
+		"3. If the pilot replies to flip a row or push back, take it, restate the grouped list in the same layout, and ask again.",
 		"4. Only on Apply (or Go with your recommendation): for each thread agreed to close, say its one-line finding in that thread, then close it. Close nothing else; a kept thread stays as it is.",
 		"5. Then post a summary in this thread: closed N, kept M, each by its title. On Hold off, close nothing and say so.",
 		"Never close this Sweep thread while its question is pending; the pilot can reopen any closed thread.",
