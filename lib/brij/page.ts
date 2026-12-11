@@ -53,7 +53,7 @@ button.help{float:right;margin-left:6px;padding:0 7px;min-width:22px;line-height
 .thread.asknew{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}.asked{display:inline-block;font-size:11px;font-weight:700;color:var(--on);background:var(--warn);border-radius:999px;padding:0 7px;margin-bottom:4px}
 button.line{display:flex;gap:8px;align-items:center;width:100%;min-width:0;padding:6px 10px;border:0;border-radius:8px;background:var(--panel);text-align:left}
 button.line:hover{background:var(--chip)}
-button.line.head{padding:2px 4px;margin:-2px 0 6px;background:transparent;font-weight:600}button.line.head .gist{white-space:normal}button.line.head:hover{background:var(--chip)}
+button.line.head{padding:2px 4px;margin:-2px 0 6px;background:transparent;font-weight:600}.featline{margin:-4px 4px 6px;font-size:12px;color:var(--mute)}.featline a{color:var(--accent)}button.line.head .gist{white-space:normal}button.line.head:hover{background:var(--chip)}
 button.line .gist{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 button.line .n,button.line time{font-size:12px;color:var(--mute);white-space:nowrap}button.line .new{font-size:11px;font-weight:700;color:var(--on);background:var(--accent);border-radius:999px;padding:0 6px}
 button.small{padding:2px 8px;font-size:12px}
@@ -301,6 +301,25 @@ function wantsText(a) {
  * stays until dismissed. Persistent banners (version, restart, disconnected) are not toasts.
  */
 export const TOAST_MS = 5000;
+
+/**
+ * An expanded thread's feat (katy-rpc 1.26.15: `katy:thread`'s threads carry `feat`, `{ id, name }` or null): the feat
+ * doc's name on a line under the thread's title, a reader link (RICH's readLink), so a click opens the doc in the left
+ * frame. No feat, or an older katy that sends none: no line. The name goes in as text, never HTML.
+ */
+export const FEAT_LINE = String.raw`
+var FEAT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function featLine(info) {
+	var f = info && info.feat;
+	if (!f || typeof f.id !== "string" || !FEAT_ID.test(f.id)) return null;
+	var d = document.createElement("div");
+	d.className = "featline";
+	d.setAttribute("data-testid", "thread-feat");
+	var a = readLink(d, typeof f.name === "string" && f.name ? f.name : f.id, "/read/" + f.id.toLowerCase());
+	a.title = "Open the feat's doc in the reader";
+	return d;
+}
+`;
 
 export const TOAST_CSS = String.raw`
 #toasts{position:fixed;left:16px;bottom:16px;z-index:50;display:flex;flex-direction:column;gap:8px;align-items:flex-start;max-width:min(420px,calc(100vw - 32px));pointer-events:none}
@@ -2083,6 +2102,9 @@ function renderFeed() {
 			hr.appendChild(threadHead(t));
 			if (!isApproval(t)) hr.appendChild(helpButton(t.id, null, "thread"));
 			box.appendChild(hr);
+			// Its feat, under the title: a click opens the doc in the reader.
+			var fl = featLine(S.threads[t.id]);
+			if (fl) box.appendChild(fl);
 		}
 		if (isNew(t)) {
 			// Opened: any click in it marks it seen.
@@ -3098,7 +3120,7 @@ export function page(nonce: string, approverKey = "", meta: { boot?: string; ver
 </aside>
 </div>
 <div id="toasts" data-testid="toasts"></div>
-<script nonce="${nonce}">var APPROVER = ${JSON.stringify(approverKey)};var BOOT = ${JSON.stringify(meta.boot ?? "")};var VERSION = ${JSON.stringify(meta.version ?? "")};var HERO = ${JSON.stringify(meta.hero ?? "").replace(/</g, "\\u003c")};${RICH}${TOAST}${JS}</script>
+<script nonce="${nonce}">var APPROVER = ${JSON.stringify(approverKey)};var BOOT = ${JSON.stringify(meta.boot ?? "")};var VERSION = ${JSON.stringify(meta.version ?? "")};var HERO = ${JSON.stringify(meta.hero ?? "").replace(/</g, "\\u003c")};${RICH}${FEAT_LINE}${TOAST}${JS}</script>
 </body>
 </html>
 `;
