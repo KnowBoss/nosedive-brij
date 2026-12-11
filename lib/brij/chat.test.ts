@@ -206,6 +206,14 @@ test("sweepRequest: the pilot's line and Katy's instruction: numbered keep-or-cl
 	assert.equal(r.text, "Sweep: review these 2 threads (open threads in launchpad) and propose keep or close for each");
 	assert.match(r.instruction, /^Sweep, from the pilot's Sweep button in brij\. Nothing closes until the pilot agrees\./);
 	assert.match(r.instruction, /katy:ask "Apply these closes\?" with the options "Apply as proposed" \(recommended\) and "Hold off"/);
+	assert.match(r.instruction, /Close nothing else/);
+	assert.match(r.instruction, /post a summary in this thread: closed N, kept M/);
+	assert.ok(r.instruction.includes("`✅ Close (count)`, `🔁 Keep: work running (count)`, `⏳ Keep: waiting on you (count)`, `💡 Keep: parked idea or spec (count)`"), "the groups, in order, each header saying what its icon means");
+	assert.ok(!/legend/i.test(r.instruction), "no separate legend line: the headers carry it");
+	assert.ok(r.instruction.includes("one thread per line, in every group"), "each thread on its own line");
+	assert.ok(r.instruction.includes("each row `N. <title>: <one-line reason>`, keeping its number N"), "the row form, numbers kept");
+	assert.ok(r.instruction.includes("last, the line `Close N, keep M.`"));
+	assert.ok(r.instruction.indexOf("✅ Close") < r.instruction.indexOf('katy:ask "Apply these closes?"'), "the grouped list comes before the one Decide");
 	assert.ok(r.instruction.includes("\n1. t1: is the deploy done?\n2. t2 (closed): " + "x".repeat(119) + "…"));
 	assert.equal(sweepRequest([{ id: "t1", title: "a" }], "s").text, "Sweep: review this thread (s) and propose keep or close for each");
 });
