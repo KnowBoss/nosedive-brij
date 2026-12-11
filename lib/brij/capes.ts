@@ -4,8 +4,7 @@ import { join } from "node:path";
 import { git } from "./hero.ts";
 import type { HeroCape } from "./home.ts";
 
-// The capes the hero wears, for `/brij` (Dan Stace, 2026-12-10: "can /brij show an overview of all the worn capes? would
-// like to be able to see when i am on a non-main pin of brij itself, for example"): each cape's pin (ref and commit) against
+// The capes the hero wears, for `/brij`, so a non-main pin (of brij itself, say) is easy to spot: each cape's pin (ref and commit) against
 // its repo's main. The tip comes from `git ls-remote` (5 s, cached by the caller), else the cape's cached clone under
 // `.nosedive/capes/src/<repo id>` (as of its last fetch); how far ahead or behind, from that clone when it has both commits.
 // Offline, it says only what the pin is.

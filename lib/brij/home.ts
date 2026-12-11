@@ -429,8 +429,7 @@ export function homePage(v: HomeView, now = Date.now(), nonce = ""): string {
  * opens in the left frame), and brij's own PRs waiting on the pilot's preview. A count up top, each row linked.
  */
 /**
- * The worn capes, compact (Dan Stace, 2026-12-10: "can /brij show an overview of all the worn capes? would like to be able
- * to see when i am on a non-main pin of brij itself, for example"): name, ref and short sha, at main's tip or how far
+ * The worn capes, compact, so a non-main pin is easy to spot: name, ref and short sha, at main's tip or how far
  * behind or ahead, linked to the commit or the compare. A non-main pin stands out, and so does brij running as a preview.
  */
 function capesSection(rows: CapeRow[], previewing: { branch: string; sha: string } | null): string {

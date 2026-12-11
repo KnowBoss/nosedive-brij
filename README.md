@@ -122,8 +122,8 @@ should have <hero name katy is shipping from> in the header, after Brij, and cli
   **brij PRs to preview**, those katy's agents are on in brij's own repo (and, when this brij runs from a checkout of a
   branch, which one). Then their presence and since when, the focused effort with its PR, the agents busy and idle with
   each busy one's feat, and the open PRs (`katy:pr --list`), the hero's first. It reloads its content in place every 10 s
-  while visible. Below Waiting on you, **Capes** (Dan Stace, 2026-12-10: "can /brij show an overview of all the worn
-  capes? would like to be able to see when i am on a non-main pin of brij itself"): each cape the hero root wears, its
+  while visible. Below Waiting on you, **Capes** (an overview of the worn capes, so a non-main pin, of
+  brij itself say, is easy to spot): each cape the hero root wears, its
   ref and short sha, at main's tip or how far behind or ahead (main's tip by `git ls-remote`, kept 5 minutes, else the
   cape's cached clone; counts from that clone), linked to the commit or the compare on GitHub; a non-main pin stands out,
   and brij running as a preview says "running preview <branch> <sha>, pinned <pin>".

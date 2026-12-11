@@ -7,8 +7,7 @@ import { test } from "node:test";
 import { capeRow, lsRemoteMain } from "./capes.ts";
 import { homePage, type HomeView } from "./home.ts";
 
-// Dan Stace, 2026-12-10: "can /brij show an overview of all the worn capes? would like to be able to see when i am on a
-// non-main pin of brij itself, for example".
+// /brij's overview of the worn capes, so a non-main pin (of brij itself, say) is easy to spot.
 
 const g = (cwd: string, ...a: string[]) => spawnSync("git", ["-C", cwd, "-c", "user.email=t@example.test", "-c", "user.name=t", ...a], { encoding: "utf8" }).stdout.trim();
 const ID = "01a25ba0-0000-7000-8000-00000000c0de";
