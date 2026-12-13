@@ -3,9 +3,9 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { dayIn, discoverMounts, guard, mountBuilds, narrow, OWNED, parseDeclared, pilotZone, under, type Mount } from "./mount.ts";
+import { dayIn, discoverMounts, guard, mountBuilds, narrow, OWNED, parseDeclared, pilotZone, readThreadActions, under, type Mount } from "./mount.ts";
 import { page } from "./page.ts";
-import { call, until, withServer } from "./test-hero.ts";
+import { call, katyClient, until, withServer } from "./test-hero.ts";
 
 // A cape that mounts a page (`<cape>:brij-mount`, contract version 1, kb/): a fake one here, committed in a throwaway git
 // repo under the hero's cape sources, the way the build manifest records an installed cape.
@@ -36,6 +36,18 @@ export function header(ctx) {
 	try { title = readFileSync(join(ctx.main, "title.txt"), "utf8").trim(); } catch {}
 	return title ? { centre: { text: title, href: "/dash/", tooltip: title + ": 2026-12-07 to 2026-12-11, 3 days left" } } : { centre: { text: "No dash", href: "/dash/", tooltip: "No dash holds today", tone: "muted" } };
 }
+export function threadActions(thread) {
+	calls.threadActions = (calls.threadActions || 0) + 1;
+	calls.thread = thread;
+	return [{ label: "Diff", href: "/dash/42", tooltip: "2 changed files" }];
+}
+export function context(href, ctx) {
+	calls.context = (calls.context || 0) + 1;
+	calls.contextHref = href;
+	if (href === "/dash/none") return null;
+	if (href === "/dash/slow") return new Promise(() => {});
+	return { title: "Tree · feat/demo", fields: [{ label: "Worktree", value: ctx.main }, { label: "Hero", value: "Demo", href: "/read/kb/hero.md" }], links: [{ label: "Open diff", href }] };
+}
 `;
 
 const CAPE = "01a26000-0000-7000-8000-0000000000d1";
@@ -62,6 +74,29 @@ const headers = (s: { port: number; token: string }, extra: Record<string, strin
 const fromPage = (s: { port: number; token: string }, key: string) => headers(s, { origin: `http://localhost:${s.port}`, "sec-fetch-site": "same-origin", "sec-fetch-mode": "cors", "x-page-key": key });
 const keyOf = (html: string) => html.match(/data-key="([^"]+)"/)![1]!;
 const state = async (s: { port: number; token: string }) => JSON.parse((await call(s.port, "GET", "/api/state", headers(s))).body).brij;
+
+test("mounted thread actions are checked and a none or slow mount contributes no buttons", async () => {
+	const mount = (cape: string, action?: Mount["mod"]["threadActions"]): Mount => ({ cape, path: `/${cape}`, title: cape, version: 1, commit: "a".repeat(40), dir: "/tmp", pageKey: "k", mod: { handle() {}, header() { return null; }, ...(action ? { threadActions: action } : {}) } });
+	const errors: string[] = [];
+	const thread = { id: "01a2709d-7b10-7eea-a269-ba83e3ae75ab", title: "Thread diff", effort: "helm", feat: "01a2709d-7b10-7eea-a269-ba83e3ae75aa" };
+	const actions = await readThreadActions(
+		[
+			mount("diff", (got) => {
+				assert.deepEqual(got, thread);
+				return [{ label: "Diff", href: "/diff/52112", tooltip: "3 changed files" }];
+			}),
+			mount("none", () => []),
+			mount("slow", () => new Promise(() => {})),
+		],
+		thread,
+		{ main: "/hero" },
+		(e) => errors.push(e),
+		20,
+	);
+	assert.deepEqual(actions, [{ label: "Diff", href: "/diff/52112", tooltip: "3 changed files" }]);
+	assert.ok(errors.some((e) => /slow.*didn't answer/.test(e)), errors.join("\n"));
+	assert.deepEqual(await readThreadActions([mount("diff", () => [{ label: "Bad", href: "/elsewhere", tooltip: "x" }])], thread, { main: "/hero" }, () => {}), [], "an action cannot escape its mount");
+});
 
 test("a mount's JSON line: version 1 is known, another is refused, and so are a path brij owns, a bad path and a module outside the cape", () => {
 	const ok = parseDeclared('{"ok":true,"version":1,"path":"/dash","module":"lib/fake/mount.ts","title":"Dash"}\n');
@@ -117,6 +152,64 @@ test("/dash is served from a cape's mount behind brij's token, with brij's CSP a
 			// brij's own routes still answer, and a path no cape mounts is not one.
 			assert.equal((await call(s.port, "GET", "/hero", headers(s))).status, 200);
 			assert.equal((await call(s.port, "GET", "/dashboard", headers(s))).status, 404, "a path that merely starts the same is not the mount's");
+		},
+		{ mount: { run: run() } },
+		(dir) => void fakeCape(dir),
+	);
+});
+
+test("the authenticated thread-actions endpoint caches a mount's answer per open katy thread", async () => {
+	await withServer(
+		async (s, _t, dir) => {
+			const katy = katyClient(dir);
+			try {
+				await katy.call("connect", { session: "thread-actions", harness: "test", mode: "hook" });
+				const note = await katy.call("say", { session: "thread-actions", text: "Review this tree", title: "Tree review" });
+				const id = String(note.id);
+				const h = headers(s);
+				assert.equal((await call(s.port, "GET", `/api/thread-actions/${id}`)).status, 401, "the endpoint is authenticated");
+				const before = (globalThis as any).__fakeCalls?.threadActions ?? 0;
+				const first = await until(() => call(s.port, "GET", `/api/thread-actions/${id}`, h), (r) => r.status === 200, 10_000, "the open thread");
+				assert.deepEqual(JSON.parse(first.body), { actions: [{ label: "Diff", href: "/dash/42", tooltip: "2 changed files" }] });
+				assert.deepEqual((globalThis as any).__fakeCalls.thread, { id, title: "Tree review", effort: null, feat: null });
+				assert.equal((await call(s.port, "GET", `/api/thread-actions/${id}`, h)).status, 200);
+				assert.equal((globalThis as any).__fakeCalls.threadActions, before + 1, "the answer is cached per thread");
+				assert.equal((await call(s.port, "GET", "/api/thread-actions/unknown", h)).status, 404);
+			} finally {
+				await katy.close();
+			}
+		},
+		{ mount: { run: run() } },
+		(dir) => void fakeCape(dir),
+	);
+});
+
+test("the authenticated context endpoint returns a mount's answer, and null for no answer or a slow mount", async () => {
+	await withServer(
+		async (s) => {
+			const h = headers(s);
+			assert.equal((await call(s.port, "GET", "/api/context?href=%2Fdash%2F42")).status, 401, "the endpoint is authenticated");
+			const answer = await call(s.port, "GET", "/api/context?href=%2Fdash%2F42", h);
+			assert.equal(answer.status, 200);
+			assert.deepEqual(JSON.parse(answer.body), {
+				context: {
+					title: "Tree · feat/demo",
+					fields: [
+						{ label: "Worktree", value: s.main },
+						{ label: "Hero", value: "Demo", href: "/read/kb/hero.md" },
+					],
+					links: [{ label: "Open diff", href: "/dash/42" }],
+				},
+			});
+			assert.equal((globalThis as any).__fakeCalls.contextHref, "/dash/42");
+			const absolute = await call(s.port, "GET", `/api/context?href=${encodeURIComponent(`http://localhost:${s.port}/dash/43?view=all`)}`, h);
+			assert.equal(JSON.parse(absolute.body).context.links[0].href, "/dash/43?view=all", "a same-origin absolute href is normalized for its mount");
+			assert.equal((globalThis as any).__fakeCalls.contextHref, "/dash/43?view=all");
+			assert.deepEqual(JSON.parse((await call(s.port, "GET", "/api/context?href=%2Fdash%2Fnone", h)).body), { context: null });
+			assert.deepEqual(JSON.parse((await call(s.port, "GET", "/api/context?href=%2Funknown%2F42", h)).body), { context: null });
+			const started = Date.now();
+			assert.deepEqual(JSON.parse((await call(s.port, "GET", "/api/context?href=%2Fdash%2Fslow", h)).body), { context: null });
+			assert.ok(Date.now() - started < 2_000, "a slow mount is cut off quickly");
 		},
 		{ mount: { run: run() } },
 		(dir) => void fakeCape(dir),
