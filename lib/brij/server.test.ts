@@ -722,6 +722,48 @@ test("/api/doc/<id> serves, as plain text behind the token, only a doc a view re
 	}
 });
 
+test("/api/doc/<id>?thread=<thread> reads only kb docs from a registered tree for a known katy thread", async () => {
+	const home = mkdtempSync(join(tmpdir(), "brij-thread-home-"));
+	try {
+		await withServer(async (s, _t, dir) => {
+			const katy = katyClient(dir);
+			try {
+				await katy.call("connect", { session: "thread-doc", harness: "test", mode: "hook" });
+				const note = await katy.call("say", { session: "thread-doc", text: "The plan", title: "Plan" });
+				const thread = String(note.id);
+				const doc = "01a2709d-7b10-7eea-a269-ba83e3ae75ab";
+				const tree = join(home, "docks", ROOT, thread);
+				mkdirSync(join(tree, "kb"), { recursive: true });
+				spawnSync("git", ["init", "-q", tree]);
+				writeFileSync(join(tree, "kb", `${doc}.md`), "# Thread plan\n");
+				const h = { "x-brij-token": s.token };
+				const path = `/api/doc/${doc}?thread=${thread}`;
+				const read = await until(() => call(s.port, "GET", path, h), (r) => r.status === 200, 10_000, "the known thread doc");
+				assert.equal(read.body, "# Thread plan\n");
+				assert.equal((await call(s.port, "GET", path)).status, 401, "the thread doc is authenticated");
+				assert.equal((await call(s.port, "GET", `/api/doc/${doc}?thread=01a2709d-7b10-7eea-a269-ba83e3ae75ac`, h)).status, 404, "an unknown katy thread is refused");
+				const nestedNote = await katy.call("say", { session: "thread-doc", text: "Not a tree", title: "Nested" });
+				const nestedThread = String(nestedNote.id);
+				const nestedHero = join(home, "docks", "nested-hero");
+				spawnSync("git", ["init", "-q", nestedHero]);
+				const nested = join(nestedHero, nestedThread);
+				mkdirSync(join(nested, "kb"), { recursive: true });
+				writeFileSync(join(nested, "kb", `${doc}.md`), "not its own worktree\n");
+				assert.equal((await call(s.port, "GET", `/api/doc/${doc}?thread=${nestedThread}`, h)).status, 404, "a UUID directory nested in another tree is not itself a registered worktree");
+				const secret = join(home, "secret.md");
+				writeFileSync(secret, "secret\n");
+				rmSync(join(tree, "kb", `${doc}.md`));
+				symlinkSync(secret, join(tree, "kb", `${doc}.md`));
+				assert.equal((await call(s.port, "GET", path, h)).status, 404, "a symlink outside kb is refused");
+			} finally {
+				await katy.close();
+			}
+		}, { threadTreeHome: home });
+	} finally {
+		rmSync(home, { recursive: true, force: true });
+	}
+});
+
 test("brij run from a checkout of nosedive-brij is a preview: its state names the branch and the checkout's own version, never the hero's pin", async () => {
 	await withServer(async (s) => {
 		const st = JSON.parse((await call(s.port, "GET", "/api/state", { "x-brij-token": s.token })).body);

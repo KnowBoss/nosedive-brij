@@ -18,6 +18,10 @@ export const MOUNT_VERSIONS = [1];
 export type Declared = { version: number; path: string; module: string; title: string };
 /** What a module's `header(ctx)` gives brij: one chip for the header's centre (v1), `tone: "muted"` for a grey one. */
 export type Centre = { text: string; href: string; tooltip: string; tone?: "muted" };
+/** The part of a katy thread a mounted cape may use to offer a contextual action. */
+export type ActionThread = { id: string; title: string; effort: string | null; feat: string | null };
+/** One contextual action shown beside an open thread's Help button. */
+export type ThreadAction = { label: string; href: string; tooltip: string };
 /** The request a module sees: no cookie, no Authorization, no brij token. */
 export type NarrowReq = { method: string; path: string; query: Record<string, string>; body: unknown; headers: Record<string, string> };
 /** What brij hands a module besides the request. */
@@ -42,6 +46,7 @@ export type MountCtx = {
 export type MountModule = {
 	handle: (req: NarrowReq, res: ServerResponse, ctx: MountCtx) => Promise<void> | void;
 	header: (ctx: Partial<MountCtx>) => Promise<{ centre?: Centre } | null | undefined> | { centre?: Centre } | null | undefined;
+	threadActions?: (thread: ActionThread, ctx: Partial<MountCtx>) => Promise<ThreadAction[] | null | undefined> | ThreadAction[] | null | undefined;
 };
 /** A cape's page brij serves. */
 export type Mount = { cape: string; path: string; title: string; version: number; commit: string; dir: string; pageKey: string; mod: MountModule };
@@ -376,6 +381,41 @@ export async function readHeader(mount: Mount, ctx: Omit<MountCtx, "nonce" | "ba
 	const href = typeof centre?.href === "string" && (centre.href === mount.path || centre.href.startsWith(`${mount.path}/`) || centre.href.startsWith(`${mount.path}?`)) ? centre.href : base;
 	const muted = centre?.tone === "muted";
 	return { text, href, tooltip: clip(centre?.tooltip, 400) || text, ...(muted ? { tone: "muted" as const } : {}), label: muted ? text : `${mount.title}: ${text}`, mount: mount.path, cape: mount.cape };
+}
+
+/** A mount gets this long to answer a thread action request; a slow cape must not hold up the thread. */
+export const THREAD_ACTION_TIMEOUT_MS = 500;
+
+/**
+ * Reads every mount's contextual actions concurrently. A failed or slow mount contributes nothing. Answers are clipped,
+ * and a cape may only link beneath its own mount, just as its header may.
+ */
+export async function readThreadActions(mounts: Mount[], thread: ActionThread, ctx: Omit<MountCtx, "nonce" | "base" | "pageKey">, err: (line: string) => void, timeoutMs = THREAD_ACTION_TIMEOUT_MS): Promise<ThreadAction[]> {
+	const each = async (mount: Mount): Promise<ThreadAction[]> => {
+		if (typeof mount.mod.threadActions !== "function") return [];
+		const base = `${mount.path}/`;
+		let timer: NodeJS.Timeout | undefined;
+		try {
+			const timed = new Promise<never>((_, no) => {
+				timer = setTimeout(() => no(new Error(`didn't answer in ${timeoutMs} ms`)), timeoutMs);
+				timer.unref?.();
+			});
+			const reported = await Promise.race([Promise.resolve(mount.mod.threadActions(thread, { ...ctx, base, pageKey: mount.pageKey })), timed]);
+			if (!Array.isArray(reported)) return [];
+			return reported.flatMap((a) => {
+				const label = clip(a?.label, 60).trim();
+				const tooltip = clip(a?.tooltip, 400).trim();
+				const href = typeof a?.href === "string" && (a.href === mount.path || a.href.startsWith(`${mount.path}/`) || a.href.startsWith(`${mount.path}?`)) ? a.href : "";
+				return label && href ? [{ label, href, tooltip: tooltip || label }] : [];
+			});
+		} catch (e) {
+			err(`brij: ${mount.cape}'s thread actions failed for ${thread.id}: ${(e as Error).message}`);
+			return [];
+		} finally {
+			if (timer) clearTimeout(timer);
+		}
+	};
+	return (await Promise.all(mounts.map(each))).flat();
 }
 
 /** A valid IANA zone, else undefined. */

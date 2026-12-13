@@ -20,7 +20,7 @@ import { describeTaken } from "./port.ts";
 import { deviceUi, patchUi } from "./ui.ts";
 import { type EffortsView, effortsView } from "./view.ts";
 import { ageEfforts } from "./effort-age.ts";
-import { type DiscoverOpts, type Found, type HeaderCentre, OWNED, dayIn, discoverMounts, nosediveCommand, guard as mountGuard, pilotZone, readHeader, serveMount, under } from "./mount.ts";
+import { type ActionThread, type DiscoverOpts, type Found, type HeaderCentre, OWNED, dayIn, discoverMounts, nosediveCommand, guard as mountGuard, pilotZone, readHeader, readThreadActions, serveMount, under } from "./mount.ts";
 
 // brij:serve's server, ported from team-nosedive's bridge cape (`bridge --serve`, frozen 2026-12-09) with its behaviour
 // kept: a token-guarded page on 127.0.0.1, on the hero's fixed port, one per hero. What changed (the brij memo, "What
@@ -64,6 +64,8 @@ export type ServeOpts = {
 	switchTimeoutMs?: number;
 	/** How brij finds the hero's mounted pages (`<cape>:brij-mount`; default: runs the action); `off` mounts none. */
 	mount?: DiscoverOpts & { off?: boolean; /** The clock the date change is read from (tests). */ now?: () => Date };
+	/** Override of `~/.nosedive` used to discover registered thread trees (tests). */
+	threadTreeHome?: string;
 };
 export type Served = {
 	url: string;
@@ -503,7 +505,18 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 	};
 
 	// ---- the reader: /read/<path> shows a hero .md file (the main checkout's), framable by brij's page only.
-	const docs = docRegistry(main);
+	const docs = docRegistry(main, { knownThread: (id) => Boolean(feed.view().threads[id]), ...(opts.threadTreeHome ? { nosediveHome: opts.threadTreeHome } : {}) });
+	// Contextual mount answers are immutable for this brij start once first requested: opening and redrawing one thread
+	// never repeatedly asks capes (or repeatedly waits for one that is slow).
+	const threadActionCache = new Map<string, Promise<Awaited<ReturnType<typeof readThreadActions>>>>();
+	const actionsFor = (thread: ActionThread) => {
+		let answer = threadActionCache.get(thread.id);
+		if (!answer) {
+			answer = readThreadActions(mounted.mounts, thread, mountCtx(), err);
+			threadActionCache.set(thread.id, answer);
+		}
+		return answer;
+	};
 	const vendorSearch = () => [...(opts.vendorDir ? [opts.vendorDir] : []), ...vendorDirs(main)];
 	const vendorCache = new Map<string, { mtime: number; text: string }>();
 	const vendorText = (path: string) => {
@@ -699,6 +712,15 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 			await refreshHeader();
 			return json(res, 200, { header: headerCentre });
 		}
+		const threadActions = req.method === "GET" ? url.pathname.match(/^\/api\/thread-actions\/([A-Za-z0-9_.:-]{1,80})$/) : null;
+		if (threadActions) {
+			await discovery;
+			const id = threadActions[1]!;
+			const held = feed.view().threads[id];
+			if (!held || held.state !== "open") return deny(res, 404, "no such open thread");
+			const thread: ActionThread = { id, title: held.title ?? id, effort: held.effort ?? null, feat: held.feat ?? null };
+			return json(res, 200, { actions: await actionsFor(thread) });
+		}
 		const vend = req.method === "GET" ? url.pathname.match(/^\/vendor\/([a-z]+\.js)$/) : null;
 		if (vend) {
 			// The reader's packages, from the cape's node_modules (never a CDN); versioned URLs, so cached for good.
@@ -710,8 +732,9 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 		}
 		const doc = url.pathname.match(/^\/api\/doc\/([0-9a-f-]{36})$/);
 		if (doc && req.method === "GET") {
-			// A doc a view registered (an approval's dive, a worktree's feat), as plain text: only those.
-			const text = docs.text(doc[1]!);
+			// A doc a view registered, or a kb doc in a registered tree belonging to the named known katy thread.
+			const thread = url.searchParams.get("thread");
+			const text = thread ? docs.threadText(doc[1]!, thread) : docs.text(doc[1]!);
 			if (!text) return deny(res, 404, "no such doc in the open work");
 			res.writeHead(200, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'" });
 			return res.end(text);

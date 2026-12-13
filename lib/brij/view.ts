@@ -5,7 +5,7 @@
 
 /** katy's item shapes, as `katy:thread` returns them (katy-rpc 1.0.0). */
 export type KatyItem = { kind: string; id?: string; at: string; [key: string]: any };
-export type KatyThread = { id: string; title?: string; state: "open" | "resolved" | "deleted"; checking: boolean; asked?: string | null; snoozed?: string | null; new: boolean; at: string; updatedAt: string; effort?: string | null };
+export type KatyThread = { id: string; title?: string; state: "open" | "resolved" | "deleted"; checking: boolean; asked?: string | null; snoozed?: string | null; new: boolean; at: string; updatedAt: string; effort?: string | null; feat?: string | null };
 /** katy-rpc 1.3.0 adds each thread's `effort` (null: main) and `newByEffort` (New threads per effort, `main` for untagged). */
 export type KatyThreadResult = { katy?: unknown; threads: KatyThread[]; items: KatyItem[]; newByEffort?: Record<string, number> };
 
@@ -76,6 +76,8 @@ export type ThreadView = {
 	title?: string;
 	/** The effort the thread belongs to (katy-rpc 1.3.0), null for main: the picker's selected effort filters by it. */
 	effort: string | null;
+	/** The feat katy bound the thread to, when it has one. */
+	feat?: string | null;
 };
 export type ChatView = { messages: Message[]; threads: Record<string, ThreadView>; lastAck: null; decisions: Decision[]; newByEffort: Record<string, number> };
 
@@ -243,6 +245,7 @@ export function chatView(result: KatyThreadResult): ChatView {
 			new: t.new ? t.updatedAt : null,
 			...(t.title ? { title: t.title } : {}),
 			effort: t.effort ?? null,
+			feat: t.feat ?? null,
 		};
 	}
 	const decisions = decides.filter((d) => {

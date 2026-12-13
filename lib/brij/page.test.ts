@@ -46,6 +46,14 @@ test("page groups the chat into Open and Closed threads: reply within one, close
 	for (const gone of ['"Resolve"', "Resolved (", '"No resolved threads."', '"resolved " +']) assert.ok(!html.includes(gone), `the page says closed, not resolved: ${gone}`);
 });
 
+test("page asks for mounted actions once per open thread and opens returned buttons in the left view", () => {
+	const html = page("n");
+	assert.ok(html.includes('fetch("/api/thread-actions/" + encodeURIComponent(t.id)'));
+	assert.ok(html.includes('data-testid", "thread-mount-actions"') && html.includes('data-testid", "thread-mount-action"'));
+	assert.ok(html.includes('setLeft(a.href); if (narrow()) sheet(true);'));
+	assert.ok(html.indexOf("hr.appendChild(threadMountActions(t))") < html.indexOf('hr.appendChild(helpButton(t.id, null, "thread"))'), "the mount buttons sit beside Help");
+});
+
 /** Runs the page's rich-text renderer against a tiny fake DOM, and prints what it built as a compact tree. */
 function rich(text: string): string {
 	type Node = { tag?: string; text?: string; className?: string; href?: string; target?: string; rel?: string; textContent?: string; children: Node[]; appendChild: (c: Node) => Node };
