@@ -20,7 +20,7 @@ import { describeTaken } from "./port.ts";
 import { deviceUi, patchUi } from "./ui.ts";
 import { type EffortsView, effortsView } from "./view.ts";
 import { ageEfforts } from "./effort-age.ts";
-import { type ActionThread, type DiscoverOpts, type Found, type HeaderCentre, OWNED, dayIn, discoverMounts, nosediveCommand, guard as mountGuard, pilotZone, readHeader, readThreadActions, serveMount, under } from "./mount.ts";
+import { type ActionThread, type DiscoverOpts, type Found, type HeaderCentre, OWNED, dayIn, discoverMounts, nosediveCommand, guard as mountGuard, pilotZone, readHeader, readMountContext, readThreadActions, serveMount, under } from "./mount.ts";
 
 // brij:serve's server, ported from team-nosedive's bridge cape (`bridge --serve`, frozen 2026-12-09) with its behaviour
 // kept: a token-guarded page on 127.0.0.1, on the hero's fixed port, one per hero. What changed (the brij memo, "What
@@ -711,6 +711,18 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 			// The header's centre, read again: the page asks when its window regains focus.
 			await refreshHeader();
 			return json(res, 200, { header: headerCentre });
+		}
+		if (req.method === "GET" && url.pathname === "/api/context") {
+			await discovery;
+			let href = url.searchParams.get("href") ?? "";
+			// The pane accepts a same-origin absolute URL too. Give a mount the path form it owns; another origin remains
+			// outside this brij and readMountContext returns null.
+			try {
+				const origin = `http://${String(req.headers.host ?? "localhost")}`;
+				const parsed = new URL(href, origin);
+				if (parsed.origin === origin) href = `${parsed.pathname}${parsed.search}${parsed.hash}`;
+			} catch {}
+			return json(res, 200, { context: await readMountContext(mounted.mounts, href, mountCtx(), err) });
 		}
 		const threadActions = req.method === "GET" ? url.pathname.match(/^\/api\/thread-actions\/([A-Za-z0-9_.:-]{1,80})$/) : null;
 		if (threadActions) {

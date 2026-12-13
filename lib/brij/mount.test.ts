@@ -41,6 +41,13 @@ export function threadActions(thread) {
 	calls.thread = thread;
 	return [{ label: "Diff", href: "/dash/42", tooltip: "2 changed files" }];
 }
+export function context(href, ctx) {
+	calls.context = (calls.context || 0) + 1;
+	calls.contextHref = href;
+	if (href === "/dash/none") return null;
+	if (href === "/dash/slow") return new Promise(() => {});
+	return { title: "Tree · feat/demo", fields: [{ label: "Worktree", value: ctx.main }, { label: "Hero", value: "Demo", href: "/read/kb/hero.md" }], links: [{ label: "Open diff", href }] };
+}
 `;
 
 const CAPE = "01a26000-0000-7000-8000-0000000000d1";
@@ -171,6 +178,38 @@ test("the authenticated thread-actions endpoint caches a mount's answer per open
 			} finally {
 				await katy.close();
 			}
+		},
+		{ mount: { run: run() } },
+		(dir) => void fakeCape(dir),
+	);
+});
+
+test("the authenticated context endpoint returns a mount's answer, and null for no answer or a slow mount", async () => {
+	await withServer(
+		async (s) => {
+			const h = headers(s);
+			assert.equal((await call(s.port, "GET", "/api/context?href=%2Fdash%2F42")).status, 401, "the endpoint is authenticated");
+			const answer = await call(s.port, "GET", "/api/context?href=%2Fdash%2F42", h);
+			assert.equal(answer.status, 200);
+			assert.deepEqual(JSON.parse(answer.body), {
+				context: {
+					title: "Tree · feat/demo",
+					fields: [
+						{ label: "Worktree", value: s.main },
+						{ label: "Hero", value: "Demo", href: "/read/kb/hero.md" },
+					],
+					links: [{ label: "Open diff", href: "/dash/42" }],
+				},
+			});
+			assert.equal((globalThis as any).__fakeCalls.contextHref, "/dash/42");
+			const absolute = await call(s.port, "GET", `/api/context?href=${encodeURIComponent(`http://localhost:${s.port}/dash/43?view=all`)}`, h);
+			assert.equal(JSON.parse(absolute.body).context.links[0].href, "/dash/43?view=all", "a same-origin absolute href is normalized for its mount");
+			assert.equal((globalThis as any).__fakeCalls.contextHref, "/dash/43?view=all");
+			assert.deepEqual(JSON.parse((await call(s.port, "GET", "/api/context?href=%2Fdash%2Fnone", h)).body), { context: null });
+			assert.deepEqual(JSON.parse((await call(s.port, "GET", "/api/context?href=%2Funknown%2F42", h)).body), { context: null });
+			const started = Date.now();
+			assert.deepEqual(JSON.parse((await call(s.port, "GET", "/api/context?href=%2Fdash%2Fslow", h)).body), { context: null });
+			assert.ok(Date.now() - started < 2_000, "a slow mount is cut off quickly");
 		},
 		{ mount: { run: run() } },
 		(dir) => void fakeCape(dir),
