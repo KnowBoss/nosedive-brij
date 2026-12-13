@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
+import { homedir } from "node:os";
 import { basename, dirname, join, relative, sep } from "node:path";
 import { readText } from "./hero.ts";
 
@@ -173,7 +174,9 @@ export function findVendor(dirs: string[]): Record<string, { path: string; versi
  * reader reads. `link` registers one and answers its URL: the reader's for a doc the main checkout holds, else
  * `/api/doc/<id>`, else null (not there).
  */
-export function docRegistry(main: string) {
+export type DocRegistryOpts = { knownThread?: (id: string) => boolean; nosediveHome?: string };
+
+export function docRegistry(main: string, opts: DocRegistryOpts = {}) {
 	const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 	const docs = new Map<string, { path?: string; dir?: string; rev?: string }>();
 	// A doc file only where it is listed: a regular file under that tree's own kb/, never a symlink out of it.
@@ -211,5 +214,28 @@ export function docRegistry(main: string) {
 		if (held?.rev) return spawnSync("git", ["-C", main, "show", `${held.rev}:kb/${id}.md`], { encoding: "utf8" }).stdout || null;
 		return null;
 	};
-	return { link, text };
+	/** A known katy thread's exact dock tree, under any hero, only when it is a git worktree. */
+	const threadTree = (thread: string): string | null => {
+		if (!UUID.test(thread) || !opts.knownThread?.(thread)) return null;
+		const docks = join(opts.nosediveHome ?? process.env.NOSEDIVE_USER_DIR ?? join(homedir(), ".nosedive"), "docks");
+		try {
+			for (const hero of readdirSync(docks, { withFileTypes: true })) {
+				if (!hero.isDirectory()) continue;
+				const dir = join(docks, hero.name, thread);
+				if (!existsSync(dir)) continue;
+				const git = spawnSync("git", ["-C", dir, "rev-parse", "--show-toplevel"], { encoding: "utf8", windowsHide: true });
+				if (git.status === 0 && realpathSync(git.stdout.trim()) === realpathSync(dir)) return dir;
+			}
+		} catch {}
+		return null;
+	};
+	/** `kb/<id>.md` in a known thread's registered tree, checked on every read against symlink escape. */
+	const threadText = (id: string, thread: string): string | null => {
+		if (!UUID.test(id)) return null;
+		const dir = threadTree(thread);
+		if (!dir) return null;
+		const path = join(dir, "kb", `${id}.md`);
+		return inKb(dir, path) ? readText(path) : null;
+	};
+	return { link, text, threadText };
 }

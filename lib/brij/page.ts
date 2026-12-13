@@ -41,7 +41,7 @@ header .sep{color:var(--mute);margin:0 -6px}#heroname{min-width:0;max-width:28ch
 button.keep{border-color:var(--warn);color:var(--warn);font-variant-numeric:tabular-nums}
 .thread.closing{border-style:dashed}
 .checking{color:var(--warn);font-style:italic}
-button.help{float:right;margin-left:6px;padding:0 7px;min-width:22px;line-height:18px;border-radius:999px;font-size:12px;font-weight:700}button.help:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.headrow{display:flex;gap:6px;align-items:flex-start}.headrow>button.line.head{flex:1}.headrow>button.help{float:none;margin:0}.settled a{color:var(--accent)}@media (pointer:coarse){button.help{min-width:44px;min-height:44px}}
+button.help{float:right;margin-left:6px;padding:0 7px;min-width:22px;line-height:18px;border-radius:999px;font-size:12px;font-weight:700}button.help:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.headrow{display:flex;gap:6px;align-items:flex-start}.headrow>button.line.head{flex:1}.headrow>button.help{float:none;margin:0}.threadmountactions{display:inline-flex;gap:6px}.threadmountactions:empty{display:none}.threadmountactions button{padding:0 8px;line-height:20px;font-size:12px}.settled a{color:var(--accent)}@media (pointer:coarse){button.help{min-width:44px;min-height:44px}}@media (pointer:coarse){.threadmountactions button{min-width:44px;min-height:44px}}
 .tmenuwrap{position:relative;display:inline-flex}
 .tmenuwrap .menu{position:absolute;z-index:10;right:0;top:calc(100% + 4px);min-width:220px;padding:4px;border:1px solid var(--line);border-radius:8px;background:var(--panel);box-shadow:0 6px 24px rgba(0,0,0,.18)}
 .tmenuwrap .menu.up{top:auto;bottom:calc(100% + 4px)}
@@ -229,7 +229,8 @@ function inline(parent, text) {
 		else if (m[2]) { var b = document.createElement("strong"); b.textContent = m[2].slice(2, -2); parent.appendChild(b); }
 		else if (m[3]) webLink(parent, m[3], m[3]);
 		else if (m[4]) {
-			var to = /^https?:\/\//i.test(m[5]) ? null : heroMd(m[5]);
+			var threadDoc = /^\/api\/doc\/[0-9a-f-]{36}\?thread=[0-9a-f-]{36}$/i.test(m[5]) ? m[5] : null;
+			var to = threadDoc || (/^https?:\/\//i.test(m[5]) ? null : heroMd(m[5]));
 			if (to) readLink(parent, m[4], to);
 			else if (/^https?:\/\//i.test(m[5])) webLink(parent, m[4], m[5]);
 			else parent.appendChild(document.createTextNode(m[0]));
@@ -387,7 +388,7 @@ const JS = String.raw`
 // Connection: "connecting", "connected", or "disconnected" (retrying with backoff). Messages typed while disconnected
 // wait in this browser's outbox (localStorage) and send, in order, once brij is back.
 var KEY = "brij-outbox-" + location.port;
-var S = { cool: {}, closed: {}, requesting: {}, helping: {}, asking: {}, actions: null, threadMenu: null, approvals: [], deciding: {}, brij: null, messages: [], threads: {}, newByEffort: {}, effort: null, effortFollow: undefined, switchSeen: undefined, switchAsking: false, view: "open", replyTo: null, lastSent: {}, inflight: {}, attach: {}, lastAck: null, decisions: [], conn: "connecting", attempt: 0, nextAt: 0, lastPing: 0, why: "", authLost: false, outbox: loadOutbox(), flushing: false };
+var S = { cool: {}, closed: {}, requesting: {}, helping: {}, asking: {}, threadMountActions: {}, threadMountActionsLoading: {}, actions: null, threadMenu: null, approvals: [], deciding: {}, brij: null, messages: [], threads: {}, newByEffort: {}, effort: null, effortFollow: undefined, switchSeen: undefined, switchAsking: false, view: "open", replyTo: null, lastSent: {}, inflight: {}, attach: {}, lastAck: null, decisions: [], conn: "connecting", attempt: 0, nextAt: 0, lastPing: 0, why: "", authLost: false, outbox: loadOutbox(), flushing: false };
 var es = null;
 var retryTimer = null;
 var $ = function (id) { return document.getElementById(id); };
@@ -1690,6 +1691,38 @@ function helpButton(thread, id, about) {
 	b.onclick = function (ev) { ev.stopPropagation(); askHelp(thread, id); };
 	return b;
 }
+// Contextual actions from mounted capes: asked once per open thread, then kept for this page. A failed request is the
+// same as no actions; the server independently times out each cape and caches its combined answer.
+function loadThreadMountActions(t) {
+	if (Object.prototype.hasOwnProperty.call(S.threadMountActions, t.id) || S.threadMountActionsLoading[t.id]) return;
+	S.threadMountActionsLoading[t.id] = true;
+	fetch("/api/thread-actions/" + encodeURIComponent(t.id), { cache: "no-store" }).then(function (r) {
+		return r.ok ? r.json() : { actions: [] };
+	}).then(function (j) {
+		S.threadMountActions[t.id] = j && Array.isArray(j.actions) ? j.actions : [];
+	}).catch(function () {
+		S.threadMountActions[t.id] = [];
+	}).then(function () {
+		delete S.threadMountActionsLoading[t.id];
+		renderFeed();
+	});
+}
+function threadMountActions(t) {
+	loadThreadMountActions(t);
+	var wrap = el("span", "threadmountactions");
+	wrap.setAttribute("data-testid", "thread-mount-actions");
+	(S.threadMountActions[t.id] || []).forEach(function (a) {
+		if (!a || typeof a.label !== "string" || typeof a.href !== "string") return;
+		var b = el("button", "small", a.label);
+		b.type = "button";
+		b.title = typeof a.tooltip === "string" ? a.tooltip : a.label;
+		b.setAttribute("data-testid", "thread-mount-action");
+		b.setAttribute("data-href", a.href);
+		b.onclick = function (ev) { ev.stopPropagation(); setLeft(a.href); if (narrow()) sheet(true); };
+		wrap.appendChild(b);
+	});
+	return wrap;
+}
 function askHelp(thread, id) {
 	var k = thread + ":" + (id || "");
 	if (S.helping[k]) return;
@@ -2081,7 +2114,10 @@ function renderFeed() {
 		if (S.view !== "approvals") {
 			var hr = el("div", "headrow");
 			hr.appendChild(threadHead(t));
-			if (!isApproval(t)) hr.appendChild(helpButton(t.id, null, "thread"));
+			if (!isApproval(t)) {
+				if (t.state === "open") hr.appendChild(threadMountActions(t));
+				hr.appendChild(helpButton(t.id, null, "thread"));
+			}
 			box.appendChild(hr);
 		}
 		if (isNew(t)) {
