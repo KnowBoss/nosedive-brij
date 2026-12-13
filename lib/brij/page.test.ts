@@ -54,6 +54,20 @@ test("page asks for mounted actions once per open thread and opens returned butt
 	assert.ok(html.indexOf("hr.appendChild(threadMountActions(t))") < html.indexOf('hr.appendChild(helpButton(t.id, null, "thread"))'), "the mount buttons sit beside Help");
 });
 
+test("page has a folded mount context panel below the iframe and remembers its open state per mount", () => {
+	const html = page("n");
+	assert.ok(html.indexOf('id="left" data-testid="left-frame"') < html.indexOf('id="leftcontext" data-testid="pane-context" hidden'), "the context panel follows the pane iframe and starts absent/folded");
+	assert.ok(html.includes('summary.setAttribute("data-testid", "pane-context-summary")'));
+	assert.ok(html.includes('body.setAttribute("data-testid", "pane-context-body")'));
+	assert.ok(html.includes('fetch("/api/context?href=" + encodeURIComponent(href)'));
+	assert.ok(html.includes('localStorage.getItem(contextOpenKey(mount)) === "1"'), "open is restored per mount");
+	assert.ok(html.includes('localStorage.setItem(contextOpenKey(mount), panel.open ? "1" : "0")'), "folded/open is remembered per mount");
+	assert.ok(html.includes('try { open = localStorage.getItem') && html.includes('try { localStorage.setItem(contextOpenKey(mount)'), "storage failures are contained");
+	assert.ok(html.includes('if (!mount || !context || typeof context.title !== "string") { panel.hidden = true; return; }'), "null has no panel");
+	assert.ok(html.includes('panel.open = open;') && html.includes('panel.hidden = false;'), "an answer renders folded or open from the saved state");
+	assert.ok(html.includes("loadMountContext(u);"), "changing the iframe href refreshes context");
+});
+
 /** Runs the page's rich-text renderer against a tiny fake DOM, and prints what it built as a compact tree. */
 function rich(text: string): string {
 	type Node = { tag?: string; text?: string; className?: string; href?: string; target?: string; rel?: string; textContent?: string; children: Node[]; appendChild: (c: Node) => Node };

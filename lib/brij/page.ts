@@ -86,6 +86,7 @@ form#leftbar{display:flex;gap:6px;align-items:center;padding:6px 10px;border-top
 #leftbar button{padding:3px 10px;font-size:12.5px}#leftbar button:disabled{opacity:.45;cursor:default}
 .glyph{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border-radius:7px;border:1px solid var(--line);background:var(--chip);color:var(--ink)}.glyph:hover{border-color:var(--accent);color:var(--accent)}.glyph svg{display:block}#leftbar .glyph{height:auto;align-self:stretch}
 #left{flex:1;width:100%;border:0;background:var(--bg)}
+#leftcontext{flex:none;margin:0;border:0;border-top:1px solid var(--line);background:var(--panel);font-size:12.5px}#leftcontext summary{cursor:pointer;list-style:none;padding:7px 12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#leftcontext summary::-webkit-details-marker{display:none}#leftcontext summary:before{content:"\25b8";display:inline-block;width:1.1em;color:var(--mute)}#leftcontext[open] summary:before{content:"\25be"}#leftcontext .contextbody{display:flex;flex-wrap:wrap;gap:8px 20px;padding:0 12px 10px}#leftcontext dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 10px;margin:0;min-width:0}#leftcontext dt{color:var(--mute)}#leftcontext dd{margin:0;min-width:0;overflow-wrap:anywhere}#leftcontext nav{display:flex;align-items:flex-start;gap:10px;flex-wrap:wrap}#leftcontext a{color:var(--accent)}
 #grip{flex:none;width:6px;cursor:col-resize;background:var(--line);touch-action:none}#grip:hover,#grip.drag{background:var(--accent)}
 #panel{width:var(--panel-w,560px);min-width:340px;max-width:75vw;flex:none;display:flex;flex-direction:column;min-height:0;background:var(--bg)}
 body.dragging iframe{pointer-events:none}body.dragging{user-select:none;cursor:col-resize}
@@ -2725,12 +2726,69 @@ document.addEventListener("keydown", function (ev) {
 // this browser. Relative URLs stay on this origin, so they work through a port forward.
 var LEFT_KEY = "brij-left-" + location.port;
 var WIDTH_KEY = "brij-panel-w-" + location.port;
+var contextRequest = 0;
 function leftUrl() { try { return localStorage.getItem(LEFT_KEY) || "/katy"; } catch (e) { return "/katy"; } }
 function keepLeft(u) {
 	try { if (u === "/katy") localStorage.removeItem(LEFT_KEY); else localStorage.setItem(LEFT_KEY, u); } catch (e) {}
 	uiPush({ layout: { left: u } });
 	$("lefturl").value = u;
 	$("leftopen").href = u;
+	loadMountContext(u);
+}
+function contextMount(u) {
+	try {
+		var parsed = new URL(u, location.href);
+		if (parsed.origin !== location.origin) return null;
+		var part = parsed.pathname.split("/")[1];
+		return part ? "/" + part : null;
+	} catch (e) { return null; }
+}
+function contextOpenKey(mount) { return "brij-context-open-" + mount; }
+function contextLink(href, label) {
+	var a = el("a", "", label);
+	a.href = href;
+	a.onclick = function (ev) { if (!plainClick(ev)) return; ev.preventDefault(); setLeft(href); };
+	return a;
+}
+function renderMountContext(mount, context) {
+	var panel = $("leftcontext");
+	panel.textContent = "";
+	if (!mount || !context || typeof context.title !== "string") { panel.hidden = true; return; }
+	var summary = el("summary", "", context.title);
+	summary.setAttribute("data-testid", "pane-context-summary");
+	panel.appendChild(summary);
+	var body = el("div", "contextbody");
+	body.setAttribute("data-testid", "pane-context-body");
+	var dl = el("dl");
+	(Array.isArray(context.fields) ? context.fields : []).forEach(function (f) {
+		if (!f || typeof f.label !== "string" || typeof f.value !== "string") return;
+		dl.appendChild(el("dt", "", f.label));
+		var dd = el("dd");
+		dd.appendChild(f.href ? contextLink(f.href, f.value) : document.createTextNode(f.value));
+		dl.appendChild(dd);
+	});
+	if (dl.children.length) body.appendChild(dl);
+	var nav = el("nav");
+	(Array.isArray(context.links) ? context.links : []).forEach(function (l) { if (l && l.label && l.href) nav.appendChild(contextLink(l.href, l.label)); });
+	if (nav.children.length) body.appendChild(nav);
+	panel.appendChild(body);
+	var open = false;
+	try { open = localStorage.getItem(contextOpenKey(mount)) === "1"; } catch (e) {}
+	panel.open = open;
+	panel.hidden = false;
+	panel.ontoggle = function () { try { localStorage.setItem(contextOpenKey(mount), panel.open ? "1" : "0"); } catch (e) {} };
+}
+function loadMountContext(href) {
+	var mount = contextMount(href);
+	var request = ++contextRequest;
+	if (!mount) { renderMountContext(null, null); return; }
+	renderMountContext(null, null);
+	fetch("/api/context?href=" + encodeURIComponent(href), { cache: "no-store" }).then(function (r) {
+		return r.ok ? r.json() : { context: null };
+	}).then(function (j) {
+		if (request !== contextRequest) return;
+		renderMountContext(mount, j && j.context);
+	}).catch(function () { if (request === contextRequest) renderMountContext(null, null); });
 }
 // Back (Dan Stace, 2026-12-08: "can we add a back button to the iframe browser?"): a stack the page keeps of what the
 // frame showed, not the iframe's history (shared with the page's own, and unreadable once the frame leaves this origin).
@@ -2763,7 +2821,15 @@ window.brijLeftAt = function (u) {
 	keepLeft(u);
 	$("leftback").disabled = !leftBack.length;
 };
-$("left").addEventListener("load", function () { leftPending = false; });
+$("left").addEventListener("load", function () {
+	leftPending = false;
+	// A same-origin mount may navigate within itself without going through setLeft. Read its actual path after load,
+	// so the address bar, back stack and context all follow it. Cross-origin frames remain deliberately unreadable.
+	try {
+		var there = $("left").contentWindow.location;
+		if (there.origin === location.origin) window.brijLeftAt(there.pathname + there.search + there.hash);
+	} catch (e) {}
+});
 $("leftback").onclick = function () { if (leftBack.length) showLeft(leftBack.pop()); };
 $("leftbar").addEventListener("submit", function (ev) { ev.preventDefault(); setLeft($("lefturl").value); });
 $("leftkaty").onclick = function () { setLeft("/katy"); if (narrow()) sheet(true, "leftkaty"); };
@@ -3120,6 +3186,7 @@ export function page(nonce: string, approverKey = "", meta: { boot?: string; ver
 <main id="main" aria-label="View">
 <form id="leftbar" data-testid="left-bar"><button type="button" id="leftclose" data-testid="left-close" title="Back to the chat">Close</button><a id="lefthero" data-testid="left-hero" href="/hero" title="${esc(heroTip)}">${esc(heroName)}</a><a id="leftdash" data-testid="left-dash"></a><button type="button" id="leftback" data-testid="left-back" title="Back: what this frame showed before" aria-label="Back" disabled>\u2190</button><input id="lefturl" data-testid="left-url" aria-label="URL shown on the left" spellcheck="false"><button type="submit" data-testid="left-go">Go</button><a id="leftopen" class="glyph" data-testid="left-open" target="_blank" rel="noopener noreferrer" title="Open in a new tab" aria-label="Open in a new tab"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><path d="M15 3h6v6"/><path d="M10 14 21 3"/></svg></a></form>
 <iframe id="left" data-testid="left-frame" title="View" referrerpolicy="no-referrer"></iframe>
+<details id="leftcontext" data-testid="pane-context" hidden></details>
 </main>
 <div id="grip" role="separator" aria-orientation="vertical" aria-label="Resize the chat (double-click resets)" title="Drag to resize the chat; double-click resets"></div>
 <aside id="panel" aria-labelledby="comms-title">
