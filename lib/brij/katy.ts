@@ -133,6 +133,8 @@ export function startKaty(main: string, opts: { launch?: KatyLaunch; onChange?: 
 		Object.assign(link, patch);
 		opts.onLink?.({ ...link });
 	};
+	// Whether a page is open to show approval cards, as last said (`setShowing`): said again to every rpc that starts.
+	let showing = false;
 	const send = (id: number, p: Pending) => child?.stdin?.write(`${JSON.stringify({ id, method: p.method, params: p.params })}\n`);
 	// Every rpc not closed yet: if brij exits with one still running (stop's grace cut short), its group is signalled then.
 	const live = new Set<ChildProcess>();
@@ -174,10 +176,9 @@ export function startKaty(main: string, opts: { launch?: KatyLaunch; onChange?: 
 					send(id, p);
 				}
 				for (const w of waiting.splice(0)) w();
-				// katy-rpc 1.26.28: the approval cards waiting on the pilot (none from an older katy), and brij says it shows them
-				// (`hello` with `approvals: true`), so katy's permission hook holds a harness prompt for brij's page.
-				opts.onApprovals?.(Array.isArray(m.approvals) ? m.approvals : []);
-				if (opts.onApprovals && Array.isArray(m.approvals)) proc.stdin!.write(`${JSON.stringify({ id: ++next, method: "hello", params: { version: String(m.version ?? PROTOCOL), approvals: true } })}\n`);
+				// katy-rpc 1.26.28: brij says whether a page is open to show approval cards (`hello` with `approvals`), so katy's
+				// permission hook holds a harness prompt only while one is; katy then sends the cards as `approvals` events.
+				if (opts.onApprovals) proc.stdin!.write(`${JSON.stringify({ id: ++next, method: "hello", params: { version: String(m.version ?? PROTOCOL), approvals: showing } })}\n`);
 				opts.onChange?.();
 			} else if (m.event === "approvals") {
 				// katy-rpc 1.26.28: the pending approval cards changed.
@@ -302,6 +303,12 @@ export function startKaty(main: string, opts: { launch?: KatyLaunch; onChange?: 
 	run();
 	/** The pilot's presence as a write katy answered says it is, before its `presence` event comes (the switch follows at once). */
 	const setPilot = (pilot: PilotPresence) => setLink({ pilot });
-	return { link: () => ({ ...link }), call, stop, pid: () => child?.pid ?? null, setPilot };
+	/** Says (to katy-rpc 1.26.28 and later; an older katy ignores it) whether a page is open to show approval cards. */
+	const setShowing = (on: boolean) => {
+		if (showing === on) return;
+		showing = on;
+		if (link.state === "ready" && child) child.stdin?.write(`${JSON.stringify({ id: ++next, method: "hello", params: { version: link.version ?? PROTOCOL, approvals: on } })}\n`);
+	};
+	return { link: () => ({ ...link }), call, stop, pid: () => child?.pid ?? null, setPilot, setShowing };
 }
 export type Katy = ReturnType<typeof startKaty>;

@@ -720,8 +720,8 @@ test("approval cards: katy's pending cards reach the page; Approve and Deny deci
 		const req = request({ host: "127.0.0.1", port: s.port, path: "/api/events", headers: { host: `localhost:${s.port}`, "x-brij-token": s.token } }, (res) => res.on("data", (d) => (stream += d)));
 		req.on("error", () => undefined);
 		req.end();
-		// brij told katy it shows cards, so katy's permission hook holds the harness's prompts for it.
-		await until(async () => JSON.parse(readFileSync(join(dir, ".nosedive", "local", "katy", "rpc", "brij.json"), "utf8")), (slot) => slot.approvals === true, 5000, "brij's slot says it shows cards");
+		// brij told katy a page is open to show cards, so katy's permission hook holds the harness's prompts for it.
+		await until(async () => JSON.parse(readFileSync(join(dir, ".nosedive", "local", "katy", "rpc", "brij.json"), "utf8")), (slot) => slot.approvals === true && typeof slot.approvalsKey === "string", 5000, "brij's slot says a page shows cards, with its key");
 		const k = katyClient(dir);
 		try {
 			const card = async (command: string) => (await k.call("approval-request", { tool: "Bash", cwd: dir, input: { command }, session: "s1" })).approval as { id: string };
@@ -740,10 +740,83 @@ test("approval cards: katy's pending cards reach the page; Approve and Deny deci
 			await until(async () => cards().at(-1) ?? [], (list) => list.some((a) => a.id === ls.id), 5000, "the second card");
 			assert.equal((await page("/api/decide", { id: ls.id, decision: "approve" })).body.state, "allow");
 			const again = await page("/api/decide", { id: ls.id, decision: "deny" });
-			assert.deepEqual([again.status, again.body.code], [409, "already"], "decided once");
+			assert.deepEqual([again.status, again.body.code], [404, "missing"], "decided once: the card is gone from brij");
 		} finally {
 			req.destroy();
 			await k.close();
 		}
+	});
+});
+
+// A katy:rpc stand-in for katy-rpc 1.26.28: it sends one hard-floor card once a page is open (`hello` with `approvals: true`),
+// records what brij tells it in $STUB_LOG, and answers `approval-decide`, so the page's side runs under any pinned katy.
+const STUB_RPC = String.raw`
+const fs = require("fs");
+const rl = require("readline").createInterface({ input: process.stdin });
+const out = (o) => process.stdout.write(JSON.stringify(o) + "\n");
+const log = (text) => fs.appendFileSync(process.env.STUB_LOG, text + "\n");
+const card = { id: "11111111-1111-4111-8111-111111111111", at: new Date().toISOString(), expiresAt: new Date(Date.now() + 300000).toISOString(), tool: "Bash", command: "git push origin main", summary: "run ` + "`git push origin main`" + String.raw`", label: "Bash", hint: "", grade: "high", floor: "pushes to the trunk (main)", asker: "KATY", askerShort: "KATY", askerKind: "katy", cwd: "/w", feat: null, dive: null, state: "pending" };
+let sent = false;
+out({ event: "ready", protocol: "katy-rpc", version: "1.26.28", hero: { id: "h", name: "h", title: null }, katy: { state: "disconnected" }, presence: { presence: "here", since: null, by: null }, commands: [] });
+rl.on("line", (line) => {
+	const m = JSON.parse(line);
+	if (m.method === "hello") {
+		log("hello " + JSON.stringify(m.params));
+		out({ id: m.id, ok: true, result: {} });
+		if (m.params.approvals && !sent) { sent = true; out({ event: "approvals", approvals: [card] }); }
+		return;
+	}
+	if (m.method === "approval-decide") {
+		log("decide " + JSON.stringify(m.params));
+		out({ id: m.id, ok: true, result: { approval: { state: m.params.outcome } } });
+		out({ event: "approvals", approvals: [] });
+		return;
+	}
+	out({ id: m.id, ok: true, result: {} });
+});
+`;
+
+test("approval cards, whatever katy brij runs with: a page opening says so, a card reaches it, /api/decide asks katy and refuses wrong keys, forged headers and unknown cards", async () => {
+	const cardId = "11111111-1111-4111-8111-111111111111";
+	await withServer(async (s, _t, dir) => {
+		const log = join(dir, "stub.log");
+		const logged = () => (existsSync(log) ? readFileSync(log, "utf8").split("\n").filter(Boolean) : []);
+		const page = await pageOf(s);
+		const { request } = await import("node:http");
+		let stream = "";
+		const req = request({ host: "127.0.0.1", port: s.port, path: "/api/events", headers: { host: `localhost:${s.port}`, "x-brij-token": s.token } }, (res) => res.on("data", (d) => (stream += d)));
+		req.on("error", () => undefined);
+		req.end();
+		try {
+			await until(async () => stream, (t) => t.includes(`"id":"${cardId}"`), 8000, "the card on the page's stream");
+			assert.ok(logged().some((l) => l === 'hello {"version":"1.26.28","approvals":true}'), "brij said a page is open");
+			const shown = JSON.parse(stream.match(/event: approvals\ndata: (.*)\n/)![1]!).approvals[0];
+			assert.deepEqual([shown.summary, shown.floor, shown.grade], ["run `git push origin main`", "pushes to the trunk (main)", "high"]);
+			const good = { id: cardId, decision: "approve" };
+			const status = async (body: unknown, headers: Record<string, string>) => (await call(s.port, "POST", "/api/decide", { ...auth(s), ...headers }, body)).status;
+			const headers = { origin: `http://localhost:${s.port}`, "sec-fetch-site": "same-origin", "sec-fetch-mode": "cors" };
+			const html = (await call(s.port, "GET", "/", auth(s))).body;
+			const key = JSON.parse(html.match(/var APPROVER = ("[^"]*");/)![1]!) as string;
+			// Everything short of the page's own fetch with its key is refused, and katy hears nothing.
+			assert.equal((await status(good, {})), 403, "the token alone");
+			assert.equal((await status({ ...good, key }, {})), 403, "the key without the page's headers");
+			assert.equal((await status({ ...good, key: "wrong" }, headers)), 403, "a wrong key");
+			assert.equal((await status(good, headers)), 403, "no key");
+			assert.equal((await status({ ...good, key }, { ...headers, origin: "http://evil.example" })), 403, "a bad Origin");
+			assert.equal((await status({ ...good, key }, { ...headers, "sec-fetch-site": "cross-site" })), 403, "a cross-site fetch");
+			assert.equal((await status({ ...good, key }, { ...headers, "sec-fetch-mode": "navigate" })), 403, "a navigation");
+			assert.equal((await page("/api/decide", { id: cardId, decision: "maybe" })).status, 400);
+			assert.equal((await page("/api/decide", { id: "22222222-2222-4222-8222-222222222222", decision: "approve" })).status, 404, "a card katy never sent");
+			assert.ok(!logged().some((l) => l.startsWith("decide")), "katy was asked nothing");
+			const done = await page("/api/decide", good);
+			assert.deepEqual([done.status, done.body.state], [200, "allow"]);
+			assert.ok(logged().some((l) => l.startsWith("decide") && l.includes('"outcome":"allow"') && l.includes(`"approval":"${cardId}"`) && l.includes('"via":"brij"')), "katy was asked to sign the pilot's allow");
+			assert.equal((await page("/api/decide", good)).status, 404, "decided: the card is gone from brij");
+		} finally {
+			req.destroy();
+		}
+		await until(async () => logged(), (l) => l.some((x) => x === 'hello {"version":"1.26.28","approvals":false}'), 8000, "brij says no page shows cards once it closes");
+	}, { katy: { command: process.execPath, args: ["-e", STUB_RPC, "--"] } }, (dir) => {
+		process.env.STUB_LOG = join(dir, "stub.log");
 	});
 });

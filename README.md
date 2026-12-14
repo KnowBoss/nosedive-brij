@@ -63,9 +63,16 @@ each permission prompt the harness would show, the main session's or a subagent'
 threads: who asks, what (show command for all of it), where, its feat and dive, the time left before the terminal
 prompts instead, and a **hard floor** chip (a push to the trunk, a force push without a lease, deleting a branch or tag,
 an Azure change, `rm -rf` outside temp: only the pilot allows those) or the call's risk grade when the pilot grades
-(`Risk grade` in KATY.md). brij forwards katy's `approvals` event to the page (and the pending cards on connect);
-**Approve** or **Deny** sends page-only `POST /api/decide {id, decision}`, which brij passes to katy's `approval-decide`
-over its own rpc, the only way katy takes one. Against an older katy there are no cards, and `/api/decide` says to update it.
+(`Risk grade` in KATY.md). While a page is open brij says so to katy (`hello` with `approvals: true`; `false` once the
+last page closes), katy sends the pending cards (the `approvals` event), and brij forwards them to the page, and on
+connect. **Approve** or **Deny** sends page-only `POST /api/decide {id, decision}` (the approver key, a same-origin
+fetch, and a card katy sent that is still waiting), which brij passes to katy's `approval-decide` over its own rpc: the rpc
+signs the decision with a key in its memory, and katy's waiting hook takes only a decision that verifies. Against an
+older katy there are no cards, and `/api/decide` says to update it. **What this is not:** a security boundary against a
+process with the pilot's file access. The approver key is in the page's HTML and brij's token is on disk, so such a
+process can fetch the page and call `/api/decide` with forged headers; katy's signature proves the decision came through
+brij's rpc, not that a person clicked. It keeps an agent from approving its own call through katy's commands or by
+editing a card file; the pilot's allow and deny rules, and a sandbox, are what limit an agent with a shell.
 
 **Sweep** (goal brij-sweep: ask Katy for their take on all open threads in view, with a chance for the pilot to push
 back before Katy cleans house): a broom button in the Comms header,
