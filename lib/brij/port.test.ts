@@ -6,8 +6,8 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { test } from "node:test";
 import { pidAlive } from "./hero.ts";
-import { describeTaken, parseProcNet, portHolders, procAddress } from "./port.ts";
-import { holderFile, serve } from "./server.ts";
+import { binds, describeTaken, freePortNear, parseProcNet, portHolders, procAddress, windowsReserved } from "./port.ts";
+import { explainTaken, holderFile, serve } from "./server.ts";
 import { makeHero, opts, withServer } from "./test-hero.ts";
 
 // `brij: port N is taken` while `ss -ltnp` showed nothing on it: any TCP socket on 127.0.0.1:N blocks the bind, not only
@@ -134,5 +134,48 @@ test("describeTaken names a live record of the old team bridge on the port, and 
 		);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("on Windows, a taken port nothing names says Windows may reserve its range, how to check, and a port that binds", async () => {
+	const dir = makeHero();
+	const blocker = createServer();
+	try {
+		await new Promise<void>((ok) => blocker.listen(0, "127.0.0.1", ok));
+		const port = (blocker.address() as { port: number }).port;
+		assert.equal(await binds(port), false);
+		const e = await explainTaken(dir, port, "win32", "");
+		assert.equal(e.code, "port-taken");
+		const m = e.message.match(/; port (\d+) is free: use --port \1\); set another with --port <n> or brij\.port/);
+		assert.ok(m, e.message);
+		assert.ok(
+			e.message.startsWith(`brij: port ${port} is taken (no process brij can see holds it; Windows may reserve a range of ports that includes it (Hyper-V, WinNAT): check with \`netsh interface ipv4 show excludedportrange protocol=tcp\`; `),
+			e.message,
+		);
+		const free = Number(m[1]);
+		assert.notEqual(free, port);
+		assert.equal(await binds(free), true, "the port it names binds");
+		// A holder named, or not Windows: no reservation hint.
+		assert.doesNotMatch((await explainTaken(dir, port, "win32", "pid 7 listens on it")).message, /netsh/);
+		assert.doesNotMatch((await explainTaken(dir, port, "linux", "")).message, /netsh/);
+	} finally {
+		await new Promise<void>((ok) => blocker.close(() => ok()));
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("windowsReserved names no port when none binds", () => {
+	assert.equal(windowsReserved(null), "no process brij can see holds it; Windows may reserve a range of ports that includes it (Hyper-V, WinNAT): check with `netsh interface ipv4 show excludedportrange protocol=tcp`");
+});
+
+test("freePortNear names the next port that binds after a taken one", async () => {
+	const blocker = createServer();
+	try {
+		await new Promise<void>((ok) => blocker.listen(0, "127.0.0.1", ok));
+		const port = (blocker.address() as { port: number }).port;
+		const free = await freePortNear(port);
+		assert.ok(free !== null && free !== port && (await binds(free)));
+	} finally {
+		await new Promise<void>((ok) => blocker.close(() => ok()));
 	}
 });

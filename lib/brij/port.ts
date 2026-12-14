@@ -1,4 +1,5 @@
 import { readdirSync, readFileSync, readlinkSync } from "node:fs";
+import { createServer } from "node:net";
 import { join } from "node:path";
 import { pidAlive, readText } from "./hero.ts";
 
@@ -125,4 +126,38 @@ export function describeTaken(main: string, port: number, holders: PortHolder[] 
 		);
 	} else if (!rec && procReadable) parts.push("nothing in /proc/net/tcp holds it: likely a socket bound but not yet listening or connected, or one in another network namespace");
 	return parts.join("; ");
+}
+
+/** Whether 127.0.0.1:<port> binds right now (a listen, closed at once). */
+export function binds(port: number): Promise<boolean> {
+	return new Promise((ok) => {
+		const s = createServer();
+		s.once("error", () => ok(false));
+		s.listen(port, "127.0.0.1", () => s.close(() => ok(true)));
+	});
+}
+
+/** A port that binds now, to name in place of a taken one: the next few after it, else one the system picks. Null when none does. */
+export async function freePortNear(port: number, tries = 10): Promise<number | null> {
+	for (let p = port + 1; p <= Math.min(port + tries, 65535); p++) if (await binds(p)) return p;
+	return new Promise((ok) => {
+		const s = createServer();
+		s.once("error", () => ok(null));
+		s.listen(0, "127.0.0.1", () => {
+			const { port: picked } = s.address() as { port: number };
+			s.close(() => ok(picked));
+		});
+	});
+}
+
+/**
+ * Why a port is taken on Windows when nothing names a holder: Windows can reserve a whole band of ports (Hyper-V,
+ * WinNAT, Docker) that no process holds, and refuse to bind any port in it. Names a port that binds, when one does.
+ */
+export function windowsReserved(free: number | null): string {
+	return (
+		"no process brij can see holds it; Windows may reserve a range of ports that includes it (Hyper-V, WinNAT): " +
+		"check with `netsh interface ipv4 show excludedportrange protocol=tcp`" +
+		(free ? `; port ${free} is free: use --port ${free}` : "")
+	);
 }
