@@ -236,3 +236,15 @@ test("newEffortRequest checks the efforts that exist first: katy:efforts --match
 	assert.doesNotMatch(before.instruction, /--match/, "an older katy has no --match");
 	for (const [v, want] of [["1.26.22", false], ["1.26.23", true], ["1.27.0", true], [null, false]] as const) assert.equal(supports(v, ...EFFORT_MATCH), want, String(v));
 });
+
+test("newEffortRequest: from katy-rpc 1.26.26 another pilot's effort that fits is one to focus on as a contributor, naming its lead; an older katy's refusal stays for older katys", async () => {
+	const { EFFORT_CONTRIBUTOR, newEffortRequest, supports } = await import("./chat.ts");
+	const step = (instruction: string) => instruction.split("\n").find((line) => line.startsWith("0. "))!;
+	const now = step(newEffortRequest("billing dashboards", "test-pilot", true, true).instruction);
+	assert.match(now, /Another pilot's that fits: name it and its lead, and ask whether to focus on it as a contributor or start a new one anyway; on focus, switch as above and stop here\. Go on to 1/);
+	assert.doesNotMatch(now, /refuses|coordinate with them/, "katy-rpc 1.26.26 refuses no effort");
+	const before = step(newEffortRequest("billing dashboards", "test-pilot", true).instruction);
+	assert.match(before, /Another pilot's that fits: name it and its pilot, and ask whether to start a new one anyway or coordinate with them \(katy:effort refuses another pilot's effort\)\. Go on to 1/);
+	assert.doesNotMatch(before, /as a contributor/);
+	for (const [v, want] of [["1.26.23", false], ["1.26.25", false], ["1.26.26", true], ["1.27.0", true], [null, false]] as const) assert.equal(supports(v, ...EFFORT_CONTRIBUTOR), want, String(v));
+});

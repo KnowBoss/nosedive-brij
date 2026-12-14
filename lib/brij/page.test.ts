@@ -1856,6 +1856,39 @@ test("page: Focus is in the header beside Katy (focus ⌖ <effort>, icon only on
 	assert.match(t.dom.$("focus")!.title, /katy's focus: the hero, work on the hero's trunk, outside any effort; the main checkout is on main/, "its tooltip says what it means");
 });
 
+test("page: the Focus picker names each effort's lead (katy's lead, or pilot on older katys), and the chip says (contributing) on another pilot's effort (katy-rpc 1.26.26)", () => {
+	const LED = [
+		{ name: "audit-log", stage: "design", branch: "nosedive/effort/audit-log", heroPr: 7, lead: "someone-else", mine: false },
+		{ name: "device-matrix", stage: "design", branch: "nosedive/effort/device-matrix", heroPr: null, lead: "other-pilot", mine: false },
+		{ name: "reader-search", stage: "design", branch: "nosedive/effort/reader-search", heroPr: 12, lead: "test-pilot", mine: true },
+		{ name: "spike", stage: "design", branch: "spike", heroPr: null },
+	];
+	const p = picker({ brij: { efforts: { current: "audit-log", mode: "effort", branch: "nosedive/effort/audit-log", contributor: true, efforts: LED }, pilot: "test-pilot" }, threads: {}, effort: null });
+	p.renderEfforts();
+	assert.equal(p.dom.$("focusname")!.textContent, "audit-log (contributing)", "the chip: another pilot leads it");
+	assert.match(p.dom.$("focus")!.attrs["aria-label"]!, /^Katy's focus: audit-log \(contributing\)\./);
+	assert.match(p.dom.find("effort-where")!.textContent, /effort audit-log · lead someone-else, you're contributing · PR #7Focus on…$/);
+	p.dom.find("checkout-open")!.onclick!();
+	assert.deepEqual(p.dom.find("checkout-target")!.childNodes.map((o) => o.textContent), [
+		"device-matrix (nosedive/effort/device-matrix) · lead other-pilot",
+		"reader-search (nosedive/effort/reader-search) · lead test-pilot (you)",
+		"spike",
+		"Hero (no effort): the trunk, main",
+	], "each effort's lead; none when katy names none");
+	// The pilot's own effort: no (contributing); an older katy (no contributor) never says it.
+	const own = picker({ brij: { efforts: { current: "reader-search", mode: "effort", branch: "nosedive/effort/reader-search", contributor: false, efforts: LED } }, threads: {}, effort: null });
+	own.renderEfforts();
+	assert.equal(own.dom.$("focusname")!.textContent, "reader-search");
+	assert.match(own.dom.find("effort-where")!.textContent, /effort reader-search · lead test-pilot \(you\) · PR #12/);
+	const older = picker({ brij: { efforts: { current: "audit-log", mode: "effort", branch: "nosedive/effort/audit-log", efforts: LED } }, threads: {}, effort: null, focusOpen: false });
+	older.renderEfforts();
+	assert.equal(older.dom.$("focusname")!.textContent, "audit-log");
+	// Nor on the hero, whatever katy says.
+	const hero = picker({ brij: { efforts: { current: null, mode: "hero", branch: "main", contributor: true, efforts: LED } }, threads: {}, effort: null, focusOpen: false });
+	hero.renderEfforts();
+	assert.equal(hero.dom.$("focusname")!.textContent, "Hero");
+});
+
 test("page: a held Enter never confirms Focus on: arming puts the focus on Cancel, and a repeated key in the confirm does nothing", () => {
 	const S: Record<string, unknown> = { brij: { efforts: { current: "audit-log", mode: "effort", branch: "nosedive/effort/audit-log", efforts: EFFORTS }, pilot: "test-pilot" }, threads: {}, effort: null };
 	const p = picker(S);

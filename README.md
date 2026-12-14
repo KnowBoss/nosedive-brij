@@ -83,10 +83,12 @@ apart from the list at the bottom right, which ignores a click in its first half
 held key (a repeat) does nothing in the confirm, so holding Enter never switches; Enter on the list never switches, Esc
 cancels; the wording is "Focus on <effort>" throughout, never "switch to". Retired efforts (their branch merged into the
 trunk with their root gone from it) are left out, and stale ones (no commit in 14 days) say so, here and as
-tags in the Threads menu; and **Focus on something new…**, where the pilot says in words what Katy should focus on: the
+tags in the Threads menu. Each effort names its lead (`device-matrix · lead other-pilot`, `(you)` on the pilot's own;
+katy's row `lead`, or `pilot` on older katys); from katy-rpc 1.26.26 any pilot may focus on any effort, and on another
+pilot's the Focus chip says `(contributing)`. And **Focus on something new…**, where the pilot says in words what Katy should focus on: the
 pilot's words go to Katy as one message (page-only `POST /api/new-effort`, a `tell` with the command `new-effort`), and
 Katy first checks the efforts that exist, on every branch (`katy:efforts --match <the pilot's words>` from katy-rpc
-1.26.23), and recommends focusing on one that fits; only when none does, or the pilot picks Start a new effort, Katy proposes a name and branch, creates it with `katy:effort --new` (the pilot as lead) and moves the checkout only on
+1.26.23), and recommends focusing on one that fits (another pilot's, from katy-rpc 1.26.26, as a contributor); only when none does, or the pilot picks Start a new effort, Katy proposes a name and branch, creates it with `katy:effort --new` (the pilot as lead) and moves the checkout only on
 the pilot's yes to each. The panel keeps the Threads picker (**View**, labelled Threads).
 **View** only filters the chat, with no side effects: one dropdown with a search, listing the focused effort first
 (marked, on the View button too, with a crosshair icon, "katy's focus", whose name and tooltip say which branch the main

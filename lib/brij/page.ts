@@ -761,6 +761,11 @@ function followEffort() {
 // "the hero" where Focus moves the checkout ("Focus on the hero": work on the hero's trunk, outside any effort).
 function effortLabel(key) { return key === "hero" ? "Hero (no effort)" : key === "*" ? "All" : key; }
 function focusLabel(key) { return key === "hero" ? "the hero" : effortLabel(key); }
+// An effort's lead (katy-rpc 1.26.26: any pilot may focus on any effort; on another pilot's they contribute): " · lead
+// <pilot>", " (you)" on the pilot's own, from its row's lead (katy's lead, or pilot on older katys); nothing with none.
+function leadText(e) { return e && e.lead ? " \u00b7 lead " + e.lead + (e.mine ? " (you)" : "") : ""; }
+// Whether the pilot contributes to the focused effort, not leading it: katy says so (katy-rpc 1.26.26).
+function contributing(info, here) { return Boolean(info && info.contributor === true && here && here !== "hero" && here === info.current); }
 // The Check out… panel and the View menu stay one node each across redraws, so a redraw never closes a select, clears
 // the menu's search or takes the focus.
 var checkoutPanel = null;
@@ -803,7 +808,7 @@ function renderFocus(info) {
 	wrap.hidden = false;
 	var here = katyAt();
 	// "no effort" (grey: a branch no effort records to) and the trunk read apart in words, not only by colour and case.
-	var name = here === null ? "no effort" : here === "hero" ? "Hero" : effortLabel(here);
+	var name = (here === null ? "no effort" : here === "hero" ? "Hero" : effortLabel(here)) + (contributing(info, here) ? " (contributing)" : "");
 	var b = $("focus");
 	$("focusname").textContent = name;
 	var tip = here === null ? "Katy's focus: none. The main checkout is on " + (info.branch || "a detached HEAD") + ", which records to no effort" : focusTip(info, here);
@@ -1100,7 +1105,7 @@ function renderWhere(put, info) {
 	var about = el("span", "about", cur === null
 		? "no effort \u00b7 no PR (no effort records to this branch)"
 		: cur === "hero" ? "the hero \u00b7 the trunk, no effort \u00b7 no PR"
-		: "effort " + cur + (e && e.heroPr ? " \u00b7 PR #" + e.heroPr : " \u00b7 no PR yet"));
+		: "effort " + cur + leadText(e) + (contributing(info, cur) ? ", you're contributing" : "") + (e && e.heroPr ? " \u00b7 PR #" + e.heroPr : " \u00b7 no PR yet"));
 	about.title = about.textContent;
 	row.appendChild(about);
 	var sw = switching();
@@ -1122,7 +1127,7 @@ function staleDays(e) { return e && typeof e.quietDays === "number" && e.quietDa
 function checkoutTargets(info) {
 	var here = katyAt();
 	// Retired efforts are gone from the list; stale ones (no commit in STALE_DAYS) say so.
-	var list = info.efforts.filter(function (e) { return e.name !== here && !e.retired; }).map(function (e) { return { key: e.name, branch: e.branch || e.name, label: e.name + (e.branch && e.branch !== e.name ? " (" + e.branch + ")" : "") + (staleDays(e) ? " \u00b7 stale, " + staleDays(e) + " days quiet" : "") }; });
+	var list = info.efforts.filter(function (e) { return e.name !== here && !e.retired; }).map(function (e) { return { key: e.name, branch: e.branch || e.name, label: e.name + (e.branch && e.branch !== e.name ? " (" + e.branch + ")" : "") + leadText(e) + (staleDays(e) ? " \u00b7 stale, " + staleDays(e) + " days quiet" : "") }; });
 	if (here !== "hero") list.push({ key: "hero", branch: info.trunk || "main", label: "Hero (no effort): the trunk, " + (info.trunk || "main") });
 	return list;
 }

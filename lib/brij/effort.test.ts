@@ -69,7 +69,19 @@ test("chatView carries each thread's effort (null: the hero) and katy's newByEff
 		current: "brij-ui",
 		mode: "effort",
 		branch: "brij-ui",
-		efforts: [{ name: "brij-ui", stage: "implement", branch: "effort/brij-ui", heroPr: 12 }],
+		efforts: [{ name: "brij-ui", stage: "implement", branch: "effort/brij-ui", heroPr: 12, lead: "dan" }],
+	});
+	// Each row's lead: katy's `lead`, else its `pilot` (older katys); `contributor` (katy-rpc 1.26.26) when katy says it.
+	assert.deepEqual(effortsView({ mode: "effort", effort: "theirs", branch: "effort/theirs", lead: "someone-else", contributor: true, efforts: [{ name: "theirs", stage: "design", branch: "effort/theirs", pilot: "someone-else", mine: false, heroPr: null }, { name: "ours", stage: "design", branch: "effort/ours", lead: "test-pilot", pilot: "older", mine: true }, { name: "nobody", stage: null, branch: null }] }), {
+		current: "theirs",
+		mode: "effort",
+		branch: "effort/theirs",
+		contributor: true,
+		efforts: [
+			{ name: "theirs", stage: "design", branch: "effort/theirs", heroPr: null, lead: "someone-else", mine: false },
+			{ name: "ours", stage: "design", branch: "effort/ours", heroPr: null, lead: "test-pilot", mine: true },
+			{ name: "nobody", stage: null, branch: null, heroPr: null },
+		],
 	});
 	// The hero by either name: katy says hero from katy-rpc 1.26.22, main before; brij keys it hero.
 	for (const mode of ["hero", "main"]) assert.deepEqual(effortsView({ mode, effort: null }), { current: null, mode: "hero", branch: null, efforts: [] }, mode);
