@@ -129,6 +129,8 @@ export function katyView(link: KatyLink) {
 		katy: link.state === "ready" ? presence : null,
 		// The pilot's presence (katy-rpc 1.9.0): here, away or stop; null before katy is ready or when katy predates it.
 		presence: link.state === "ready" && link.pilot ? link.pilot : null,
+		// The name this katy takes for the hero mode (katy-rpc 1.26.22: hero; main before, or with the version unknown), for hints.
+		heroName: toKaty("hero", link.version),
 		conversation: {
 			from: "katy",
 			ready: link.state === "ready",

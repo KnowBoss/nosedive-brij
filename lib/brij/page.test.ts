@@ -1002,6 +1002,13 @@ test("page's Check out… names the branch it leaves and the one it goes to, ask
 	assert.deepEqual(r.dom.find("checkout-target")!.childNodes.map((o) => o.value), ["reader-search", "hero"]);
 	assert.equal(r.dom.find("checkout-review")!.disabled, true);
 	assert.match(r.dom.find("checkout-review")!.title, /^katy isn't serving brij: run nosedive katy:effort-switch reader-search --pilot test-pilot/);
+	// The hero, named as this katy takes it: main when brij doesn't know katy's version, hero from katy-rpc 1.26.22.
+	for (const [heroName, named] of [[undefined, "main"], ["main", "main"], ["hero", "hero"]] as const) {
+		const h = picker({ brij: { efforts: { current: "audit-log", mode: "effort", branch: "nosedive/effort/audit-log", efforts: EFFORTS }, pilot: "test-pilot", ...(heroName ? { heroName } : {}) }, threads: {}, effort: "hero" }, { ready: false });
+		h.renderEfforts();
+		h.dom.find("checkout-open")!.onclick!();
+		assert.match(h.dom.find("checkout-review")!.title, new RegExp(`^katy isn't serving brij: run nosedive katy:effort-switch ${named} --pilot test-pilot`), String(heroName));
+	}
 	// The pick stops being a target (katy's session switched there meanwhile): the confirm closes, never names another.
 	const moved: Record<string, unknown> = { brij: { efforts: { current: null, mode: "none", branch: "brij", efforts: EFFORTS } }, threads: {}, effort: null };
 	const m2 = picker(moved);

@@ -1187,7 +1187,7 @@ function renderCheckout(box, info) {
 	// second (a double click); Enter on the list never switches; Esc cancels.
 	var label = focusLabel(to.key);
 	var armed = Boolean(S.checkout.armed) && S.checkout.armedFor === to.key;
-	var why = busy ? "Katy is still moving the checkout to " + focusLabel(running.to) + ": see its thread" : !conversationReady() ? "katy isn't serving brij: run nosedive katy:effort-switch " + to.key + " --pilot " + ((S.brij && S.brij.pilot) || "<you>") + ", or, while a session holds katy, ask katy there" : "";
+	var why = busy ? "Katy is still moving the checkout to " + focusLabel(running.to) + ": see its thread" : !conversationReady() ? "katy isn't serving brij: run nosedive katy:effort-switch " + (to.key === "hero" ? (S.brij && S.brij.heroName) || "main" : to.key) + " --pilot " + ((S.brij && S.brij.pilot) || "<you>") + ", or, while a session holds katy, ask katy there" : "";
 	var go = el("button", armed ? "primary" : "", armed ? "Yes, focus on " + label : "Focus on " + label + "\u2026");
 	go.type = "button";
 	go.setAttribute("data-testid", armed ? "checkout-go" : "checkout-review");
