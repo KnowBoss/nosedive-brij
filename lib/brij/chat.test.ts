@@ -248,3 +248,25 @@ test("newEffortRequest: from katy-rpc 1.26.26 another pilot's effort that fits i
 	assert.doesNotMatch(before, /as a contributor/);
 	for (const [v, want] of [["1.26.23", false], ["1.26.25", false], ["1.26.26", true], ["1.27.0", true], [null, false]] as const) assert.equal(supports(v, ...EFFORT_CONTRIBUTOR), want, String(v));
 });
+
+test("/api/new-effort passes contribute by katy's version: katy-rpc 1.26.26 offers another pilot's effort as a contributor, 1.26.25 doesn't", async () => {
+	const { chatRoute } = await import("./chat.ts");
+	const step = (instruction: string) => instruction.split("\n").find((line) => line.startsWith("0. "))!;
+	const ask = async (version: string) => {
+		const calls: { method: string; params: Record<string, any> }[] = [];
+		const katy = { link: () => ({ version }), call: async (method: string, params: Record<string, any>) => (calls.push({ method, params }), { id: "t1" }) };
+		let answered: { code: number; data: unknown } | null = null;
+		const deps = { katy, pilot: { user: "test-pilot", device: "d1" }, feed: { refresh: () => {}, view: () => ({}) }, json: (_res: unknown, code: number, data: unknown) => (answered = { code, data }), send: () => {}, err: () => {}, pageOnly: true };
+		assert.equal(await chatRoute(deps as never, "/api/new-effort", { words: "billing dashboards" }, {} as never), true);
+		assert.equal(answered!.code, 200, JSON.stringify(answered));
+		const tell = calls.find((c) => c.method === "tell")!;
+		assert.equal(tell.params.command, "new-effort");
+		return step(tell.params.instruction);
+	};
+	const now = await ask("1.26.26");
+	assert.match(now, /focus on it as a contributor/, "1.26.26: contribute is true");
+	assert.doesNotMatch(now, /katy:effort refuses another pilot's effort/);
+	const before = await ask("1.26.25");
+	assert.match(before, /katy:effort refuses another pilot's effort/, "1.26.25: contribute is false");
+	assert.doesNotMatch(before, /as a contributor/);
+});

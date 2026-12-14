@@ -272,12 +272,12 @@ export type EffortsView = { current: string | null; mode: string; branch: string
 /**
  * One effort as brij shows it; `path` is its root (as katy read it), `retired` and `quietDays` are brij's own read of git
  * (lib/brij/effort-age.ts): retired, its branch merged into the trunk and its root gone from it (or the branch deleted);
- * quiet, the days since its branch's last commit. `lead` is its lead (katy's row `lead`, or `pilot` on older katys), and
- * `mine` whether that is the pilot.
+ * quiet, the days since its branch's last commit. `lead` is its lead (each row's `pilot`, its lead; a
+ * row's own `lead`, should one ever come, wins), and `mine` whether that is the pilot.
  */
 export type EffortRow = { name: string; stage: string | null; branch: string | null; heroPr: number | null; path?: string | null; lead?: string; mine?: boolean; retired?: boolean; quietDays?: number | null };
 
-/** An effort row's lead: katy's `lead`, else its `pilot` (each row's lead on every katy that names one). */
+/** An effort row's lead: its `pilot` (no katy sends a per-row `lead`; one would win, should it ever come). */
 const leadOf = (e: any): string | null => (typeof e.lead === "string" && e.lead ? e.lead : typeof e.pilot === "string" && e.pilot ? e.pilot : null);
 
 /** `katy:efforts`'s answer as the picker reads it. */

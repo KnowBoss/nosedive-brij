@@ -84,7 +84,7 @@ held key (a repeat) does nothing in the confirm, so holding Enter never switches
 cancels; the wording is "Focus on <effort>" throughout, never "switch to". Retired efforts (their branch merged into the
 trunk with their root gone from it) are left out, and stale ones (no commit in 14 days) say so, here and as
 tags in the Threads menu. Each effort names its lead (`device-matrix · lead other-pilot`, `(you)` on the pilot's own;
-katy's row `lead`, or `pilot` on older katys); from katy-rpc 1.26.26 any pilot may focus on any effort, and on another
+each row's `pilot` (its lead)); from katy-rpc 1.26.26 any pilot may focus on any effort, and on another
 pilot's the Focus chip says `(contributing)`. And **Focus on something new…**, where the pilot says in words what Katy should focus on: the
 pilot's words go to Katy as one message (page-only `POST /api/new-effort`, a `tell` with the command `new-effort`), and
 Katy first checks the efforts that exist, on every branch (`katy:efforts --match <the pilot's words>` from katy-rpc

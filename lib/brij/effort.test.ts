@@ -65,13 +65,13 @@ test("chatView carries each thread's effort (null: the hero) and katy's newByEff
 		newByEffort: { "brij-ui": 1 },
 	});
 	assert.deepEqual([view.threads.a!.effort, view.threads.b!.effort, view.newByEffort], ["brij-ui", null, { "brij-ui": 1 }]);
-	assert.deepEqual(effortsView({ mode: "effort", effort: "brij-ui", branch: "brij-ui", efforts: [{ name: "brij-ui", stage: "implement", branch: "effort/brij-ui", pilot: "dan", heroPr: 12 }] }), {
+	assert.deepEqual(effortsView({ mode: "effort", effort: "brij-ui", branch: "brij-ui", efforts: [{ name: "brij-ui", stage: "implement", branch: "effort/brij-ui", pilot: "pilot-a", heroPr: 12 }] }), {
 		current: "brij-ui",
 		mode: "effort",
 		branch: "brij-ui",
-		efforts: [{ name: "brij-ui", stage: "implement", branch: "effort/brij-ui", heroPr: 12, lead: "dan" }],
+		efforts: [{ name: "brij-ui", stage: "implement", branch: "effort/brij-ui", heroPr: 12, lead: "pilot-a" }],
 	});
-	// Each row's lead: katy's `lead`, else its `pilot` (older katys); `contributor` (katy-rpc 1.26.26) when katy says it.
+	// Each row's lead: its `pilot` (a row's own `lead`, should one come, wins); `contributor` (katy-rpc 1.26.26) when katy says it.
 	assert.deepEqual(effortsView({ mode: "effort", effort: "theirs", branch: "effort/theirs", lead: "someone-else", contributor: true, efforts: [{ name: "theirs", stage: "design", branch: "effort/theirs", pilot: "someone-else", mine: false, heroPr: null }, { name: "ours", stage: "design", branch: "effort/ours", lead: "test-pilot", pilot: "older", mine: true }, { name: "nobody", stage: null, branch: null }] }), {
 		current: "theirs",
 		mode: "effort",
