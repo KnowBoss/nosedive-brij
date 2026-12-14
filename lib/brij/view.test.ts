@@ -63,7 +63,7 @@ test("a find-work request for the idle slots names every agent; the single-agent
 	const one = (data: Record<string, string>, title?: string) => chatView({ threads: [{ id: FW, state: "open", checking: false, new: true, at, updatedAt: at }], items: [{ kind: "request", id: FW, at, from: "pilot", thread: FW, data, ...(title ? { title } : {}) }] as any }).messages.find((m) => m.id === FW)!;
 	const many = one({ action: "find-work", agents: "ada-ash,bo-reed", category: "tidy", effort: "main" }, "Find work for 2 idle agents (main)");
 	assert.equal(many.text, "Find work for 2 idle agents (main)", "katy's title");
-	assert.deepEqual(many.findWork, { agent: "ada-ash", agents: ["ada-ash", "bo-reed"], category: "tidy", effort: "main" });
+	assert.deepEqual(many.findWork, { agent: "ada-ash", agents: ["ada-ash", "bo-reed"], category: "tidy", effort: "hero" }, "katy's main read as the hero");
 	assert.equal(one({ action: "find-work", agents: "ada-ash,bo-reed", category: "tidy" }).text, "Find work for 2 idle agents: tidy", "no title: the count");
 	const single = one({ action: "find-work", agent: "ada-ash", category: "tidy" });
 	assert.equal(single.text, "Find work for ada-ash: tidy");

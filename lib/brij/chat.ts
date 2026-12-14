@@ -3,6 +3,7 @@ import { mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSy
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
 import { BrijError } from "./hero.ts";
+import { HERO_SINCE, isHero } from "./hero-mode.ts";
 import { type Katy, type KatyLink } from "./katy.ts";
 import { type Pilot, pilotCommands } from "./pilot.ts";
 import { type ChatView, chatView } from "./view.ts";
@@ -192,8 +193,9 @@ export async function chatRoute(deps: ChatDeps & { feed: ChatFeed; json: Json; p
 			command = mine.find((x) => x.name === qa[1]);
 			if (!command) return (json(res, 400, { error: `no command /katy:${qa[1]}: your pilot doc's katy.commands has ${mine.map((x) => x.name).join(", ") || "none"}` }), true);
 		}
-		// A new thread goes under the picker's selected effort (`main` for none); a reply stays in its thread's.
-		const effort = !given(b.thread) && typeof b.effort === "string" && /^(main|[a-z0-9][a-z0-9-]{0,39})$/.test(b.effort) ? b.effort : undefined;
+		// A new thread goes under the picker's selected effort (`hero` for none, or an older page's `main`: sent as the katy
+		// knows it); a reply stays in its thread's.
+		const effort = !given(b.thread) && typeof b.effort === "string" && /^(hero|main|[a-z0-9][a-z0-9-]{0,39})$/.test(b.effort) ? toKaty(b.effort, katy.link().version) : undefined;
 		const params: Record<string, unknown> = { text: text || "(an image)", ...who, ...(given(b.thread) ? { thread: str(b.thread, 80) } : {}), ...(effort ? { effort } : {}), ...(images.length ? { images } : {}), ...(command ? { command: command.name, instruction: command.instruction } : {}) };
 		const key = keyOf(b.idem);
 		if (key) params.key = key;
@@ -206,7 +208,7 @@ export async function chatRoute(deps: ChatDeps & { feed: ChatFeed; json: Json; p
 		const words = str(b.words, 500).trim();
 		if (!words) return (json(res, 400, { error: "say in words what you want Katy to focus on", code: "invalid" }), true);
 		const req = newEffortRequest(words, pilot.user);
-		const params: Record<string, unknown> = { text: req.text, ...who, effort: "main", command: "new-effort", instruction: req.instruction };
+		const params: Record<string, unknown> = { text: req.text, ...who, effort: toKaty("hero", katy.link().version), command: "new-effort", instruction: req.instruction };
 		const key = keyOf(b.idem);
 		if (key) params.key = key;
 		return run("tell", params, (r) => ({ id: r.id, thread: r.thread ?? r.id, state: "queued" }));
@@ -506,4 +508,12 @@ export function newEffortRequest(words: string, pilot: string): { text: string; 
 		`The pilot's words: ${words.replace(/\s+/g, " ").trim()}`,
 	].join("\n");
 	return { text, instruction };
+}
+
+/**
+ * The name katy takes for `name`: the hero mode (`hero`, or a page's older `main`) as the katy of `version` knows it,
+ * `hero` from katy-rpc 1.26.22 on and `main` before; an effort's name as given.
+ */
+export function toKaty<T extends string | null | undefined>(name: T, version: string | null | undefined): T {
+	return (isHero(name) ? (supports(version, ...HERO_SINCE) ? "hero" : "main") : name) as T;
 }

@@ -828,7 +828,7 @@ test("page's View menu filters the threads (No effort: untagged; All: every one)
 	view.onclick!();
 	assert.equal(view.attrs["aria-expanded"], "true");
 	assert.equal(p.dom.find("effort-menu")!.hidden, false);
-	assert.deepEqual(viewRows(p), ["# Focused", "audit-log · design", "# Recent", "reader-search · design2 new", "# Everything", "All2 new", "No effort"], "the focused effort pinned, then recent, then All and No effort; each with its New count");
+	assert.deepEqual(viewRows(p), ["# Focused", "audit-log · design", "# Recent", "reader-search · design2 new", "# Everything", "All2 new", "Hero (no effort)"], "the focused effort pinned, then recent, then All and Hero (no effort); each with its New count");
 	assert.equal(p.dom.find("effort-audit-log")!.attrs["aria-selected"], "true");
 	p.dom.find("effort-reader-search")!.onclick!();
 	assert.deepEqual([S.effort, S.viewOpen, p.asked.length], ["reader-search", false, 0], "a pick only filters: nothing asked of katy");
@@ -838,8 +838,8 @@ test("page's View menu filters the threads (No effort: untagged; All: every one)
 	const t = (id: string) => ({ id, state: "open", messages: [{ text: "x" }] });
 	S.effort = null;
 	assert.deepEqual([p.inEffort(t("a")), p.inEffort(t("b"))], [false, false], "on audit-log: neither");
-	S.effort = "main";
-	assert.deepEqual([p.inEffort(t("a")), p.inEffort(t("b"))], [false, true], "No effort: the untagged thread");
+	S.effort = "hero";
+	assert.deepEqual([p.inEffort(t("a")), p.inEffort(t("b"))], [false, true], "Hero (no effort): the untagged thread");
 	S.effort = "*";
 	assert.deepEqual([p.inEffort(t("a")), p.inEffort(t("b"))], [true, true], "All: every thread");
 	// A switch (through brij or katy's session) moves the view back to follow katy.
@@ -860,16 +860,16 @@ test("page sends a new thread to the effort in view, or the focused one under Al
 	assert.deepEqual([p.selectedEffort(), newIn()], ["reader-search", "New thread in reader-search"], "viewing an effort: there");
 	S.effort = "*";
 	assert.deepEqual([p.selectedEffort(), newIn()], ["audit-log", "New thread in audit-log (focused; you're viewing All)"], "All: the focused effort");
-	S.effort = "main";
-	assert.deepEqual([p.selectedEffort(), newIn()], ["audit-log", "New thread in audit-log (focused; you're viewing No effort)"], "No effort: the focused effort");
+	S.effort = "hero";
+	assert.deepEqual([p.selectedEffort(), newIn()], ["audit-log", "New thread in audit-log (focused; you're viewing Hero (no effort))"], "Hero (no effort): the focused effort");
 	// Focused on the trunk (or a branch no effort records to), All and No effort file new threads under no effort.
 	S.brij = { efforts: { current: null, mode: "none", branch: "brij", efforts: EFFORTS } };
 	S.effort = "*";
-	assert.deepEqual([p.selectedEffort(), newIn()], ["main", "New thread in No effort (nothing is focused; you're viewing All)"], "on a branch no effort records to, nothing is focused");
+	assert.deepEqual([p.selectedEffort(), newIn()], ["hero", "New thread in Hero (no effort) (nothing is focused; you're viewing All)"], "on a branch no effort records to, nothing is focused");
 	S.effort = "audit-log";
 	assert.deepEqual([p.selectedEffort(), newIn()], ["audit-log", "New thread in audit-log"]);
 	// No efforts: no filter, no line (katy files it under the checkout's effort).
-	S.brij = { efforts: { current: null, mode: "main", branch: "main", efforts: [] } };
+	S.brij = { efforts: { current: null, mode: "hero", branch: "main", efforts: [] } };
 	assert.equal(newIn(), null);
 });
 
@@ -893,7 +893,7 @@ test("page's View menu with 12 efforts: focused pinned, the 3 most recent next, 
 	assert.deepEqual(viewRows(p), [
 		"# Focused", "katy-core · build",
 		"# Recent", "perf · build1 new", "docs-site · build", "billing · build",
-		"# Everything", "All4 new", "No effort",
+		"# Everything", "All4 new", "Hero (no effort)",
 		"# Efforts", "audit-log · build", "brij-ui · build", "mobile · build3 new", "onboarding · build", "reader-search · build", "search-index · build", "team-bridge · build", "web-shell · build",
 	], "every effort once; a deleted thread doesn't make one recent");
 	const search = p.dom.find("effort-search")!;
@@ -931,13 +931,13 @@ test("page's View menu with 12 efforts: focused pinned, the 3 most recent next, 
 
 // H1 + M9 (goal brij-ux-polish; Dan Stace, 2026-12-10: "does this mean i am on main? i'm confused because git says my
 // branch is brij"): the filter never moves the checkout; the real branch is a chip; Check out… is apart and confirmed.
-test("page on a branch no effort records to: No effort is only the view, the chip names the real branch, and no effort is focused", () => {
+test("page on a branch no effort records to: Hero (no effort) is only the view, the chip names the real branch, and no effort is focused", () => {
 	const S: Record<string, unknown> = { brij: { efforts: { current: null, mode: "none", branch: "brij", efforts: EFFORTS } }, threads: {}, effort: null };
 	const p = picker(S);
 	p.renderEfforts();
-	assert.equal(p.dom.find("effort-view")!.textContent, "No effort\u25be", "No effort is the view (threads in no effort)");
+	assert.equal(p.dom.find("effort-view")!.textContent, "Hero (no effort)\u25be", "Hero (no effort) is the view (threads in no effort)");
 	p.dom.find("effort-view")!.onclick!();
-	assert.equal(p.dom.find("effort-main")!.className, "opt active on");
+	assert.equal(p.dom.find("effort-hero")!.className, "opt active on");
 	assert.ok(!p.dom.box.textContent.includes("focused") && !p.dom.box.textContent.includes("Focused"), "no effort claims the checkout");
 	assert.equal(p.dom.find("effort-branch")!.textContent, "On brij");
 	assert.match(p.dom.find("effort-where")!.textContent, /^FocusOn brijno effort · no PR \(no effort records to this branch\)Focus on…$/);
@@ -958,33 +958,33 @@ test("page's Check out… names the branch it leaves and the one it goes to, ask
 	assert.deepEqual(target.childNodes.map((o) => [o.value, o.textContent, o.selected]), [
 		["audit-log", "audit-log (nosedive/effort/audit-log)", false],
 		["reader-search", "reader-search (nosedive/effort/reader-search)", true],
-		["main", "No effort: the trunk (main)", false],
-	], "every effort and the trunk; the filtered effort first picked");
+		["hero", "Hero (no effort): the trunk, main", false],
+	], "every effort and the hero; the filtered effort first picked");
 	assert.equal(p.dom.find("checkout-say")!.textContent, "Katy moves your main checkout from brij to nosedive/effort/reader-search, the reader-search effort's branch. Katy checks for uncommitted changes first; if there are any, Katy stops and changes nothing.");
 	assert.equal(p.asked.length, 0, "opening asks nothing");
 	// A redraw (an SSE update) keeps the same panel node, so its select keeps its focus.
 	const panel = p.dom.find("checkout");
 	p.renderEfforts();
 	assert.equal(p.dom.find("checkout"), panel);
-	target.value = "main";
+	target.value = "hero";
 	target.onchange!();
-	assert.match(p.dom.find("checkout-say")!.textContent, /^Katy moves your main checkout from brij to main, the trunk \(no effort\)\. Katy checks/);
+	assert.match(p.dom.find("checkout-say")!.textContent, /^Katy moves your main checkout from brij to main, the hero's trunk: no effort, outside any effort\. Katy checks/);
 	// Two steps, so an accidental click never moves the checkout: the first click only reveals the confirm.
 	assert.equal(p.dom.find("checkout-go"), undefined, "no confirm yet");
 	const target2 = p.dom.find("checkout-target")!;
 	let stopped = false;
 	target2.onkeydown!({ key: "Enter", preventDefault: () => {}, stopPropagation: () => { stopped = true; } });
 	assert.deepEqual([stopped, p.asked.length, p.dom.find("checkout-go")], [true, 0, undefined], "Enter on the list never switches, nor arms");
-	assert.equal(p.dom.find("checkout-review")!.textContent, "Focus on main…", "Focus on <effort>, never Check out or switch to");
+	assert.equal(p.dom.find("checkout-review")!.textContent, "Focus on the hero…", "Focus on <effort>, never Check out or switch to");
 	p.dom.find("checkout-review")!.onclick!();
 	assert.equal(p.asked.length, 0, "the first click asks nothing");
-	assert.equal(p.dom.find("checkout-go")!.textContent, "Yes, focus on main");
+	assert.equal(p.dom.find("checkout-go")!.textContent, "Yes, focus on the hero");
 	assert.equal(p.dom.find("checkout-confirm")!.textContent, "Move your main checkout to main?");
 	p.dom.find("checkout-go")!.onclick!();
 	assert.equal(p.asked.length, 0, "a click within half a second of arming (a double click) does nothing");
 	(S.checkout as { armed: number }).armed = Date.now() - 1000;
 	p.dom.find("checkout-go")!.onclick!();
-	assert.deepEqual(p.asked.map((a) => (a as [string, { to: string }])[0] + " " + (a as [string, { to: string }])[1].to), ["/api/effort-switch main"]);
+	assert.deepEqual(p.asked.map((a) => (a as [string, { to: string }])[0] + " " + (a as [string, { to: string }])[1].to), ["/api/effort-switch hero"]);
 	assert.equal(p.dom.find("checkout"), undefined, "the confirm closes");
 	// Cancel and Esc close it without asking.
 	assert.equal(S.focusOpen, false, "the confirm closes the focus popover too");
@@ -994,12 +994,12 @@ test("page's Check out… names the branch it leaves and the one it goes to, ask
 	q.dom.find("checkout")!.onkeydown!({ key: "Escape", stopPropagation: () => {} });
 	assert.equal(q.dom.find("checkout"), undefined);
 	assert.equal(q.asked.length, 0);
-	// On an effort: it isn't a target; the trunk is. With no katy serving, confirm is disabled and says what to run.
+	// On an effort: it isn't a target; the hero is. With no katy serving, confirm is disabled and says what to run.
 	const r = picker({ brij: { efforts: { current: "audit-log", mode: "effort", branch: "nosedive/effort/audit-log", efforts: EFFORTS }, pilot: "test-pilot" }, threads: {}, effort: null }, { ready: false });
 	r.renderEfforts();
 	assert.match(r.dom.find("effort-where")!.textContent, /^FocusOn nosedive\/effort\/audit-logeffort audit-log · no PR yet/);
 	r.dom.find("checkout-open")!.onclick!();
-	assert.deepEqual(r.dom.find("checkout-target")!.childNodes.map((o) => o.value), ["reader-search", "main"]);
+	assert.deepEqual(r.dom.find("checkout-target")!.childNodes.map((o) => o.value), ["reader-search", "hero"]);
 	assert.equal(r.dom.find("checkout-review")!.disabled, true);
 	assert.match(r.dom.find("checkout-review")!.title, /^katy isn't serving brij: run nosedive katy:effort-switch reader-search --pilot test-pilot/);
 	// The pick stops being a target (katy's session switched there meanwhile): the confirm closes, never names another.
@@ -1017,10 +1017,10 @@ test("page's Check out… names the branch it leaves and the one it goes to, ask
 	const m3 = picker(open);
 	m3.renderEfforts();
 	m3.dom.find("checkout-open")!.onclick!();
-	(open.brij as Record<string, unknown>).switching = { thread: "tk", to: "main", state: "preparing" };
+	(open.brij as Record<string, unknown>).switching = { thread: "tk", to: "hero", state: "preparing" };
 	open.switchSeen = "tk:preparing";
 	m3.renderEfforts();
-	assert.deepEqual([m3.dom.find("checkout-review")!.disabled, m3.dom.find("checkout-review")!.title], [true, "Katy is still moving the checkout to No effort: see its thread"]);
+	assert.deepEqual([m3.dom.find("checkout-review")!.disabled, m3.dom.find("checkout-review")!.title], [true, "Katy is still moving the checkout to the hero: see its thread"]);
 	// While katy switches: Check out… says so, disabled.
 	const busy = picker({ brij: { efforts: { current: "audit-log", mode: "effort", branch: "audit-log", efforts: EFFORTS }, switching: { thread: "t1", to: "reader-search", state: "preparing" } }, threads: {}, effort: null, switchSeen: "t1:preparing" });
 	busy.renderEfforts();
@@ -1058,7 +1058,7 @@ test("page says how the first switch after a load ended, never again an ending f
 	assert.deepEqual(late.p.said, []);
 	// No branch in katy's word (brij's own timeout): the bar's branch, else say brij can't tell.
 	const p = picker({ brij: { efforts: { current: "a", mode: "effort", branch: "effort/a", efforts: [] } } });
-	assert.equal(p.switchFailedText({ to: "main", state: "failed", error: "no word from katy in 900 s", code: "timeout" }), "Couldn't focus on No effort: no word from katy in 900 s. You're still on effort/a. Next: katy's thread says what happened and what to do; then Focus on… again.");
+	assert.equal(p.switchFailedText({ to: "hero", state: "failed", error: "no word from katy in 900 s", code: "timeout" }), "Couldn't focus on the hero: no word from katy in 900 s. You're still on effort/a. Next: katy's thread says what happened and what to do; then Focus on… again.");
 	assert.match(picker({ brij: {} }).switchFailedText({ to: "x", state: "failed" }), /brij can't tell which branch is checked out: see katy's thread\./);
 	assert.match(picker({ brij: { efforts: { current: null, mode: "none", branch: null, efforts: [] } } }).switchFailedText({ to: "x", state: "failed", code: "dirty" }), /You're still on a detached HEAD\. Next: commit your changes on a detached HEAD/);
 });
@@ -1199,13 +1199,13 @@ test("page says how many threads the effort filter hides, with Show all, and kee
 	const views = dom.el("div");
 	const note = dom.el("div");
 	const t = (id: string, effort: string, state = "open") => ({ id, state, effort, messages: [{ text: id }] });
-	const all = [t("a", "audit-log"), t("b", "reader-search"), t("c", "main"), t("d", "main", "resolved")];
+	const all = [t("a", "audit-log"), t("b", "reader-search"), t("c", "hero"), t("d", "hero", "resolved")];
 	const S: Record<string, unknown> = { view: "open", effort: null, approvals: [], closed: {}, decisions: [{ thread: "b" }, { thread: "c" }] };
 	const inEffort = (x: { effort: string }) => S.effort === "*" || x.effort === (S.effort ?? "audit-log");
 	let redraws = 0;
 	const deps: Record<string, unknown> = {
 		S, $: (id: string) => (id === "viewsnote" ? note : views), el: dom.el, isNew: () => false, threadList: () => all, inEffort, filterEffort: () => S.effort ?? "audit-log",
-		effortLabel: (k: string) => (k === "main" ? "No effort" : k === "*" ? "All" : k), anyExpanded: () => false, Fold: { setAll() {} }, stowThread() {}, renderFeed: () => redraws++, toBottomNext: false, renderSweep() {},
+		effortLabel: (k: string) => (k === "hero" ? "Hero (no effort)" : k === "*" ? "All" : k), anyExpanded: () => false, Fold: { setAll() {} }, stowThread() {}, renderFeed: () => redraws++, toBottomNext: false, renderSweep() {},
 	};
 	const renderViews = new Function(...Object.keys(deps), `${src}; return renderViews;`)(...Object.values(deps)) as (list: unknown[]) => void;
 	// The note is its own line under the tabs (#viewsnote), so the phone's one scrolling tab row can't hide it.
@@ -1218,13 +1218,13 @@ test("page says how many threads the effort filter hides, with Show all, and kee
 	assert.deepEqual([S.effort, redraws], ["*", 1], "Show all: every effort's threads");
 	kids = draw();
 	assert.deepEqual(kids.map((k) => k.textContent), ["Open (3)", "Closed (1)", "Decide (2)", "Expand all"], "nothing hidden: no note");
-	S.effort = "main";
+	S.effort = "hero";
 	S.view = "resolved";
 	kids = draw();
-	assert.equal(kids.at(-1)!.textContent, "Expand all", "No effort's one closed thread: nothing hidden");
+	assert.equal(kids.at(-1)!.textContent, "Expand all", "Hero's one closed thread: nothing hidden");
 	S.view = "open";
 	kids = draw();
-	assert.equal(kids.at(-1)!.textContent, "2 more threads are in efforts, not shown under No effort.Show all");
+	assert.equal(kids.at(-1)!.textContent, "2 more threads are in efforts, not shown under Hero (no effort).Show all");
 	// Decide with none here opens on All.
 	S.effort = null;
 	kids = draw();
@@ -1480,11 +1480,11 @@ test("/katy's Find work for idle agents: on while katy serves and a roster slot 
 	const cats = [{ key: "finish", hint: "Packed dives" }, { key: "pick", hint: "Katy chooses the most useful thing" }];
 	const ask = findWorkIdle([agent("milo-hart", true), agent("ada-voss", false), agent("bo-reed", false)], "brij-polish", cats);
 	assert.deepEqual(ask, { agent: "ada-voss", category: "pick", effort: "brij-polish", idle: ["ada-voss", "bo-reed"], hint: "Fill the idle roster slots: find work related to the brij-polish effort for each idle agent (ada-voss, bo-reed). Katy chooses the most useful thing" });
-	const main = findWorkIdle([agent("ada-voss", false)], "main", [{ key: "tidy", hint: "Stale docs" }]);
-	assert.deepEqual(["category" in main && main.category, "effort" in main && main.effort], ["tidy", "main"], "main mode offers tidy only");
-	assert.ok("hint" in main && main.hint.startsWith("Fill the idle roster slots: find work on main (no effort)"));
-	assert.ok("why" in findWorkIdle([agent("ada-voss", true)], "main", cats), "no idle agent: nothing to ask");
-	const many = findWorkIdle(Array.from({ length: 40 }, (_, i) => agent(`ada-n${i}`, false)), "main", cats);
+	const main = findWorkIdle([agent("ada-voss", false)], "hero", [{ key: "tidy", hint: "Stale docs" }]);
+	assert.deepEqual(["category" in main && main.category, "effort" in main && main.effort], ["tidy", "hero"], "the hero mode offers tidy only");
+	assert.ok("hint" in main && main.hint.startsWith("Fill the idle roster slots: find work on the hero's trunk (no effort)"));
+	assert.ok("why" in findWorkIdle([agent("ada-voss", true)], "hero", cats), "no idle agent: nothing to ask");
+	const many = findWorkIdle(Array.from({ length: 40 }, (_, i) => agent(`ada-n${i}`, false)), "hero", cats);
 	assert.ok("hint" in many && many.hint.length <= 300, "within katy's hint limit");
 	// The frame asks through brij's page (brijFindWork), which sends the Focus chip's effort with the approver key and opens the thread.
 	assert.ok(KATY_JS.includes("host.brijFindWork(findIdem).then("));
@@ -1499,7 +1499,7 @@ test("/katy's Find work for idle agents: on while katy serves and a roster slot 
 // brij#61: a katy that takes `agents` (katy-rpc 1.26.11) is asked for every idle agent; an older one, the first, as before.
 test("Find work for idle agents: every idle agent as agents for katy-rpc 1.26.11 and later, the first as agent before", () => {
 	const agent = (name: string, busy: boolean) => ({ name, busy, worktree: null, branch: null, repo: null, pr: null, external: false, since: null, activeAt: null, feat: null, dive: null });
-	const ask = findWorkIdle([agent("milo-hart", true), agent("ada-voss", false), agent("bo-reed", false)], "main", [{ key: "tidy" }]);
+	const ask = findWorkIdle([agent("milo-hart", true), agent("ada-voss", false), agent("bo-reed", false)], "hero", [{ key: "tidy" }]);
 	assert.ok(!("why" in ask));
 	const who = (version: string | null) => findWorkWho(ask, supports(version, ...FIND_WORK_AGENTS));
 	for (const v of ["1.26.11", "1.26.12", "1.27.0", "2.0.0"]) assert.deepEqual(who(v), { agents: ["ada-voss", "bo-reed"] }, v);
@@ -1553,7 +1553,7 @@ test("/katy's Find work script: once Katy is asked, the button stays off until t
 	const { els } = findWorkFrame(parent);
 	els.findwork!.on.click!();
 	await settle();
-	answer = { ok: true, effort: "main", thread: "t1" };
+	answer = { ok: true, effort: "hero", thread: "t1" };
 	els.findwork!.on.click!();
 	await settle();
 	assert.equal(idems.length, 2);
@@ -1841,11 +1841,12 @@ test("page: Focus is in the header beside Katy (focus ⌖ <effort>, icon only on
 	const q = picker({ brij: { efforts: { current: null, mode: "none", branch: "feat-x", efforts: EFFORTS } }, threads: {}, newByEffort: {}, effort: null, focusOpen: false });
 	q.renderEfforts();
 	assert.deepEqual([q.dom.$("focusname")!.textContent, q.dom.$("focus")!.className], ["no effort", "none"]);
-	// On the trunk it says so in words, not only by colour and case against "no effort".
-	const t = picker({ brij: { efforts: { current: null, mode: "main", branch: "main", efforts: EFFORTS } }, threads: {}, newByEffort: {}, effort: null, focusOpen: false });
+	// On the trunk it says so in words, not only by colour and case against "no effort": Hero (work on the hero's trunk, outside any effort).
+	const t = picker({ brij: { efforts: { current: null, mode: "hero", branch: "main", efforts: EFFORTS } }, threads: {}, newByEffort: {}, effort: null, focusOpen: false });
 	t.renderEfforts();
-	assert.deepEqual([t.dom.$("focusname")!.textContent, t.dom.$("focus")!.className], ["trunk", ""]);
-	assert.match(t.dom.$("focus")!.attrs["aria-label"]!, /^Katy's focus: trunk\./);
+	assert.deepEqual([t.dom.$("focusname")!.textContent, t.dom.$("focus")!.className], ["Hero", ""]);
+	assert.match(t.dom.$("focus")!.attrs["aria-label"]!, /^Katy's focus: Hero\./);
+	assert.match(t.dom.$("focus")!.title, /katy's focus: the hero, work on the hero's trunk, outside any effort; the main checkout is on main/, "its tooltip says what it means");
 });
 
 test("page: a held Enter never confirms Focus on: arming puts the focus on Cancel, and a repeated key in the confirm does nothing", () => {
@@ -1918,7 +1919,7 @@ test("page: Focus on… lists no retired effort and says which are stale; the Th
 	const S: Record<string, unknown> = { brij: { efforts: { current: "audit-log", mode: "effort", branch: "brij", efforts } }, threads: {}, newByEffort: {}, effort: null, focusOpen: true };
 	const p = picker(S);
 	const labels = p.checkoutTargets({ efforts, branch: "brij" }).map((t: { label: string }) => t.label);
-	assert.deepEqual(labels, ["dusty (nosedive/effort/dusty) · stale, 20 days quiet", "No effort: the trunk (main)"], "no retired effort; stale says so");
+	assert.deepEqual(labels, ["dusty (nosedive/effort/dusty) · stale, 20 days quiet", "Hero (no effort): the trunk, main"], "no retired effort; stale says so");
 	p.renderEfforts();
 	p.dom.find("effort-view")!.onclick!();
 	assert.equal(p.dom.find("effort-old-pr")!.textContent, "old-pr · evaluateretired");

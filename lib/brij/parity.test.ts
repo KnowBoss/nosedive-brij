@@ -452,16 +452,16 @@ test("Find work for idle agents: page-only; katy's find-work for every idle name
 			const st = await until(() => state(s), (v) => v.messages.some((m: any) => m.thread === asked.body.thread && m.findWork), 5000, "the find-work thread");
 			assert.equal(st.messages.find((m: any) => m.thread === asked.body.thread).findWork.effort, "ui-polish", "the thread carries the effort");
 			if (many) assert.equal(st.messages.find((m: any) => m.thread === asked.body.thread).text, "Find work for 2 idle agents (ui-polish)", "katy's title");
-			// No effort given: where brij has the checkout (main here).
+			// No effort given: where brij has the checkout (the hero here, whichever name this katy gives it).
 			const plain = await page("/api/find-work", {});
-			assert.equal(plain.body.effort, "main");
+			assert.equal(plain.body.effort, "hero");
 		} finally {
 			await katy.close();
 		}
 	});
 });
 
-test("Find work for idle agents: a bad effort name is refused with why, as Switch refuses one, never swapped for main", async () => {
+test("Find work for idle agents: a bad effort name is refused with why, as Switch refuses one, never swapped for the hero", async () => {
 	await withServer(async (s) => {
 		await ready(s);
 		const page = await pageOf(s);
@@ -469,7 +469,7 @@ test("Find work for idle agents: a bad effort name is refused with why, as Switc
 			const bad = await page("/api/find-work", { effort });
 			assert.equal(bad.status, 400, `${JSON.stringify(effort)}: ${JSON.stringify(bad.body)}`);
 			assert.equal(bad.body.code, "invalid");
-			assert.match(bad.body.error, /^say which effort to find work in \(or main\), not /);
+			assert.match(bad.body.error, /^say which effort to find work in \(or hero\), not /);
 		}
 	});
 });

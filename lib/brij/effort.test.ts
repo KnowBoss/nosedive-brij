@@ -5,6 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { call, until, withServer } from "./test-hero.ts";
+import { toKaty } from "./chat.ts";
+import { heroKey, isHero } from "./hero-mode.ts";
 import { chatView, effortsView } from "./view.ts";
 
 // Threads by effort (the brij memo, Chat, "By effort"; katy-rpc 1.3.0): katy tags each thread with an effort (null: main)
@@ -44,7 +46,16 @@ function efforts(dir: string) {
 	git("checkout", "-q", "-b", "effort/brij-ui");
 }
 
-test("chatView carries each thread's effort (null: main) and katy's newByEffort; effortsView reads katy:efforts", () => {
+test("the hero by either name: brij keys it hero, reads katy's main as hero, and sends katy hero from katy-rpc 1.26.22 on, main before", () => {
+	assert.deepEqual([isHero("hero"), isHero("main"), isHero("alpha"), isHero(null)], [true, true, false, false]);
+	assert.deepEqual([heroKey("main"), heroKey("hero"), heroKey("alpha"), heroKey(null)], ["hero", "hero", "alpha", null]);
+	for (const [version, named] of [[null, "main"], ["1.11.0", "main"], ["1.26.21", "main"], ["1.26.22", "hero"], ["1.27.0", "hero"], ["2.0.0", "hero"]] as const) {
+		for (const name of ["hero", "main"]) assert.equal(toKaty(name, version), named, `${version} ${name}`);
+		assert.equal(toKaty("alpha", version), "alpha", "an effort's name goes as it is");
+	}
+});
+
+test("chatView carries each thread's effort (null: the hero) and katy's newByEffort, the hero's count under hero by either name; effortsView reads katy:efforts", () => {
 	const view = chatView({
 		threads: [
 			{ id: "a", state: "open", checking: false, new: true, at: "t", updatedAt: "t", effort: "brij-ui" },
@@ -60,10 +71,13 @@ test("chatView carries each thread's effort (null: main) and katy's newByEffort;
 		branch: "brij-ui",
 		efforts: [{ name: "brij-ui", stage: "implement", branch: "effort/brij-ui", heroPr: 12 }],
 	});
-	assert.deepEqual(effortsView({ mode: "main", effort: null }), { current: null, mode: "main", branch: null, efforts: [] });
+	// The hero by either name: katy says hero from katy-rpc 1.26.22, main before; brij keys it hero.
+	for (const mode of ["hero", "main"]) assert.deepEqual(effortsView({ mode, effort: null }), { current: null, mode: "hero", branch: null, efforts: [] }, mode);
+	assert.deepEqual(chatView({ threads: [], items: [], newByEffort: { main: 2, "brij-ui": 1 } }).newByEffort, { hero: 2, "brij-ui": 1 }, "an older katy's main count");
+	assert.deepEqual(chatView({ threads: [], items: [], newByEffort: { hero: 3 } }).newByEffort, { hero: 3 });
 });
 
-test("brij offers katy's efforts, sends a new thread under the selected one (main: untagged), keeps a reply in its thread's", async () => {
+test("brij offers katy's efforts, sends a new thread under the selected one (the hero: untagged), keeps a reply in its thread's", async () => {
 	await withServer(
 		async (s) => {
 			const st = await until(() => state(s), (v) => Boolean(v.brij.conversation.ready && v.brij.efforts), 8000, "katy's efforts");
@@ -75,12 +89,12 @@ test("brij offers katy's efforts, sends a new thread under the selected one (mai
 			], "with brij's own read of git: neither is retired");
 			for (const e of rows) assert.ok(e.quietDays === null || (typeof e.quietDays === "number" && e.quietDays >= 0), JSON.stringify(e));
 			const core = await post(s, "/api/message", { text: "the playbook's next slice", effort: "katy-core", idem: "e1" });
-			const plain = await post(s, "/api/message", { text: "a note for no effort", effort: "main", idem: "e2" });
+			const plain = await post(s, "/api/message", { text: "a note for no effort", effort: "hero", idem: "e2" });
 			const reply = await post(s, "/api/message", { text: "and in the same thread", thread: core.body.thread, effort: "brij-ui", idem: "e3" });
 			const bad = await post(s, "/api/message", { text: "odd", effort: "Not An Effort", idem: "e4" });
 			assert.equal(reply.body.thread, core.body.thread);
 			const v = await until(() => state(s), (x) => Boolean(x.threads[bad.body.thread]), 5000, "the threads");
-			assert.deepEqual([v.threads[core.body.thread].effort, v.threads[plain.body.thread].effort], ["katy-core", null], "the selected effort; main untagged; a reply doesn't move its thread");
+			assert.deepEqual([v.threads[core.body.thread].effort, v.threads[plain.body.thread].effort], ["katy-core", null], "the selected effort; the hero untagged; a reply doesn't move its thread");
 			assert.equal(bad.status, 200);
 			assert.notEqual(v.threads[bad.body.thread].effort, "Not An Effort", "a name brij can't send is left to katy");
 		},
@@ -113,7 +127,7 @@ test("chatView settles an effort switch's request: heard on katy's first word, a
 	assert.deepEqual(by.s1, ["answered", { to: "reader-search", state: "ready", branch: "reader-search" }, 0], "ready: answered");
 	assert.deepEqual(by.s2, ["answered", { to: "billing-export", state: "failed", branch: "reader-search", error: "uncommitted changes", code: "dirty" }, 0], "failed: answered, with the branch the checkout is still on");
 	assert.deepEqual(by.s3, ["sent", { to: "audit-log", state: "preparing" }, 0], "no word from katy yet: as katy has it");
-	assert.deepEqual(by.s4, ["heard", { to: "main", state: "preparing" }, 0], "katy's stand-by: heard, katy has started");
+	assert.deepEqual(by.s4, ["heard", { to: "hero", state: "preparing" }, 0], "katy's stand-by: heard, katy has started; an older katy's main is the hero");
 	assert.deepEqual(view.messages.filter((m) => m.from === "session").map((m) => [m.id, m.thread]), [["k1", "s1"], ["k2", "s1"], ["k3", "s2"], ["k4", "s2"], ["k5", "s4"]], "katy's words, each a card in its thread");
 	assert.ok(!view.messages.some((m) => m.id === "o1" || m.id === "o2"), "an outcome is no message of its own");
 });
@@ -178,7 +192,7 @@ test("Switch asks katy: a Switching thread with katy's stand-by, then ready, and
  * A stand-in katy:rpc at katy-rpc `version`: it answers effort-switch with a thread and a preparing event, and then, per
  * `after`, says nothing more ("silent") or exits ("exit"), as a katy:rpc that crashed mid-switch would.
  */
-function standIn(version: string, after: "silent" | "exit" | "ready", opts: { log?: string; mode?: "effort" | "main" | "none"; switching?: { to: string; thread: string }; switchingLater?: boolean; switchingFor?: number } = {}) {
+function standIn(version: string, after: "silent" | "exit" | "ready", opts: { log?: string; mode?: "effort" | "main" | "hero" | "none"; switching?: { to: string; thread: string }; switchingLater?: boolean; switchingFor?: number } = {}) {
 	const dir = mkdtempSync(join(tmpdir(), "brij-standin-"));
 	const file = join(dir, "katy-standin.mjs");
 	writeFileSync(file, `
@@ -196,7 +210,7 @@ const endAfter = ${JSON.stringify(opts.switchingFor ?? 0)};
 createInterface({ input: process.stdin }).on("line", (line) => {
 	const m = JSON.parse(line);
 	const mode = ${JSON.stringify(opts.mode ?? "effort")};
-	if (m.method === "efforts") return out({ id: m.id, ok: true, result: { mode, effort: mode === "effort" ? "brij-ui" : null, branch: mode === "effort" ? "effort/brij-ui" : mode === "main" ? "main" : "feat/x", efforts: [{ name: "brij-ui", stage: "implement" }, { name: "katy-core", stage: "design" }], switching: later && !ended ? ${JSON.stringify(opts.switching ?? null)} : null } });
+	if (m.method === "efforts") return out({ id: m.id, ok: true, result: { mode, effort: mode === "effort" ? "brij-ui" : null, branch: mode === "effort" ? "effort/brij-ui" : mode === "main" || mode === "hero" ? "main" : "feat/x", efforts: [{ name: "brij-ui", stage: "implement" }, { name: "katy-core", stage: "design" }], switching: later && !ended ? ${JSON.stringify(opts.switching ?? null)} : null } });
 	if (m.method === "effort-switch" && ${JSON.stringify(opts.log ?? "")}) appendFileSync(${JSON.stringify(opts.log ?? "")}, JSON.stringify(m.params) + "\\n");
 	if (m.method === "thread") return out({ id: m.id, ok: true, result: { threads: [], items: [] } });
 	if (m.method !== "effort-switch") return out({ id: m.id, ok: true, result: {} });
@@ -274,19 +288,43 @@ test("katy:rpc stopping mid-switch fails the switch: no Switching forever, no 40
 	);
 });
 
-test("Switch forwards the pilot, from (the effort, main, or nothing on a branch no effort records to) and via brij", async () => {
-	for (const [mode, from] of [["effort", "brij-ui"], ["main", "main"], ["none", undefined]] as const) {
+test("Switch forwards the pilot, from (the effort, the hero, or nothing on a branch no effort records to) and via brij", async () => {
+	// The hero as each katy names it: main before katy-rpc 1.26.22, hero from then on; brij shows it as hero either way.
+	for (const [version, mode, from] of [["1.11.0", "effort", "brij-ui"], ["1.11.0", "main", "main"], ["1.26.22", "hero", "hero"], ["1.11.0", "none", undefined]] as const) {
 		const log = join(mkdtempSync(join(tmpdir(), "brij-log-")), "switch.jsonl");
+		const shown = mode === "main" ? "hero" : mode;
 		await withServer(
 			async (s) => {
-				await until(() => state(s), (v) => v.brij.efforts?.mode === mode, 8000, "the efforts");
+				await until(() => state(s), (v) => v.brij.efforts?.mode === shown, 8000, "the efforts");
 				const r = await (await pageOf(s))("/api/effort-switch", { to: "katy-core", idem: `f-${mode}` });
 				assert.equal(r.status, 200, JSON.stringify(r.body));
 				const sent = JSON.parse(readFileSync(log, "utf8").trim().split("\n")[0]!);
-				assert.deepEqual([sent.to, sent.from, sent.pilot, sent.via, typeof sent.key], ["katy-core", from, (await state(s)).brij.pilot, "brij", "string"], mode);
+				assert.deepEqual([sent.to, sent.from, sent.pilot, sent.via, typeof sent.key], ["katy-core", from, (await state(s)).brij.pilot, "brij", "string"], `${version} ${mode}`);
 			},
-			{ katy: standIn("1.11.0", "silent", { log, mode }) },
+			{ katy: standIn(version, "silent", { log, mode }) },
 		);
+	}
+});
+
+test("Focus on the hero sends katy the name it knows: hero to katy-rpc 1.26.22 and later, main before; either answer reads as hero", async () => {
+	for (const [version, named] of [["1.11.0", "main"], ["1.26.21", "main"], ["1.26.22", "hero"], ["1.27.0", "hero"]] as const) {
+		for (const to of ["hero", "main"]) {
+			const log = join(mkdtempSync(join(tmpdir(), "brij-log-")), "switch.jsonl");
+			await withServer(
+				async (s) => {
+					await until(() => state(s), (v) => v.brij.efforts?.mode === "effort", 8000, "the efforts");
+					const r = await (await pageOf(s))("/api/effort-switch", { to, idem: `h-${version}-${to}` });
+					assert.equal(r.status, 200, JSON.stringify(r.body));
+					assert.equal(r.body.to, "hero", "brij answers the page with hero, whichever name it sent");
+					const sent = JSON.parse(readFileSync(log, "utf8").trim().split("\n")[0]!);
+					assert.deepEqual([sent.to, sent.from], [named, "brij-ui"], `${version}, the page asked ${to}`);
+					// katy's preparing event names it as katy does; brij reads it as hero.
+					const st = await until(() => state(s), (v) => Boolean(v.brij.switching), 8000, "the switch");
+					assert.equal(st.brij.switching.to, "hero");
+				},
+				{ katy: standIn(version, "silent", { log, mode: "effort" }) },
+			);
+		}
 	}
 });
 

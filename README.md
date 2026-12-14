@@ -70,14 +70,14 @@ closes the agreed threads, each with its finding, then sums up. Every closed thr
 The chat panel is headed **Comms with katy** (threads, Decides and approvals), which is also its accessible name (Dan
 Stace, 2026-12-10: "the "view" picker feels ambiguous .. like, view of what?"); the picker under it is labelled **Threads**.
 
-Threads by effort (katy-rpc 1.3.0): katy tags each thread with an effort, or none (main). Two controls, each with its
+Threads by effort (katy-rpc 1.3.0): katy tags each thread with an effort, or none: the hero (work on the hero's trunk, outside any effort; `hero` from katy-rpc 1.26.22, `main` before, and brij reads either). Two controls, each with its
 own indicator (goal brij-ux-polish, batch 2). **Focus** is where katy has the main checkout and what it ships; it sits in
 the header to the left of the Katy button, reading [crosshair] <effort> in currentColor, with no word, so it doesn't
 read as a second hero name,
-"Katy's focus: <effort>" in its name and tooltip, the icon alone on a phone. On the trunk it reads "trunk"; on a branch
+"Katy's focus: <effort>" in its name and tooltip, the icon alone on a phone. On the trunk it reads "Hero" (its tooltip: the hero, work on the hero's trunk, outside any effort); on a branch
 no effort records to, "no effort" in grey. Esc anywhere in the chip or its popover closes it, the focus back on the
-chip. One click or tap opens its popover: the real branch, its effort and PR; **Focus on…** another effort or the
-trunk, the only way to move the checkout, in two steps, so an accidental click never moves it:
+chip. One click or tap opens its popover: the real branch, its effort and PR; **Focus on…** another effort or the hero ("Focus on the hero…", "Yes, focus on the hero"; listed as "Hero (no effort): the trunk, <trunk>"),
+the only way to move the checkout, in two steps, so an accidental click never moves it:
 "Focus on <effort>…" only reveals the confirm, "Move your main checkout to <branch>?" and "Yes, focus on <effort>",
 apart from the list at the bottom right, which ignores a click in its first half second; arming puts the focus on Cancel and a
 held key (a repeat) does nothing in the confirm, so holding Enter never switches; Enter on the list never switches, Esc
@@ -90,11 +90,11 @@ the pilot's yes to each. The panel keeps the Threads picker (**View**, labelled 
 **View** only filters the chat, with no side effects: one dropdown with a search, listing the focused effort first
 (marked, on the View button too, with a crosshair icon, "katy's focus", whose name and tooltip say which branch the main
 checkout is on and the effort branch it records to: mechanical, katy:efforts reads it from the checkout's git branch),
-then the 3 efforts with the latest thread activity, then All and No effort, then every other effort by name,
+then the 3 efforts with the latest thread activity, then All and Hero (no effort), then every other effort by name,
 each with its New count (`newByEffort`); arrows, Home/End, Enter and Esc work it from the search box. The view filters
-the threads and the tabs' counts (No effort: untagged threads; approvals show in every effort). A new thread goes where
-the pilot is looking: the effort in view, or, under All or No effort, the focused one (`tell --effort`, `main` for
-none), and the composer says which ("New thread in <effort>"); a reply stays in its thread's effort. The view follows
+the threads and the tabs' counts (Hero (no effort): untagged threads; approvals show in every effort). A new thread goes where
+the pilot is looking: the effort in view, or, under All or Hero (no effort), the focused one (`tell --effort`, the hero for
+none: `hero` to a katy at katy-rpc 1.26.22 or later, `main` to an older one), and the composer says which ("New thread in <effort>"); a reply stays in its thread's effort. The view follows
 katy's focused effort, read again on katy's `effort` event, until the pilot picks another, and again whenever katy
 switches. With no effort roots, or a hero whose pilot katy can't name, neither control shows.
 
@@ -111,7 +111,7 @@ choosing and deciding are). A katy before katy-rpc 1.11.0 sends no `effort-switc
 (`katy-version`) rather than wait forever. brij frees the picker itself when katy can't say how a switch ended: katy:rpc
 stopping mid-switch (`katy-gone`), or no word within 15 minutes (`timeout`, `switchTimeoutMs`); katy's thread says how far
 it got. On a branch no effort records to (a feat branch, a detached HEAD), the bar says "no effort" with the real branch,
-no effort has the ●, and Switch to main is offered; `from` is sent only when it is an effort or main. A switch katy runs
+no effort has the ●, and Focus on the hero is offered; `from` is sent only when it is an effort or the hero. brij sends the hero to katy as the name that katy knows, by its katy-rpc version: `hero` from 1.26.22 on, `main` before (`to`, `from`, a new thread's `effort`, find work's `effort`), and reads either in what katy sends (`mode`, an `effort-switch`'s `to` and `from`, `newByEffort`), keying it `hero` itself. A switch katy runs
 without brij (katy's session's `katy:effort`, or one under way when brij restarted) shows as Switching too, from
 `katy:efforts`' `switching`. A failed switch puts the picker back on katy's effort.
 

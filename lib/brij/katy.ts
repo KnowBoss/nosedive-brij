@@ -4,6 +4,7 @@ import { dirname, resolve, sep } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { BrijError } from "./hero.ts";
+import { heroKey } from "./hero-mode.ts";
 
 // brij's one katy:rpc (katy-owns-the-conversation; decision brij-store-owner: katy-owns-conversation): the conversation is
 // katy's, and brij reads and writes it only through `katy:rpc --app brij --protocol 1`, katy-rpc 1.0.0's public contract
@@ -183,7 +184,8 @@ export function startKaty(main: string, opts: { launch?: KatyLaunch; onChange?: 
 			} else if (m.event === "effort-switch") {
 				// katy-rpc 1.11.0: the switchover an effort-switch started (preparing, then ready or failed).
 				if (typeof m.thread === "string" && typeof m.to === "string" && ["preparing", "ready", "failed"].includes(m.state)) {
-					opts.onSwitch?.({ thread: m.thread, to: m.to, from: typeof m.from === "string" ? m.from : null, state: m.state, ...(typeof m.branch === "string" ? { branch: m.branch } : {}), ...(typeof m.error === "string" ? { error: m.error } : {}), ...(typeof m.code === "string" ? { code: m.code } : {}) });
+					// The hero by either name (`main` from a katy before katy-rpc 1.26.22), as brij keys it.
+					opts.onSwitch?.({ thread: m.thread, to: heroKey(m.to), from: typeof m.from === "string" ? heroKey(m.from) : null, state: m.state, ...(typeof m.branch === "string" ? { branch: m.branch } : {}), ...(typeof m.error === "string" ? { error: m.error } : {}), ...(typeof m.code === "string" ? { code: m.code } : {}) });
 				}
 			} else if (m.event === "presence") {
 				if (m.presence) setLink({ pilot: { presence: m.presence, since: m.since ?? null, by: m.by ?? null, from: m.from ?? null } });

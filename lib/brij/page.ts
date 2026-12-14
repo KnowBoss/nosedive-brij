@@ -683,15 +683,15 @@ function threadList() {
 	});
 	return order.map(function (t) { return { id: t, state: threadState(t), messages: by[t] }; });
 }
-// Threads by effort (katy-rpc 1.3.0): each thread belongs to an effort, or to none (main). The picker filters the chat by
-// one effort, "No effort", or All; it follows katy's current effort until the pilot picks another, and again whenever
+// Threads by effort (katy-rpc 1.3.0): each thread belongs to an effort, or to none (the hero: its trunk, outside any effort). The picker filters the chat by
+// one effort, "Hero (no effort)", or All; it follows katy's current effort until the pilot picks another, and again whenever
 // katy switches. Filtering never moves the checkout: that is Check out… (goal brij-ux-polish, H1 + M9).
 function effortsInfo() { return (S.brij && S.brij.efforts) || null; }
-function katyEffort() { var e = effortsInfo(); return (e && e.current) || "main"; }
-// Where katy has the checkout: an effort, "main", or null on a branch no effort records to (a feat branch, a detached
+function katyEffort() { var e = effortsInfo(); return (e && e.current) || "hero"; }
+// Where katy has the checkout: an effort, "hero" (katy says hero, or main before katy-rpc 1.26.22; brij reads both as hero), or null on a branch no effort records to (a feat branch, a detached
 // HEAD): then no pill is current, and the branch chip says so.
 function katyAt() { var e = effortsInfo(); return e && e.mode === "none" ? null : katyEffort(); }
-// The filter: an effort's name, "main" (No effort) or "*" (All).
+// The filter: an effort's name, "hero" (Hero: no effort) or "*" (All).
 function filterEffort() { return S.effort || katyEffort(); }
 // katy's focus as an icon, not a "focused" pill (Dan Stace, 2026-12-10: "can we make the current pill an icon that shows
 // this is the one katy has in focus right now? and is this mechanical, based on the current git branch?"): a crosshair in
@@ -700,8 +700,8 @@ function filterEffort() { return S.effort || katyEffort(); }
 function focusTip(info, name) {
 	var e = ((info && info.efforts) || []).filter(function (x) { return x.name === name; })[0];
 	var on = (info && info.branch) || "a detached HEAD";
-	var to = name === "main" ? "the trunk" : e && e.branch && e.branch !== on ? e.branch : "";
-	return "katy's focus: the main checkout is on " + on + (to ? " \u2192 " + to : "") + ". Mechanical: katy:efforts reads it from the main checkout's git branch";
+	var to = name === "hero" ? "" : e && e.branch && e.branch !== on ? e.branch : "";
+	return (name === "hero" ? "katy's focus: the hero, work on the hero's trunk, outside any effort; the main checkout is on " + on : "katy's focus: the main checkout is on " + on + (to ? " \u2192 " + to : "")) + ". Mechanical: katy:efforts reads it from the main checkout's git branch";
 }
 function focusIcon(info, name) {
 	var tip = focusTip(info, name);
@@ -724,10 +724,10 @@ function focusIcon(info, name) {
 	}
 	return s;
 }
-// The effort a new thread goes under: the one in view, or, under All or No effort, the focused one (goal
+// The effort a new thread goes under: the one in view, or, under All or Hero (no effort), the focused one (goal
 // brij-ux-polish, batch 2: "new threads go where you're looking"). A reply stays in its thread's.
-function selectedEffort() { var f = filterEffort(); return f === "*" || f === "main" ? katyEffort() : f; }
-function threadEffort(id) { return (S.threads[id] && S.threads[id].effort) || "main"; }
+function selectedEffort() { var f = filterEffort(); return f === "*" || f === "hero" ? katyEffort() : f; }
+function threadEffort(id) { return (S.threads[id] && S.threads[id].effort) || "hero"; }
 // The filter needs the picker: with katy's efforts unread (not yet, or the read failed) or none, every thread shows.
 function filtering() { var e = effortsInfo(); return Boolean(e && e.efforts && e.efforts.length); }
 // A switch's own thread ("Switching to <to>") is filed under its target (katy tags it so). The latest one also shows in
@@ -757,7 +757,10 @@ function followEffort() {
 	if (S.effortFollow !== undefined && S.effortFollow !== cur) S.effort = null;
 	S.effortFollow = cur;
 }
-function effortLabel(key) { return key === "main" ? "No effort" : key === "*" ? "All" : key; }
+// The hero, the mode with no effort (brij#75): "Hero (no effort)" in the Threads picker and the composer;
+// "the hero" where Focus moves the checkout ("Focus on the hero": work on the hero's trunk, outside any effort).
+function effortLabel(key) { return key === "hero" ? "Hero (no effort)" : key === "*" ? "All" : key; }
+function focusLabel(key) { return key === "hero" ? "the hero" : effortLabel(key); }
 // The Check out… panel and the View menu stay one node each across redraws, so a redraw never closes a select, clears
 // the menu's search or takes the focus.
 var checkoutPanel = null;
@@ -800,7 +803,7 @@ function renderFocus(info) {
 	wrap.hidden = false;
 	var here = katyAt();
 	// "no effort" (grey: a branch no effort records to) and the trunk read apart in words, not only by colour and case.
-	var name = here === null ? "no effort" : here === "main" ? "trunk" : effortLabel(here);
+	var name = here === null ? "no effort" : here === "hero" ? "Hero" : effortLabel(here);
 	var b = $("focus");
 	$("focusname").textContent = name;
 	var tip = here === null ? "Katy's focus: none. The main checkout is on " + (info.branch || "a detached HEAD") + ", which records to no effort" : focusTip(info, here);
@@ -886,7 +889,7 @@ if (document.addEventListener) document.addEventListener("mousedown", function (
 	closeCheckout();
 	renderEfforts();
 });
-// The composer says where a new thread goes: the effort in view, or, under All or No effort, the focused one.
+// The composer says where a new thread goes: the effort in view, or, under All or Hero (no effort), the focused one.
 function renderNewIn() {
 	var n = $("newin");
 	if (!n) return;
@@ -898,10 +901,10 @@ function renderNewIn() {
 	n.appendChild(el("span", "", "New thread in "));
 	n.appendChild(el("strong", "", effortLabel(to)));
 	if (f !== to) n.appendChild(el("span", "mute", (katyAt() === null ? " (nothing is focused; you're viewing " : " (focused; you're viewing ") + effortLabel(f) + ")"));
-	n.title = "A new thread goes to the effort you're viewing; under All or No effort, to the focused one (" + effortLabel(katyEffort()) + "). Replies stay in their thread.";
+	n.title = "A new thread goes to the effort you're viewing; under All or Hero (no effort), to the focused one (" + effortLabel(katyEffort()) + "). Replies stay in their thread.";
 }
 // The View menu's entries: the focused effort pinned first, then recent ones (by their threads' last activity), All
-// and No effort, then every other effort by name; each with its New count. A search narrows them all.
+// and Hero (no effort), then every other effort by name; each with its New count. A search narrows them all.
 var RECENT_EFFORTS = 3;
 function viewOptions(info, query) {
 	var here = katyAt();
@@ -911,7 +914,7 @@ function viewOptions(info, query) {
 	var last = {};
 	Object.keys(S.threads || {}).forEach(function (id) {
 		var t = S.threads[id];
-		var k = (t && t.effort) || "main";
+		var k = (t && t.effort) || "hero";
 		if (t && t.state !== "deleted" && stage[k] !== undefined && (!last[k] || t.updatedAt > last[k])) last[k] = t.updatedAt || "";
 	});
 	var used = {};
@@ -927,13 +930,13 @@ function viewOptions(info, query) {
 		.sort(function (a, b) { return last[a] < last[b] ? 1 : last[a] > last[b] ? -1 : 0; })
 		.slice(0, RECENT_EFFORTS).forEach(function (k) { add(k, "Recent"); });
 	add("*", "Everything");
-	add("main", "Everything");
+	add("hero", "Everything");
 	info.efforts.map(function (e) { return e.name; }).sort().forEach(function (k) { add(k, "Efforts"); });
 	var q = (query || "").trim().toLowerCase();
 	return q ? out.filter(function (o) { return (o.label + " " + o.stage).toLowerCase().indexOf(q) >= 0; }) : out;
 }
 // An option's element id: All's can't clash with an effort's (effort names never hold "_").
-function optId(key) { return "effort-opt-" + (key === "*" ? "_all" : key === "main" ? "_none" : key); }
+function optId(key) { return "effort-opt-" + (key === "*" ? "_all" : key === "hero" ? "_none" : key); }
 function closeView(drop) {
 	S.viewOpen = false;
 	S.viewQuery = "";
@@ -1027,7 +1030,7 @@ function renderView(box, info) {
 	if (elsewhere) { var c = el("span", "badge", elsewhere + " new"); c.setAttribute("data-testid", "effort-view-new"); b.appendChild(c); }
 	b.appendChild(el("span", "caret", "\u25be"));
 	b.setAttribute("aria-expanded", S.viewOpen ? "true" : "false");
-	b.title = "Which threads the chat shows: " + (sel === "*" ? "every thread" : sel === "main" ? "threads in no effort" : "the " + sel + " effort's") + (elsewhere ? " (" + elsewhere + " new elsewhere)" : "") + ". Viewing never moves your checkout: Focus on\u2026 does";
+	b.title = "Which threads the chat shows: " + (sel === "*" ? "every thread" : sel === "hero" ? "threads in no effort (the hero: its trunk, outside any effort)" : "the " + sel + " effort's") + (elsewhere ? " (" + elsewhere + " new elsewhere)" : "") + ". Viewing never moves your checkout: Focus on\u2026 does";
 	p.menu.hidden = !S.viewOpen;
 	if (!S.viewOpen) { p.shown = []; p.list.textContent = ""; return; }
 	if (p.search.value !== (S.viewQuery || "")) p.search.value = S.viewQuery || "";
@@ -1049,7 +1052,7 @@ function renderView(box, info) {
 		else if (staleDays(row0)) r.appendChild(el("span", "tag", "stale"));
 		if (o.focused) r.appendChild(focusIcon(info, o.key));
 		if (o.n) { var nb = el("span", "badge", o.n + " new"); nb.setAttribute("data-testid", "effort-new-" + (o.key === "*" ? "all" : o.key)); r.appendChild(nb); }
-		r.title = (o.key === "*" ? "Every thread, whatever its effort" : o.key === "main" ? "Threads in no effort" : "Threads in the " + o.key + " effort") + (o.n ? ": " + o.n + " new" : "") + ". Shows threads only: Focus on\u2026 moves the checkout";
+		r.title = (o.key === "*" ? "Every thread, whatever its effort" : o.key === "hero" ? "Threads in no effort: work on the hero's trunk, outside any effort" : "Threads in the " + o.key + " effort") + (o.n ? ": " + o.n + " new" : "") + ". Shows threads only: Focus on\u2026 moves the checkout";
 		r.onmousedown = function (ev) { if (ev && ev.preventDefault) ev.preventDefault(); };
 		r.onclick = function () { pickView(o.key); };
 		p.list.appendChild(r);
@@ -1096,31 +1099,31 @@ function renderWhere(put, info) {
 	row.appendChild(chip);
 	var about = el("span", "about", cur === null
 		? "no effort \u00b7 no PR (no effort records to this branch)"
-		: cur === "main" ? "the trunk \u00b7 no effort \u00b7 no PR"
+		: cur === "hero" ? "the hero \u00b7 the trunk, no effort \u00b7 no PR"
 		: "effort " + cur + (e && e.heroPr ? " \u00b7 PR #" + e.heroPr : " \u00b7 no PR yet"));
 	about.title = about.textContent;
 	row.appendChild(about);
 	var sw = switching();
 	var busy = sw && sw.state === "preparing";
 	// The wording is "Focus on <effort>" throughout, never "switch to".
-	var b = el("button", "checkout", busy ? "Focusing on " + effortLabel(sw.to) + "\u2026" : "Focus on\u2026");
+	var b = el("button", "checkout", busy ? "Focusing on " + focusLabel(sw.to) + "\u2026" : "Focus on\u2026");
 	b.type = "button";
 	b.setAttribute("data-testid", "checkout-open");
 	b.setAttribute("aria-expanded", S.checkout ? "true" : "false");
 	b.disabled = !!busy || !!S.switchAsking;
-	b.title = busy ? "katy is preparing your environment for " + effortLabel(sw.to) + ": see its thread" : "Focus Katy on another effort (or the trunk): Katy moves your main checkout to its branch, after you confirm";
+	b.title = busy ? "katy is preparing your environment for " + focusLabel(sw.to) + ": see its thread" : "Focus Katy on another effort, or on the hero (work on the hero's trunk, outside any effort): Katy moves your main checkout to its branch, after you confirm";
 	b.onclick = function () { if (S.checkout) closeCheckout(); else openCheckout(); renderEfforts(); };
 	row.appendChild(b);
 	put(row);
 }
-// Where Check out… can go: every effort but the current one, and the trunk (No effort) unless katy is on it.
+// Where Check out… can go: every effort but the current one, and the hero (the trunk, no effort) unless katy is on it.
 var STALE_DAYS = 14;
 function staleDays(e) { return e && typeof e.quietDays === "number" && e.quietDays >= STALE_DAYS ? e.quietDays : 0; }
 function checkoutTargets(info) {
 	var here = katyAt();
 	// Retired efforts are gone from the list; stale ones (no commit in STALE_DAYS) say so.
 	var list = info.efforts.filter(function (e) { return e.name !== here && !e.retired; }).map(function (e) { return { key: e.name, branch: e.branch || e.name, label: e.name + (e.branch && e.branch !== e.name ? " (" + e.branch + ")" : "") + (staleDays(e) ? " \u00b7 stale, " + staleDays(e) + " days quiet" : "") }; });
-	if (here !== "main") list.push({ key: "main", branch: "main", label: "No effort: the trunk (main)" });
+	if (here !== "hero") list.push({ key: "hero", branch: info.trunk || "main", label: "Hero (no effort): the trunk, " + (info.trunk || "main") });
 	return list;
 }
 function openCheckout() {
@@ -1170,9 +1173,9 @@ function renderCheckout(box, info) {
 	say.appendChild(el("span", "", "Katy moves your main checkout from "));
 	say.appendChild(el("code", "", from));
 	say.appendChild(el("span", "", " to "));
-	if (to.key === "main") {
-		say.appendChild(el("code", "", "main"));
-		say.appendChild(el("span", "", ", the trunk (no effort)."));
+	if (to.key === "hero") {
+		say.appendChild(el("code", "", to.branch));
+		say.appendChild(el("span", "", ", the hero's trunk: no effort, outside any effort."));
 	} else {
 		say.appendChild(el("code", "", to.branch));
 		say.appendChild(el("span", "", ", the " + to.key + " effort's branch."));
@@ -1182,9 +1185,9 @@ function renderCheckout(box, info) {
 	// Two steps, never one, so an accidental click never moves the checkout: the first
 	// click only reveals the confirm, which sits apart from the list (bottom right) and ignores a click in its first half
 	// second (a double click); Enter on the list never switches; Esc cancels.
-	var label = to.key === "main" ? "main" : to.key;
+	var label = focusLabel(to.key);
 	var armed = Boolean(S.checkout.armed) && S.checkout.armedFor === to.key;
-	var why = busy ? "Katy is still moving the checkout to " + effortLabel(running.to) + ": see its thread" : !conversationReady() ? "katy isn't serving brij: run nosedive katy:effort-switch " + to.key + " --pilot " + ((S.brij && S.brij.pilot) || "<you>") + ", or, while a session holds katy, ask katy there" : "";
+	var why = busy ? "Katy is still moving the checkout to " + focusLabel(running.to) + ": see its thread" : !conversationReady() ? "katy isn't serving brij: run nosedive katy:effort-switch " + to.key + " --pilot " + ((S.brij && S.brij.pilot) || "<you>") + ", or, while a session holds katy, ask katy there" : "";
 	var go = el("button", armed ? "primary" : "", armed ? "Yes, focus on " + label : "Focus on " + label + "\u2026");
 	go.type = "button";
 	go.setAttribute("data-testid", armed ? "checkout-go" : "checkout-review");
@@ -1229,7 +1232,7 @@ function switchFailedText(sw) {
 	var next = sw.code === "dirty"
 		? "commit your changes on " + (on || "that branch") + " (or set them aside yourself; katy's thread lists the files), then Focus on\u2026 again."
 		: "katy's thread says what happened and what to do; then Focus on\u2026 again.";
-	return "Couldn't focus on " + effortLabel(sw.to) + ": " + (sw.error || "see katy's thread") + ". " + (on ? "You're still on " + on + "." : "brij can't tell which branch is checked out: see katy's thread.") + " Next: " + next;
+	return "Couldn't focus on " + focusLabel(sw.to) + ": " + (sw.error || "see katy's thread") + ". " + (on ? "You're still on " + on + "." : "brij can't tell which branch is checked out: see katy's thread.") + " Next: " + next;
 }
 // Says once how a switchover ended: ready fades; failed stays until dismissed (the thread says what to do). The first
 // state brij sends (none, preparing, or an ending from before this page loaded) only sets what this page has seen, so an
@@ -1243,7 +1246,7 @@ function noteSwitch(sw) {
 	if (first || !sw || sw.state === "preparing") return;
 	// A failed switch puts the picker back on katy's effort (Check out had selected the target).
 	if (sw.state === "failed" && S.effort === sw.to) S.effort = null;
-	if (sw.state === "ready") toast("Checked out " + effortLabel(sw.to) + (sw.branch ? " (" + sw.branch + ")" : ""), "info");
+	if (sw.state === "ready") toast((sw.to === "hero" ? "Focused on " : "Checked out ") + focusLabel(sw.to) + (sw.branch ? " (" + sw.branch + ")" : ""), "info");
 	else notify(switchFailedText(sw));
 }
 function switchTo(to) {
@@ -1283,7 +1286,7 @@ function roster(path, name, verb) {
 }
 window.brijHire = function (name) { return roster("/api/hire", String(name || ""), "Hired"); };
 window.brijFire = function (name) { return roster("/api/fire", String(name || ""), "Fired"); };
-// /katy's Find work for idle agents (brij#58): katy's find-work for the effort the Focus chip shows (main for none), to
+// /katy's Find work for idle agents (brij#58): katy's find-work for the effort the Focus chip shows (the hero for none), to
 // fill the idle roster slots; the thread katy answers in opens in the chat. Resolves { ok, error, effort, thread }.
 // idem: the /katy page's one key per load, so a repeat from that page is one request (katy keeps it once).
 window.brijFindWork = function (idem) {
@@ -1296,7 +1299,7 @@ window.brijFindWork = function (idem) {
 			return { ok: false, error: (r.body && r.body.error) || "refused" };
 		}
 		var n = (r.body.idle || []).length;
-		toast("Asked Katy to find work for " + n + " idle " + (n === 1 ? "agent" : "agents") + " in " + (r.body.effort === "main" ? "main" : "the " + r.body.effort + " effort") + ": Katy proposes in the new thread, and nothing starts until you approve", "info");
+		toast("Asked Katy to find work for " + n + " idle " + (n === 1 ? "agent" : "agents") + " in " + (r.body.effort === "hero" || r.body.effort === "main" ? "the hero" : "the " + r.body.effort + " effort") + ": Katy proposes in the new thread, and nothing starts until you approve", "info");
 		if (r.body.thread) window.brijOpenThread(r.body.thread);
 		return { ok: true, effort: r.body.effort, thread: r.body.thread };
 	}).catch(function () { return { ok: false, error: "brij isn't answering: nothing was sent" }; });
@@ -1950,7 +1953,7 @@ function renderHidden(box) {
 	var f = filterEffort();
 	var line = el("div", "hidden-note");
 	line.setAttribute("data-testid", "effort-hidden");
-	line.appendChild(el("span", "", n + " more " + (S.view === "resolved" ? "closed " : S.view === "decisions" ? "Decide " : "") + "thread" + (n === 1 ? " is" : "s are") + (f === "main" ? " in efforts" : " in other efforts or none") + ", not shown under " + effortLabel(f) + "."));
+	line.appendChild(el("span", "", n + " more " + (S.view === "resolved" ? "closed " : S.view === "decisions" ? "Decide " : "") + "thread" + (n === 1 ? " is" : "s are") + (f === "hero" ? " in efforts" : " in other efforts or none") + ", not shown under " + effortLabel(f) + "."));
 	var all = el("button", "linkish", "Show all");
 	all.type = "button";
 	all.setAttribute("data-testid", "show-all");
@@ -3323,7 +3326,7 @@ export const KATY_JS = String.raw`
 			document.querySelectorAll("button").forEach(function (b) { if (b.getAttribute("data-off") === null && !(b === find && r && r.ok)) b.disabled = false; });
 			if (!findSay) return;
 			findSay.className = r && r.ok ? "say" : "say err";
-			findSay.textContent = r && r.ok ? "Asked Katy to find work in " + (r.effort === "main" ? "main" : "the " + r.effort + " effort") + ": Katy answers in the thread now open in the chat." : (r && r.error) || "brij isn't answering";
+			findSay.textContent = r && r.ok ? "Asked Katy to find work in " + (r.effort === "hero" || r.effort === "main" ? "the hero" : "the " + r.effort + " effort") + ": Katy answers in the thread now open in the chat." : (r && r.error) || "brij isn't answering";
 		}, function () {
 			busy = false;
 			document.querySelectorAll("button").forEach(function (b) { if (b.getAttribute("data-off") === null) b.disabled = false; });

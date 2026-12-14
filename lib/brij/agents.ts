@@ -1,3 +1,4 @@
+import { isHero } from "./hero-mode.ts";
 import { readText } from "./hero.ts";
 import { findDoc, readFile } from "./read.ts";
 
@@ -132,8 +133,8 @@ export function findWorkWhy(serving: boolean, pool: Pool): string | null {
 	return null;
 }
 
-/** An effort's name as an app sends it to katy (`main` for none). */
-export const EFFORT_NAME = /^(main|[a-z0-9][a-z0-9-]{0,39})$/;
+/** An effort's name as the page sends it to brij (`hero` for none, or an older page's `main`). */
+export const EFFORT_NAME = /^(hero|main|[a-z0-9][a-z0-9-]{0,39})$/;
 
 /** One of find work's categories, as katy:find-work-categories lists them. */
 export type FindWorkCategory = { key: string; label?: string; hint?: string };
@@ -141,7 +142,7 @@ export type FindWorkCategory = { key: string; label?: string; hint?: string };
 /**
  * The find-work request /katy's Find work for idle agents sends: every idle roster name (`idle`, and the first as
  * `agent`; findWorkWho picks which katy hears), Your pick (`pick`) when the effort offers it, else its first category, the
- * focused effort (`main` for none), and a hint saying it is to fill the idle roster slots, naming them. katy clips a hint
+ * focused effort (`hero` for none, sent to katy as the name it knows), and a hint saying it is to fill the idle roster slots, naming them. katy clips a hint
  * at 300.
  */
 export function findWorkIdle(agents: PoolAgent[], effort: string, categories: FindWorkCategory[]): { agent: string; category: string; effort: string; hint: string; idle: string[] } | { why: string } {
@@ -149,7 +150,7 @@ export function findWorkIdle(agents: PoolAgent[], effort: string, categories: Fi
 	if (!idle.length) return { why: "every agent is busy: no free roster slot" };
 	const chosen = categories.find((c) => c.key === "pick") ?? categories[0];
 	if (!chosen?.key) return { why: "katy offers no find-work category here" };
-	const where = effort === "main" ? "on main (no effort)" : `related to the ${effort} effort`;
+	const where = isHero(effort) ? "on the hero's trunk (no effort)" : `related to the ${effort} effort`;
 	const note = `Fill the idle roster slots: find work ${where} for each idle agent (${idle.join(", ")}).`;
 	const hint = (chosen.hint ? `${note} ${chosen.hint}` : note).slice(0, 300);
 	return { agent: idle[0]!, category: chosen.key, effort, hint, idle };

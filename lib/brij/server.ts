@@ -5,8 +5,9 @@ import type { AddressInfo } from "node:net";
 import { dirname, join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { body, chatFeed, chatRoute, imageRoute, katyView, pruneImages, supports } from "./chat.ts";
+import { body, chatFeed, chatRoute, imageRoute, katyView, pruneImages, supports, toKaty } from "./chat.ts";
 import { BrijError, brijDir, git, mainCheckout, pidAlive, readText } from "./hero.ts";
+import { HERO, heroKey, isHero } from "./hero-mode.ts";
 import { type KatyLaunch, type SwitchEvent, startKaty } from "./katy.ts";
 import { katyPage, page } from "./page.ts";
 import { checkoutFacts, heroFacts, heroName, heroPage, type HomeView, homePage, prRows, type PrRow, prUrl } from "./home.ts";
@@ -398,7 +399,7 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 			const r = await katy.call("efforts", {});
 			efforts = ageEfforts(main, effortsView(r));
 			const sw = r?.switching;
-			katySwitching = sw && typeof sw.to === "string" ? { to: sw.to, ...(typeof sw.thread === "string" ? { thread: sw.thread } : {}), ...(typeof sw.since === "string" ? { since: sw.since } : {}) } : null;
+			katySwitching = sw && typeof sw.to === "string" ? { to: heroKey(sw.to), ...(typeof sw.thread === "string" ? { thread: sw.thread } : {}), ...(typeof sw.since === "string" ? { since: sw.since } : {}) } : null;
 			// A switch katy runs on its own supersedes brij's ended one: never shown (or said) again once it is over.
 			if (katySwitching && switching && switching.state !== "preparing" && katySwitching.thread !== switching.thread) setSwitching(null);
 		} catch (e) {
@@ -795,17 +796,20 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 			// The picker's Switch: a request to katy, never a switch of brij's own. Katy answers with the thread it opened.
 			// The pilot's own word, so page-only, as choosing and deciding are: the token alone (a session's curl) can't.
 			if (!pageOnly) return json(res, 403, { error: "only brij's page can switch your effort: reload it", reload: true });
-			const to = typeof b.to === "string" && /^(main|[a-z0-9][a-z0-9-]{0,39})$/.test(b.to) ? b.to : null;
-			if (!to) return json(res, 400, { error: "say which effort to switch to (or main)" });
+			// The hero by either name (an older page's `main`): brij keys it `hero`, and sends katy the name it knows.
+			const asked = typeof b.to === "string" && /^(hero|main|[a-z0-9][a-z0-9-]{0,39})$/.test(b.to) ? b.to : null;
+			const to = asked === null ? null : heroKey(asked);
+			if (!to) return json(res, 400, { error: "say which effort to switch to (or hero)" });
 			if (switching?.state === "preparing") return json(res, 409, { error: `katy is still switching to ${switching.to}`, code: "switching", thread: switching.thread });
-			if (katy.link().state !== "ready") return json(res, 503, { error: `katy isn't serving brij (${katy.link().why ?? katy.link().state}): run nosedive katy:effort-switch ${to} --pilot ${pilot.user}, or, while a session holds katy (the shell is refused then), ask katy there`, code: "no-katy" });
+			if (katy.link().state !== "ready") return json(res, 503, { error: `katy isn't serving brij (${katy.link().why ?? katy.link().state}): run nosedive katy:effort-switch ${toKaty(to, katy.link().version)} --pilot ${pilot.user}, or, while a session holds katy (the shell is refused then), ask katy there`, code: "no-katy" });
 			// An older katy (katy-rpc before 1.11.0) sends no effort-switch events: brij could never say how it ended.
 			if (!switchEvents(katy.link().version)) return json(res, 409, { error: `katy-rpc ${katy.link().version ?? "(unknown)"} can't run the switchover brij follows (it needs ${SWITCH_EVENTS}): update katy, or ask katy in a thread`, code: "katy-version" });
 			try {
 				const key = typeof b.idem === "string" && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$/.test(b.idem) ? `brij-${b.idem}` : undefined;
-				// `from` as it really is: the effort, main, or (on a branch no effort records to) left to katy, which says none.
-				const from = efforts?.mode === "effort" && efforts.current ? efforts.current : efforts?.mode === "main" ? "main" : null;
-				const r = await katy.call("effort-switch", { to, ...(from ? { from } : {}), pilot: pilot.user, ...(pilot.device ? { device: pilot.device } : {}), via: "brij", ...(key ? { key } : {}) });
+				// `from` as it really is: the effort, the hero, or (on a branch no effort records to) left to katy, which says none.
+				const from = efforts?.mode === "effort" && efforts.current ? efforts.current : isHero(efforts?.mode) ? HERO : null;
+				const version = katy.link().version;
+				const r = await katy.call("effort-switch", { to: toKaty(to, version), ...(from ? { from: toKaty(from, version) } : {}), pilot: pilot.user, ...(pilot.device ? { device: pilot.device } : {}), via: "brij", ...(key ? { key } : {}) });
 				const thread = typeof r.thread === "string" ? r.thread : null;
 				// katy's own events may come first (a quick switch): those win.
 				if (thread && !r.duplicate && switching?.thread !== thread) setSwitching({ thread, to, from, state: "preparing", at: now() });
@@ -820,27 +824,28 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 		}
 		if (url.pathname === "/api/find-work") {
 			// /katy's Find work for idle agents (brij#58): katy's own find-work request, scoped to the focused effort (the page's
-			// Focus, else where brij has the checkout; main for none), for every idle roster name (brij#61; a katy before
+			// Focus, else where brij has the checkout; the hero for none), for every idle roster name (brij#61; a katy before
 			// katy-rpc 1.26.11 takes one, so the first), with a hint naming the idle slots to fill. The pilot's own word, so
 			// page-only, as Hire is; katy answers in the request's thread.
 			if (!pageOnly) return json(res, 403, { error: "only brij's page can ask Katy to find work: reload it", reload: true });
-			// An effort given must be a name; none given is the focused effort (where brij has the checkout), else main.
+			// An effort given must be a name; none given is the focused effort (where brij has the checkout), else the hero.
 			const given = b.effort !== undefined && b.effort !== null;
-			if (given && !(typeof b.effort === "string" && EFFORT_NAME.test(b.effort))) return json(res, 400, { error: `say which effort to find work in (or main), not ${JSON.stringify(String(b.effort).slice(0, 64))}`, code: "invalid" });
+			if (given && !(typeof b.effort === "string" && EFFORT_NAME.test(b.effort))) return json(res, 400, { error: `say which effort to find work in (or hero), not ${JSON.stringify(String(b.effort).slice(0, 64))}`, code: "invalid" });
 			const link = katy.link();
 			if (link.state !== "ready") return json(res, 503, { error: `katy isn't serving brij (${link.why ?? link.state})`, code: "no-katy" });
-			const effort = given ? (b.effort as string) : efforts?.mode === "effort" && efforts.current ? efforts.current : "main";
+			const effort = given ? heroKey(b.effort as string) : efforts?.mode === "effort" && efforts.current ? efforts.current : HERO;
+			const named = toKaty(effort, link.version);
 			const pool = await readPool();
 			const why = findWorkWhy(true, pool);
 			if (why || !pool.agents) return json(res, 409, { error: why ?? pool.why, code: "no-idle" });
 			try {
 				// The effort's categories; an effort katy can't see falls back to where the checkout is, as find-work does.
-				const cats = await katy.call("find-work-categories", { effort }).catch(() => katy.call("find-work-categories", {}));
+				const cats = await katy.call("find-work-categories", { effort: named }).catch(() => katy.call("find-work-categories", {}));
 				const ask = findWorkIdle(pool.agents, effort, Array.isArray(cats.categories) ? cats.categories : []);
 				if ("why" in ask) return json(res, 409, { error: ask.why, code: "no-idle" });
 				const key = typeof b.idem === "string" && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$/.test(b.idem) ? `brij-${b.idem}` : undefined;
 				const many = supports(link.version, ...FIND_WORK_AGENTS);
-				const r = await katy.call("find-work", { ...findWorkWho(ask, many), category: ask.category, effort: ask.effort, hint: ask.hint, pilot: pilot.user, ...(pilot.device ? { device: pilot.device } : {}), via: "brij", ...(key ? { key } : {}) });
+				const r = await katy.call("find-work", { ...findWorkWho(ask, many), category: ask.category, effort: named, hint: ask.hint, pilot: pilot.user, ...(pilot.device ? { device: pilot.device } : {}), via: "brij", ...(key ? { key } : {}) });
 				feed.refresh();
 				wrote();
 				return json(res, 200, { thread: typeof r.thread === "string" ? r.thread : typeof r.id === "string" ? r.id : null, agent: ask.agent, ...(many ? { agents: ask.idle } : {}), category: ask.category, effort: ask.effort, idle: ask.idle });
