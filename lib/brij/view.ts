@@ -3,10 +3,12 @@
 // message with its replies, a reply's options and proposal, and each thread's state. brij stores none of it: every
 // `changed` event from katy:rpc rebuilds it (decision brij-store-owner: katy-owns-conversation).
 
+import { heroKey, HERO, isHero, OLD_HERO } from "./hero-mode.ts";
+
 /** katy's item shapes, as `katy:thread` returns them (katy-rpc 1.0.0). */
 export type KatyItem = { kind: string; id?: string; at: string; [key: string]: any };
 export type KatyThread = { id: string; title?: string; state: "open" | "resolved" | "deleted"; checking: boolean; asked?: string | null; snoozed?: string | null; new: boolean; at: string; updatedAt: string; effort?: string | null; feat?: string | null };
-/** katy-rpc 1.3.0 adds each thread's `effort` (null: main) and `newByEffort` (New threads per effort, `main` for untagged). */
+/** katy-rpc 1.3.0 adds each thread's `effort` (null: the hero) and `newByEffort` (New threads per effort, `main` for untagged; `hero` from katy-rpc 1.26.22). */
 export type KatyThreadResult = { katy?: unknown; threads: KatyThread[]; items: KatyItem[]; newByEffort?: Record<string, number> };
 
 export type Option = { key: string; label: string; hint?: string };
@@ -74,7 +76,7 @@ export type ThreadView = {
 	snoozed: string | null;
 	new: string | null;
 	title?: string;
-	/** The effort the thread belongs to (katy-rpc 1.3.0), null for main: the picker's selected effort filters by it. */
+	/** The effort the thread belongs to (katy-rpc 1.3.0), null for the hero (no effort): the picker's selected effort filters by it. */
 	effort: string | null;
 	/** The feat katy bound the thread to, when it has one. */
 	feat?: string | null;
@@ -184,7 +186,7 @@ export function chatView(result: KatyThreadResult): ChatView {
 				// katy-rpc 1.26.11's idle-slots form carries `agents`, the names comma-joined, in place of `agent` (brij#61).
 				const agents = data.agents ? data.agents.split(",").filter(Boolean) : null;
 				const who = agents ? `${agents.length} idle ${agents.length === 1 ? "agent" : "agents"}` : data.agent;
-				add(pilotMessage(item, { text: item.title ?? `Find work for ${who}: ${data.category}`, findWork: { agent: data.agent ?? agents?.[0] ?? "", ...(agents ? { agents } : {}), category: data.category ?? "", effort: data.effort ?? null } }));
+				add(pilotMessage(item, { text: item.title ?? `Find work for ${who}: ${data.category}`, findWork: { agent: data.agent ?? agents?.[0] ?? "", ...(agents ? { agents } : {}), category: data.category ?? "", effort: heroKey(data.effort ?? null) } }));
 			} else if (data.action === "help") {
 				const about = data.about === "question" || data.about === "message" ? data.about : "thread";
 				const target = data.message ? byId.get(data.message) ?? messages.flatMap((m) => m.replies).find((r) => r.id === data.message) : undefined;
@@ -212,7 +214,8 @@ export function chatView(result: KatyThreadResult): ChatView {
 			// katy-rpc 1.11.0: the pilot's effort-switch starts the switchover's thread ("Switching to <effort>"); its outcome
 			// (no title) is for katy's session, and katy says it in the thread.
 			const data = (item.data ?? {}) as Record<string, string>;
-			const to = typeof data.to === "string" && data.to ? data.to : item.title.replace(/^Switching to /, "");
+			// The hero by either name: `main` from a katy before katy-rpc 1.26.22.
+			const to = heroKey(typeof data.to === "string" && data.to ? data.to : item.title.replace(/^Switching to /, ""));
 			const m = pilotMessage(item, { text: item.title, request: "effort-switch", switch: { to, state: "preparing" } });
 			add(m);
 			switches.set(m.thread, m);
@@ -244,7 +247,7 @@ export function chatView(result: KatyThreadResult): ChatView {
 			snoozed: typeof t.snoozed === "string" && t.snoozed ? t.snoozed : null,
 			new: t.new ? t.updatedAt : null,
 			...(t.title ? { title: t.title } : {}),
-			effort: t.effort ?? null,
+			effort: isHero(t.effort) ? null : t.effort ?? null,
 			feat: t.feat ?? null,
 		};
 	}
@@ -255,7 +258,7 @@ export function chatView(result: KatyThreadResult): ChatView {
 		const last = lastPilotAt.get(d.thread);
 		return !last || last < d.at;
 	}).map(({ options: _o, ...d }) => ({ ...d, ...(threads[d.thread]?.title && !d.title ? { title: threads[d.thread]!.title } : {}) }));
-	return { messages, threads, lastAck: null, decisions, newByEffort: { ...(result.newByEffort ?? {}) } };
+	return { messages, threads, lastAck: null, decisions, newByEffort: heroCounts(result.newByEffort ?? {}) };
 }
 
 /**
@@ -275,9 +278,20 @@ export function effortsView(result: Record<string, any>): EffortsView {
 	const list = Array.isArray(result?.efforts) ? result.efforts : [];
 	return {
 		current: typeof result?.effort === "string" && result.effort ? result.effort : null,
-		mode: String(result?.mode ?? "main"),
+		// The hero mode by either name: `main` from a katy before katy-rpc 1.26.22.
+		mode: heroKey(String(result?.mode ?? HERO)),
 		branch: typeof result?.branch === "string" && result.branch ? result.branch : null,
 		...(typeof result?.trunk === "string" && result.trunk ? { trunk: result.trunk } : {}),
 		efforts: list.filter((e: any) => e && typeof e.name === "string").map((e: any) => ({ name: e.name, stage: typeof e.stage === "string" ? e.stage : null, branch: typeof e.branch === "string" ? e.branch : null, heroPr: Number.isInteger(e.heroPr) && e.heroPr > 0 ? e.heroPr : null, ...(typeof e.path === "string" ? { path: e.path } : {}) })),
 	};
+}
+
+/** katy's New counts per effort, the hero's keyed `hero` whichever name katy used (`main` before katy-rpc 1.26.22). */
+export function heroCounts(counts: Record<string, number>): Record<string, number> {
+	const out: Record<string, number> = {};
+	for (const [key, n] of Object.entries(counts)) {
+		const k = key === OLD_HERO ? HERO : key;
+		out[k] = (out[k] ?? 0) + (Number(n) || 0);
+	}
+	return out;
 }

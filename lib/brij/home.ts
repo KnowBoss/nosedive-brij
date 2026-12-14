@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { readdirSync } from "node:fs";
 import { basename, join } from "node:path";
 import { git, readText } from "./hero.ts";
+import { HERO_LABEL, HERO_MEANS, isHero } from "./hero-mode.ts";
 import { prLabel, repoName, type PoolAgent } from "./agents.ts";
 import { parseWorktrees, readFile } from "./read.ts";
 import type { MountRow } from "./mount.ts";
@@ -393,7 +394,7 @@ export function homePage(v: HomeView, now = Date.now(), nonce = ""): string {
 		const e = v.effort;
 		let eff: string;
 		if (!e) eff = `<p class="mute">katy hasn't said which effort yet.</p>`;
-		else if (e.mode === "main") eff = `<p class="row"><span class="chip">main</span><span class="mute">No effort is focused: no PR in context.</span> ${left("/hero#efforts", "Efforts")}</p>`;
+		else if (isHero(e.mode)) eff = `<p class="row"><span class="chip">${HERO_LABEL}</span><span class="mute">Focus on the hero: ${HERO_MEANS}, no PR in context.</span> ${left("/hero#efforts", "Efforts")}</p>`;
 		else if (!e.name) eff = `<p class="row"><span class="chip">no effort</span><span class="mute">The checkout is on ${e.branch ? `<code>${esc(e.branch)}</code>` : "a detached HEAD"}, which records to no effort: no PR in context.</span> ${left("/hero#efforts", "Efforts")}</p>`;
 		else {
 			const pr = e.pr?.url ?? e.prUrl;
@@ -469,7 +470,7 @@ export function heroPage(f: HeroFacts, nonce = "", vendor: { marked: string | nu
 	parts.push(`<section data-testid="hero-root"><h2>The hero</h2>${r ? `<p class="row">${left(readHref(r.path), `<b>${esc(r.name ?? r.title ?? r.path)}</b>`)}${r.title && r.title !== r.name ? `<span class="mute">${esc(r.title)}</span>` : ""}</p>${r.gist ? `<p>${esc(r.gist)}</p>` : ""}` : `<p class="mute">brij found no hero root in .nosedive/config.yaml.</p>`}</section>`);
 	const eff = f.efforts.length
 		? `<ul class="rows">${f.efforts.map((e) => `<li id="effort-${esc(e.name)}" data-testid="hero-effort"><p class="row">${e.path ? left(readHref(e.path), `<b>${esc(e.name)}</b>`) : `<b>${esc(e.name)}</b>`}${e.current ? `<span class="chip accent">focused</span>` : ""}${e.stage ? `<span class="chip">${esc(e.stage)}</span>` : ""}</p><dl class="facts"><dt>branch</dt><dd>${e.branch ? `<code>${esc(e.branch)}</code>` : `<span class="mute">none</span>`}</dd><dt>PR</dt><dd>${e.pr ? ext(e.pr, esc(prLabel(e.pr))) : e.heroPr ? `#${e.heroPr}` : `<span class="mute">none yet</span>`}</dd><dt>on it</dt><dd>${e.pilots.length ? e.pilots.map(esc).join(", ") : `<span class="mute">nobody named</span>`}</dd>${e.gist ? `<dt>about</dt><dd>${esc(e.gist)}</dd>` : ""}</dl></li>`).join("")}</ul>`
-		: `<p class="mute">No effort roots: everything is on main.</p>`;
+		: `<p class="mute">No effort roots: everything is on the hero's trunk.</p>`;
 	parts.push(`<section id="efforts" data-testid="hero-efforts"><h2>Efforts</h2>${eff}</section>`);
 	const repo = (x: HeroRepo, version = "") => `<li class="row" data-testid="hero-repo">${left(readHref(x.path), `<b>${esc(x.name)}</b>`)}${version}${x.origin ? `<code class="mute" title="${esc(x.origin)}">${esc(repoName(x.origin))}</code>` : ""}${x.gist ? `<span class="grow mute">${esc(x.gist)}</span>` : ""}</li>`;
 	parts.push(`<section data-testid="hero-repos"><h2>Repos</h2>${f.repos.length ? `<ul class="rows">${f.repos.map((x) => repo(x)).join("")}</ul>` : `<p class="mute">No implementation repos in .nosedive/repos.</p>`}</section>`);

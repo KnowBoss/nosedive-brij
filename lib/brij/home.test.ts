@@ -171,9 +171,11 @@ test("the views' script routes left-frame links and Decides through brij's page,
 	assert.ok(VIEW_JS.includes('fetch(location.pathname, { cache: "no-store", credentials: "same-origin" })') && VIEW_JS.includes("document.hidden") && VIEW_JS.includes("10000"));
 });
 
-test("/home's focus: main says no effort and no PR; a branch no effort records to says so, with the branch", () => {
-	const main = homePage({ ...KATY_HOME, effort: { mode: "main", name: null, branch: "main", heroPr: null, prUrl: null, pr: null } }, Date.now(), "n");
-	assert.ok(main.includes('<span class="chip">main</span><span class="mute">No effort is focused: no PR in context.</span>'));
+test("/home's focus: the hero (katy's hero, or an older main) says no effort and no PR; a branch no effort records to says so, with the branch", () => {
+	for (const mode of ["hero", "main"]) {
+		const hero = homePage({ ...KATY_HOME, effort: { mode, name: null, branch: "main", heroPr: null, prUrl: null, pr: null } }, Date.now(), "n");
+		assert.ok(hero.includes(`<span class="chip">Hero</span><span class="mute">Focus on the hero: work on the hero's trunk, outside any effort, no PR in context.</span>`), mode);
+	}
 	const none = homePage({ ...KATY_HOME, effort: { mode: "none", name: null, branch: "feat-x", heroPr: null, prUrl: null, pr: null } }, Date.now(), "n");
 	assert.ok(none.includes("The checkout is on <code>feat-x</code>, which records to no effort"));
 });
