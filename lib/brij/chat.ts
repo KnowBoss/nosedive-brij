@@ -209,7 +209,7 @@ export async function chatRoute(deps: ChatDeps & { feed: ChatFeed; json: Json; p
 		if (!deps.pageOnly) return (json(res, 403, { error: "only brij's page can ask Katy for a new effort: reload it", reload: true }), true);
 		const words = str(b.words, 500).trim();
 		if (!words) return (json(res, 400, { error: "say in words what you want Katy to focus on", code: "invalid" }), true);
-		const req = newEffortRequest(words, pilot.user);
+		const req = newEffortRequest(words, pilot.user, supports(katy.link().version, ...EFFORT_MATCH));
 		const params: Record<string, unknown> = { text: req.text, ...who, effort: toKaty("hero", katy.link().version), command: "new-effort", instruction: req.instruction };
 		const key = keyOf(b.idem);
 		if (key) params.key = key;
@@ -493,21 +493,29 @@ export function sweepRequest(threads: { id: string; title: string; state?: strin
 	return { text, instruction };
 }
 
+/** katy-rpc 1.26.23: `efforts --match <words>` answers the effort roots whose name or gist match the pilot's words. */
+export const EFFORT_MATCH: [number, number, number] = [1, 26, 23];
+
 /**
  * Focus on something new (the pilot says in words what Katy should focus on, and Katy starts a new effort with the pilot as
- * lead): the pilot's line, and Katy's instruction: propose a name and
- * branch, create with katy:effort --new (the pilot as lead) and switch only on their yes.
+ * lead): the pilot's line, and Katy's instruction: first look for an effort that already fits (`katy:efforts --match`
+ * when katy has it, `match`, katy-rpc 1.26.23; else `katy:efforts`) and recommend focusing on it; otherwise propose a
+ * name and branch, create with katy:effort --new (the pilot as lead) and switch only on their yes.
  */
-export function newEffortRequest(words: string, pilot: string): { text: string; instruction: string } {
-	const text = `Focus on something new: ${words.replace(/\s+/g, " ").trim()}`;
+export function newEffortRequest(words: string, pilot: string, match = false): { text: string; instruction: string } {
+	const said = words.replace(/\s+/g, " ").trim();
+	const text = `Focus on something new: ${said}`;
+	// The words go as one argument, quoted however katy's shell quotes (POSIX and PowerShell differ): brij quotes nothing.
+	const look = match ? "katy:efforts --match <the pilot's words below, as one argument, quoted for your shell (POSIX and PowerShell quote differently)>; a match marked weak (one word of its gist) is only a mention, never the recommendation, and the retired ones are left out" : "katy:efforts, comparing each effort's name (and gist, if shown) with the pilot's words";
 	const instruction = [
 		"New effort, from the pilot's Focus on something new in brij. Nothing is created or switched until the pilot says yes.",
+		`0. First check the efforts that exist, on every branch: ${look}. If one of the pilot's own fits, recommend it instead: in this thread, katy:ask "Focus on <name>?" with the options "Focus on <name>" (recommended, naming its branch and what it's for) and "Start a new effort"; on Focus on <name>, switch with KATY_SESSION=<session> katy:effort <name> and stop here. Another pilot's that fits: name it and its pilot, and ask whether to start a new one anyway or coordinate with them (katy:effort refuses another pilot's effort). Go on to 1 only when none fits or the pilot picks Start a new effort.`,
 		`1. From the pilot's words, propose an effort: a name (lowercase kebab, 1 to 40 letters, digits and dashes) and its branch (nosedive/effort/<name>, unless the hero names branches otherwise), with one line on what it's for; the lead is ${pilot}.`,
 		'2. In this thread, katy:ask "Start this effort?" with the options "Start it" (recommended) and "Not yet"; the pilot may reply with another name or scope: restate and ask again.',
 		`3. Only on Start it: katy:effort --new <name> --branch <branch> --pilot ${pilot}, then ask again before focusing on it ("Focus on <name> now? Katy moves your main checkout to <branch>"), and switch only on that yes.`,
 		"4. Say in this thread what you created and where the checkout is.",
 		"",
-		`The pilot's words: ${words.replace(/\s+/g, " ").trim()}`,
+		`The pilot's words: ${said}`,
 	].join("\n");
 	return { text, instruction };
 }

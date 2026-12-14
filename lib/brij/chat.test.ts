@@ -219,3 +219,20 @@ test("newEffortRequest: the pilot's words, and Katy's steps: propose, ask, katy:
 	assert.match(r.instruction, /katy:effort --new <name> --branch <branch> --pilot test-pilot/);
 	assert.match(r.instruction, /Focus on <name> now\? Katy moves your main checkout to <branch>/);
 });
+
+test("newEffortRequest checks the efforts that exist first: katy:efforts --match with the pilot's words as one argument from katy-rpc 1.26.23, katy:efforts before; another pilot's effort means coordinate", async () => {
+	const { EFFORT_MATCH, newEffortRequest, supports } = await import("./chat.ts");
+	const step = (instruction: string) => instruction.split("\n").find((line) => line.startsWith("0. "))!;
+	const now = newEffortRequest("the pilot's  billing\n dashboards", "test-pilot", true);
+	assert.match(step(now.instruction), /^0\. First check the efforts that exist, on every branch: katy:efforts --match <the pilot's words below, as one argument, quoted for your shell \(POSIX and PowerShell quote differently\)>/);
+	assert.match(step(now.instruction), /a match marked weak \(one word of its gist\) is only a mention, never the recommendation/);
+	assert.match(now.instruction, /\nThe pilot's words: the pilot's billing dashboards$/, "the words, spaces folded, as they are: brij quotes nothing");
+	assert.match(step(now.instruction), /Another pilot's that fits: name it and its pilot, and ask whether to start a new one anyway or coordinate with them/);
+	assert.match(step(now.instruction), /katy:ask "Focus on <name>\?" with the options "Focus on <name>" \(recommended[^)]*\) and "Start a new effort"/);
+	assert.match(step(now.instruction), /KATY_SESSION=<session> katy:effort <name> and stop here/);
+	assert.ok(now.instruction.indexOf("0. ") < now.instruction.indexOf("1. From the pilot's words"), "matching comes before proposing a new one");
+	const before = newEffortRequest("billing dashboards", "test-pilot");
+	assert.match(step(before.instruction), /katy:efforts, comparing each effort's name \(and gist, if shown\) with the pilot's words/);
+	assert.doesNotMatch(before.instruction, /--match/, "an older katy has no --match");
+	for (const [v, want] of [["1.26.22", false], ["1.26.23", true], ["1.27.0", true], [null, false]] as const) assert.equal(supports(v, ...EFFORT_MATCH), want, String(v));
+});
