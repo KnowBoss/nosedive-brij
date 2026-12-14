@@ -82,6 +82,9 @@ export type Served = {
 	done: Promise<void>;
 };
 
+/** The katy-rpc version that holds the harness's permission prompts as approval cards (`approvals`, `approval-decide`). */
+export const APPROVALS = [1, 26, 28] as const;
+
 /** The katy-rpc version whose `effort-switch` events say how a switchover goes. */
 export const SWITCH_EVENTS = "1.11.0";
 /** Whether katy-rpc `version` sends `effort-switch` events (1.11.0 or later, within brij's protocol major). */
@@ -456,9 +459,18 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 		earlySignal = true;
 	};
 	for (const s of EARLY_SIGNALS) process.on(s, onEarlySignal);
+	// Approval cards (katy-rpc 1.26.28): the harness's permission prompts katy holds for the pilot, as katy's rpc last sent
+	// them, shaped for the page's cards (their feat and dive linked to the reader) once the reader exists.
+	let approvalCards: Record<string, unknown>[] = [];
+	let shapeCard: (card: Record<string, unknown>) => Record<string, unknown> = (card) => card;
+	const approvalsView = () => ({ approvals: approvalCards.map((card) => shapeCard(card)) });
 	const katy = startKaty(main, {
 		launch: opts.katy,
 		err,
+		onApprovals: (cards) => {
+			approvalCards = cards.filter((card) => card && typeof card === "object" && typeof card.id === "string");
+			send("approvals", approvalsView());
+		},
 		onChange: () => {
 			// A switch katy runs without brij (katy's session's katy:effort) opens its thread and ends with katy's notes
 			// there: every change in the conversation reads the efforts again (at most once a second), so it shows.
@@ -507,6 +519,20 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 
 	// ---- the reader: /read/<path> shows a hero .md file (the main checkout's), framable by brij's page only.
 	const docs = docRegistry(main, { knownThread: (id) => Boolean(feed.view().threads[id]), ...(opts.threadTreeHome ? { nosediveHome: opts.threadTreeHome } : {}) });
+	// An approval card's feat and dive, as katy names them ({ id, name, path }): linked to the reader (the worktree that
+	// holds the doc, else the main checkout), with the dive's short id for when it isn't found.
+	shapeCard = (card) => {
+		const ref = (value: unknown) => {
+			if (!value || typeof value !== "object") return null;
+			const d = value as { id?: unknown; name?: unknown; path?: unknown };
+			if (typeof d.id !== "string") return null;
+			const path = typeof d.path === "string" ? d.path : "";
+			const tree = path.endsWith(`/kb/${d.id}.md`) ? path.slice(0, -`/kb/${d.id}.md`.length) : "";
+			const url = (tree && tree !== main ? docs.link(d.id, { source: "worktree", worktree: tree }) : null) ?? docs.link(d.id, {});
+			return { id: d.id, name: typeof d.name === "string" ? d.name : null, url, short: d.id.slice(0, 8), ref: d.id };
+		};
+		return { ...card, feat: ref(card.feat), dive: ref(card.dive) };
+	};
 	// Contextual mount answers are immutable for this brij start once first requested: opening and redrawing one thread
 	// never repeatedly asks capes (or repeatedly waits for one that is slow).
 	const threadActionCache = new Map<string, Promise<Awaited<ReturnType<typeof readThreadActions>>>>();
@@ -766,6 +792,7 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 			if (!stateJson) refresh();
 			res.write(`event: state\ndata: ${stateJson}\n\n`);
 			if (feed.json()) res.write(`event: messages\ndata: ${feed.json()}\n\n`);
+			if (approvalCards.length) res.write(`event: approvals\ndata: ${JSON.stringify(approvalsView())}\n\n`);
 			return;
 		}
 		if (req.method === "GET" && url.pathname === "/api/ui") {
@@ -870,6 +897,32 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 				const x = e as BrijError;
 				// A katy from before hire and fire over the rpc: say so, not its whole command list.
 				if (x.code === "unknown-command") return json(res, 409, { error: `this katy can't ${hiring ? "hire" : "fire"} over brij's rpc: update nosedive-katy, or run nosedive katy:${hiring ? "hire" : "fire"} --pilot ${pilot.user}`, code: "katy-version" });
+				return json(res, typeof x.status === "number" && x.status >= 400 && x.status < 600 ? x.status : 500, { error: x.message ?? String(e), code: x.code ?? "failed" });
+			}
+		}
+		if (url.pathname === "/api/decide") {
+			// An approval card's Approve or Deny (katy-rpc 1.26.28): the pilot's own word on a call their harness holds, so
+			// page-only, as switching is: the token alone (a session's curl, maybe the very agent asking) can't decide.
+			if (!pageOnly) return json(res, 403, { error: "only brij's page can approve or deny: reload it", reload: true });
+			const id = typeof b.id === "string" && /^[0-9a-f-]{36}$/.test(b.id) ? b.id : null;
+			const decision = b.decision === "approve" ? "allow" : b.decision === "deny" ? "deny" : null;
+			if (!id || !decision) return json(res, 400, { error: 'say which card (id) and decision: "approve" or "deny"', code: "invalid" });
+			const link = katy.link();
+			if (link.state !== "ready") return json(res, 503, { error: `katy isn't serving brij (${link.why ?? link.state}): answer it in the terminal`, code: "no-katy" });
+			if (!supports(link.version, ...APPROVALS)) return json(res, 409, { error: `this katy (katy-rpc ${link.version ?? "?"}) predates approval cards (${APPROVALS.join(".")}): update the katy cape`, code: "katy-version" });
+			try {
+				const r = await katy.call("approval-decide", { approval: id, outcome: decision, pilot: pilot.user, ...(pilot.device ? { device: pilot.device } : {}), via: "brij" });
+				approvalCards = approvalCards.filter((card) => card.id !== id);
+				send("approvals", approvalsView());
+				const card = r.approval as { state?: string } | undefined;
+				return json(res, 200, { id, state: card?.state ?? decision });
+			} catch (e) {
+				const x = e as BrijError;
+				// Gone or decided meanwhile (it expired, or katy already has an answer): the card goes from the page either way.
+				if (x.code === "expired" || x.code === "already" || x.code === "missing") {
+					approvalCards = approvalCards.filter((card) => card.id !== id);
+					send("approvals", approvalsView());
+				}
 				return json(res, typeof x.status === "number" && x.status >= 400 && x.status < 600 ? x.status : 500, { error: x.message ?? String(e), code: x.code ?? "failed" });
 			}
 		}

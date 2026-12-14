@@ -58,6 +58,15 @@ open), katy's close counted down (from when its finding is on screen and the pag
 katy kept it open), toasts and banners. The pilot's own word (an option, seen, a close request, a
 proposal's verdict) comes only from brij's page (a same-origin fetch with its approver key).
 
+**Approval cards** (goal brij-approve-hook, katy-rpc 1.26.28): with katy's approval hooks installed (`katy:hook install`),
+each permission prompt the harness would show, the main session's or a subagent's, waits on a card pinned above the
+threads: who asks, what (show command for all of it), where, its feat and dive, the time left before the terminal
+prompts instead, and a **hard floor** chip (a push to the trunk, a force push without a lease, deleting a branch or tag,
+an Azure change, `rm -rf` outside temp: only the pilot allows those) or the call's risk grade when the pilot grades
+(`Risk grade` in KATY.md). brij forwards katy's `approvals` event to the page (and the pending cards on connect);
+**Approve** or **Deny** sends page-only `POST /api/decide {id, decision}`, which brij passes to katy's `approval-decide`
+over its own rpc, the only way katy takes one. Against an older katy there are no cards, and `/api/decide` says to update it.
+
 **Sweep** (goal brij-sweep: ask Katy for their take on all open threads in view, with a chance for the pilot to push
 back before Katy cleans house): a broom button in the Comms header,
 "Katy reviews the threads in view and proposes keep or close; you can push back before Katy cleans up". It covers the

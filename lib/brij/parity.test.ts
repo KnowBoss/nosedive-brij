@@ -708,3 +708,42 @@ test("Focus on something new: page-only, one tell with command new-effort carryi
 		}
 	});
 });
+
+// Goal brij-approve-hook (katy-rpc 1.26.28): the harness's permission prompts katy holds as approval cards show on brij's
+// page (the `approvals` event), and the pilot's Approve or Deny there decides them in katy, page-only.
+test("approval cards: katy's pending cards reach the page; Approve and Deny decide them in katy, page-only", { skip: !katyRpcAtLeast(1, 26, 28) && "katy-rpc 1.26.28 isn't merged yet" }, async () => {
+	await withServer(async (s, _t, dir) => {
+		await ready(s);
+		const page = await pageOf(s);
+		const { request } = await import("node:http");
+		let stream = "";
+		const req = request({ host: "127.0.0.1", port: s.port, path: "/api/events", headers: { host: `localhost:${s.port}`, "x-brij-token": s.token } }, (res) => res.on("data", (d) => (stream += d)));
+		req.on("error", () => undefined);
+		req.end();
+		// brij told katy it shows cards, so katy's permission hook holds the harness's prompts for it.
+		await until(async () => JSON.parse(readFileSync(join(dir, ".nosedive", "local", "katy", "rpc", "brij.json"), "utf8")), (slot) => slot.approvals === true, 5000, "brij's slot says it shows cards");
+		const k = katyClient(dir);
+		try {
+			const card = async (command: string) => (await k.call("approval-request", { tool: "Bash", cwd: dir, input: { command }, session: "s1" })).approval as { id: string };
+			const push = await card("git push origin main");
+			const cards = () => [...stream.matchAll(/event: approvals\ndata: (.*)\n/g)].map((m) => JSON.parse(m[1]!).approvals as any[]);
+			const shown = await until(async () => cards().at(-1) ?? [], (list) => list.some((a) => a.id === push.id), 5000, "the card on the page");
+			const one = shown.find((a) => a.id === push.id);
+			assert.deepEqual([one.summary, one.floor, one.grade, one.command], ["run `git push origin main`", "pushes to the trunk (main)", "high", "git push origin main"]);
+			assert.equal((await post(s, "/api/decide", { id: push.id, decision: "approve" })).status, 403, "the token alone can't decide");
+			assert.equal((await page("/api/decide", { id: push.id, decision: "maybe" })).status, 400);
+			const denied = await page("/api/decide", { id: push.id, decision: "deny" });
+			assert.deepEqual([denied.status, denied.body.state], [200, "deny"]);
+			assert.equal(((await k.call("approval-wait", { approval: push.id, timeout: 0 })).approval as { state: string }).state, "deny");
+			await until(async () => cards().at(-1) ?? [], (list) => !list.some((a) => a.id === push.id), 5000, "the card gone");
+			const ls = await card("npm install left-pad");
+			await until(async () => cards().at(-1) ?? [], (list) => list.some((a) => a.id === ls.id), 5000, "the second card");
+			assert.equal((await page("/api/decide", { id: ls.id, decision: "approve" })).body.state, "allow");
+			const again = await page("/api/decide", { id: ls.id, decision: "deny" });
+			assert.deepEqual([again.status, again.body.code], [409, "already"], "decided once");
+		} finally {
+			req.destroy();
+			await k.close();
+		}
+	});
+});
