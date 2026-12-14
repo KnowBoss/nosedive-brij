@@ -5,9 +5,9 @@ import { createServer } from "node:net";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { test } from "node:test";
-import { pidAlive } from "./hero.ts";
+import { BrijError, pidAlive } from "./hero.ts";
 import { binds, describeTaken, freePortNear, parseProcNet, portHolders, procAddress, windowsReserved } from "./port.ts";
-import { explainTaken, holderFile, serve } from "./server.ts";
+import { explainTaken, holderFile, listenFailed, serve } from "./server.ts";
 import { makeHero, opts, withServer } from "./test-hero.ts";
 
 // `brij: port N is taken` while `ss -ltnp` showed nothing on it: any TCP socket on 127.0.0.1:N blocks the bind, not only
@@ -149,7 +149,7 @@ test("on Windows, a taken port nothing names says Windows may reserve its range,
 		const m = e.message.match(/; port (\d+) is free: use --port \1\); set another with --port <n> or brij\.port/);
 		assert.ok(m, e.message);
 		assert.ok(
-			e.message.startsWith(`brij: port ${port} is taken (no process brij can see holds it; Windows may reserve a range of ports that includes it (Hyper-V, WinNAT): check with \`netsh interface ipv4 show excludedportrange protocol=tcp\`; `),
+			e.message.startsWith(`brij: port ${port} is taken (no process brij can see holds it; Windows may reserve a range of ports that includes it (Hyper-V, WinNAT): check with \`netsh interface ipv4 show excludedportrange protocol=tcp\`, and for a process holding it, \`netstat -ano | findstr :${port}\`; `),
 			e.message,
 		);
 		const free = Number(m[1]);
@@ -165,7 +165,52 @@ test("on Windows, a taken port nothing names says Windows may reserve its range,
 });
 
 test("windowsReserved names no port when none binds", () => {
-	assert.equal(windowsReserved(null), "no process brij can see holds it; Windows may reserve a range of ports that includes it (Hyper-V, WinNAT): check with `netsh interface ipv4 show excludedportrange protocol=tcp`");
+	assert.equal(
+		windowsReserved(5123, null),
+		"no process brij can see holds it; Windows may reserve a range of ports that includes it (Hyper-V, WinNAT): check with `netsh interface ipv4 show excludedportrange protocol=tcp`, and for a process holding it, `netstat -ano | findstr :5123`",
+	);
+});
+
+// Windows refuses a bind in a reserved (Hyper-V, WinNAT) range with EACCES, not EADDRINUSE.
+test("listenFailed explains EADDRINUSE anywhere and EACCES on Windows only, else gives the plain error", async () => {
+	const dir = makeHero();
+	const err = (code: string) => Object.assign(new Error(`listen ${code} 127.0.0.1:5123`), { code });
+	const seen: NodeJS.Platform[] = [];
+	const explain = async (_main: string, port: number, platform: NodeJS.Platform) => {
+		seen.push(platform);
+		return new BrijError(`explained ${port}`, "port-taken", 409);
+	};
+	try {
+		assert.equal((await listenFailed(dir, 5123, err("EACCES"), "win32", explain)).message, "explained 5123");
+		assert.equal((await listenFailed(dir, 5123, err("EADDRINUSE"), "linux", explain)).message, "explained 5123");
+		assert.deepEqual(seen, ["win32", "linux"]);
+		const plain = await listenFailed(dir, 5123, err("EACCES"), "linux", explain);
+		assert.equal(plain.message, "brij: listen EACCES 127.0.0.1:5123");
+		assert.equal(plain.code, "failed");
+		assert.equal(seen.length, 2, "EACCES off Windows isn't explained");
+		// With the real explainTaken, EACCES on Windows reads as a taken port.
+		const real = await listenFailed(dir, 5123, err("EACCES"), "win32");
+		assert.equal(real.code, "port-taken");
+		assert.match(real.message, /^brij: port 5123 is taken/);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("listenFailed gives the plain error when explaining rejects", async () => {
+	const dir = makeHero();
+	const err = (code: string) => Object.assign(new Error(`listen ${code} 127.0.0.1:5123`), { code });
+	const explain = () => Promise.reject(new Error("boom"));
+	try {
+		const acces = await listenFailed(dir, 5123, err("EACCES"), "win32", explain);
+		assert.equal(acces.message, "brij: listen EACCES 127.0.0.1:5123");
+		assert.equal(acces.code, "failed");
+		const inUse = await listenFailed(dir, 5123, err("EADDRINUSE"), "win32", explain);
+		assert.equal(inUse.code, "port-taken");
+		assert.equal(inUse.message, "brij: port 5123 is taken; set another with --port <n> or brij.port in .nosedive/local/config.yaml");
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
 });
 
 test("freePortNear names the next port that binds after a taken one", async () => {

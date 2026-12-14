@@ -152,12 +152,14 @@ export async function freePortNear(port: number, tries = 10): Promise<number | n
 
 /**
  * Why a port is taken on Windows when nothing names a holder: Windows can reserve a whole band of ports (Hyper-V,
- * WinNAT, Docker) that no process holds, and refuse to bind any port in it. Names a port that binds, when one does.
+ * WinNAT, Docker) that no process holds, and refuse to bind any port in it; or a process holds it that brij can't see
+ * (its holder lookup reads /proc only). Names both checks, and a port that binds, when one does.
  */
-export function windowsReserved(free: number | null): string {
+export function windowsReserved(port: number, free: number | null): string {
 	return (
 		"no process brij can see holds it; Windows may reserve a range of ports that includes it (Hyper-V, WinNAT): " +
-		"check with `netsh interface ipv4 show excludedportrange protocol=tcp`" +
+		"check with `netsh interface ipv4 show excludedportrange protocol=tcp`, " +
+		`and for a process holding it, \`netstat -ano | findstr :${port}\`` +
 		(free ? `; port ${free} is free: use --port ${free}` : "")
 	);
 }

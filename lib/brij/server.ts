@@ -215,8 +215,24 @@ export function portTaken(main: string, port: number, why = describeTaken(main, 
  * port that binds now. brij still doesn't move to it: the pilot's saved link names the port.
  */
 export async function explainTaken(main: string, port: number, platform: NodeJS.Platform = process.platform, why = describeTaken(main, port)): Promise<BrijError> {
-	if (!why && platform === "win32") why = windowsReserved(await freePortNear(port));
+	if (!why && platform === "win32") why = windowsReserved(port, await freePortNear(port));
 	return portTaken(main, port, why);
+}
+
+/**
+ * The error a failed listen on <port> gives. A taken port (EADDRINUSE; on Windows also EACCES, which a port in a reserved
+ * range gives) goes through explain; should that reject, the plain error stands. Never rejects.
+ */
+export async function listenFailed(
+	main: string,
+	port: number,
+	e: NodeJS.ErrnoException,
+	platform: NodeJS.Platform = process.platform,
+	explain: (main: string, port: number, platform: NodeJS.Platform) => Promise<BrijError> = explainTaken,
+): Promise<BrijError> {
+	const plain = new BrijError(`brij: ${e.message}`, "failed", 500);
+	if (e.code !== "EADDRINUSE" && !(e.code === "EACCES" && platform === "win32")) return plain;
+	return explain(main, port, platform).catch(() => (e.code === "EADDRINUSE" ? portTaken(main, port, "") : plain));
 }
 
 /** The hero's fixed brij port: `brij.port` in `.nosedive/local/config.yaml` or `.nosedive/config.yaml`, else one derived from the hero's id. */
@@ -896,7 +912,7 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 			for (const s of EARLY_SIGNALS) process.off(s, onEarlySignal);
 		});
 		server.once("error", (e: NodeJS.ErrnoException) =>
-			e.code === "EADDRINUSE" ? void explainTaken(main, wanted).then(fail) : fail(new BrijError(`brij: ${e.message}`, "failed", 500)),
+			void listenFailed(main, wanted, e).then(fail),
 		);
 		server.listen(wanted, "127.0.0.1", () => ok());
 	});
