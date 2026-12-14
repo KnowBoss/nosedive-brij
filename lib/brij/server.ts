@@ -925,8 +925,9 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 				return json(res, 200, { id, state: card?.state ?? decision });
 			} catch (e) {
 				const x = e as BrijError;
-				// Gone or decided meanwhile (it expired, or katy already has an answer): the card goes from the page either way.
-				if (x.code === "expired" || x.code === "already" || x.code === "missing") {
+				// Gone or decided meanwhile (it expired, or katy already has an answer), or changed since katy made it (katy
+				// signs nothing for it, and the harness asks in the terminal): the card goes from the page either way.
+				if (x.code === "expired" || x.code === "already" || x.code === "missing" || x.code === "changed") {
 					approvalCards = approvalCards.filter((card) => card.id !== id);
 					send("approvals", approvalsView());
 				}

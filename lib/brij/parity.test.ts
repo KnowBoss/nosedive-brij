@@ -754,8 +754,10 @@ test("approval cards: katy's pending cards reach the page; Approve and Deny deci
 	});
 });
 
-// A katy:rpc stand-in for katy-rpc 1.26.28: it sends one card once a page is open (`hello` with `approvals: true`), with
-// the one-off note a restarted rpc sends, records what brij tells it in $STUB_LOG, and answers `approval-decide`, so the
+// A katy:rpc stand-in for katy-rpc 1.26.28: it sends three cards once a page is open (`hello` with `approvals: true`),
+// with the one-off note a restarted rpc sends, answers each hello with the `approvals` it was told (and never sends the
+// empty list itself, as a katy before that fix didn't), records what brij tells it in $STUB_LOG, and answers
+// `approval-decide`: the second card is refused `changed`, as katy does for a card changed after it made it, so the
 // page's side runs under any pinned katy.
 const STUB_RPC = String.raw`
 const fs = require("fs");
@@ -763,31 +765,41 @@ const rl = require("readline").createInterface({ input: process.stdin });
 const out = (o) => process.stdout.write(JSON.stringify(o) + "\n");
 const log = (text) => fs.appendFileSync(process.env.STUB_LOG, text + "\n");
 const card = { id: "11111111-1111-4111-8111-111111111111", at: new Date().toISOString(), expiresAt: new Date(Date.now() + 300000).toISOString(), tool: "Bash", command: "git push origin main", summary: "run ` + "`git push origin main`" + String.raw`", label: "Bash", hint: "", grade: "high", askRule: null, asker: "KATY", askerShort: "KATY", askerKind: "katy", cwd: "/w", feat: null, dive: null, state: "pending" };
+const changed = { ...card, id: "33333333-3333-4333-8333-333333333333", command: "ls", summary: "run ` + "`ls`" + String.raw`" };
+const left = { ...card, id: "44444444-4444-4444-8444-444444444444", command: "pwd", summary: "run ` + "`pwd`" + String.raw`" };
+let pending = [card, changed, left];
 let sent = false;
 out({ event: "ready", protocol: "katy-rpc", version: "1.26.28", hero: { id: "h", name: "h", title: null }, katy: { state: "disconnected" }, presence: { presence: "here", since: null, by: null }, commands: [] });
 rl.on("line", (line) => {
 	const m = JSON.parse(line);
 	if (m.method === "hello") {
 		log("hello " + JSON.stringify(m.params));
-		out({ id: m.id, ok: true, result: {} });
-		if (m.params.approvals && !sent) { sent = true; out({ event: "approvals", approvals: [card], note: "brij restarted: a waiting prompt went back to the terminal; answer it there, or re-ask.", stale: [] }); }
+		out({ id: m.id, ok: true, result: typeof m.params.approvals === "boolean" ? { approvals: m.params.approvals } : {} });
+		if (m.params.approvals && !sent) { sent = true; out({ event: "approvals", approvals: pending, note: "brij restarted: a waiting prompt went back to the terminal; answer it there, or re-ask.", stale: [] }); }
 		return;
 	}
 	if (m.method === "approval-decide") {
 		log("decide " + JSON.stringify(m.params));
+		if (m.params.approval === changed.id) {
+			out({ id: m.id, ok: false, error: "Approval " + changed.id + " doesn't show the call it was made for (changed after katy made it): nothing was signed; answer it in the terminal.", code: "changed", status: 409 });
+			return;
+		}
 		out({ id: m.id, ok: true, result: { approval: { state: m.params.outcome } } });
-		out({ event: "approvals", approvals: [] });
+		pending = pending.filter((c) => c.id !== m.params.approval);
+		out({ event: "approvals", approvals: pending });
 		return;
 	}
 	out({ id: m.id, ok: true, result: {} });
 });
 `;
 
-test("approval cards, whatever katy brij runs with: a page opening says so, a card and katy's restart note reach it, /api/decide asks katy and refuses wrong keys, forged headers and unknown cards, the last page closing says so after a grace", async () => {
+test("approval cards, whatever katy brij runs with: a page opening says so, a card and katy's restart note reach it, /api/decide asks katy and refuses wrong keys, forged headers and unknown cards, a card refused as changed leaves the page, the last page closing says so after a grace and drops the cards", async () => {
 	const cardId = "11111111-1111-4111-8111-111111111111";
 	await withServer(async (s, _t, dir) => {
 		const log = join(dir, "stub.log");
 		const logged = () => (existsSync(log) ? readFileSync(log, "utf8").split("\n").filter(Boolean) : []);
+		// brij's first hello (on katy's ready) may say no page is open yet: a close is a false after the page's true.
+		const closed = () => { const l = logged(); const at = l.indexOf('hello {"version":"1.26.28","approvals":true}'); return at >= 0 && l.slice(at + 1).includes('hello {"version":"1.26.28","approvals":false}'); };
 		const page = await pageOf(s);
 		const { request } = await import("node:http");
 		let stream = "";
@@ -821,6 +833,12 @@ test("approval cards, whatever katy brij runs with: a page opening says so, a ca
 			assert.deepEqual([done.status, done.body.state], [200, "allow"]);
 			assert.ok(logged().some((l) => l.startsWith("decide") && l.includes('"outcome":"allow"') && l.includes(`"approval":"${cardId}"`) && l.includes('"via":"brij"')), "katy was asked to sign the pilot's allow");
 			assert.equal((await page("/api/decide", good)).status, 404, "decided: the card is gone from brij");
+			// A card katy refuses as changed (it signs nothing) goes from the page too: the terminal asks.
+			const changedId = "33333333-3333-4333-8333-333333333333";
+			const refused = await page("/api/decide", { id: changedId, decision: "approve" });
+			assert.deepEqual([refused.status, refused.body.code], [409, "changed"]);
+			assert.equal((await page("/api/decide", { id: changedId, decision: "approve" })).status, 404, "refused as changed: the card is gone from brij");
+			assert.equal(logged().filter((l) => l.startsWith("decide") && l.includes(changedId)).length, 1, "katy was asked once");
 			// A reload (the page's stream closes, and another opens within the grace) doesn't say the page closed.
 			req.destroy();
 			await new Promise((ok) => setTimeout(ok, 300));
@@ -828,12 +846,17 @@ test("approval cards, whatever katy brij runs with: a page opening says so, a ca
 			again.on("error", () => undefined);
 			again.end();
 			await new Promise((ok) => setTimeout(ok, 1500));
-			assert.ok(!logged().some((x) => x.includes('"approvals":false')), "a reload keeps the cards waiting");
+			assert.ok(!closed(), "a reload keeps the cards waiting");
 			again.destroy();
 		} finally {
 			req.destroy();
 		}
-		await until(async () => logged(), (l) => l.some((x) => x === 'hello {"version":"1.26.28","approvals":false}'), 8000, "brij says no page shows cards once the last one closes, so katy ends the cards waiting on it");
+		await until(async () => closed(), (c) => c, 8000, "brij says no page shows cards once the last one closes, so katy ends the cards waiting on it");
+		// katy answers `approvals: false`: the card still on brij's list has ended, so brij drops it and won't show or decide it.
+		const leftId = "44444444-4444-4444-8444-444444444444";
+		await new Promise((ok) => setTimeout(ok, 500));
+		assert.equal((await page("/api/decide", { id: leftId, decision: "deny" })).status, 404, "the ended card is gone from brij");
+		assert.ok(!logged().some((l) => l.startsWith("decide") && l.includes(leftId)), "katy was asked nothing for it");
 	}, { katy: { command: process.execPath, args: ["-e", STUB_RPC, "--"] } }, (dir) => {
 		process.env.STUB_LOG = join(dir, "stub.log");
 	});

@@ -207,6 +207,10 @@ export function startKaty(main: string, opts: { launch?: KatyLaunch; onChange?: 
 				retrying = refusedCode === "rpc-running" && Date.now() - refusedSince! < (opts.refusedRetryMs ?? RPC_RUNNING_RETRY_MS);
 				if (retrying) setLink({ state: "starting", why: `katy refused brij (${m.code}): ${m.error} brij tries again shortly.` });
 				else setLink({ state: "refused", why: `katy refused brij (${m.code}): ${m.error}` });
+			} else if (m.id !== undefined && !inflight.has(m.id) && m.ok && m.result?.approvals === false) {
+				// katy-rpc 1.26.28: katy answered brij's `hello` saying no page shows cards: the ones it sent have ended, so
+				// none stays to show again when a page opens (katy sends an empty list too; this holds with a katy that didn't).
+				opts.onApprovals?.([]);
 			} else if (m.id !== undefined && inflight.has(m.id)) {
 				const p = inflight.get(m.id)!;
 				inflight.delete(m.id);
