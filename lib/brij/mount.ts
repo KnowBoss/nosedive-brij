@@ -162,6 +162,14 @@ export function parseDeclared(text: string): { ok: true; declared: Declared } | 
 }
 
 /**
+ * How tar extracts <archive> into <dir>: run in <dir>, the archive named relative to it. No drive letter reaches tar's
+ * arguments, since GNU tar (Git Bash's, first on a Windows PATH) reads `C:...` in `-f` as `host:path`, a remote archive.
+ */
+export function untar(dir: string, archive: string): { args: string[]; cwd: string } {
+	return { args: ["-xf", relative(dir, archive)], cwd: dir };
+}
+
+/**
  * The cape's files at the commit the hero wears, extracted to brij's own folder once (`.nosedive/local/brij/mounts/<cape>/
  * <commit>/`, from `git archive`: a branch or edit in the cape's checkout can't change what runs), with the checkout's
  * installed npm packages linked in. Throws when the commit isn't there.
@@ -176,7 +184,8 @@ export function installRevision(main: string, b: Build): string {
 		const tar = join(tmp, "..", `.${b.commit.slice(0, 8)}-${process.pid}.tar`);
 		const a = spawnSync("git", ["-C", b.dir, "archive", "--format=tar", "-o", tar, b.commit], { encoding: "utf8", windowsHide: true });
 		if (a.status !== 0) throw new Error(`commit ${b.commit.slice(0, 8)} isn't in ${b.dir}: ${a.stderr.trim().split("\n").pop() ?? ""}`);
-		const x = spawnSync("tar", ["-xf", tar, "-C", tmp], { encoding: "utf8", windowsHide: true });
+		const t = untar(tmp, tar);
+		const x = spawnSync("tar", t.args, { cwd: t.cwd, encoding: "utf8", windowsHide: true });
 		rmSync(tar, { force: true });
 		if (x.status !== 0) throw new Error(`couldn't extract it: ${x.stderr.trim().split("\n").pop() ?? ""}`);
 		if (existsSync(join(b.dir, "node_modules")) && !existsSync(join(tmp, "node_modules"))) symlinkSync(join(b.dir, "node_modules"), join(tmp, "node_modules"), "junction");

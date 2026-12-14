@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 import { test } from "node:test";
-import { dayIn, discoverMounts, guard, mountBuilds, narrow, OWNED, parseDeclared, pilotZone, readThreadActions, under, type Mount } from "./mount.ts";
+import { dayIn, discoverMounts, guard, mountBuilds, narrow, OWNED, parseDeclared, pilotZone, readThreadActions, under, untar, type Mount } from "./mount.ts";
 import { page } from "./page.ts";
 import { call, katyClient, until, withServer } from "./test-hero.ts";
 
@@ -441,4 +441,16 @@ test("page: the header is three columns (1fr auto 1fr) with the mounted page's t
 	assert.ok(!/setInterval\([^)]*header/i.test(html), "no timer reads the title");
 	const script = html.match(/<script[^>]*>([\s\S]*?)<\/script>/)![1]!;
 	assert.doesNotThrow(() => new Function(script));
+});
+
+test("untar: tar runs in the folder it extracts to, the archive named relative to it, so no drive letter reaches GNU tar", () => {
+	const dir = join("/hero", ".nosedive", "local", "brij", "mounts", "dash", ".0123abcd-x");
+	const archive = join(dir, "..", ".0123abcd-42.tar");
+	const t = untar(dir, archive);
+	assert.equal(t.cwd, dir);
+	assert.equal(t.args[0], "-xf");
+	assert.equal(t.args.length, 2, "no -C <dir>: the cwd is the target");
+	assert.ok(!isAbsolute(t.args[1]!), `a relative archive path, not ${t.args[1]}`);
+	assert.ok(!t.args.some((a) => a.includes(":")), "nothing tar could read as host:path");
+	assert.equal(resolve(t.cwd, t.args[1]!), archive);
 });
