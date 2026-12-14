@@ -58,21 +58,22 @@ open), katy's close counted down (from when its finding is on screen and the pag
 katy kept it open), toasts and banners. The pilot's own word (an option, seen, a close request, a
 proposal's verdict) comes only from brij's page (a same-origin fetch with its approver key).
 
-**Approval cards** (goal brij-approve-hook, katy-rpc 1.26.28): with katy's approval hooks installed (`katy:hook install`),
-each permission prompt the harness would show, the main session's or a subagent's, waits on a card pinned above the
-threads: who asks, what (show command for all of it), where, its feat and dive, the time left before the terminal
-prompts instead, and a **hard floor** chip (a push to the trunk, a force push without a lease, deleting a branch or tag,
-an Azure change, `rm -rf` outside temp: only the pilot allows those) or the call's risk grade when the pilot grades
-(`Risk grade` in KATY.md). While a page is open brij says so to katy (`hello` with `approvals: true`; `false` once the
-last page closes), katy sends the pending cards (the `approvals` event), and brij forwards them to the page, and on
-connect. **Approve** or **Deny** sends page-only `POST /api/decide {id, decision}` (the approver key, a same-origin
-fetch, and a card katy sent that is still waiting), which brij passes to katy's `approval-decide` over its own rpc: the rpc
-signs the decision with a key in its memory, and katy's waiting hook takes only a decision that verifies. Against an
-older katy there are no cards, and `/api/decide` says to update it. **What this is not:** a security boundary against a
-process with the pilot's file access. The approver key is in the page's HTML and brij's token is on disk, so such a
-process can fetch the page and call `/api/decide` with forged headers; katy's signature proves the decision came through
-brij's rpc, not that a person clicked. It keeps an agent from approving its own call through katy's commands or by
-editing a card file; the pilot's allow and deny rules, and a sandbox, are what limit an agent with a shell.
+**Approval cards** (goal brij-approve-hook, katy-rpc 1.26.28): **a prompt router, not a security boundary.** With katy's
+permission hook installed (`katy:hook install`), a permission prompt Claude Code is already about to raise, the main
+session's or a subagent's, shows as a card pinned above the threads: who asks, what (show command for all of it), where,
+its feat and dive, the time left before the terminal prompts instead, and the call's risk grade when the pilot grades
+(`Risk grade` in KATY.md; advisory). While a page is open brij says so to katy (`hello` with `approvals: true`), katy sends
+the pending cards (the `approvals` event), and brij forwards them to the page, and on connect. **Approve** or **Deny**
+sends page-only `POST /api/decide {id, decision}` (the approver key, a same-origin fetch, and a card katy sent that is
+still waiting), which brij passes to katy's `approval-decide` over its own rpc: the rpc signs the decision with a key in
+its memory, and katy's waiting hook takes only a decision signed over the card it made. When the last page closes (after
+3 s, so a reload doesn't count) brij says `approvals: false`, and katy sends the cards waiting on it back to the terminal
+at once; after brij restarts, katy does the same with cards made for the old rpc and says so once, as a toast. Against
+an older katy there are no cards, and `/api/decide` says to update it. **What this is not:** a boundary against anything
+that runs as the pilot. The approver key is in the page's HTML and brij's token is on disk, so such a process can fetch
+the page and call `/api/decide`, or run its own rpc as brij; katy's signature proves a decision came through brij's rpc,
+not that a person clicked. The hard limits are Claude Code's own `ask` and `deny` rules (the hero's
+`.claude/settings.json`) and server-side branch protection on the trunk.
 
 **Sweep** (goal brij-sweep: ask Katy for their take on all open threads in view, with a chance for the pilot to push
 back before Katy cleans house): a broom button in the Comms header,

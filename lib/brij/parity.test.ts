@@ -724,17 +724,23 @@ test("approval cards: katy's pending cards reach the page; Approve and Deny deci
 		await until(async () => JSON.parse(readFileSync(join(dir, ".nosedive", "local", "katy", "rpc", "brij.json"), "utf8")), (slot) => slot.approvals === true && typeof slot.approvalsKey === "string", 5000, "brij's slot says a page shows cards, with its key");
 		const k = katyClient(dir);
 		try {
-			const card = async (command: string) => (await k.call("approval-request", { tool: "Bash", cwd: dir, input: { command }, session: "s1" })).approval as { id: string };
+			const made: Record<string, Record<string, unknown>> = {};
+			const card = async (command: string) => {
+				const r = await k.call("approval-request", { tool: "Bash", cwd: dir, input: { command }, session: "s1" });
+				const one = r.approval as { id: string };
+				made[one.id] = r.expect as Record<string, unknown>;
+				return one;
+			};
 			const push = await card("git push origin main");
 			const cards = () => [...stream.matchAll(/event: approvals\ndata: (.*)\n/g)].map((m) => JSON.parse(m[1]!).approvals as any[]);
 			const shown = await until(async () => cards().at(-1) ?? [], (list) => list.some((a) => a.id === push.id), 5000, "the card on the page");
 			const one = shown.find((a) => a.id === push.id);
-			assert.deepEqual([one.summary, one.floor, one.grade, one.command], ["run `git push origin main`", "pushes to the trunk (main)", "high", "git push origin main"]);
+			assert.deepEqual([one.summary, one.grade, one.command, one.floor], ["run `git push origin main`", null, "git push origin main", undefined], "no hard floor: katy routes prompts, it doesn't gate them");
 			assert.equal((await post(s, "/api/decide", { id: push.id, decision: "approve" })).status, 403, "the token alone can't decide");
 			assert.equal((await page("/api/decide", { id: push.id, decision: "maybe" })).status, 400);
 			const denied = await page("/api/decide", { id: push.id, decision: "deny" });
 			assert.deepEqual([denied.status, denied.body.state], [200, "deny"]);
-			assert.equal(((await k.call("approval-wait", { approval: push.id, timeout: 0 })).approval as { state: string }).state, "deny");
+			assert.equal(((await k.call("approval-wait", { approval: push.id, ...made[push.id], timeout: 0 })).approval as { state: string }).state, "deny", "brij's rpc signed it, over the card katy made");
 			await until(async () => cards().at(-1) ?? [], (list) => !list.some((a) => a.id === push.id), 5000, "the card gone");
 			const ls = await card("npm install left-pad");
 			await until(async () => cards().at(-1) ?? [], (list) => list.some((a) => a.id === ls.id), 5000, "the second card");
@@ -748,14 +754,15 @@ test("approval cards: katy's pending cards reach the page; Approve and Deny deci
 	});
 });
 
-// A katy:rpc stand-in for katy-rpc 1.26.28: it sends one hard-floor card once a page is open (`hello` with `approvals: true`),
-// records what brij tells it in $STUB_LOG, and answers `approval-decide`, so the page's side runs under any pinned katy.
+// A katy:rpc stand-in for katy-rpc 1.26.28: it sends one card once a page is open (`hello` with `approvals: true`), with
+// the one-off note a restarted rpc sends, records what brij tells it in $STUB_LOG, and answers `approval-decide`, so the
+// page's side runs under any pinned katy.
 const STUB_RPC = String.raw`
 const fs = require("fs");
 const rl = require("readline").createInterface({ input: process.stdin });
 const out = (o) => process.stdout.write(JSON.stringify(o) + "\n");
 const log = (text) => fs.appendFileSync(process.env.STUB_LOG, text + "\n");
-const card = { id: "11111111-1111-4111-8111-111111111111", at: new Date().toISOString(), expiresAt: new Date(Date.now() + 300000).toISOString(), tool: "Bash", command: "git push origin main", summary: "run ` + "`git push origin main`" + String.raw`", label: "Bash", hint: "", grade: "high", floor: "pushes to the trunk (main)", asker: "KATY", askerShort: "KATY", askerKind: "katy", cwd: "/w", feat: null, dive: null, state: "pending" };
+const card = { id: "11111111-1111-4111-8111-111111111111", at: new Date().toISOString(), expiresAt: new Date(Date.now() + 300000).toISOString(), tool: "Bash", command: "git push origin main", summary: "run ` + "`git push origin main`" + String.raw`", label: "Bash", hint: "", grade: "high", askRule: null, asker: "KATY", askerShort: "KATY", askerKind: "katy", cwd: "/w", feat: null, dive: null, state: "pending" };
 let sent = false;
 out({ event: "ready", protocol: "katy-rpc", version: "1.26.28", hero: { id: "h", name: "h", title: null }, katy: { state: "disconnected" }, presence: { presence: "here", since: null, by: null }, commands: [] });
 rl.on("line", (line) => {
@@ -763,7 +770,7 @@ rl.on("line", (line) => {
 	if (m.method === "hello") {
 		log("hello " + JSON.stringify(m.params));
 		out({ id: m.id, ok: true, result: {} });
-		if (m.params.approvals && !sent) { sent = true; out({ event: "approvals", approvals: [card] }); }
+		if (m.params.approvals && !sent) { sent = true; out({ event: "approvals", approvals: [card], note: "brij restarted: a waiting prompt went back to the terminal; answer it there, or re-ask.", stale: [] }); }
 		return;
 	}
 	if (m.method === "approval-decide") {
@@ -776,7 +783,7 @@ rl.on("line", (line) => {
 });
 `;
 
-test("approval cards, whatever katy brij runs with: a page opening says so, a card reaches it, /api/decide asks katy and refuses wrong keys, forged headers and unknown cards", async () => {
+test("approval cards, whatever katy brij runs with: a page opening says so, a card and katy's restart note reach it, /api/decide asks katy and refuses wrong keys, forged headers and unknown cards, the last page closing says so after a grace", async () => {
 	const cardId = "11111111-1111-4111-8111-111111111111";
 	await withServer(async (s, _t, dir) => {
 		const log = join(dir, "stub.log");
@@ -791,7 +798,9 @@ test("approval cards, whatever katy brij runs with: a page opening says so, a ca
 			await until(async () => stream, (t) => t.includes(`"id":"${cardId}"`), 8000, "the card on the page's stream");
 			assert.ok(logged().some((l) => l === 'hello {"version":"1.26.28","approvals":true}'), "brij said a page is open");
 			const shown = JSON.parse(stream.match(/event: approvals\ndata: (.*)\n/)![1]!).approvals[0];
-			assert.deepEqual([shown.summary, shown.floor, shown.grade], ["run `git push origin main`", "pushes to the trunk (main)", "high"]);
+			const first = JSON.parse(stream.match(/event: approvals\ndata: (.*)\n/)![1]!);
+			assert.deepEqual([shown.summary, shown.grade], ["run `git push origin main`", "high"]);
+			assert.equal(first.note, "brij restarted: a waiting prompt went back to the terminal; answer it there, or re-ask.", "katy's restart note reaches the page");
 			const good = { id: cardId, decision: "approve" };
 			const status = async (body: unknown, headers: Record<string, string>) => (await call(s.port, "POST", "/api/decide", { ...auth(s), ...headers }, body)).status;
 			const headers = { origin: `http://localhost:${s.port}`, "sec-fetch-site": "same-origin", "sec-fetch-mode": "cors" };
@@ -812,10 +821,19 @@ test("approval cards, whatever katy brij runs with: a page opening says so, a ca
 			assert.deepEqual([done.status, done.body.state], [200, "allow"]);
 			assert.ok(logged().some((l) => l.startsWith("decide") && l.includes('"outcome":"allow"') && l.includes(`"approval":"${cardId}"`) && l.includes('"via":"brij"')), "katy was asked to sign the pilot's allow");
 			assert.equal((await page("/api/decide", good)).status, 404, "decided: the card is gone from brij");
+			// A reload (the page's stream closes, and another opens within the grace) doesn't say the page closed.
+			req.destroy();
+			await new Promise((ok) => setTimeout(ok, 300));
+			const again = request({ host: "127.0.0.1", port: s.port, path: "/api/events", headers: { host: `localhost:${s.port}`, "x-brij-token": s.token } }, () => undefined);
+			again.on("error", () => undefined);
+			again.end();
+			await new Promise((ok) => setTimeout(ok, 1500));
+			assert.ok(!logged().some((x) => x.includes('"approvals":false')), "a reload keeps the cards waiting");
+			again.destroy();
 		} finally {
 			req.destroy();
 		}
-		await until(async () => logged(), (l) => l.some((x) => x === 'hello {"version":"1.26.28","approvals":false}'), 8000, "brij says no page shows cards once it closes");
+		await until(async () => logged(), (l) => l.some((x) => x === 'hello {"version":"1.26.28","approvals":false}'), 8000, "brij says no page shows cards once the last one closes, so katy ends the cards waiting on it");
 	}, { katy: { command: process.execPath, args: ["-e", STUB_RPC, "--"] } }, (dir) => {
 		process.env.STUB_LOG = join(dir, "stub.log");
 	});

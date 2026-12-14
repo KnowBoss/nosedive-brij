@@ -467,9 +467,10 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 	const katy = startKaty(main, {
 		launch: opts.katy,
 		err,
-		onApprovals: (cards) => {
+		onApprovals: (cards, note) => {
 			approvalCards = cards.filter((card) => card && typeof card === "object" && typeof card.id === "string");
-			send("approvals", approvalsView());
+			// katy's one-off word (brij restarted: the prompts waiting on its old key went back to the terminal) goes with them.
+			send("approvals", { ...approvalsView(), ...(note ? { note: note.slice(0, 300) } : {}) });
 		},
 		onChange: () => {
 			// A switch katy runs without brij (katy's session's katy:effort) opens its thread and ends with katy's notes

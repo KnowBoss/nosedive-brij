@@ -116,7 +116,7 @@ type Pending = { method: string; params: Record<string, unknown>; resolve: (v: R
 /** katy-rpc 1.11.0's `effort-switch` event: how a switchover `effort-switch` started is going. */
 export type SwitchEvent = { thread: string; to: string; from: string | null; state: "preparing" | "ready" | "failed"; branch?: string; error?: string; code?: string };
 
-export function startKaty(main: string, opts: { launch?: KatyLaunch; onChange?: () => void; onApprovals?: (cards: Record<string, unknown>[]) => void; onLink?: (link: KatyLink) => void; onEffort?: (e: { effort: string | null; branch: string | null; via?: string }) => void; onSwitch?: (e: SwitchEvent) => void; err?: (line: string) => void; waitMs?: number; refusedRetryMs?: number } = {}) {
+export function startKaty(main: string, opts: { launch?: KatyLaunch; onChange?: () => void; onApprovals?: (cards: Record<string, unknown>[], note?: string) => void; closeGraceMs?: number; onLink?: (link: KatyLink) => void; onEffort?: (e: { effort: string | null; branch: string | null; via?: string }) => void; onSwitch?: (e: SwitchEvent) => void; err?: (line: string) => void; waitMs?: number; refusedRetryMs?: number } = {}) {
 	const launch = opts.launch ?? defaultLaunch();
 	const err = opts.err ?? (() => {});
 	const link: KatyLink = { state: "starting", why: null, presence: null, version: null, hero: null, pilot: null };
@@ -182,7 +182,7 @@ export function startKaty(main: string, opts: { launch?: KatyLaunch; onChange?: 
 				opts.onChange?.();
 			} else if (m.event === "approvals") {
 				// katy-rpc 1.26.28: the pending approval cards changed.
-				if (Array.isArray(m.approvals)) opts.onApprovals?.(m.approvals);
+				if (Array.isArray(m.approvals)) opts.onApprovals?.(m.approvals, typeof m.note === "string" ? m.note : undefined);
 			} else if (m.event === "changed") {
 				if (m.katy) setLink({ presence: m.katy });
 				opts.onChange?.();
@@ -304,10 +304,19 @@ export function startKaty(main: string, opts: { launch?: KatyLaunch; onChange?: 
 	/** The pilot's presence as a write katy answered says it is, before its `presence` event comes (the switch follows at once). */
 	const setPilot = (pilot: PilotPresence) => setLink({ pilot });
 	/** Says (to katy-rpc 1.26.28 and later; an older katy ignores it) whether a page is open to show approval cards. */
-	const setShowing = (on: boolean) => {
+	// The last page closing is said after a short grace (`closeGraceMs`), so a reload doesn't end the cards waiting on it.
+	let closing: NodeJS.Timeout | undefined;
+	const tell = (on: boolean) => {
 		if (showing === on) return;
 		showing = on;
 		if (link.state === "ready" && child) child.stdin?.write(`${JSON.stringify({ id: ++next, method: "hello", params: { version: link.version ?? PROTOCOL, approvals: on } })}\n`);
+	};
+	const setShowing = (on: boolean) => {
+		if (closing) clearTimeout(closing);
+		closing = undefined;
+		if (on) return tell(true);
+		closing = setTimeout(() => tell(false), opts.closeGraceMs ?? 3000);
+		closing.unref?.();
 	};
 	return { link: () => ({ ...link }), call, stop, pid: () => child?.pid ?? null, setPilot, setShowing };
 }
