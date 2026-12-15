@@ -23,6 +23,7 @@ Every command prints one line of JSON: `{"ok":true,...}`, or `{"ok":false,"error
 | `brij:serve [--port <n>]` | Starts brij detached (it runs until `brij:stop` or a restart) and prints its link: `url`, `port`, `pid`, `since`, `version`; one already running is left alone and named |
 | `brij:serve --foreground [--port <n>]` | Runs brij in this process until SIGTERM or Ctrl+C |
 | `brij:stop` | Stops the hero's brij |
+| `brij:restart [--checkout <dir>] [--port <n>] [--timeout <seconds>] [--dry-run]` | Stops brij and the `katy:rpc` it started, then starts it again on the same port and token (on `--checkout`, another checkout of this repo, else the one it ran on), and prints `url`, `port`, `pid`, `previous`, `stopped`, `checkout`, `branch`, `sha` once its rpc serves; `--dry-run` signals nothing |
 | `brij:status` | Whether brij runs, and its link |
 
 The reader (`/read/<path>`) renders a hero `.md` with marked, DOMPurify and mermaid, the cape's own pinned npm

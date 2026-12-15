@@ -4,7 +4,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSy
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { pidAlive } from "./hero.ts";
+import { pidAlive, startTicks } from "./hero.ts";
 import { findDoc, findVendor, readFile, resolveRead, worktreeDoc } from "./read.ts";
 import { bridgeTokenFile, CAPE_DIR, capeSources, capeVersion, checkHold, defaultPort, holderFile, readHolder, serve, tokenFile, vendorDirs } from "./server.ts";
 import { call, katyClient, makeHero, opts, ROOT, SHAPED, until, withServer } from "./test-hero.ts";
@@ -16,7 +16,7 @@ import { call, katyClient, makeHero, opts, ROOT, SHAPED, until, withServer } fro
 test("brij serves on 127.0.0.1, records its hold in .nosedive/local/brij/serve.json, and its link carries the token", async () => {
 	await withServer(async (s, _t, dir) => {
 		assert.equal(s.url, `http://localhost:${s.port}/?t=${s.token}`);
-		assert.deepEqual(readHolder(dir), { pid: process.pid, port: s.port, since: s.since, version: s.version?.hash ?? null });
+		assert.deepEqual(readHolder(dir), { pid: process.pid, port: s.port, since: s.since, version: s.version?.hash ?? null, checkout: CAPE_DIR, startTicks: startTicks("self") ?? undefined });
 		assert.equal(holderFile(dir), join(dir, ".nosedive", "local", "brij", "serve.json"));
 		assert.equal((await call(s.port, "GET", "/api/state", { "x-brij-token": s.token })).status, 200);
 	});

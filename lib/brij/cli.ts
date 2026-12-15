@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { unlinkSync } from "node:fs";
 import type { Args, Ctx } from "nosedive-core";
 import { BrijError, heroDir, pidAlive, readText } from "./hero.ts";
+import { restart } from "./restart.ts";
 import { holderFile, readHolder, serve, tokenFile } from "./server.ts";
 
 // brij's actions (decision brij-action-surface: split JSON actions, none of `nosedive bridge`'s flags kept): each prints
@@ -34,6 +35,13 @@ const portOf = (args: Args): number | undefined => {
 	return Number(v);
 };
 
+/** What a failed start said, for its error: the line naming the error (node ends with its own version line), else the last. */
+export function errorLine(stderr: string): string {
+	const lines = stderr.trim().split("\n").map((l) => l.trim()).filter(Boolean);
+	const line = [...lines].reverse().find((l) => /^\w*(Error|Exception)\b|^error\b|^brij:/i.test(l)) ?? lines.filter((l) => !/^Node\.js v\d/.test(l)).pop();
+	return line ? `: ${line}` : "";
+}
+
 /** Brij's link: its port and the hero's token, when there is one. */
 export function link(main: string, port: number): string {
 	const token = readText(tokenFile(main))?.trim();
@@ -60,7 +68,7 @@ export async function start(main: string, opts: { port?: number; launch?: Launch
 	const ready = await new Promise<Record<string, unknown>>((done, fail) => {
 		const timer = setTimeout(() => {
 			child.kill();
-			fail(new BrijError(`brij: it didn't start within ${Math.round((opts.timeoutMs ?? 30_000) / 1000)} s${stderr.trim() ? `: ${stderr.trim().split("\n").pop()}` : ""}`, "failed", 500));
+			fail(new BrijError(`brij: it didn't start within ${Math.round((opts.timeoutMs ?? 30_000) / 1000)} s${errorLine(stderr)}`, "failed", 500));
 		}, opts.timeoutMs ?? 30_000);
 		child.stdout!.on("data", (d) => {
 			stdout += d;
@@ -85,7 +93,7 @@ export async function start(main: string, opts: { port?: number; launch?: Launch
 		});
 		child.on("exit", (code) => {
 			clearTimeout(timer);
-			fail(new BrijError(`brij: it exited (code ${code}) before it served${stderr.trim() ? `: ${stderr.trim().split("\n").pop()}` : ""}`, "failed", 500));
+			fail(new BrijError(`brij: it exited (code ${code}) before it served${errorLine(stderr)}`, "failed", 500));
 		});
 	});
 	// It runs on alone: nothing of this process keeps it, or waits for it.
@@ -144,6 +152,14 @@ export function status(main: string): Record<string, unknown> {
 
 export const serveAction = (args: Args, ctx: Ctx) => cli(async () => start(heroDir(ctx.cwd), { port: portOf(args) }), ctx);
 export const stopAction = (_args: Args, ctx: Ctx) => cli(async () => stop(heroDir(ctx.cwd)), ctx);
+export const restartAction = (args: Args, ctx: Ctx) =>
+	cli(async () => {
+		const seconds = args.timeout;
+		if (seconds !== undefined && (typeof seconds !== "string" || !/^\d+$/.test(seconds) || Number(seconds) < 1)) throw new BrijError(`brij: --timeout takes whole seconds, not ${String(seconds)}`, "invalid");
+		const checkout = args.checkout;
+		if (checkout !== undefined && (typeof checkout !== "string" || !checkout)) throw new BrijError("brij: --checkout takes a directory", "invalid");
+		return restart(heroDir(ctx.cwd), { checkout, port: portOf(args), timeoutSeconds: seconds === undefined ? undefined : Number(seconds), dryRun: args.dryRun === true });
+	}, ctx);
 export const statusAction = (_args: Args, ctx: Ctx) => cli(async () => status(heroDir(ctx.cwd)), ctx);
 export async function foregroundAction(args: Args, ctx: Ctx): Promise<void> {
 	let main: string;
