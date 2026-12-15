@@ -170,7 +170,7 @@ one brij listens on, even when the page comes through a forwarded port) and toke
 
 The header (the word "bridge" became an icon reminiscent of a spaceship's bridge that opens its
 own view in the left frame, and the name of the hero katy ships from follows Brij and opens `/hero`) reads
-`[bridge icon] Brij · <hero name> … [Work/Play/Rest] [katy●]`:
+`[bridge icon] Brij · <hero name> … [Ship/Tidy/Rest] [katy●]`:
 
 - **The bridge icon** (an inline SVG in `currentColor`: a viewscreen arc over a curved console, behind the captain's chair)
   and "Brij" are one button, "Brij home", that opens **`/brij`** in the left frame (on a phone, the word drops and it opens
@@ -212,19 +212,21 @@ The header's three-way switch sets the pilot's presence, which katy holds (katy-
 away-from-keyboard toggle with a third state that winds katy's team down): three states named for what
 katy's team does (katy#154), stored as before as `here`, `away` and `stop`:
 
-- **Work** (`here`, a green briefcase): the team moves the focused effort forward, or whatever the pilot asks, and asks
-  before merges and other permissioned steps; katy serves Decides one at a time.
-- **Play** (`away`, a blue kite; set by hand or by the pilot's AFK timer): the pilot isn't watching brij (they may be
-  elsewhere, even at the keyboard in another app); the team keeps the effort moving but never blocks on them, queuing
-  what needs permission as Decides and taking on low-risk work; a blue banner. Any interaction with brij means they're
-  back and ready to see approvals, so it returns to Work (auto-return, below), except a Play set by End of day's Wrap
-  up for me, which stays for the rest of their working day. On a touch screen each state is a 44 px target.
+- **Ship** (`here`, a green rocket): the pilot is watching; the team builds and lands, and approvals come to them; katy
+  serves Decides one at a time.
+- **Tidy** (`away`, a blue broom; set by hand, by the pilot's AFK timer, or by End of day's Wrap up for me): the pilot
+  isn't watching (they may be elsewhere, even at the keyboard in another app); the team does only low-risk work
+  (reviews and checks, rebases, tests, docs, flaky-test fixes and cleanup), nothing that needs the pilot's word and no
+  new risky builds, and its asks still come here and wait; a blue banner. Any interaction with brij means they're back
+  and ready to see approvals, so it returns to Ship (auto-return, below), except a Tidy set by Wrap up for me, which
+  keeps the working day. On a touch screen each state is a 44 px target.
 - **Rest** (`stop`, a purple moon): katy winds its team down: it starts no subagents and makes no pushes, merges, lands
   or PRs, and its publishing commands refuse with `stopped`; a purple banner until the pilot leaves it.
 
 Each state is an icon with its own colour and shape (colour is never the only cue), a tooltip with its name and one-line
 meaning, and an `aria-label`; the chosen one is filled with its colour. The names and meanings are katy's (`labels` on
-the presence, katy-rpc 1.26.51); with an older katy that sends none, the switch uses its own Work / Play / Rest. It is page-only (`/api/presence` with the
+the presence, katy-rpc 1.26.51); with an older katy that sends none, the switch uses its own Ship / Tidy / Rest. The colours meet WCAG AA in both themes: each icon and the filled state's
+icon against its background at 5:1 or more. It is page-only (`/api/presence` with the
 approver key), and follows katy's `presence` event. katy's messages carry their kind (`katy:say`/`katy:ask --kind`):
 Decide, Look or FYI chips; the **Decide** view lists threads with an open Decide (a question not answered yet, or a
 message of kind decide with no answer of the pilot's after it), from the state's `decisions`.
@@ -233,13 +235,12 @@ message of kind decide with no answer of the pilot's after it), from the state's
 sent with each `presence` event as it moves). The Rest button then reads **Winding down…** beside its moon while running subagents
 stop at a safe point and report, then **Safe to switch** once nothing runs (green: safe to close this harness chat or
 start a new one); either way a click on it, or the link in the purple banner, opens katy's Winding down thread, where the
-reports and the new-chat steps are. Leaving Rest (Work or Play) clears both. With an older katy (no `windDown`), Rest
+reports and the new-chat steps are. Leaving Rest (Ship or Tidy) clears both. With an older katy (no `windDown`), Rest
 looks and behaves as before.
 
-Presence is the pilot's: **Play** means the pilot isn't watching brij, and katy's team carries on with the work without
-blocking on them. The Play
-banner says so from their side: "Play. katy's team keeps the effort moving and never blocks on you: N PRs for you so
-far, M decisions waiting" (N: katy's Look messages since Play began).
+Presence is the pilot's: **Tidy** means the pilot isn't watching brij, and katy's team carries on with low-risk work
+without blocking on them. The Tidy banner says so from their side: "Tidy. katy's team does only low-risk work and never
+blocks on you: N PRs for you so far, M decisions waiting" (N: katy's Look messages since Tidy began).
 **Auto-return** (the pilot's return is detected from their own clicks and typing): every write from brij's page carries its approver key, and while the pilot is away, their own action
 there (a send, an answer, a button, a retract, a close or reopen) brings them back first (`katy:presence here --auto`,
 `by: auto`). Typing counts too: while the pilot types in the composer or a reply box, the page sends `/api/active` (page-only, the

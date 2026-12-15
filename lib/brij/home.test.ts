@@ -190,9 +190,9 @@ const KATY_HOME: HomeView = {
 
 test("/home with katy: presence and since when, the effort and its PR, the open Decides counted across efforts, the agents, the open PRs hero first", () => {
 	const html = homePage(KATY_HOME, Date.parse("2026-12-10T16:00:00Z"), "n0nce");
-	assert.ok(html.includes('<span>katy\'s team:</span><span class="chip accent">Play</span><span class="mute">since 30 min ago</span>'), "presence (away, shown as Play), since when");
+	assert.ok(html.includes('<span>katy\'s team:</span><span class="chip accent">Tidy</span><span class="mute">since 30 min ago</span>'), "presence (away, shown as Tidy), since when");
 	// katy's labels (katy-rpc 1.26.51) name it and say what it means; Rest has its own colour.
-	const told = homePage({ ...KATY_HOME, presence: { presence: "stop", since: null, by: "test-pilot", labels: { here: { name: "Work", meaning: "w" }, away: { name: "Play", meaning: "p" }, stop: { name: "Rest", meaning: "katy winds its team down" } } } }, Date.parse("2026-12-10T16:00:00Z"), "n0nce");
+	const told = homePage({ ...KATY_HOME, presence: { presence: "stop", since: null, by: "test-pilot", labels: { here: { name: "Ship", meaning: "w" }, away: { name: "Tidy", meaning: "p" }, stop: { name: "Rest", meaning: "katy winds its team down" } } } }, Date.parse("2026-12-10T16:00:00Z"), "n0nce");
 	assert.ok(told.includes('<span class="chip rest">Rest</span><span class="grow mute">katy winds its team down; switch it in the header</span>'), "katy's meaning");
 	assert.ok(html.includes("claude-code session <code>abcdef01</code>, connected 1 h ago"));
 	assert.ok(html.includes('href="/hero#effort-alpha" data-left="1"') && html.includes("<code>nosedive/effort/alpha</code>") && html.includes(">PR #42</a>"), "the effort links to /hero, with its PR");

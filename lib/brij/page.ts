@@ -637,10 +637,10 @@ function renderConnStrip() {
 }
 // The pilot's presence, held by katy (an away toggle with a third state that winds katy's team down), set by this switch
 // through katy; hidden until katy reports one. Its three states are named for what
-// katy's team does: Work (stored as here), Play (away) and Rest (stop); the stored values never change. Each is an icon
+// katy's team does: Ship (stored as here), Tidy (away) and Rest (stop); the stored values never change. Each is an icon
 // with its own colour and shape (colour is never the only cue), a tooltip with its name and meaning, and an aria-label.
 function presence() { return S.brij && S.brij.presence ? S.brij.presence.presence : null; }
-var PRESENCES = [["here", "Work", "katy's team moves the focused effort forward, or whatever you ask, and asks you before merges and other steps that need your permission"], ["away", "Play", "You're not watching brij (set by hand or by your AFK timer): katy's team keeps the effort moving and never blocks on you, queuing what needs your permission as Decides and taking on low-risk work. Anything you do here means you're back to see approvals and returns you to Work, except after Wrap up for me, which stays Play for the rest of your working day"], ["stop", "Rest", "katy winds its team down: it starts nothing new and publishes nothing, running subagents stop at a safe point, and everything the next session needs is stored on disk. Only you leave Rest"]];
+var PRESENCES = [["here", "Ship", "You're watching: katy's team builds and lands, and approvals come to you"], ["away", "Tidy", "You're not watching (set by hand, by your AFK timer or by Wrap up for me): katy's team does only low-risk work (reviews and checks, rebases, tests, docs, flaky-test fixes and cleanup), nothing that needs your word and no new risky builds; its asks wait for you. Anything you do here returns you to Ship, except after Wrap up for me, which keeps the working day"], ["stop", "Rest", "katy winds its team down: it starts nothing new and publishes nothing, running subagents stop at a safe point, and everything the next session needs is stored on disk. Only you leave Rest"]];
 // katy's own name and meaning for a presence (katy-rpc 1.26.51 \`labels\` on the presence), else the built-in ones above:
 // an older katy sends none.
 function presenceLabel(i) {
@@ -648,10 +648,10 @@ function presenceLabel(i) {
 	var l = p && p.labels && p.labels[PRESENCES[i][0]];
 	return l && typeof l.name === "string" && l.name && typeof l.meaning === "string" && l.meaning ? { name: l.name, meaning: l.meaning } : { name: PRESENCES[i][1], meaning: PRESENCES[i][2] };
 }
-// Each state's icon (16 px, currentColor): Work a briefcase, Play a kite, Rest a moon.
+// Each state's icon (16 px, currentColor, aria-hidden): Ship a rocket, Tidy a broom, Rest a moon.
 var PRESENCE_ICONS = {
-	here: [["rect", { x: "2", y: "5", width: "12", height: "8.5", rx: "1.5" }], ["path", { d: "M5.8 5V3.6a1.1 1.1 0 0 1 1.1-1.1h2.2a1.1 1.1 0 0 1 1.1 1.1V5M2 8.8h12" }]],
-	away: [["path", { d: "M8 1.5 12.5 6 8 11.5 3.5 6Z" }], ["path", { d: "M8 1.5v10M3.5 6h9" }], ["path", { d: "M8 11.5c-1.6 1 .9 1.7-.9 3" }]],
+	here: [["path", { d: "M8 1.3c2.1 1.5 3.1 3.9 3.1 6.5v3H4.9v-3C4.9 5.2 5.9 2.8 8 1.3Z" }], ["circle", { cx: "8", cy: "6.4", r: "1.1" }], ["path", { d: "M4.9 8.6 3 10.4v2.4l1.9-1.1M11.1 8.6l1.9 1.8v2.4l-1.9-1.1M6.8 12.9 8 14.7l1.2-1.8" }]],
+	away: [["path", { d: "M13.4 1.6 8.7 7.3" }], ["path", { d: "M6.6 6.5 10 9.3l-2.1 4.6c-2-.1-4.6-2.4-5.4-4.5Z" }], ["path", { d: "M4.3 11.2l2-1.4M6 12.8l1.6-1.8" }]],
 	stop: [["path", { d: "M13.2 9.6A5.6 5.6 0 1 1 6.4 2.8a4.4 4.4 0 0 0 6.8 6.8Z" }]],
 };
 function presenceIcon(value) {
@@ -745,7 +745,7 @@ function renderBanner() {
 			(m.replies || []).forEach(function (r) { if (r.kind === "look" && r.at >= since) prs++; });
 		});
 		al.appendChild(el("b", "", presenceLabel(1).name + "."));
-		al.appendChild(el("span", "", "katy's team keeps the effort moving and never blocks on you: " + prs + (prs === 1 ? " PR" : " PRs") + " for you so far, " + S.decisions.length + (S.decisions.length === 1 ? " decision" : " decisions") + " waiting." + (S.brij.presence.by === "timeout" ? " (Your idle timer ran out.)" : "") + " Do anything here to come back to " + presenceLabel(0).name + "."));
+		al.appendChild(el("span", "", "katy's team does only low-risk work and never blocks on you: " + prs + (prs === 1 ? " PR" : " PRs") + " for you so far, " + S.decisions.length + (S.decisions.length === 1 ? " decision" : " decisions") + " waiting." + (S.brij.presence.by === "timeout" ? " (Your idle timer ran out.)" : "") + " Do anything here to come back to " + presenceLabel(0).name + "."));
 		box.appendChild(al);
 	}
 	if (stale()) {

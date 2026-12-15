@@ -46,12 +46,12 @@ export type LinkState = "starting" | "ready" | "missing" | "refused";
  */
 export type WindDown = { state: "winding-down" | "safe"; thread: string; reported: string[]; safeAt: string | null };
 /**
- * Each presence's name and one-line meaning as katy words them (katy-rpc 1.26.51 `labels`): Work (here), Play (away) and
+ * Each presence's name and one-line meaning as katy words them (katy-rpc 1.26.51 `labels`): Ship (here), Tidy (away) and
  * Rest (stop). None from an older katy: the page falls back to its own names.
  */
 export type PresenceLabels = Record<"here" | "away" | "stop", { name: string; meaning: string }>;
 /**
- * The pilot's presence as katy holds it (katy-rpc 1.9.0), stored as here, away (afk) or stop and shown as Work, Play and
+ * The pilot's presence as katy holds it (katy-rpc 1.9.0), stored as here, away (afk) or stop and shown as Ship, Tidy and
  * Rest, with Rest's wind-down and katy's labels.
  */
 export type PilotPresence = { presence: "here" | "away" | "stop"; since: string | null; by: string | null; from?: string | null; windDown?: WindDown; labels?: PresenceLabels };
