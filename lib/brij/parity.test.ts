@@ -359,7 +359,7 @@ test("idle timer: with the pilot's Take over after and no action, katy's clock i
 			await page("/api/message", { text: "hi" });
 			// katy-rpc 1.26.4 says "carry on with the work" where an older katy said "shipping".
 			const carryOn = katyRpcAtLeast(1, 26, 4);
-			const awayNote = carryOn ? /^You're away; I'm carrying on with the work\./ : /^You're away; I'm shipping\./;
+			const awayNote = carryOn ? /^You're (?:away|in Play); I'm carrying on with the work\./ : /^You're away; I'm shipping\./;
 			const warnTitle = carryOn ? /^You look away: in \d+ min I'll carry on with the work$/ : /^You look away: in \d+ min I'll start shipping$/;
 			const shipped = (v: any) => v.messages.flatMap((m: any) => [m, ...m.replies]).some((m: any) => awayNote.test(m.text));
 			const st = await until(() => state(s), (v) => v.brij.presence?.presence === "away" && shipped(v), 10000, "away by timeout, said in the thread");

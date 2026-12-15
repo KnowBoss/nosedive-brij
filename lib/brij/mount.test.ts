@@ -278,7 +278,7 @@ test("every write needs the page key before the module sees it; a write from now
 	);
 });
 
-test("the guard refuses a write while katy's presence is Stop, and lets a read through", () => {
+test("the guard refuses a write while katy's presence is Rest (stored as stop), and lets a read through", () => {
 	const mount = { pageKey: "k" } as Mount;
 	const write = { method: "POST", headers: { host: "localhost:1", origin: "http://localhost:1", "sec-fetch-site": "same-origin", "sec-fetch-mode": "cors", "x-page-key": "k" } } as never;
 	assert.equal(guard(write, mount, "here"), null);

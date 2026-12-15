@@ -402,7 +402,7 @@ export type HomeView = {
 /** Each presence by the name and colour the header's switch shows (Work, Play, Rest), with katy's meaning when it sent one. */
 const PRESENCE: Record<string, [string, string, string]> = {
 	here: ["Work", "ok", "katy's team moves the focused effort forward and asks you before merges and other steps that need your permission"],
-	away: ["Play", "accent", "you're not watching brij: katy's team keeps the effort moving, never blocks on you, and queues what needs your permission as Decides; anything you do here returns to Work"],
+	away: ["Play", "accent", "you're not watching brij: katy's team keeps the effort moving, never blocks on you, and queues what needs your permission as Decides; anything you do here returns to Work, except after Wrap up for me, which stays Play for the rest of your working day"],
 	stop: ["Rest", "rest", "katy winds its team down: it starts nothing new and publishes nothing until you choose Work or Play"],
 };
 const KATY_STATE: Record<string, [string, string]> = { listening: ["listening", "ok"], busy: ["busy", "warn"], stale: ["stale", "bad"], disconnected: ["no session", ""] };
