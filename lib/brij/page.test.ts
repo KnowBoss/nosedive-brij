@@ -2092,7 +2092,9 @@ test("page heads the chat panel as Comms with katy, names the panel by it, and l
 test("page: Sweep, a broom button in the Comms header, covers the threads in view and asks Katy page-only; disabled, it says why", () => {
 	const html = page("n");
 	const head = html.match(/<div id="commshead"[^\n]*<\/div>/)![0];
-	assert.match(head, /<button type="button" id="sweep" class="sweep" data-testid="sweep" disabled title="Sweep: Katy isn't serving the chat yet" aria-label="Sweep"><svg [^>]*stroke="currentColor"[^>]*aria-hidden="true" focusable="false">[\s\S]*?<\/svg><span>Sweep<\/span><span class="n" id="sweep-n" data-testid="sweep-count"><\/span><\/button>/);
+	assert.match(head, /<button type="button" id="sweep" class="sweep" data-testid="sweep" disabled title="Sweep: Katy isn't serving the chat yet" aria-label="Sweep"><svg [^>]*stroke="currentColor"[^>]*aria-hidden="true" focusable="false">[\s\S]*?<\/svg><span>Sweep<\/span><\/button>/);
+	assert.ok(!html.includes("sweep-n") && !html.includes("sweep-count"), "the button shows no count of its own");
+	assert.ok(html.includes("var SWEEP_MAX = 60;"), "the cap, from chat.ts");
 	assert.ok(html.includes('var SWEEP_TIP = "Katy reviews the threads in view and proposes keep or close; you can push back before Katy cleans up";'));
 	assert.ok(html.includes('api("/api/sweep", { threads: ts.map(function (t) { return t.id; }), scope: sweepLabel(), effort: selectedEffort(), idem: idem, key: APPROVER })'), "page-only: the approver key");
 	const css = html.match(/<style>([\s\S]*?)<\/style>/)![1]!;
@@ -2100,23 +2102,50 @@ test("page: Sweep, a broom button in the Comms header, covers the threads in vie
 	// renderSweep against a fake button.
 	const start = html.indexOf("var SWEEP_TIP");
 	const end = html.indexOf("function sweep() {");
-	const b = { disabled: false, title: "", attrs: {} as Record<string, string>, setAttribute(k: string, v: string) { this.attrs[k] = v; } };
-	const n = { textContent: "" };
+	const b = { disabled: false, title: "", className: "sweep", attrs: {} as Record<string, string>, setAttribute(k: string, v: string) { this.attrs[k] = v; } };
 	const S: Record<string, unknown> = { view: "open" };
 	let ready = true;
 	const all = [{ id: "a", state: "open", effort: "x" }, { id: "b", state: "open", effort: "y" }, { id: "c", state: "resolved", effort: "x" }];
-	const f = new Function("S", "$", "threadList", "inEffort", "inView", "effortLabel", "filterEffort", "conversationReady", "stale", `${html.slice(start, end)}; return { renderSweep: renderSweep, sweepScope: sweepScope };`)(
-		S, (id: string) => (id === "sweep" ? b : n), () => all, (t: { effort: string }) => t.effort === "x", (t: { state: string }, v: string) => (v === "resolved" ? t.state === "resolved" : t.state !== "resolved"), (k: string) => k, () => "x", () => ready, () => false,
+	const f = new Function("S", "$", "threadList", "inEffort", "inView", "effortLabel", "filterEffort", "conversationReady", "stale", "SWEEP_MAX", `${html.slice(start, end)}; return { renderSweep: renderSweep, sweepScope: sweepScope };`)(
+		S, (id: string) => (id === "sweep" ? b : null), () => all, (t: { effort: string }) => t.effort === "x", (t: { state: string }, v: string) => (v === "resolved" ? t.state === "resolved" : t.state !== "resolved"), (k: string) => k, () => "x", () => ready, () => false, 60,
 	) as { renderSweep: () => void; sweepScope: () => { id: string }[] };
 	f.renderSweep();
-	assert.deepEqual([b.disabled, b.title, b.attrs["aria-label"], n.textContent], [false, "Katy reviews the threads in view and proposes keep or close; you can push back before Katy cleans up: the 1 open threads in x", "Sweep: ask Katy to review the 1 open threads in x", "1"], "this tab under the Threads filter only");
+	assert.deepEqual([b.disabled, b.title, b.attrs["aria-label"], b.className], [false, "1 open threads in x. Katy reviews the threads in view and proposes keep or close; you can push back before Katy cleans up", "Sweep: ask Katy to review the 1 open threads in x", "sweep"], "this tab under the Threads filter only");
 	S.view = "approvals";
 	f.renderSweep();
 	assert.deepEqual([b.disabled, b.title], [true, "Sweep: approvals aren't swept"]);
 	S.view = "open";
 	ready = false;
 	f.renderSweep();
-	assert.deepEqual([b.disabled, b.title, n.textContent], [true, "Sweep: Katy isn't serving the chat yet", ""]);
+	assert.deepEqual([b.disabled, b.title, b.className], [true, "Sweep: Katy isn't serving the chat yet", "sweep"]);
+});
+
+test("page: Sweep near its cap: normal under 75% of SWEEP_MAX, amber (near) from there to the cap, red (over) past it, said in its tooltip and label", () => {
+	const html = page("n");
+	const css = html.match(/<style>([\s\S]*?)<\/style>/)![1]!;
+	assert.ok(css.includes("#commshead .sweep.near{border-color:var(--warn);color:var(--warn)}") && css.includes("#commshead .sweep.over{border-color:var(--bad);color:var(--bad);font-weight:700}"), "the theme's warn and bad colours, light and dark");
+	const start = html.indexOf("var SWEEP_TIP");
+	const end = html.indexOf("function sweep() {");
+	const b = { disabled: false, title: "", className: "sweep", attrs: {} as Record<string, string>, setAttribute(k: string, v: string) { this.attrs[k] = v; } };
+	const S: Record<string, unknown> = { view: "open" };
+	let all: { id: string; state: string }[] = [];
+	let ready = true;
+	const f = new Function("S", "$", "threadList", "inEffort", "inView", "effortLabel", "filterEffort", "conversationReady", "stale", "SWEEP_MAX", `${html.slice(start, end)}; return { renderSweep: renderSweep, sweepLoad: sweepLoad };`)(
+		S, (id: string) => (id === "sweep" ? b : null), () => all, () => true, (t: { state: string }) => t.state !== "resolved", (k: string) => k, () => "x", () => ready, () => false, 60,
+	) as { renderSweep: () => void; sweepLoad: (n: number) => string };
+	assert.deepEqual([0, 1, 44, 45, 59, 60, 61, 78].map(f.sweepLoad), ["", "", "", "near", "near", "near", "over", "over"], "45 is 75% of 60; 60 itself is still near");
+	const at = (n: number) => {
+		all = Array.from({ length: n }, (_, i) => ({ id: `t${i}`, state: "open" }));
+		f.renderSweep();
+		return [b.className, b.attrs["data-load"], b.title, b.attrs["aria-label"]];
+	};
+	const tip = "Katy reviews the threads in view and proposes keep or close; you can push back before Katy cleans up";
+	assert.deepEqual(at(44), ["sweep", "normal", `44 open threads in x. ${tip}`, "Sweep: ask Katy to review the 44 open threads in x"]);
+	assert.deepEqual(at(45), ["sweep near", "near", `45 open threads in x. ${tip}`, "Sweep: ask Katy to review the 45 open threads in x, close to the cap of 60"]);
+	assert.deepEqual(at(60), ["sweep near", "near", `60 open threads in x. ${tip}`, "Sweep: ask Katy to review the 60 open threads in x, close to the cap of 60"]);
+	assert.deepEqual(at(78), ["sweep over", "over", `78 open threads in x. Sweep takes 60 at a time; run it again for the rest. ${tip}`, "Sweep: ask Katy to review the 78 open threads in x, at or past the cap of 60: Sweep takes the first 60; run it again for the rest"]);
+	ready = false;
+	assert.deepEqual(at(78).slice(0, 2), ["sweep", "normal"], "disabled, no highlight: it says why instead");
 });
 
 // Dan Stace, 2026-12-10: "is there a control i have in brij to do this? or have you do it?" (of "Brij update: restart brij

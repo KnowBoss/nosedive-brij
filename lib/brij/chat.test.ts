@@ -218,6 +218,12 @@ test("sweepRequest: the pilot's line and Katy's instruction: numbered keep-or-cl
 	assert.ok(r.instruction.indexOf("✅ Close") < r.instruction.indexOf('katy:ask "Apply these closes?"'), "the grouped list comes before the one Decide");
 	assert.ok(r.instruction.includes("\n1. t1: is the deploy done?\n2. t2 (closed): " + "x".repeat(119) + "…"));
 	assert.equal(sweepRequest([{ id: "t1", title: "a" }], "s").text, "Sweep: review this thread (s) and propose keep or close for each");
+	assert.ok(sweepRequest([{ id: "t1", title: "a" }], "s", 1).instruction.endsWith("\n\nThreads (s):\n1. t1: a"), "all of them: no first N of");
+	// Past SWEEP_MAX: the page sends every thread in view, brij takes the first 60 and says so.
+	const many = sweepRequest(Array.from({ length: 60 }, (_, i) => ({ id: `t${i}`, title: `n${i}` })), "open threads in All", 78);
+	assert.equal(many.text, "Sweep: review the first 60 of 78 threads (open threads in All) and propose keep or close for each");
+	assert.ok(many.instruction.includes("\n\nThreads (open threads in All, the first 60 of 78: run Sweep again for the rest):\n1. t0: n0\n"));
+	assert.ok(many.instruction.endsWith("\n60. t59: n59"));
 });
 
 test("newEffortRequest: the pilot's words, and Katy's steps: propose, ask, katy:effort --new with the pilot as lead, ask again before focusing", async () => {

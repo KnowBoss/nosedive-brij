@@ -222,11 +222,12 @@ export async function chatRoute(deps: ChatDeps & { feed: ChatFeed; json: Json; p
 		if (!deps.pageOnly) return (json(res, 403, { error: "only brij's page can ask Katy to sweep: reload it", reload: true }), true);
 		const view = feed.view();
 		const ids = Array.isArray(b.threads) ? [...new Set(b.threads.map((x) => String(x).slice(0, 80)))] : [];
-		const threads = ids.filter((id) => view.threads[id]).slice(0, SWEEP_MAX).map((id) => ({ id, title: view.threads[id]!.title ?? view.messages.find((m) => m.thread === id)?.text ?? id, state: view.threads[id]!.state }));
+		const shown = ids.filter((id) => view.threads[id]);
+		const threads = shown.slice(0, SWEEP_MAX).map((id) => ({ id, title: view.threads[id]!.title ?? view.messages.find((m) => m.thread === id)?.text ?? id, state: view.threads[id]!.state }));
 		if (!threads.length) return (json(res, 400, { error: "no threads to sweep: the ones in view are gone; reload", code: "invalid" }), true);
 		const scope = str(b.scope, 120).trim() || "the threads in view";
 		const effort = typeof b.effort === "string" && /^(main|[a-z0-9][a-z0-9-]{0,39})$/.test(b.effort) ? b.effort : undefined;
-		const req = sweepRequest(threads, scope);
+		const req = sweepRequest(threads, scope, shown.length);
 		const params: Record<string, unknown> = { text: req.text, ...who, ...(effort ? { effort } : {}), command: "sweep", instruction: req.instruction };
 		const key = keyOf(b.idem);
 		if (key) params.key = key;
@@ -476,11 +477,13 @@ const oneLine = (t: string, n: number) => {
  * Sweep's message to Katy (goal brij-sweep: ask Katy for their take on all open threads in view, in a new thread, with a
  * chance for the pilot to push back before Katy cleans house): the pilot's line, and the instruction Katy follows: propose keep or close per thread, grouped by
  * action under headers that say what each icon means (rows keep their numbers), ask before closing, close
- * only what the pilot agreed, each with its finding, then sum up.
+ * only what the pilot agreed, each with its finding, then sum up. With more threads in view than it sends (`total`, past
+ * SWEEP_MAX), both say it takes the first N of them.
  */
-export function sweepRequest(threads: { id: string; title: string; state?: string }[], scope: string): { text: string; instruction: string } {
+export function sweepRequest(threads: { id: string; title: string; state?: string }[], scope: string, total = threads.length): { text: string; instruction: string } {
 	const n = threads.length;
-	const text = `Sweep: review ${n === 1 ? "this thread" : `these ${n} threads`} (${oneLine(scope, 80)}) and propose keep or close for each`;
+	const first = total > n ? `first ${n} of ${total}` : "";
+	const text = `Sweep: review ${first ? `the ${first} threads` : n === 1 ? "this thread" : `these ${n} threads`} (${oneLine(scope, 80)}) and propose keep or close for each`;
 	const instruction = [
 		"Sweep, from the pilot's Sweep button in brij. Nothing closes until the pilot agrees.",
 		"1. In this thread, post one message proposing close or keep for each thread below, laid out so it reads at a glance:",
@@ -493,7 +496,7 @@ export function sweepRequest(threads: { id: string; title: string; state?: strin
 		"5. Then post a summary in this thread: closed N, kept M, each by its title. On Hold off, close nothing and say so.",
 		"Never close this Sweep thread while its question is pending; the pilot can reopen any closed thread.",
 		"",
-		`Threads (${oneLine(scope, 80)}):`,
+		`Threads (${oneLine(scope, 80)}${first ? `, the ${first}: run Sweep again for the rest` : ""}):`,
 		...threads.map((t, i) => `${i + 1}. ${t.id}${t.state === "resolved" ? " (closed)" : ""}: ${oneLine(t.title, 120)}`),
 	].join("\n");
 	return { text, instruction };
