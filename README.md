@@ -61,19 +61,22 @@ proposal's verdict) comes only from brij's page (a same-origin fetch with its ap
 **Approval cards** (goal brij-approve-hook, katy-rpc 1.26.28): **a prompt router, not a security boundary.** With katy's
 permission hook installed (`katy:hook install`), a permission prompt Claude Code is already about to raise, the main
 session's or a subagent's, shows as a card pinned above the threads: who asks, what (show command for all of it), where,
-its feat and dive, the time left before the terminal prompts instead, and the call's risk grade when the pilot grades
-(`Risk grade` in KATY.md; advisory). While a page is open brij says so to katy (`hello` with `approvals: true`), katy sends
+its feat and dive, the time left on the card, and the call's risk grade when the pilot grades (`Risk grade` in KATY.md;
+advisory). The terminal's own dialog shows alongside the card, and whichever is answered first resolves the prompt. A
+prompt raised by the pilot's `ask` rules is carded like any other, so while brij qualifies an `ask` rule's prompt can be
+answered here. While a page is open brij says so to katy (`hello` with `approvals: true`), katy sends
 the pending cards (the `approvals` event), and brij forwards them to the page, and on connect. **Approve** or **Deny**
 sends page-only `POST /api/decide {id, decision}` (the approver key, a same-origin fetch, and a card katy sent that is
 still waiting), which brij passes to katy's `approval-decide` over its own rpc: the rpc signs the decision with a key in
 its memory, and katy's waiting hook takes only a decision signed over the card it made. When the last page closes (after
-3 s, so a reload doesn't count) brij says `approvals: false`, and katy sends the cards waiting on it back to the terminal
-at once; after brij restarts, katy does the same with cards made for the old rpc and says so once, as a toast. Against
+3 s, so a reload doesn't count) brij says `approvals: false`, and katy ends the cards waiting on it, leaving the terminal's
+dialog; after brij restarts, katy does the same with cards made for the old rpc and says so once, as a toast. Against
 an older katy there are no cards, and `/api/decide` says to update it. **What this is not:** a boundary against anything
 that runs as the pilot. The approver key is in the page's HTML and brij's token is on disk, so such a process can fetch
-the page and call `/api/decide`, or run its own rpc as brij; katy's signature proves a decision came through brij's rpc,
-not that a person clicked. The hard limits are Claude Code's own `ask` and `deny` rules (the hero's
-`.claude/settings.json`) and server-side branch protection on the trunk.
+the page and call `/api/decide`, or run its own rpc as brij, and so answer a prompt, an `ask` rule's included; katy's
+signature proves a decision came through brij's rpc, not that a person clicked. The hard limits are Claude Code's `deny`
+rules (a denied call never prompts, so it is never carded) and server-side branch protection on the trunk, and only
+those.
 
 **Sweep** (goal brij-sweep: ask Katy for their take on all open threads in view, with a chance for the pilot to push
 back before Katy cleans house): a broom button in the Comms header,
