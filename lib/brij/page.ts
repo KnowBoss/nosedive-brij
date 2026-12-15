@@ -3542,7 +3542,7 @@ section{padding:10px 16px}.mute{color:var(--mute)}a{color:var(--accent)}
 .agents{list-style:none;margin:0;padding:0;display:grid;gap:8px}
 .agent{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 12px}
 .agent .head{display:flex;gap:8px;align-items:baseline}.agent .name{font-weight:600}
-.agent .st{font-size:12px;border-radius:9px;padding:0 7px;border:1px solid var(--line);color:var(--mute)}
+.agent .st{font-size:12px;border-radius:9px;padding:0 7px;border:1px solid var(--line);color:var(--mute)}.agent .st.blocked{border-color:var(--warn);color:var(--warn)}
 .agent.busy .st{color:var(--on);background:var(--busy);border-color:var(--busy)}
 .agent .when{margin-left:auto;font-size:12px;color:var(--mute)}
 .agent dl{display:grid;grid-template-columns:max-content 1fr;gap:2px 10px;margin:6px 0 0;font-size:13px}
@@ -3723,7 +3723,7 @@ function poolAgent(a: PoolAgent, now: number, canFire = false): string {
 	if (a.feat) rows.push(`<dt>feat</dt><dd>${poolDoc(a.feat, "feat")}</dd>`);
 	if (a.dive) rows.push(`<dt>dive</dt><dd>${poolDoc(a.dive, "dive")}</dd>`);
 	const when = a.busy ? [a.since ? `since ${ago(a.since, now)}` : "", a.activeAt ? `active ${ago(a.activeAt, now)}` : ""].filter(Boolean).join(", ") : "";
-	return `<li class="agent ${a.busy ? "busy" : "idle"}" data-testid="katy-agent" data-agent="${esc(a.name)}" data-busy="${a.busy}"><div class="head"><span class="name">${esc(a.name)}</span><span class="st">${a.busy ? "busy" : "idle"}</span>${!a.busy && canFire ? `<button type="button" class="fire" data-testid="katy-fire" data-fire="${esc(a.name)}" aria-label="Fire ${esc(a.name)}">Fire</button>` : ""}${when ? `<span class="when">${esc(when)}</span>` : ""}</div>${poolTask(a, now)}${rows.length ? `<dl>${rows.join("")}</dl>` : ""}</li>`;
+	return `<li class="agent ${a.busy ? "busy" : "idle"}" data-testid="katy-agent" data-agent="${esc(a.name)}" data-busy="${a.busy}"><div class="head"><span class="name">${esc(a.name)}</span><span class="st">${a.busy ? "busy" : "idle"}</span>${a.blocked ? `<span class="st blocked" data-testid="katy-blocked" title="Its approval card has waited since ${esc(ago(a.blocked.since, now))}: it waits for you; in Tidy katy fills a free slot meanwhile">blocked</span>` : ""}${!a.busy && canFire ? `<button type="button" class="fire" data-testid="katy-fire" data-fire="${esc(a.name)}" aria-label="Fire ${esc(a.name)}">Fire</button>` : ""}${when ? `<span class="when">${esc(when)}</span>` : ""}</div>${poolTask(a, now)}${rows.length ? `<dl>${rows.join("")}</dl>` : ""}</li>`;
 }
 
 /**

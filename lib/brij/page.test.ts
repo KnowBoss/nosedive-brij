@@ -2521,3 +2521,20 @@ test("page: without katy's labels Tidy promises nothing low-risk; with them, kat
 	p.S.brij.presence = { presence: "away", since: "x", by: "test-pilot", labels: told };
 	assert.equal(p.button("away").title, "Tidy: You're not watching: the team does only low-risk work.");
 });
+
+// katy-rpc 1.26.51: an agent whose approval card has waited over 2 minutes is `blocked` on katy's roster; /katy says so.
+test("/katy shows a blocked agent (its card waiting over 2 minutes); an older katy's roster or a malformed one shows none", async () => {
+	const { poolView } = await import("./agents.ts");
+	const since = new Date(Date.now() - 180_000).toISOString();
+	const agents = poolView("/nowhere", {
+		roster: [
+			{ name: "ada-voss", busy: true, activeAt: null, worktree: { path: "/w/feat-a", branch: "a" }, blocked: { card: "c1", since } },
+			{ name: "milo-hart", busy: true, activeAt: null, worktree: { path: "/w/feat-b", branch: "b" } },
+			{ name: "kit-lane", busy: true, activeAt: null, worktree: { path: "/w/feat-c", branch: "c" }, blocked: { card: 7 } },
+		],
+	});
+	assert.deepEqual(agents.map((a) => a.blocked), [{ card: "c1", since }, null, null]);
+	const html = katyPage({ why: null, agents });
+	assert.equal(html.split('data-testid="katy-blocked"').length, 2, "one blocked chip");
+	assert.match(html, /data-agent="ada-voss"[^]*?<span class="st blocked" data-testid="katy-blocked" title="Its approval card has waited since 3 min ago: it waits for you; in Tidy katy fills a free slot meanwhile">blocked<\/span>/);
+});
