@@ -8,9 +8,9 @@ import { parseWorktrees, readFile } from "./read.ts";
 import type { MountRow } from "./mount.ts";
 import { READ_HREF } from "./reader.ts";
 
-// The header's two targets (goal brij-bridge-icon, nosedive-dev 01a260c3; Dan Stace, 2026-12-08: "can we turn the bridge
+// The header's two targets (goal brij-bridge-icon; the pilot: "can we turn the bridge
 // word in the header into an icon reminiscent of a spaceship's bridge ... and have it render a new view in the iframe
-// /bridge"; 2026-12-10: "consider if we should have <hero name katy is shipping from> in the header, after Brij, and
+// /bridge"; later: "consider if we should have <hero name katy is shipping from> in the header, after Brij, and
 // clicking it goes to /hero where you can see some stuff about the hero"). Two views, both in the left frame:
 // - `/brij` (was `/home`), the pilot's: what waits on them now (presence, the effort and its PR, Decides, the agents, open PRs), from
 //   katy's own commands, reloaded in place;
@@ -432,7 +432,7 @@ export function homePage(v: HomeView, now = Date.now(), nonce = ""): string {
 }
 
 /**
- * "Waiting on you", first on `/brij` (Dan Stace, 2026-12-10: "can we add something to /home that shows outstanding diffs.
+ * "Waiting on you", first on `/brij` (the pilot: "can we add something to /home that shows outstanding diffs.
  * maybe in waiting on you?"): the open Decides across all efforts (each opens its thread), the diffs whose difit runs (each
  * opens in the left frame), and brij's own PRs waiting on the pilot's preview. A count up top, each row linked.
  */

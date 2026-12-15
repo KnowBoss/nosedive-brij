@@ -295,7 +295,7 @@ export async function chatRoute(deps: ChatDeps & { feed: ChatFeed; json: Json; p
 	}
 	const known = (t: string) => Boolean(view.threads[t]) || view.messages.some((m) => m.thread === t);
 	if (path === "/api/close-request") {
-		// Close (Dan Stace, 2026-12-07: "clicking close should just issue a request for you to close the thing, but in terms
+		// Close (the pilot: "clicking close should just issue a request for you to close the thing, but in terms
 		// of "close this if it's done""): katy hears a close request; the thread is checking until katy replies there or
 		// closes it. A second click while checking asks nothing more (katy's rule).
 		if (!known(thread)) return (json(res, 404, { error: `no thread ${thread}` }), true);
@@ -303,7 +303,7 @@ export async function chatRoute(deps: ChatDeps & { feed: ChatFeed; json: Json; p
 		return run("close-request", { thread, ...who }, (r) => ({ thread, checking: view.threads[thread]?.checking ?? r.at ?? new Date().toISOString(), ...(r.already ? { already: true } : {}) }));
 	}
 	if (path === "/api/help-request") {
-		// Help (Dan Stace, 2026-12-10: "i think i need a help button on messages. that will have katy explain the thing and
+		// Help (the pilot: "i think i need a help button on messages. that will have katy explain the thing and
 		// make a recommendation for how to proceed safely"): katy hears a help request about one of the thread's messages (or
 		// the thread); the thread is asked: help until katy says something in it. Asking again meanwhile asks nothing more.
 		if (!supports(katy.link().version, 1, 18)) return (json(res, 409, { error: "this katy predates Help (katy-rpc 1.18.0): update the katy cape", code: "unsupported" }), true);
@@ -312,7 +312,7 @@ export async function chatRoute(deps: ChatDeps & { feed: ChatFeed; json: Json; p
 		return run("help-request", { thread, ...(message ? { message } : {}), ...who }, (r) => ({ id: r.id, thread, about: r.about ?? (message ? "message" : "thread"), ...(message ? { message } : {}), asked: "help", ...(r.already ? { already: true } : {}) }));
 	}
 	if (path === "/api/thread-request") {
-		// The thread's quick actions (Dan Stace, 2026-12-10: "i think we need a quick action picker where Close currently sits
+		// The thread's quick actions (the pilot: "i think we need a quick action picker where Close currently sits
 		// on a thread ... lets me pick, in two clicks, some way i want you to engage with this thread"): Where's this at?,
 		// Explain / help, Go with your recommendation, Snooze, Wrap up (the close request) and Drop it.
 		if (!supports(katy.link().version, 1, 18)) return (json(res, 409, { error: "this katy predates quick actions (katy-rpc 1.18.0): update the katy cape", code: "unsupported" }), true);
@@ -338,7 +338,7 @@ export async function chatRoute(deps: ChatDeps & { feed: ChatFeed; json: Json; p
 		return run("seen", { thread, ...who }, () => ({ thread, new: null }));
 	}
 	if (path === "/api/choose") {
-		// An option's button (Dan Stace, 2026-12-08: "give me buttons i can click instead of using the word"): katy's answer,
+		// An option's button (the pilot: "give me buttons i can click instead of using the word"): katy's answer,
 		// which katy hears with its label; the pick is recorded on the question.
 		const question = str(b.options, 80);
 		const option = str(b.choice, 80);

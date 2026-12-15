@@ -69,7 +69,7 @@ test("katy's note starts a thread of its own; katy's reply hangs under the pilot
 			assert.equal(shown.title, "Landed");
 			const sent = await post(s, "/api/message", { text: "thanks", thread: note.id });
 			await session.call("wait", { session: "s1", timeout: 5 });
-			// Written in the thread, naming nothing (as katy:ask --thread was at 16:41 on 2026-12-10): it is no answer to "thanks".
+			// Written in the thread, naming nothing (as katy:ask --thread once was): it is no answer to "thanks".
 			await session.call("say", { session: "s1", text: "Also: 0fd612 is next.", thread: note.id });
 			await session.call("say", { session: "s1", text: "Welcome.", "reply-to": sent.body.id });
 			const v = await until(() => state(s), (x) => x.messages.some((m: any) => m.id === sent.body.id && m.replies.length === 1), 5000, "the reply under the pilot's message");

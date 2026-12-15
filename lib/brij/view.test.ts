@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { chatView, threadFeat } from "./view.ts";
 
-// Dan Stace, 2026-12-10 16:41 UTC: "somehow an answer came in on the wrong message" (goal katy-ask-anchoring). katy's
-// question 3 was composed before katy read his message, and landed 0.3 s after it; brij hung it under his message.
+// The pilot: "somehow an answer came in on the wrong message" (goal katy-ask-anchoring). katy's
+// question 3 was composed before katy read their message, and landed 0.3 s after it; brij hung it under their message.
 const T = "5e2a119e-3493-4558-8e62-daa44fbed94c";
 const Q2 = "f715c9e5-02e8-4eae-bfad-eb884a16b5a2";
 const PICK = "a2a2a2a2-0000-4000-8000-000000000002";
@@ -12,17 +12,17 @@ const Q3 = "ab3ab4dd-82c5-4b36-bbaf-e3c9f7ea5500";
 const ANSWER = "d6e96258-0935-4ecb-8386-46e71c53b931";
 const opts = (...labels: string[]) => labels.map((label, i) => ({ id: `${label}-${i}`, label }));
 const items = [
-	{ kind: "message", id: T, at: "2026-12-10T16:30:00.000Z", from: "pilot", text: "team efforts", status: "answered" },
-	{ kind: "question", id: Q2, at: "2026-12-10T16:40:46.409Z", thread: T, text: "Question 2: what happens to PR 238644?", options: opts("Keep 238644", "New PR"), answer: "Keep 238644-0", answeredAt: "2026-12-10T16:41:00.000Z" },
-	{ kind: "answer", id: PICK, at: "2026-12-10T16:41:00.000Z", question: Q2, option: "Keep 238644-0", label: "Keep 238644", thread: T, status: "heard" },
-	{ kind: "message", id: WHY, at: "2026-12-10T16:41:23.883Z", from: "pilot", thread: T, text: "i don't understand why the .pr branch", status: "heard" },
-	{ kind: "question", id: Q3, at: "2026-12-10T16:41:24.225Z", thread: T, text: "Keeping 238644: I'll record it. Question 3 of 4: may we set this hero's Azure DevOps main branch policy?", options: opts("Ask the team first", "Set it now", "Don't set it") },
-	{ kind: "message", id: ANSWER, at: "2026-12-10T16:41:47.152Z", from: "katy", thread: T, text: "Why a .pr branch, in short: ...", replyTo: WHY },
+	{ kind: "message", id: T, at: "2026-01-05T09:30:00.000Z", from: "pilot", text: "team efforts", status: "answered" },
+	{ kind: "question", id: Q2, at: "2026-01-05T09:40:46.409Z", thread: T, text: "Question 2: what happens to PR 101?", options: opts("Keep 101", "New PR"), answer: "Keep 101-0", answeredAt: "2026-01-05T09:41:00.000Z" },
+	{ kind: "answer", id: PICK, at: "2026-01-05T09:41:00.000Z", question: Q2, option: "Keep 101-0", label: "Keep 101", thread: T, status: "heard" },
+	{ kind: "message", id: WHY, at: "2026-01-05T09:41:23.883Z", from: "pilot", thread: T, text: "why a separate branch?", status: "heard" },
+	{ kind: "question", id: Q3, at: "2026-01-05T09:41:24.225Z", thread: T, text: "Keeping 101: I'll record it. Question 3 of 4: may we set the main branch policy?", options: opts("Ask the team first", "Set it now", "Don't set it") },
+	{ kind: "message", id: ANSWER, at: "2026-01-05T09:41:47.152Z", from: "katy", thread: T, text: "Why a separate branch, in short: ...", replyTo: WHY },
 ];
-const view = (list: Record<string, unknown>[]) => chatView({ threads: [{ id: T, state: "open", checking: false, new: true, at: "2026-12-10T16:30:00.000Z", updatedAt: "2026-12-10T16:41:47.152Z" }], items: list as any });
+const view = (list: Record<string, unknown>[]) => chatView({ threads: [{ id: T, state: "open", checking: false, new: true, at: "2026-01-05T09:30:00.000Z", updatedAt: "2026-01-05T09:41:47.152Z" }], items: list as any });
 const shape = (v: ReturnType<typeof chatView>) => v.messages.filter((m) => m.thread === T).map((m) => [m.id, m.from, m.replies.map((r) => r.id)]);
 
-test("katy's question that names no message stands at thread level, never under the pilot's newest message (the 16:41 report)", () => {
+test("katy's question that names no message stands at thread level, never under the pilot's newest message (the misplaced-question report)", () => {
 	const v = view(items);
 	assert.deepEqual(shape(v), [
 		[T, "pilot", []],
@@ -30,16 +30,16 @@ test("katy's question that names no message stands at thread level, never under 
 		[PICK, "pilot", []],
 		[WHY, "pilot", [ANSWER]],
 		[Q3, "session", []],
-	], "question 3 is katy's own card after Dan's message; only katy's reply that names his message hangs under it");
+	], "question 3 is katy's own card after the pilot's message; only katy's reply that names their message hangs under it");
 	const q3 = v.messages.find((m) => m.id === Q3)!;
 	assert.deepEqual([q3.options?.state, q3.kind], ["pending", "decide"], "its buttons and Decide stay with it");
 	assert.deepEqual(v.decisions.map((d) => d.id), [Q3], "still an open Decide");
 });
 
 test("katy's question or proposal that names a pilot message hangs under that one, even with a newer pilot message in the thread", () => {
-	const later = { kind: "message", id: "b1b1b1b1-0000-4000-8000-000000000001", at: "2026-12-10T16:42:00.000Z", from: "pilot", thread: T, text: "also: who leads?", status: "sent" };
-	const asked = { kind: "question", id: "c1c1c1c1-0000-4000-8000-000000000001", at: "2026-12-10T16:42:01.000Z", thread: T, replyTo: WHY, text: "Explain the .pr branch first?", options: opts("Explain", "Skip") };
-	const proposed = { kind: "message", id: "c2c2c2c2-0000-4000-8000-000000000002", at: "2026-12-10T16:42:02.000Z", from: "katy", thread: T, replyTo: WHY, text: "Write the .pr explainer", proposal: true };
+	const later = { kind: "message", id: "b1b1b1b1-0000-4000-8000-000000000001", at: "2026-01-05T09:42:00.000Z", from: "pilot", thread: T, text: "also: who leads?", status: "sent" };
+	const asked = { kind: "question", id: "c1c1c1c1-0000-4000-8000-000000000001", at: "2026-01-05T09:42:01.000Z", thread: T, replyTo: WHY, text: "Explain the .pr branch first?", options: opts("Explain", "Skip") };
+	const proposed = { kind: "message", id: "c2c2c2c2-0000-4000-8000-000000000002", at: "2026-01-05T09:42:02.000Z", from: "katy", thread: T, replyTo: WHY, text: "Write the .pr explainer", proposal: true };
 	const v = view([...items, later, asked, proposed]);
 	const why = v.messages.find((m) => m.id === WHY)!;
 	assert.deepEqual(why.replies.map((r) => r.id), [ANSWER, asked.id, proposed.id]);
@@ -48,9 +48,9 @@ test("katy's question or proposal that names a pilot message hangs under that on
 });
 
 test("a replyTo brij has no message for (another device's, a deleted one) stands at thread level; a thread katy starts keeps its own card", () => {
-	const lost = { kind: "message", id: "d1d1d1d1-0000-4000-8000-000000000001", at: "2026-12-10T16:42:00.000Z", from: "katy", thread: T, replyTo: "99999999-0000-4000-8000-000000000009", text: "About that." };
-	const note = { kind: "message", id: "e1e1e1e1-0000-4000-8000-000000000001", at: "2026-12-10T16:43:00.000Z", from: "katy", title: "Landed", text: "Landed 0fd611." };
-	const follow = { kind: "message", id: "e2e2e2e2-0000-4000-8000-000000000002", at: "2026-12-10T16:43:05.000Z", from: "katy", thread: note.id, text: "CI green." };
+	const lost = { kind: "message", id: "d1d1d1d1-0000-4000-8000-000000000001", at: "2026-01-05T09:42:00.000Z", from: "katy", thread: T, replyTo: "99999999-0000-4000-8000-000000000009", text: "About that." };
+	const note = { kind: "message", id: "e1e1e1e1-0000-4000-8000-000000000001", at: "2026-01-05T09:43:00.000Z", from: "katy", title: "Landed", text: "Landed 0fd611." };
+	const follow = { kind: "message", id: "e2e2e2e2-0000-4000-8000-000000000002", at: "2026-01-05T09:43:05.000Z", from: "katy", thread: note.id, text: "CI green." };
 	const v = chatView({ threads: [], items: [...items, lost, note, follow] as any });
 	assert.deepEqual(v.messages.find((m) => m.id === lost.id)?.from, "session");
 	assert.deepEqual(v.messages.filter((m) => m.thread === note.id).map((m) => [m.id, m.from, m.title ?? null, m.replies.length]), [[note.id, "session", "Landed", 0], [follow.id, "session", null, 0]]);
@@ -85,9 +85,9 @@ test("a thread's feat reaches the page as { id, name } when katy sends one; none
 const QA = "f1f1f1f1-0000-4000-8000-000000000001";
 const QB = "f2f2f2f2-0000-4000-8000-000000000002";
 const two = [
-	{ kind: "message", id: T, at: "2026-12-10T16:30:00.000Z", from: "pilot", text: "team efforts", status: "answered" },
-	{ kind: "question", id: QA, at: "2026-12-10T16:40:00.000Z", thread: T, text: "Which first?", options: opts("A", "B"), attention: "decide" },
-	{ kind: "question", id: QB, at: "2026-12-10T16:41:00.000Z", thread: T, text: "Land it?", options: opts("Land", "Not yet"), attention: "decide" },
+	{ kind: "message", id: T, at: "2026-01-05T09:30:00.000Z", from: "pilot", text: "team efforts", status: "answered" },
+	{ kind: "question", id: QA, at: "2026-01-05T09:40:00.000Z", thread: T, text: "Which first?", options: opts("A", "B"), attention: "decide" },
+	{ kind: "question", id: QB, at: "2026-01-05T09:41:00.000Z", thread: T, text: "Land it?", options: opts("Land", "Not yet"), attention: "decide" },
 ];
 const states = (v: ReturnType<typeof chatView>) => [QA, QB].map((id) => v.messages.find((m) => m.id === id)!.options!.state);
 
@@ -99,11 +99,11 @@ test("two open questions in a thread are both live, newest last, and both open D
 });
 
 test("answering either open question leaves the other live", () => {
-	const answered = [two[0], { ...two[1], answer: "A-0", answeredAt: "2026-12-10T16:42:00.000Z" }, two[2], { kind: "answer", id: "f3f3f3f3-0000-4000-8000-000000000003", at: "2026-12-10T16:42:00.000Z", question: QA, option: "A-0", label: "A", thread: T, status: "heard" }];
+	const answered = [two[0], { ...two[1], answer: "A-0", answeredAt: "2026-01-05T09:42:00.000Z" }, two[2], { kind: "answer", id: "f3f3f3f3-0000-4000-8000-000000000003", at: "2026-01-05T09:42:00.000Z", question: QA, option: "A-0", label: "A", thread: T, status: "heard" }];
 	const v = view(answered as Record<string, unknown>[]);
 	assert.deepEqual(states(v), ["chosen", "pending"]);
 	assert.deepEqual(v.decisions.map((d) => d.id), [QB], "only the open one is still a Decide");
-	const newer = view([two[0], two[1], { ...two[2], answer: "Land-0", answeredAt: "2026-12-10T16:42:00.000Z" }] as Record<string, unknown>[]);
+	const newer = view([two[0], two[1], { ...two[2], answer: "Land-0", answeredAt: "2026-01-05T09:42:00.000Z" }] as Record<string, unknown>[]);
 	assert.deepEqual(states(newer), ["pending", "chosen"], "answering the newer leaves the older live too");
 	assert.deepEqual(newer.decisions.map((d) => d.id), [QA]);
 });

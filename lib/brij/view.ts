@@ -127,7 +127,7 @@ export function chatView(result: KatyThreadResult): ChatView {
 	/**
 	 * katy's message, question or proposal: a reply under the message its `replyTo` names, else a card of its own at thread
 	 * level. Never under the thread's latest pilot message by default: katy may have written it before reading that message
-	 * (Dan Stace, 2026-12-10: "somehow an answer came in on the wrong message"; goal katy-ask-anchoring).
+	 * (the pilot: "somehow an answer came in on the wrong message"; goal katy-ask-anchoring).
 	 */
 	const fromKaty = (item: KatyItem, reply: Reply) => {
 		const thread = item.thread ?? item.id!;

@@ -10,7 +10,7 @@ import { pidAlive } from "./hero.ts";
 import type { KatyLaunch } from "./katy.ts";
 import { serve, type ServeOpts } from "./server.ts";
 
-// Not team-nosedive's id (its derived port is 47862, which a test must never take).
+// A synthetic id, not a real hero's, so a test never takes the port a running brij holds.
 export const ROOT = "01a25ba0-0000-7000-8000-000000000001";
 export const SHAPED = "01a24214-83bf-7339-a6c1-1f5480329875";
 
