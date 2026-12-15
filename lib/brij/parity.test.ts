@@ -73,7 +73,8 @@ test("a close request no katy answered reaches the next katy again, marked redel
 		const sent = await post(s, "/api/message", { text: "please look" });
 		await page("/api/close-request", { thread: sent.body.thread });
 		const first = await hooked(dir);
-		assert.equal((await first.wait()).length, 2);
+		// --no-ack (katy-rpc 1.26.8): the first katy takes both in but never acks them, so they are handed on again.
+		assert.equal(((await first.call("wait", { session: "s1", timeout: 3, "no-ack": true })).inbound as any[]).length, 2);
 		await first.close();
 		const second = await hooked(dir);
 		try {
@@ -405,7 +406,8 @@ test("Hire and Fire: page-only; katy's hire adds a name (given or katy's), fire 
 	await withServer(async (s, _t, dir) => {
 		await ready(s);
 		const page = await pageOf(s);
-		const roster = () => readFileSync(join(dir, ".nosedive", "local", "config.yaml"), "utf8");
+		// katy's roster, `katy: { subagents }` (katy-rpc 1.26.13 moves the test hero's `orchestrator:` one there, leaving the old key).
+		const roster = () => /^katy:\r?\n((?:[ \t].*(?:\r?\n|$))*)/m.exec(readFileSync(join(dir, ".nosedive", "local", "config.yaml"), "utf8"))?.[1] ?? "";
 		assert.equal((await post(s, "/api/hire", { name: "cy-moss" })).status, 403, "the token alone can't hire");
 		assert.equal((await post(s, "/api/fire", { name: "ada-ash" })).status, 403, "nor fire");
 		assert.equal((await page("/api/hire", { name: "Not A Name" })).status, 400);
@@ -711,7 +713,7 @@ test("Focus on something new: page-only, one tell with command new-effort carryi
 
 // Goal brij-approve-hook (katy-rpc 1.26.34): the harness's permission prompts katy holds as approval cards show on brij's
 // page (the `approvals` event), and the pilot's Approve or Deny there decides them in katy, page-only.
-test("approval cards: katy's pending cards reach the page; Approve and Deny decide them in katy, page-only", { skip: !katyRpcAtLeast(1, 26, 34) && "katy-rpc 1.26.34 isn't merged yet" }, async () => {
+test("approval cards: katy's pending cards reach the page; Approve and Deny decide them in katy, page-only", async () => {
 	await withServer(async (s, _t, dir) => {
 		await ready(s);
 		const page = await pageOf(s);

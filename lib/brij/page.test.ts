@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { FIND_WORK_AGENTS, findWorkIdle, findWorkWho, findWorkWhy, suggestName } from "./agents.ts";
+import { FIND_WORK_AGENTS, findWorkIdle, findWorkWho, findWorkWhy, rosterFull, suggestName } from "./agents.ts";
 import { supports } from "./chat.ts";
 import { KATY_JS, katyPage, page, RICH, TOAST, TOAST_MS } from "./page.ts";
 
@@ -1501,6 +1501,34 @@ test("/katy's Find work for idle agents: on while katy serves and a roster slot 
 	assert.ok(fw.includes('window.brijFindWork = function (idem) {') && fw.includes('idem = typeof idem === "string" && idem ? idem :'), "the /katy page's key, else one of its own");
 	assert.ok(fw.includes("window.brijOpenThread(r.body.thread)"), "the thread katy answers in opens");
 	assert.doesNotThrow(() => new Function(KATY_JS));
+});
+
+// katy-rpc 1.26.38 adds `full` on katy:agents (every roster name busy): /katy says so rather than show nothing.
+test("/katy says Roster full when katy:agents says full, and, from an older katy with no full, when every agent is busy", () => {
+	const agent = (name: string, busy: boolean) => ({ name, busy, worktree: null, branch: null, repo: null, pr: null, external: false, since: null, activeAt: null, feat: null, dive: null });
+	const note = (pool: Parameters<typeof katyPage>[0]) => katyPage(pool, 0, "n").match(/<p class="full" data-testid="katy-full" role="status">([^<]*)<\/p>/)?.[1] ?? null;
+	const allBusy = [agent("ada-voss", true), agent("bo-reed", true)];
+	const oneIdle = [agent("ada-voss", true), agent("bo-reed", false)];
+	const said = "Roster full: hire one or wait. Every agent is busy, so katy starts no new subagent until one is free.";
+	// katy's own word wins.
+	assert.equal(note({ why: null, agents: allBusy, full: true }), said);
+	assert.equal(note({ why: null, agents: oneIdle, full: false }), null);
+	assert.equal(note({ why: null, agents: oneIdle, full: true }), said, "katy counts holds brij can't see");
+	// An older katy (no full): derived as katy does, every name busy.
+	assert.equal(note({ why: null, agents: allBusy }), said);
+	assert.equal(note({ why: null, agents: oneIdle }), null);
+	// Nothing to be full: an empty roster has its own note, and no pool says why.
+	assert.equal(note({ why: null, agents: [], full: true }), null);
+	assert.equal(note({ agents: null, why: "no katy" }), null);
+	assert.equal(rosterFull({ why: null, agents: allBusy, full: false }), false, "katy says not full: brij doesn't second-guess it");
+	// katy's `limit`: soft still starts the subagent, nameless; hard (or unsaid) holds it back.
+	const soft = "Roster full: every agent is busy; new subagents run without a roster name until one is free.";
+	assert.equal(note({ why: null, agents: allBusy, full: true, limit: "soft" }), soft);
+	assert.equal(note({ why: null, agents: allBusy, full: true, limit: "hard" }), said);
+	assert.equal(note({ why: null, agents: oneIdle, full: false, limit: "soft" }), null);
+	// It sits above the roster's count, under Hire.
+	const html = katyPage({ why: null, agents: allBusy, full: true }, 0, "n");
+	assert.ok(html.indexOf('data-testid="katy-hire"') < html.indexOf('data-testid="katy-full"') && html.indexOf('data-testid="katy-full"') < html.indexOf('data-testid="katy-limit"'));
 });
 
 // brij#61: a katy that takes `agents` (katy-rpc 1.26.11) is asked for every idle agent; an older one, the first, as before.

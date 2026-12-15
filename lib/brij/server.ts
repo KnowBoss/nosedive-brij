@@ -620,7 +620,7 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 		if (link.state === "missing" || link.state === "refused") return { agents: null, why: link.why ?? "brij can't reach katy" };
 		try {
 			const raw = await Promise.race([katy.call("agents", {}), new Promise<never>((_, no) => setTimeout(() => no(new Error("katy didn't answer in 5 s")), 5000).unref())]);
-			return { agents: poolView(main, raw, docs.link), why: null };
+			return { agents: poolView(main, raw, docs.link), why: null, ...(typeof raw.full === "boolean" ? { full: raw.full } : {}), ...(typeof raw.limit === "string" ? { limit: raw.limit } : {}) };
 		} catch (e) {
 			return { agents: null, why: `brij couldn't read it from katy (${(e as Error).message})` };
 		}

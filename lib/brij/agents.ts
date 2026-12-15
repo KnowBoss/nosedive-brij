@@ -37,8 +37,18 @@ export type PoolTask = { title: string; brief: string; type: string | null; sinc
  * reader can open (or null: a doc only in an outside clone, or nowhere brij looks).
  */
 export type PoolDoc = { id: string; name: string | null; title?: string | null; href: string | null };
-/** The pool, or why brij couldn't read it. */
-export type Pool = { agents: PoolAgent[]; why: null } | { agents: null; why: string };
+/**
+ * The pool, or why brij couldn't read it. `full` is katy:agents' own (katy-rpc 1.26.38: every roster name busy, so the
+ * next subagent katy starts gets none); absent from an older katy, see `rosterFull`. `limit` is katy:agents' own too:
+ * "hard" holds a new subagent back while the roster is full, "soft" still starts it, only without a roster name.
+ */
+export type Pool = { agents: PoolAgent[]; why: null; full?: boolean; limit?: string } | { agents: null; why: string };
+
+/** katy:agents' `full` when it says, else (an older katy) every name on a non-empty roster busy, as katy computes it. */
+export function rosterFull(pool: Pool): boolean {
+	if (!pool.agents?.length) return false;
+	return typeof pool.full === "boolean" ? pool.full : pool.agents.every((a) => a.busy);
+}
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const s = (v: unknown) => (typeof v === "string" && v ? v : null);

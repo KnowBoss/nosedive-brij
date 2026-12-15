@@ -39,7 +39,8 @@ test("a message sent with no katy waits in katy's queue, shown as waiting; a hoo
 		try {
 			await session.call("connect", { session: "s1", harness: "test", mode: "hook" });
 			await until(() => state(s), (v) => v.brij.katy?.state !== "disconnected", 5000, "katy's presence");
-			const { inbound } = await session.call("wait", { session: "s1", timeout: 5 });
+			// --no-ack (katy-rpc 1.26.8): a wait marks what it returns heard unless it only looks, leaving it delivered.
+			const { inbound } = await session.call("wait", { session: "s1", timeout: 5, "no-ack": true });
 			assert.deepEqual(inbound.map((i: any) => [i.kind, i.id, i.text, i.thread ?? null]), [["message", sent.body.id, "start my day", null]]);
 			await message(s, sent.body.id, (m) => m.state === "sent", "delivered: sent");
 			await session.call("say", { session: "s1", text: "Morning: three feats in flight.", replyTo: sent.body.id });
@@ -110,13 +111,14 @@ test("retract until katy heard it: queued, it never reaches katy; handed over, k
 		const session = katyClient(dir);
 		try {
 			await session.call("connect", { session: "s1", harness: "test", mode: "hook" });
-			const { inbound } = await session.call("wait", { session: "s1", timeout: 5 });
+			// --no-ack (katy-rpc 1.26.8): handed over but not heard, so the pilot can still retract it.
+			const { inbound } = await session.call("wait", { session: "s1", timeout: 5, "no-ack": true });
 			assert.deepEqual(inbound.map((i: any) => i.text), ["push it"], "the withdrawn message never reached katy");
 			assert.equal((await post(s, "/api/retract", { id: second.body.id })).body.retracted, true);
-			const { inbound: again } = await session.call("wait", { session: "s1", timeout: 5 });
+			const { inbound: again } = await session.call("wait", { session: "s1", timeout: 5, "no-ack": true });
 			assert.deepEqual(again.map((i: any) => [i.kind, i.message]), [["retract", second.body.id]]);
 			const third = await post(s, "/api/message", { text: "land it" });
-			const { inbound: last } = await session.call("wait", { session: "s1", timeout: 5 });
+			const { inbound: last } = await session.call("wait", { session: "s1", timeout: 5, "no-ack": true });
 			await session.call("ack", { session: "s1", ids: last.map((i: any) => i.id) });
 			await message(s, third.body.id, (m) => m.state === "heard");
 			const late = await post(s, "/api/retract", { id: third.body.id });
