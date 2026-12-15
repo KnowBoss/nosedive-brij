@@ -740,14 +740,21 @@ function renderBanner() {
 	} else if (presence() === "away") {
 		var al = el("div", "bannerline away");
 		al.setAttribute("data-testid", "away-banner");
-		var since = S.brij.presence.since || "";
-		var prs = 0;
-		S.messages.forEach(function (m) {
-			if (m.from === "session" && m.kind === "look" && m.at >= since) prs++;
-			(m.replies || []).forEach(function (r) { if (r.kind === "look" && r.at >= since) prs++; });
-		});
+		var waiting = S.decisions.length + (S.decisions.length === 1 ? " decision" : " decisions") + " waiting.";
+		var said;
+		// Tidy's low-risk work merges nothing, so its banner counts no PRs; an older katy's away may, so it still does.
+		if (labelled()) said = "katy's team does only low-risk work and never blocks on you: " + waiting;
+		else {
+			var since = S.brij.presence.since || "";
+			var prs = 0;
+			S.messages.forEach(function (m) {
+				if (m.from === "session" && m.kind === "look" && m.at >= since) prs++;
+				(m.replies || []).forEach(function (r) { if (r.kind === "look" && r.at >= since) prs++; });
+			});
+			said = "katy carries on within your rules and never blocks on you: " + prs + (prs === 1 ? " PR" : " PRs") + " for you so far, " + waiting;
+		}
 		al.appendChild(el("b", "", presenceLabel(1).name + "."));
-		al.appendChild(el("span", "", (labelled() ? "katy's team does only low-risk work and never blocks on you: " : "katy carries on within your rules and never blocks on you: ") + prs + (prs === 1 ? " PR" : " PRs") + " for you so far, " + S.decisions.length + (S.decisions.length === 1 ? " decision" : " decisions") + " waiting." + (S.brij.presence.by === "timeout" ? " (Your idle timer ran out.)" : "") + " Do anything here to come back to " + presenceLabel(0).name + "."));
+		al.appendChild(el("span", "", said + (S.brij.presence.by === "timeout" ? " (Your idle timer ran out.)" : "") + " Do anything here to come back to " + presenceLabel(0).name + "."));
 		box.appendChild(al);
 	}
 	if (stale()) {

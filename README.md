@@ -242,8 +242,9 @@ looks and behaves as before.
 
 Presence is the pilot's: **Tidy** means the pilot isn't watching brij, and katy's team carries on with low-risk work
 without blocking on them. The Tidy banner says so from their side: "Tidy. katy's team does only low-risk work and never
-blocks on you: N PRs for you so far, M decisions waiting" (N: katy's Look messages since Tidy began; with an older katy
-that sends no labels, "katy carries on within your rules" instead). **Find work in Tidy** (katy-rpc 1.26.51): katy
+blocks on you: M decisions waiting" (it counts no PRs: Tidy's low-risk work merges nothing). With an older katy that
+sends no labels it says "katy carries on within your rules and never blocks on you: N PRs for you so far, M decisions
+waiting" instead (N: katy's Look messages since that began). **Find work in Tidy** (katy-rpc 1.26.51): katy
 answers `auto` and starts low-risk work in the idle slots itself, noting each start in the thread; brij passes `auto` on
 and says so ("Katy is filling N idle slots … with low-risk work itself"), with no proposal to approve. In Ship katy
 proposes and nothing starts until the pilot approves, as before. On /katy, an agent whose approval card has waited over 2 minutes shows

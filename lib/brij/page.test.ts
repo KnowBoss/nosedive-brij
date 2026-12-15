@@ -2516,10 +2516,34 @@ test("page: without katy's labels Tidy promises nothing low-risk; with them, kat
 	p.S.brij.presence = { presence: "away", since: "x", by: "test-pilot" };
 	const bare = p.button("away").title!;
 	assert.doesNotMatch(bare, /low-risk/);
-	assert.match(p.html, /\(labelled\(\) \? "katy's team does only low-risk work and never blocks on you: " : "katy carries on within your rules and never blocks on you: "\)/);
+	assert.match(p.html, /if \(labelled\(\)\) said = "katy's team does only low-risk work and never blocks on you: "/);
+	assert.match(p.html, /said = "katy carries on within your rules and never blocks on you: "/);
 	const told = { here: { name: "Ship", meaning: "s" }, away: { name: "Tidy", meaning: "You're not watching: the team does only low-risk work." }, stop: { name: "Rest", meaning: "r" } };
 	p.S.brij.presence = { presence: "away", since: "x", by: "test-pilot", labels: told };
 	assert.equal(p.button("away").title, "Tidy: You're not watching: the team does only low-risk work.");
+});
+
+// Tidy's low-risk work merges nothing, so its banner counts no PRs; an older katy's away (no labels) still counts them.
+test("page: the Tidy banner counts no PRs, only decisions; without katy's labels the away banner still counts PRs", () => {
+	const html = page("n");
+	const start = html.indexOf("function presence() {");
+	const end = html.indexOf("// A preview (", start);
+	type Node = { className: string; textContent: string; attrs: Record<string, string>; setAttribute: (k: string, v: string) => void; kids: Node[]; appendChild: (n: Node) => void };
+	const node = (cls = "", text = ""): Node => ({ className: cls, textContent: text, attrs: {}, kids: [], setAttribute(k, v) { this.attrs[k] = v; }, appendChild(n) { this.kids.push(n); } });
+	const box = node();
+	Object.defineProperty(box, "textContent", { get: () => "", set: () => { box.kids = []; } });
+	const look = { from: "session", kind: "look", at: "2026-01-02T00:00:00Z" };
+	const S: Record<string, unknown> = { brij: { presence: null }, messages: [look, { ...look }], decisions: [{ thread: "t1" }], approvals: [] };
+	const render = new Function("S", "$", "el", "BOOT", "VERSION", "document", `${html.slice(start, end)}; return renderBanner;`)(
+		S, () => box, (_tag: string, cls?: string, text?: string) => node(cls, text), "boot", "v", undefined,
+	) as () => void;
+	const said = () => { render(); const b = box.kids.find((k) => k.attrs["data-testid"] === "away-banner")!; return b.kids.map((k) => k.textContent).join(" "); };
+	const told = { here: { name: "Ship", meaning: "s" }, away: { name: "Tidy", meaning: "the team does only low-risk work" }, stop: { name: "Rest", meaning: "r" } };
+	S.brij = { presence: { presence: "away", since: "2026-01-01T00:00:00Z", by: "test-pilot", labels: told } };
+	assert.equal(said(), "Tidy. katy's team does only low-risk work and never blocks on you: 1 decision waiting. Do anything here to come back to Ship.");
+	assert.doesNotMatch(said(), /PR/);
+	S.brij = { presence: { presence: "away", since: "2026-01-01T00:00:00Z", by: "test-pilot" } };
+	assert.equal(said(), "Tidy. katy carries on within your rules and never blocks on you: 2 PRs for you so far, 1 decision waiting. Do anything here to come back to Ship.");
 });
 
 // katy-rpc 1.26.51: an agent whose approval card has waited over 2 minutes is `blocked` on katy's roster; /katy says so.
