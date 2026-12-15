@@ -28,9 +28,10 @@ export type KatyThreadResult = { katy?: unknown; threads: KatyThread[]; items: K
 export type Option = { key: string; label: string; hint?: string };
 /**
  * `settled`: katy took the pick from the pilot's typed word (katy-rpc 1.18.0 `settle`): the answer, and the pilot's message
- * it came from, which the page links; the pilot can undo it.
+ * it came from, which the page links; the pilot can undo it. `expired`: katy's idle timer spent its buttons. A newer
+ * question never spends an older one: each stays live until katy settles it (brij#101).
  */
-export type Options = { id: string; items: Option[]; recommended: string | null; state: "pending" | "chosen" | "superseded"; chosen: string | null; decidedAt: string | null; settled?: { answer: string; message: string; via: string } };
+export type Options = { id: string; items: Option[]; recommended: string | null; state: "pending" | "chosen" | "expired"; chosen: string | null; decidedAt: string | null; settled?: { answer: string; message: string; via: string } };
 export type Proposal = { id: string; state: "pending" | "approved" | "declined" | "superseded"; decidedAt: string | null };
 /** What katy's message asks of the pilot (katy-rpc 1.9.0 `attention`, set by `--kind`): a decision, a look, or nothing. */
 export type Kind = "decide" | "look" | "fyi";
@@ -104,7 +105,6 @@ const pilotState = (status: unknown): State => STATES[String(status)] ?? "sent";
 export function chatView(result: KatyThreadResult): ChatView {
 	const messages: Message[] = [];
 	const byId = new Map<string, Message>();
-	const questions = new Map<string, Options[]>();
 	const optionsById = new Map<string, Options>();
 	const proposals = new Map<string, Proposal[]>();
 	const closed = new Map<string, { by: "pilot" | "session"; at: string }>();
@@ -163,19 +163,16 @@ export function chatView(result: KatyThreadResult): ChatView {
 			fromKaty(item, reply);
 		} else if (item.kind === "question") {
 			const thread = item.thread ?? item.id!;
-			const list = questions.get(thread) ?? [];
-			for (const o of list) if (o.state === "pending") o.state = "superseded";
+			// A newer question leaves older open ones live: katy holds each open until it is answered or expires (brij#101).
 			const options: Options = {
 				id: item.id!,
 				items: (item.options ?? []).map((o: { id: string; label: string; hint?: string }) => ({ key: o.id, label: o.label, ...(o.hint ? { hint: o.hint } : {}) })),
 				recommended: item.recommended ?? null,
 				// The idle timer settled its warning (katy-rpc 1.11.0 `expired`): its buttons are spent.
-				state: item.answer ? "chosen" : item.expired ? "superseded" : "pending",
+				state: item.answer ? "chosen" : item.expired ? "expired" : "pending",
 				chosen: item.answer ?? null,
 				decidedAt: item.answeredAt ?? null,
 			};
-			list.push(options);
-			questions.set(thread, list);
 			optionsById.set(options.id, options);
 			// A question is a Decide unless katy said otherwise.
 			const kind = kindOf(item.attention) ?? "decide";

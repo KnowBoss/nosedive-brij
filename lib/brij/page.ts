@@ -148,7 +148,7 @@ button.approve{background:var(--ok);color:var(--on);border-color:var(--ok)}butto
 #feed{overflow-x:hidden}.thread,.msg{min-width:0}
 .reply.proposal{border-left-color:var(--warn)}
 .finding{box-shadow:0 0 0 2px var(--accent)}.state.kept{color:var(--warn)}
-.options{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px;font-size:12.5px}.options button.picked{border-color:var(--ok);color:var(--ok);opacity:1}.options button.rec{border-color:var(--accent)}.options button.rec.picked{border-color:var(--ok)}.options .tag{margin-left:6px;padding:0 6px;border:1px solid currentColor;border-radius:999px;color:var(--accent);font-size:11px;font-weight:600}.options button.picked .tag{color:inherit}.options.superseded button{text-decoration:line-through}
+.options{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px;font-size:12.5px}.options button.picked{border-color:var(--ok);color:var(--ok);opacity:1}.options button.rec{border-color:var(--accent)}.options button.rec.picked{border-color:var(--ok)}.options .tag{margin-left:6px;padding:0 6px;border:1px solid currentColor;border-radius:999px;color:var(--accent);font-size:11px;font-weight:600}.options button.picked .tag{color:inherit}.options.expired button{text-decoration:line-through}
 .propstat{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px;font-size:12.5px}
 .propstat.approved{color:var(--ok)}.propstat.declined{color:var(--bad)}.propstat.superseded{color:var(--mute)}
 #efforts button.on,#efforts button.on .cur{color:var(--on)}#efforts .badge{background:var(--new);color:var(--on)}#efforts .where{color:var(--mute)}
@@ -1664,8 +1664,8 @@ function typing() {
 	api("/api/active", {}).catch(function () { lastActive = 0; });
 }
 // What katy's message asks of the pilot (katy:say/ask --kind): Decide, Look or FYI.
-function kindChip(k) {
-	var c = el("span", "kind " + k, k === "decide" ? "Decide" : k === "look" ? "Look" : "FYI");
+function kindChip(k, n) {
+	var c = el("span", "kind " + k, k === "decide" ? (n > 1 ? n + " decisions" : "Decide") : k === "look" ? "Look" : "FYI");
 	c.setAttribute("data-testid", "kind-" + k);
 	return c;
 }
@@ -1754,8 +1754,9 @@ function seen(id) {
 }
 // A reply's options (Dan Stace, 2026-12-08: "when you have specific options for me, give me buttons i can click instead
 // of using the word"): a button each, the recommended one first and tagged; a click (page-only, the approver key) sends
-// its label into the thread as your message. Then the buttons stay, disabled, the picked one marked; newer options in the
-// thread replace pending ones. The reply box still works for anything else.
+// its label into the thread as your message. Then the buttons stay, disabled, the picked one marked. Newer options in the
+// thread never spend older ones: each stays live until katy settles it or it expires (brij#101). The reply box still
+// works for anything else.
 function optionsBox(o) {
 	var box = el("div", "options " + o.state);
 	box.setAttribute("data-testid", "options");
@@ -1789,7 +1790,7 @@ function optionsBox(o) {
 	if (o.state === "pending" && stale()) box.appendChild(el("span", "mute", "Reload to pick"));
 	else if (o.state === "chosen" && o.settled) box.appendChild(settledNote(o));
 	else if (o.state === "chosen") box.appendChild(el("span", "mute", "Picked at " + clock(o.decidedAt)));
-	else if (o.state === "superseded") box.appendChild(el("span", "mute", "Replaced by newer options"));
+	else if (o.state === "expired") box.appendChild(el("span", "mute", "Expired: ask " + katyName() + " again"));
 	return box;
 }
 // An answer katy settled from the pilot's typed word (Dan Stace, 2026-12-10: "the original button should probably get
@@ -1977,8 +1978,10 @@ function foldedLine(t) {
 	// The kind of katy's latest message that asks something of the pilot: Decide first, then Look.
 	var kinds = [];
 	t.messages.forEach(function (m) { if (m.kind) kinds.push(m.kind); (m.replies || []).forEach(function (r) { if (r.kind) kinds.push(r.kind); }); });
-	var kind = kinds.indexOf("decide") >= 0 && (S.decisions || []).some(function (d) { return d.thread === t.id; }) ? "decide" : kinds.length ? kinds[kinds.length - 1] : null;
-	if (kind) line.appendChild(kindChip(kind));
+	// Several open Decides in the thread: the chip says how many (brij#101).
+	var openDecides = (S.decisions || []).filter(function (d) { return d.thread === t.id; }).length;
+	var kind = kinds.indexOf("decide") >= 0 && openDecides ? "decide" : kinds.length ? kinds[kinds.length - 1] : null;
+	if (kind) line.appendChild(kindChip(kind, kind === "decide" ? openDecides : 0));
 	
 	// A thread katy started with a title (katy:say --title) reads as its title, not its first line.
 	line.appendChild(el("span", "gist", first.title || firstLine(first.text)));

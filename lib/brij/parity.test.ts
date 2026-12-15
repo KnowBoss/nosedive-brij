@@ -132,24 +132,29 @@ test("katy's options become buttons: hints, the recommended one; the page's clic
 			const st = await until(() => state(s), (v) => asked(v).length === 2, 5000, "the questions");
 			assert.equal(st.messages[0].replies.length, 0, "nothing hangs under the pilot's message unless it names it");
 			const [first, second] = asked(st).map((m: any) => m.options);
-			assert.equal(first.state, "superseded", "newer options replace pending ones");
+			assert.equal(first.state, "pending", "a newer question leaves the older open one live (brij#101)");
 			assert.equal(first.id, old.id);
 			assert.deepEqual(second.items, [{ key: q.options[0].id, label: "Land", hint: "as shown in difit" }, { key: q.options[1].id, label: "Not yet" }]);
 			assert.equal(second.recommended, q.options[0].id);
 			assert.equal(thread(st, sent.body.thread).new !== null, true, "a question marks its thread New");
 			assert.equal((await post(s, "/api/choose", { options: q.id, choice: q.options[0].id })).status, 403, "page-only");
-			assert.equal((await page("/api/choose", { options: old.id, choice: old.options[0].id })).status, 409);
+			assert.deepEqual(st.decisions.filter((d: any) => d.thread === sent.body.thread).map((d: any) => d.id), [old.id, q.id], "both open Decides, oldest first");
 			const picked = await page("/api/choose", { options: q.id, choice: q.options[0].id });
 			assert.equal(picked.status, 200);
 			assert.equal(picked.body.label, "Land");
 			const after = await until(() => state(s), (v) => v.messages.some((m: any) => m.choice), 5000, "the pick");
 			assert.deepEqual(after.messages.find((m: any) => m.choice).text, "Land", "the pick shows as the pilot's message");
 			assert.equal(asked(after)[1].options.state, "chosen");
+			assert.equal(asked(after)[0].options.state, "pending", "answering one leaves the other live");
 			assert.equal(thread(after, sent.body.thread).new, null, "answering clears New");
 			assert.equal((await page("/api/choose", { options: q.id, choice: q.options[1].id })).status, 409, "already picked");
 			const heard = await katy.wait();
 			assert.deepEqual(heard.map((i) => [i.kind, i.label]), [["answer", "Land"]]);
 			assert.equal((await katy.call("word", { option: q.options[0].id })).word.label, "Land");
+			assert.equal((await page("/api/choose", { options: old.id, choice: old.options[0].id })).status, 200, "the older one still takes a click");
+			const both = await until(() => state(s), (v) => asked(v)[0].options.state === "chosen", 5000, "the older pick");
+			assert.deepEqual(both.decisions.filter((d: any) => d.thread === sent.body.thread), [], "no Decide left");
+			assert.deepEqual((await katy.wait()).map((i) => [i.kind, i.label]), [["answer", "A"]]);
 		} finally {
 			await katy.close();
 		}

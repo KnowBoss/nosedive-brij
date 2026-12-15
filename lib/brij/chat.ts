@@ -344,7 +344,7 @@ export async function chatRoute(deps: ChatDeps & { feed: ChatFeed; json: Json; p
 		const option = str(b.choice, 80);
 		const o = view.messages.flatMap((m) => [...(m.options ? [m.options] : []), ...m.replies.flatMap((r) => (r.options ? [r.options] : []))]).find((x) => x.id === question);
 		if (!o) return (json(res, 404, { error: `no options ${question}` }), true);
-		if (o.state !== "pending") return (json(res, 409, { error: o.state === "chosen" ? "already picked" : "replaced by newer options", state: o.state }), true);
+		if (o.state !== "pending") return (json(res, 409, { error: o.state === "chosen" ? "already picked" : "expired: ask katy again", state: o.state }), true);
 		if (!o.items.some((x) => x.key === option)) return (json(res, 400, { error: `no option ${option}` }), true);
 		return run("answer", { question, option, ...who }, (r) => ({ id: r.id, thread: r.thread ?? null, state: "queued", choice: { reply: question, key: option }, label: r.label }));
 	}

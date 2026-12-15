@@ -80,3 +80,44 @@ test("a thread's feat reaches the page as { id, name } when katy sends one; none
 	for (const older of [{}, { feat: null }, { feat: FEAT }, { feat: { id: "not-an-id", name: "x" } }]) assert.equal("feat" in one(older), false, JSON.stringify(older));
 	assert.deepEqual(threadFeat({ id: FEAT, name: `  <img src=x onerror=alert(1)>  ` }), { id: FEAT.toLowerCase(), name: "<img src=x onerror=alert(1)>" }, "the name as text; the page puts it in a text node");
 });
+
+// brij#101: a second open Decide in a thread spent the first one's buttons, though katy still held it open.
+const QA = "f1f1f1f1-0000-4000-8000-000000000001";
+const QB = "f2f2f2f2-0000-4000-8000-000000000002";
+const two = [
+	{ kind: "message", id: T, at: "2026-12-10T16:30:00.000Z", from: "pilot", text: "team efforts", status: "answered" },
+	{ kind: "question", id: QA, at: "2026-12-10T16:40:00.000Z", thread: T, text: "Which first?", options: opts("A", "B"), attention: "decide" },
+	{ kind: "question", id: QB, at: "2026-12-10T16:41:00.000Z", thread: T, text: "Land it?", options: opts("Land", "Not yet"), attention: "decide" },
+];
+const states = (v: ReturnType<typeof chatView>) => [QA, QB].map((id) => v.messages.find((m) => m.id === id)!.options!.state);
+
+test("two open questions in a thread are both live, newest last, and both open Decides", () => {
+	const v = view(two);
+	assert.deepEqual(shape(v), [[T, "pilot", []], [QA, "session", []], [QB, "session", []]], "each its own card, in the order katy asked");
+	assert.deepEqual(states(v), ["pending", "pending"], "a newer question never spends an older one");
+	assert.deepEqual(v.decisions.map((d) => d.id), [QA, QB]);
+});
+
+test("answering either open question leaves the other live", () => {
+	const answered = [two[0], { ...two[1], answer: "A-0", answeredAt: "2026-12-10T16:42:00.000Z" }, two[2], { kind: "answer", id: "f3f3f3f3-0000-4000-8000-000000000003", at: "2026-12-10T16:42:00.000Z", question: QA, option: "A-0", label: "A", thread: T, status: "heard" }];
+	const v = view(answered as Record<string, unknown>[]);
+	assert.deepEqual(states(v), ["chosen", "pending"]);
+	assert.deepEqual(v.decisions.map((d) => d.id), [QB], "only the open one is still a Decide");
+	const newer = view([two[0], two[1], { ...two[2], answer: "Land-0", answeredAt: "2026-12-10T16:42:00.000Z" }] as Record<string, unknown>[]);
+	assert.deepEqual(states(newer), ["pending", "chosen"], "answering the newer leaves the older live too");
+	assert.deepEqual(newer.decisions.map((d) => d.id), [QA]);
+});
+
+test("an expired question loses its buttons and its Decide; the other open one keeps both", () => {
+	const v = view([two[0], { ...two[1], expired: true }, two[2]] as Record<string, unknown>[]);
+	assert.deepEqual(states(v), ["expired", "pending"]);
+	assert.deepEqual(v.decisions.map((d) => d.id), [QB]);
+});
+
+test("an older katy's questions (no attention, no expired) read as before: open Decides with live buttons", () => {
+	const old = (two as Record<string, unknown>[]).map(({ attention: _a, ...q }) => q);
+	const v = view(old);
+	assert.deepEqual(states(v), ["pending", "pending"]);
+	assert.deepEqual(v.decisions.map((d) => d.id), [QA, QB]);
+	assert.deepEqual([QA, QB].map((id) => v.messages.find((m) => m.id === id)!.kind), ["decide", "decide"]);
+});
