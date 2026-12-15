@@ -17,8 +17,8 @@ header .brand{font-weight:700;letter-spacing:.02em}
 #home:focus-visible,#heroname:focus-visible,#lefthero:focus-visible,#leftkaty:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 header .sep{color:var(--mute);margin:0 -6px}#heroname{min-width:0;max-width:28ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink);font-weight:600;text-decoration:none}#heroname:hover{color:var(--accent);text-decoration:underline}header .spacer{flex:1 1 0;min-width:0}
 /* Three columns (1fr auto 1fr, each side allowed to shrink to nothing so the middle stays centred on the page): brand and hero left, the mounted page's title centre, presence, Focus and Katy right. Each side clips before it reaches the centre. */
-.hside{display:flex;gap:12px;align-items:center;min-width:0;grid-row:1}#hl{grid-column:1;overflow:hidden}#hr{grid-column:3;justify-content:flex-end}header.bad #hr{flex-wrap:wrap}
-#hr>*{flex:none}#hr #conn{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}header.bad #hr #conn{white-space:normal}#hr #focuswrap{flex:0 1 auto;min-width:0}#hr #focus{min-width:0}
+.hside{display:flex;gap:12px;align-items:center;min-width:0;grid-row:1}#hl{grid-column:1;overflow:hidden}#hr{grid-column:3;justify-content:flex-end}
+#hr>*{flex:none}#hr #conn{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#hr #focuswrap{flex:0 1 auto;min-width:0}#hr #focus{min-width:0}
 #dashtitle{grid-column:2;grid-row:1;max-width:40ch;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:center;font-weight:600;color:var(--ink);text-decoration:none}#dashtitle:empty{display:block;width:0}#dashtitle:hover{color:var(--accent);text-decoration:underline}#dashtitle.muted{color:var(--mute);font-weight:400}#dashtitle:focus-visible,#leftdash:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 #leftdash{display:none}#leftdash:empty{display:none!important}@media (pointer:coarse){#dashtitle:not(:empty){display:inline-flex;align-items:center;min-height:44px}}
 .focuswrap{position:relative;flex:none;display:inline-flex}.focuswrap[hidden]{display:none}#focus{display:inline-flex;gap:5px;align-items:center;max-width:24ch;padding:3px 10px;border-radius:999px;font-size:12.5px;color:var(--ink)}#focus svg{flex:none;color:var(--accent)}#focus.none svg{color:var(--mute)}#focus .fname{font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#focus:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
@@ -58,7 +58,10 @@ button.line .gist{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;whit
 button.line .n,button.line time{font-size:12px;color:var(--mute);white-space:nowrap}button.line .new{font-size:11px;font-weight:700;color:var(--on);background:var(--accent);border-radius:999px;padding:0 6px}
 button.small{padding:2px 8px;font-size:12px}
 .conn{display:inline-flex;gap:8px;align-items:center;flex-wrap:wrap}
-header.bad .conn b{color:var(--bad)}
+/* Lost brij: one full-width strip above the header, so the header keeps its row. One line: the message truncates, its full text the tooltip; Retry at its end. */
+#connstrip{display:flex;gap:12px;align-items:center;padding:5px 16px;background:var(--bad);color:var(--on);font-size:13px}#connstrip[hidden]{display:none}
+#conntext{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#conntext b{margin-right:8px}
+#connretry{flex:none;padding:2px 10px;border:1px solid currentColor;background:none;color:inherit;font-weight:600}#connretry:hover{background:rgba(255,255,255,.15)}#connretry:focus-visible{outline:2px solid var(--on);outline-offset:2px}@media (pointer:coarse){#connretry{min-height:44px}}
 textarea.locked{border-style:dashed;border-color:var(--warn);background:var(--chip);cursor:default}textarea.locked:focus{outline:2px dashed var(--warn);outline-offset:1px}
 #composer .box{position:relative}.cmds{position:absolute;left:0;right:0;bottom:100%;margin-bottom:6px;background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 4px 16px rgba(0,0,0,.12);padding:4px;max-height:40vh;overflow:auto;z-index:5}.cmds[hidden]{display:none}
 .cmd{display:flex;gap:10px;align-items:baseline;padding:5px 8px;border-radius:6px;cursor:pointer}.cmd.on,.cmd:hover{background:var(--chip)}.cmd b{font:600 12.5px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:nowrap}.cmd span{font-size:12px;color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.cmds .err{padding:5px 8px;font-size:12.5px;color:var(--bad)}
@@ -92,7 +95,7 @@ form#leftbar{display:flex;gap:6px;align-items:center;padding:6px 10px;border-top
 body.dragging iframe{pointer-events:none}body.dragging{user-select:none;cursor:col-resize}
 @media (max-width:900px){#main,#grip{display:none}#panel{width:100%;max-width:none}}
 #leftclose{display:none}
-@media (max-width:900px){header{display:flex;gap:8px;padding:6px 10px}header.bad{flex-wrap:wrap}#hl{flex:1 1 0}header.bad #hr{flex:1 1 100%}#dashtitle{display:none!important}header:not(.bad) #conn{display:none}#home .brand,header .sep,#heroname{display:none}#presence button{padding:3px 8px}#views{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin;padding-bottom:4px}#views>*{flex:none}body.sheet #main{display:flex;position:fixed;inset:0;z-index:40;background:var(--bg)}body.sheet #leftclose{display:inline-flex}body.sheet #lefthero,body.sheet #leftdash{display:inline-block;flex:none;max-width:40%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;font-size:13px;color:var(--accent)}}
+@media (max-width:900px){header{display:flex;gap:8px;padding:6px 10px}#hl{flex:1 1 0}#dashtitle{display:none!important}header #conn{display:none}#connstrip{padding:5px 10px}#home .brand,header .sep,#heroname{display:none}#presence button{padding:3px 8px}#views{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin;padding-bottom:4px}#views>*{flex:none}body.sheet #main{display:flex;position:fixed;inset:0;z-index:40;background:var(--bg)}body.sheet #leftclose{display:inline-flex}body.sheet #lefthero,body.sheet #leftdash{display:inline-block;flex:none;max-width:40%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;font-size:13px;color:var(--accent)}}
 #feed{flex:1;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:10px}
 .box{flex:1;display:flex;flex-direction:column;gap:6px;min-width:0}
 .attach{display:flex;gap:8px;flex-wrap:wrap}.attach:empty{display:none}
@@ -504,17 +507,27 @@ function renderHeader() {
 		if (!listening()) conn.appendChild(el("span", "", katyText()));
 	} else if (S.conn === "connecting") {
 		conn.appendChild(el("span", "", "connecting..."));
-	} else {
-		conn.appendChild(el("b", "", "disconnected: commands won't be heard"));
-		var secs = Math.max(0, Math.ceil((S.nextAt - Date.now()) / 1000));
-		conn.appendChild(el("span", "mute", (S.why ? S.why + "; " : "") + (secs > 0 ? "reconnecting in " + secs + " s" : "reconnecting now") + " (attempt " + S.attempt + ")" + (S.outbox.length ? "; messages wait here until then" : "")));
-		if (S.authLost) conn.appendChild(el("span", "", "this link's token no longer works: open the link brij:status prints"));
-		var retry = el("button", "", "Retry now");
-		retry.onclick = retryNow;
-		conn.appendChild(retry);
 	}
+	renderConnStrip();
 	renderPresence();
 	renderBanner();
+}
+// Lost brij: the strip above the header says so, the header keeps its one row (it squeezed the message and Retry in
+// before). Its text updates in place, so Retry keeps focus through the once-a-second countdown, and the countdown
+// (aria-live off) isn't read out every second; the full text is the tooltip when a narrow window truncates it.
+function renderConnStrip() {
+	var strip = $("connstrip"), text = $("conntext"), msg = $("connmsg"), detail = $("conndetail");
+	if (S.conn !== "disconnected") {
+		if (!strip.hidden) { strip.hidden = true; msg.textContent = ""; detail.textContent = ""; text.removeAttribute("title"); }
+		return;
+	}
+	var head = "disconnected: commands won't be heard";
+	var secs = Math.max(0, Math.ceil((S.nextAt - Date.now()) / 1000));
+	var more = (S.why ? S.why + "; " : "") + (secs > 0 ? "reconnecting in " + secs + " s" : "reconnecting now") + " (attempt " + S.attempt + ")" + (S.outbox.length ? "; messages wait here until then" : "") + (S.authLost ? "; this link's token no longer works: open the link brij:status prints" : "");
+	if (msg.textContent !== head) msg.textContent = head;
+	if (detail.textContent !== more) detail.textContent = more;
+	text.title = head + "; " + more;
+	strip.hidden = false;
 }
 // The pilot's presence, held by katy (Dan Stace, 2026-12-09: "i want an afk toggle", "a tri-state thing, or we need a katy
 // kill-switch"): Here, Away or Stop, set by this switch through katy; hidden until katy reports one.
@@ -3186,6 +3199,7 @@ setInterval(function () {
 	else if (Object.keys(kept).some(function (id) { return !kept[id].shown && Date.now() - kept[id].since >= KEPT_MS; })) renderFeed();
 }, 1000);
 window.addEventListener("online", retryNow);
+$("connretry").onclick = retryNow;
 $("feed").addEventListener("scroll", feedScrolled, { passive: true });
 render();
 connect();
@@ -3218,6 +3232,7 @@ export function page(nonce: string, approverKey = "", meta: { boot?: string; ver
 <style>${CSS}${TOAST_CSS}</style>
 </head>
 <body>
+<div id="connstrip" role="alert" data-testid="conn-strip" hidden><span id="conntext"><b id="connmsg"></b><span id="conndetail" aria-live="off"></span></span><button type="button" id="connretry" data-testid="conn-retry">Retry now</button></div>
 <header id="bar"><div id="hl" class="hside"><button type="button" id="home" data-testid="home" aria-label="Brij home" title="Home: where things stand"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 10.5V6.8Q12 1.6 21 6.8v3.7Q12 6.2 3 10.5Z"/><path d="M1.8 19.5Q12 12.2 22.2 19.5"/><path d="M9.2 21.5v-5.2a2.8 2.8 0 0 1 5.6 0v5.2"/></svg><span class="brand">Brij</span></button><span class="sep" aria-hidden="true">\u00b7</span><a id="heroname" data-testid="hero-name" href="/hero" title="${esc(heroTip)}">${esc(heroName)}</a></div><a id="dashtitle" data-testid="dash-title"></a><div id="hr" class="hside"><span id="conn" class="conn">connecting...</span><span id="presence" role="radiogroup" aria-label="Your presence" data-testid="presence"></span><span id="focuswrap" class="focuswrap" hidden><button type="button" id="focus" data-testid="focus" aria-haspopup="dialog" aria-expanded="false" aria-controls="focuspop"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="5"/><circle cx="8" cy="8" r="1.6" fill="currentColor" stroke="none"/><path d="M8 .8v2.6M8 12.6v2.6M.8 8h2.6M12.6 8h2.6"/></svg><span class="fname" id="focusname"></span></button><div id="focuspop" class="focuspop" role="dialog" aria-label="Katy's focus: the main checkout, and Focus on" data-testid="focus-pop" hidden></div></span><button type="button" class="glyph" id="leftkaty" data-testid="left-katy" title="Katy: connecting..." aria-label="Katy (connecting...)"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg><span class="dot" id="session" data-testid="katy-status"></span></button></div></header>
 <div id="banner" role="status"></div>
 <div id="body">
