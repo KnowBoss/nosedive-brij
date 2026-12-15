@@ -214,8 +214,10 @@ katy's team does (katy#154), stored as before as `here`, `away` and `stop`:
 
 - **Work** (`here`, a green briefcase): the team moves the focused effort forward, or whatever the pilot asks, and asks
   before merges and other permissioned steps; katy serves Decides one at a time.
-- **Play** (`away`, a blue kite): the team keeps the effort moving but never blocks on the pilot, queuing what needs
-  permission as Decides and taking on low-risk work; a blue banner. The pilot may be at the keyboard or not.
+- **Play** (`away`, a blue kite; set by hand or by the pilot's AFK timer): the pilot isn't watching brij (they may be
+  elsewhere, even at the keyboard in another app); the team keeps the effort moving but never blocks on them, queuing
+  what needs permission as Decides and taking on low-risk work; a blue banner. Any interaction with brij means they're
+  back and ready to see approvals, so it returns to Work (auto-return, below).
 - **Rest** (`stop`, a purple moon): katy winds its team down: it starts no subagents and makes no pushes, merges, lands
   or PRs, and its publishing commands refuse with `stopped`; a purple banner until the pilot leaves it.
 
@@ -233,7 +235,8 @@ start a new one); either way a click on it, or the link in the purple banner, op
 reports and the new-chat steps are. Leaving Rest (Work or Play) clears both. With an older katy (no `windDown`), Rest
 looks and behaves as before.
 
-Presence is the pilot's: **Play** means katy's team carries on with the work without blocking on the pilot. The Play
+Presence is the pilot's: **Play** means the pilot isn't watching brij, and katy's team carries on with the work without
+blocking on them. The Play
 banner says so from their side: "Play. katy's team keeps the effort moving and never blocks on you: N PRs for you so
 far, M decisions waiting" (N: katy's Look messages since Play began).
 **Auto-return** (the pilot's return is detected from their own clicks and typing): every write from brij's page carries its approver key, and while the pilot is away, their own action
