@@ -45,8 +45,16 @@ export type LinkState = "starting" | "ready" | "missing" | "refused";
  * run to a safe point, then `safe` (Safe to switch posted); `thread` is katy's Winding down thread. None from an older katy.
  */
 export type WindDown = { state: "winding-down" | "safe"; thread: string; reported: string[]; safeAt: string | null };
-/** The pilot's presence as katy holds it (katy-rpc 1.9.0): here, away (afk) or stop (the kill switch), with Stop's wind-down. */
-export type PilotPresence = { presence: "here" | "away" | "stop"; since: string | null; by: string | null; from?: string | null; windDown?: WindDown };
+/**
+ * Each presence's name and one-line meaning as katy words them (katy-rpc 1.26.51 `labels`): Work (here), Play (away) and
+ * Rest (stop). None from an older katy: the page falls back to its own names.
+ */
+export type PresenceLabels = Record<"here" | "away" | "stop", { name: string; meaning: string }>;
+/**
+ * The pilot's presence as katy holds it (katy-rpc 1.9.0), stored as here, away (afk) or stop and shown as Work, Play and
+ * Rest, with Rest's wind-down and katy's labels.
+ */
+export type PilotPresence = { presence: "here" | "away" | "stop"; since: string | null; by: string | null; from?: string | null; windDown?: WindDown; labels?: PresenceLabels };
 
 /** Stop's wind-down from what katy sent, or undefined: anything not shaped as one (an older katy sends none). */
 export function windDownOf(value: unknown): WindDown | undefined {
@@ -56,10 +64,26 @@ export function windDownOf(value: unknown): WindDown | undefined {
 	return { state: v.state, thread: v.thread, reported: Array.isArray(v.reported) ? v.reported.filter((n): n is string => typeof n === "string") : [], safeAt: typeof v.safeAt === "string" ? v.safeAt : null };
 }
 
-/** The pilot's presence from a `presence` event or answer (its wind-down only when katy sent one). */
+/** katy's labels for the three presences, or undefined: anything not shaped as them (an older katy sends none). */
+export function labelsOf(value: unknown): PresenceLabels | undefined {
+	if (!value || typeof value !== "object") return undefined;
+	const out: Partial<PresenceLabels> = {};
+	for (const key of ["here", "away", "stop"] as const) {
+		const l = (value as Record<string, unknown>)[key] as Record<string, unknown> | undefined;
+		if (!l || typeof l.name !== "string" || typeof l.meaning !== "string") return undefined;
+		const name = l.name.trim().slice(0, 24);
+		const meaning = l.meaning.trim().slice(0, 400);
+		if (!name || !meaning) return undefined;
+		out[key] = { name, meaning };
+	}
+	return out as PresenceLabels;
+}
+
+/** The pilot's presence from a `presence` event or answer (its wind-down and labels only when katy sent them). */
 export function pilotOf(m: Record<string, any>): PilotPresence {
 	const windDown = windDownOf(m.windDown);
-	return { presence: m.presence, since: m.since ?? null, by: m.by ?? null, from: m.from ?? null, ...(windDown ? { windDown } : {}) };
+	const labels = labelsOf(m.labels);
+	return { presence: m.presence, since: m.since ?? null, by: m.by ?? null, from: m.from ?? null, ...(windDown ? { windDown } : {}), ...(labels ? { labels } : {}) };
 }
 export type KatyLink = { state: LinkState; why: string | null; presence: KatyPresence | null; version: string | null; hero: { id: string; name: string; title: string | null } | null; pilot?: PilotPresence | null };
 

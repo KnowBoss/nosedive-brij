@@ -170,7 +170,7 @@ one brij listens on, even when the page comes through a forwarded port) and toke
 
 The header (the word "bridge" became an icon reminiscent of a spaceship's bridge that opens its
 own view in the left frame, and the name of the hero katy ships from follows Brij and opens `/hero`) reads
-`[bridge icon] Brij · <hero name> … [Here/Away/Stop] [katy●]`:
+`[bridge icon] Brij · <hero name> … [Work/Play/Rest] [katy●]`:
 
 - **The bridge icon** (an inline SVG in `currentColor`: a viewscreen arc over a curved console, behind the captain's chair)
   and "Brij" are one button, "Brij home", that opens **`/brij`** in the left frame (on a phone, the word drops and it opens
@@ -209,30 +209,39 @@ own view in the left frame, and the name of the hero katy ships from follows Bri
   `/katy`'s top line; there is no session pill.
 
 The header's three-way switch sets the pilot's presence, which katy holds (katy-rpc 1.9.0, `katy:presence`; an
-away-from-keyboard toggle with a third state that works as katy's kill switch): **Here** (katy serves Decides
-one at a time), **Away** (katy keeps working within the pilot's rules and queues its Decides; an amber banner) and
-**Stop** (the kill switch: katy starts no subagents and makes no pushes, merges, lands or PRs, and its publishing
-commands refuse with `stopped`; a red banner until the pilot leaves it). It is page-only (`/api/presence` with the
+away-from-keyboard toggle with a third state that winds katy's team down): three states named for what
+katy's team does (katy#154), stored as before as `here`, `away` and `stop`:
+
+- **Work** (`here`, a green briefcase): the team moves the focused effort forward, or whatever the pilot asks, and asks
+  before merges and other permissioned steps; katy serves Decides one at a time.
+- **Play** (`away`, a blue kite): the team keeps the effort moving but never blocks on the pilot, queuing what needs
+  permission as Decides and taking on low-risk work; a blue banner. The pilot may be at the keyboard or not.
+- **Rest** (`stop`, a purple moon): katy winds its team down: it starts no subagents and makes no pushes, merges, lands
+  or PRs, and its publishing commands refuse with `stopped`; a purple banner until the pilot leaves it.
+
+Each state is an icon with its own colour and shape (colour is never the only cue), a tooltip with its name and one-line
+meaning, and an `aria-label`; the chosen one is filled with its colour. The names and meanings are katy's (`labels` on
+the presence, katy-rpc 1.26.51); with an older katy that sends none, the switch uses its own Work / Play / Rest. It is page-only (`/api/presence` with the
 approver key), and follows katy's `presence` event. katy's messages carry their kind (`katy:say`/`katy:ask --kind`):
 Decide, Look or FYI chips; the **Decide** view lists threads with an open Decide (a question not answered yet, or a
 message of kind decide with no answer of the pilot's after it), from the state's `decisions`.
 
-**Stop winds down** (katy-rpc 1.26.37): while stopped, katy reports its wind-down on the pilot's presence (`windDown`,
-sent with each `presence` event as it moves). The Stop button then reads **Winding down…** while running subagents
+**Rest winds down** (katy-rpc 1.26.37): while resting, katy reports its wind-down on the pilot's presence (`windDown`,
+sent with each `presence` event as it moves). The Rest button then reads **Winding down…** beside its moon while running subagents
 stop at a safe point and report, then **Safe to switch** once nothing runs (green: safe to close this harness chat or
-start a new one); either way a click on it, or the link in the red banner, opens katy's Winding down thread, where the
-reports and the new-chat steps are. Leaving Stop (Here or Away) clears both. With an older katy (no `windDown`), Stop
+start a new one); either way a click on it, or the link in the purple banner, opens katy's Winding down thread, where the
+reports and the new-chat steps are. Leaving Rest (Work or Play) clears both. With an older katy (no `windDown`), Rest
 looks and behaves as before.
 
-Presence is the pilot's: **Away** means the pilot is away from the keyboard and katy carries on with the work (it's the pilot
-who is away, not katy). The Away banner says so from their side: "You're
-away. katy is carrying on with the work: N PRs for you so far, M decisions waiting" (N: katy's Look messages since they left).
+Presence is the pilot's: **Play** means katy's team carries on with the work without blocking on the pilot. The Play
+banner says so from their side: "Play. katy's team keeps the effort moving and never blocks on you: N PRs for you so
+far, M decisions waiting" (N: katy's Look messages since Play began).
 **Auto-return** (the pilot's return is detected from their own clicks and typing): every write from brij's page carries its approver key, and while the pilot is away, their own action
 there (a send, an answer, a button, a retract, a close or reopen) brings them back first (`katy:presence here --auto`,
 `by: auto`). Typing counts too: while the pilot types in the composer or a reply box, the page sends `/api/active` (page-only, the
 first keystroke at once, then at most every 10 s), which katy (1.13.0, `presence --active`) logs for its idle timer and
 which brings an away pilot back. Opening a thread (seen), focusing, scrolling and reading do not, nor does a token-only
-caller; Stop never clears on its own. brij leaves the away-to-here decision to katy (`--auto`, only away to here), sent
+caller; Rest never clears on its own. brij leaves the away-to-here decision to katy (`--auto`, only away to here), sent
 only to a katy of 1.13.0 or later. The **idle timer** is katy's (katy-rpc 1.13.0: the pilot's `.nosedive/local/KATY.md`, `- **Take over after**: 5m`,
 `- **Warn before**: 1m`): its clock runs in brij's katy:rpc, whose warning thread "You look away: in 1 min I'll carry
 on with the work" (katy-rpc 1.26.4; "start shipping" before) brij shows with its +15 min, +1 h and Not today buttons.
@@ -264,7 +273,7 @@ checkout into `.nosedive/local/brij/mounts/`, never a working tree), and serves 
 own process, behind its own token, framable by brij's page only. `/brij` lists each cape's page, or why it was refused.
 brij hands the module a **narrowed request** (method, path under the mount, query, parsed body and `content-type`,
 `accept` and `x-page-key`: no cookie, no `Authorization`, no token), requires the **page key** on every write, refuses a
-write while katy's presence is Stop, and sets the CSP and frame headers itself.
+write while katy's presence is Rest (stop), and sets the CSP and frame headers itself.
 
 The mounted module's `header(ctx)` gives the header's centre: the page's title linking to its path (a muted "No dash"
 when the cape has no current one), read when brij starts, after a save from the page, when the window regains focus and
