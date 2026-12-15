@@ -133,6 +133,7 @@ button:disabled{opacity:.5;cursor:default}
 .approval .sub{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:12px;color:var(--mute);min-width:0}
 .approval .sub span{overflow-wrap:anywhere}
 .approval .hint{font-size:13px;margin:2px 0;overflow-wrap:anywhere}
+.approval .risk{font-size:11px;padding:1px 6px;border-radius:9px;border:1px solid var(--line);white-space:nowrap}.approval .risk.low{color:var(--ok);border-color:var(--ok)}.approval .risk.mid{color:var(--warn);border-color:var(--warn)}.approval .risk.high{color:var(--bad);border-color:var(--bad)}
 button.link{padding:0;border:0;background:none;color:var(--accent);font-size:12px;text-decoration:underline}
 .approval pre{margin:4px 0 2px;padding:6px 8px;background:var(--chip);border-radius:6px;overflow-x:hidden;overflow-y:auto;max-height:30vh;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 button.approve{background:var(--ok);color:var(--on);border-color:var(--ok)}button.deny{color:var(--bad);border-color:var(--bad)}
@@ -1868,19 +1869,19 @@ function approvalStatus(ap) {
 	if (st === "pending" && live) {
 		var b = el("b", "", "Approve or Deny");
 		box.appendChild(b);
-		box.appendChild(el("span", "", " this in the card pinned at the top of the page; it falls back to the terminal at " + clock(ap.expiresAt) + "."));
+		box.appendChild(el("span", "", " this in the card pinned at the top of the page, or in the terminal prompt that is already open; the card ends at " + clock(ap.expiresAt) + ", the terminal prompt stays open."));
 		var go = el("button", "link", "Show the card");
 		go.type = "button";
 		go.onclick = function () { showCard(ap.id); };
 		box.appendChild(go);
 	} else if (st === "pending") {
-		box.appendChild(el("span", "", "Waiting for its card (reconnecting); it falls back to the terminal at " + clock(ap.expiresAt)));
+		box.appendChild(el("span", "", "Waiting for its card (reconnecting); the terminal prompt is already open, and the card ends at " + clock(ap.expiresAt)));
 	} else if (st === "approved") {
 		box.appendChild(el("span", "", "Approved by you at " + clock(ap.decidedAt) + ": it was allowed to run. Nothing to do."));
 	} else if (st === "denied") {
 		box.appendChild(el("span", "", "Denied by you at " + clock(ap.decidedAt) + ": it didn't run. Nothing to do."));
 	} else {
-		box.appendChild(el("span", "", "No answer here" + (ap.decidedAt ? " by " + clock(ap.decidedAt) : "") + ": it fell back to the terminal prompt. Nothing to do here."));
+		box.appendChild(el("span", "", "No answer here" + (ap.decidedAt ? " by " + clock(ap.decidedAt) : "") + ": the card ended; the terminal prompt, open alongside it all along, is where to answer. Nothing to do here."));
 	}
 	return box;
 }
@@ -2303,9 +2304,16 @@ function approvalCard(a) {
 	var what = whatLine(a);
 	what.title = a.command;
 	row.appendChild(what);
+	// katy-rpc 1.26.34: the call's risk grade, when the pilot grades (advisory only).
+	if (a.grade === "low" || a.grade === "mid" || a.grade === "high") {
+		var risk = el("span", "risk " + a.grade, a.grade + " risk");
+		risk.title = "katy grades this call " + a.grade + " risk (advisory)";
+		risk.setAttribute("data-testid", "approval-risk");
+		row.appendChild(risk);
+	}
 	var acts = el("span", "acts");
 	var left = el("span", "left", leftText(a));
-	left.title = "Then it falls back to the terminal prompt, at " + clock(a.expiresAt);
+	left.title = "The terminal prompt is open alongside this card; the card ends at " + clock(a.expiresAt);
 	acts.appendChild(left);
 	if (stale()) {
 		// An old approver key can't decide: say so on the card itself, never a card without buttons.
@@ -3114,7 +3122,7 @@ function connect() {
 	src.onopen = function () { if (es === src) { up(); renderHeader(); } };
 	src.addEventListener("state", function (ev) { if (es !== src) return; S.brij = JSON.parse(ev.data).brij; up(); render(); });
 	src.addEventListener("messages", function (ev) { if (es !== src) return; var d = JSON.parse(ev.data); var before = {}; threadList().forEach(function (t) { before[t.id] = t.state; }); S.messages = d.messages; announceNew(); S.threads = d.threads || {}; S.newByEffort = d.newByEffort || {}; S.lastAck = d.lastAck; S.decisions = d.decisions || []; sessionClosed(before); up(); render(); showClosed(); });
-	src.addEventListener("approvals", function (ev) { if (es !== src) return; S.approvals = JSON.parse(ev.data).approvals || []; up(); renderApprovals(); renderFeed(); });
+	src.addEventListener("approvals", function (ev) { if (es !== src) return; var d = JSON.parse(ev.data); S.approvals = d.approvals || []; up(); renderApprovals(); renderFeed(); if (d.note) toast(d.note, "error"); });
 	src.addEventListener("ping", function () { if (es !== src) return; up(); renderHeader(); });
 	src.addEventListener("bye", function (ev) {
 		if (es !== src) return;

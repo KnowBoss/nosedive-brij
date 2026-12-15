@@ -212,10 +212,13 @@ test("brij's state says the conversation is katy's, and who serves: its boot, ve
 test("brij answers none of the bridge's session-side endpoints, even with the token: katy's commands replace them", async () => {
 	await withServer(async (s) => {
 		const auth = { "x-brij-token": s.token };
-		for (const path of ["/api/reply", "/api/agents", "/api/pr", "/api/approval", "/api/decide", "/api/prompt", "/api/push", "/api/note"]) {
+		for (const path of ["/api/reply", "/api/agents", "/api/pr", "/api/approval", "/api/prompt", "/api/push", "/api/note"]) {
 			assert.equal((await call(s.port, "POST", path, auth, { text: "x" })).status, 404, `POST ${path}`);
 			assert.equal((await call(s.port, "GET", path, auth)).status, 404, `GET ${path}`);
 		}
+		// /api/decide is the page's own Approve or Deny on katy's approval cards (katy-rpc 1.26.34): never the token's.
+		assert.equal((await call(s.port, "POST", "/api/decide", auth, { id: "x", decision: "approve" })).status, 403, "POST /api/decide with the token alone");
+		assert.equal((await call(s.port, "GET", "/api/decide", auth)).status, 404, "GET /api/decide");
 	});
 });
 

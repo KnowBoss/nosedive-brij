@@ -708,3 +708,156 @@ test("Focus on something new: page-only, one tell with command new-effort carryi
 		}
 	});
 });
+
+// Goal brij-approve-hook (katy-rpc 1.26.34): the harness's permission prompts katy holds as approval cards show on brij's
+// page (the `approvals` event), and the pilot's Approve or Deny there decides them in katy, page-only.
+test("approval cards: katy's pending cards reach the page; Approve and Deny decide them in katy, page-only", { skip: !katyRpcAtLeast(1, 26, 34) && "katy-rpc 1.26.34 isn't merged yet" }, async () => {
+	await withServer(async (s, _t, dir) => {
+		await ready(s);
+		const page = await pageOf(s);
+		const { request } = await import("node:http");
+		let stream = "";
+		const req = request({ host: "127.0.0.1", port: s.port, path: "/api/events", headers: { host: `localhost:${s.port}`, "x-brij-token": s.token } }, (res) => res.on("data", (d) => (stream += d)));
+		req.on("error", () => undefined);
+		req.end();
+		// brij told katy a page is open to show cards, so katy's permission hook holds the harness's prompts for it.
+		await until(async () => JSON.parse(readFileSync(join(dir, ".nosedive", "local", "katy", "rpc", "brij.json"), "utf8")), (slot) => slot.approvals === true && typeof slot.approvalsKey === "string", 5000, "brij's slot says a page shows cards, with its key");
+		const k = katyClient(dir);
+		try {
+			const made: Record<string, Record<string, unknown>> = {};
+			const card = async (command: string) => {
+				const r = await k.call("approval-request", { tool: "Bash", cwd: dir, input: { command }, session: "s1" });
+				const one = r.approval as { id: string };
+				made[one.id] = r.expect as Record<string, unknown>;
+				return one;
+			};
+			const push = await card("git push origin main");
+			const cards = () => [...stream.matchAll(/event: approvals\ndata: (.*)\n/g)].map((m) => JSON.parse(m[1]!).approvals as any[]);
+			const shown = await until(async () => cards().at(-1) ?? [], (list) => list.some((a) => a.id === push.id), 5000, "the card on the page");
+			const one = shown.find((a) => a.id === push.id);
+			assert.deepEqual([one.summary, one.grade, one.command, one.floor], ["run `git push origin main`", null, "git push origin main", undefined], "no hard floor: katy routes prompts, it doesn't gate them");
+			assert.equal((await post(s, "/api/decide", { id: push.id, decision: "approve" })).status, 403, "the token alone can't decide");
+			assert.equal((await page("/api/decide", { id: push.id, decision: "maybe" })).status, 400);
+			const denied = await page("/api/decide", { id: push.id, decision: "deny" });
+			assert.deepEqual([denied.status, denied.body.state], [200, "deny"]);
+			assert.equal(((await k.call("approval-wait", { approval: push.id, ...made[push.id], timeout: 0 })).approval as { state: string }).state, "deny", "brij's rpc signed it, over the card katy made");
+			await until(async () => cards().at(-1) ?? [], (list) => !list.some((a) => a.id === push.id), 5000, "the card gone");
+			const ls = await card("npm install left-pad");
+			await until(async () => cards().at(-1) ?? [], (list) => list.some((a) => a.id === ls.id), 5000, "the second card");
+			assert.equal((await page("/api/decide", { id: ls.id, decision: "approve" })).body.state, "allow");
+			const again = await page("/api/decide", { id: ls.id, decision: "deny" });
+			assert.deepEqual([again.status, again.body.code], [404, "missing"], "decided once: the card is gone from brij");
+		} finally {
+			req.destroy();
+			await k.close();
+		}
+	});
+});
+
+// A katy:rpc stand-in for katy-rpc 1.26.34: it sends three cards once a page is open (`hello` with `approvals: true`),
+// with the one-off note a restarted rpc sends, answers each hello with the `approvals` it was told (and never sends the
+// empty list itself, as a katy before that fix didn't), records what brij tells it in $STUB_LOG, and answers
+// `approval-decide`: the second card is refused `changed`, as katy does for a card changed after it made it, so the
+// page's side runs under any pinned katy.
+const STUB_RPC = String.raw`
+const fs = require("fs");
+const rl = require("readline").createInterface({ input: process.stdin });
+const out = (o) => process.stdout.write(JSON.stringify(o) + "\n");
+const log = (text) => fs.appendFileSync(process.env.STUB_LOG, text + "\n");
+const card = { id: "11111111-1111-4111-8111-111111111111", at: new Date().toISOString(), expiresAt: new Date(Date.now() + 300000).toISOString(), tool: "Bash", command: "git push origin main", summary: "run ` + "`git push origin main`" + String.raw`", label: "Bash", hint: "", grade: "high", askRule: null, asker: "KATY", askerShort: "KATY", askerKind: "katy", cwd: "/w", feat: null, dive: null, state: "pending" };
+const changed = { ...card, id: "33333333-3333-4333-8333-333333333333", command: "ls", summary: "run ` + "`ls`" + String.raw`" };
+const left = { ...card, id: "44444444-4444-4444-8444-444444444444", command: "pwd", summary: "run ` + "`pwd`" + String.raw`" };
+let pending = [card, changed, left];
+let sent = false;
+out({ event: "ready", protocol: "katy-rpc", version: "1.26.34", hero: { id: "h", name: "h", title: null }, katy: { state: "disconnected" }, presence: { presence: "here", since: null, by: null }, commands: [] });
+rl.on("line", (line) => {
+	const m = JSON.parse(line);
+	if (m.method === "hello") {
+		log("hello " + JSON.stringify(m.params));
+		out({ id: m.id, ok: true, result: typeof m.params.approvals === "boolean" ? { approvals: m.params.approvals } : {} });
+		if (m.params.approvals && !sent) { sent = true; out({ event: "approvals", approvals: pending, note: "brij restarted: a waiting prompt went back to the terminal; answer it there, or re-ask.", stale: [] }); }
+		return;
+	}
+	if (m.method === "approval-decide") {
+		log("decide " + JSON.stringify(m.params));
+		if (m.params.approval === changed.id) {
+			out({ id: m.id, ok: false, error: "Approval " + changed.id + " doesn't show the call it was made for (changed after katy made it): nothing was signed; answer it in the terminal.", code: "changed", status: 409 });
+			return;
+		}
+		out({ id: m.id, ok: true, result: { approval: { state: m.params.outcome } } });
+		pending = pending.filter((c) => c.id !== m.params.approval);
+		out({ event: "approvals", approvals: pending });
+		return;
+	}
+	out({ id: m.id, ok: true, result: {} });
+});
+`;
+
+test("approval cards, whatever katy brij runs with: a page opening says so, a card and katy's restart note reach it, /api/decide asks katy and refuses wrong keys, forged headers and unknown cards, a card refused as changed leaves the page, the last page closing says so after a grace and drops the cards", async () => {
+	const cardId = "11111111-1111-4111-8111-111111111111";
+	await withServer(async (s, _t, dir) => {
+		const log = join(dir, "stub.log");
+		const logged = () => (existsSync(log) ? readFileSync(log, "utf8").split("\n").filter(Boolean) : []);
+		// brij's first hello (on katy's ready) may say no page is open yet: a close is a false after the page's true.
+		const closed = () => { const l = logged(); const at = l.indexOf('hello {"version":"1.26.34","approvals":true}'); return at >= 0 && l.slice(at + 1).includes('hello {"version":"1.26.34","approvals":false}'); };
+		const page = await pageOf(s);
+		const { request } = await import("node:http");
+		let stream = "";
+		const req = request({ host: "127.0.0.1", port: s.port, path: "/api/events", headers: { host: `localhost:${s.port}`, "x-brij-token": s.token } }, (res) => res.on("data", (d) => (stream += d)));
+		req.on("error", () => undefined);
+		req.end();
+		try {
+			await until(async () => stream, (t) => t.includes(`"id":"${cardId}"`), 8000, "the card on the page's stream");
+			assert.ok(logged().some((l) => l === 'hello {"version":"1.26.34","approvals":true}'), "brij said a page is open");
+			const shown = JSON.parse(stream.match(/event: approvals\ndata: (.*)\n/)![1]!).approvals[0];
+			const first = JSON.parse(stream.match(/event: approvals\ndata: (.*)\n/)![1]!);
+			assert.deepEqual([shown.summary, shown.grade], ["run `git push origin main`", "high"]);
+			assert.equal(first.note, "brij restarted: a waiting prompt went back to the terminal; answer it there, or re-ask.", "katy's restart note reaches the page");
+			const good = { id: cardId, decision: "approve" };
+			const status = async (body: unknown, headers: Record<string, string>) => (await call(s.port, "POST", "/api/decide", { ...auth(s), ...headers }, body)).status;
+			const headers = { origin: `http://localhost:${s.port}`, "sec-fetch-site": "same-origin", "sec-fetch-mode": "cors" };
+			const html = (await call(s.port, "GET", "/", auth(s))).body;
+			const key = JSON.parse(html.match(/var APPROVER = ("[^"]*");/)![1]!) as string;
+			// Everything short of the page's own fetch with its key is refused, and katy hears nothing.
+			assert.equal((await status(good, {})), 403, "the token alone");
+			assert.equal((await status({ ...good, key }, {})), 403, "the key without the page's headers");
+			assert.equal((await status({ ...good, key: "wrong" }, headers)), 403, "a wrong key");
+			assert.equal((await status(good, headers)), 403, "no key");
+			assert.equal((await status({ ...good, key }, { ...headers, origin: "http://evil.example" })), 403, "a bad Origin");
+			assert.equal((await status({ ...good, key }, { ...headers, "sec-fetch-site": "cross-site" })), 403, "a cross-site fetch");
+			assert.equal((await status({ ...good, key }, { ...headers, "sec-fetch-mode": "navigate" })), 403, "a navigation");
+			assert.equal((await page("/api/decide", { id: cardId, decision: "maybe" })).status, 400);
+			assert.equal((await page("/api/decide", { id: "22222222-2222-4222-8222-222222222222", decision: "approve" })).status, 404, "a card katy never sent");
+			assert.ok(!logged().some((l) => l.startsWith("decide")), "katy was asked nothing");
+			const done = await page("/api/decide", good);
+			assert.deepEqual([done.status, done.body.state], [200, "allow"]);
+			assert.ok(logged().some((l) => l.startsWith("decide") && l.includes('"outcome":"allow"') && l.includes(`"approval":"${cardId}"`) && l.includes('"via":"brij"')), "katy was asked to sign the pilot's allow");
+			assert.equal((await page("/api/decide", good)).status, 404, "decided: the card is gone from brij");
+			// A card katy refuses as changed (it signs nothing) goes from the page too: the terminal asks.
+			const changedId = "33333333-3333-4333-8333-333333333333";
+			const refused = await page("/api/decide", { id: changedId, decision: "approve" });
+			assert.deepEqual([refused.status, refused.body.code], [409, "changed"]);
+			assert.equal((await page("/api/decide", { id: changedId, decision: "approve" })).status, 404, "refused as changed: the card is gone from brij");
+			assert.equal(logged().filter((l) => l.startsWith("decide") && l.includes(changedId)).length, 1, "katy was asked once");
+			// A reload (the page's stream closes, and another opens within the grace) doesn't say the page closed.
+			req.destroy();
+			await new Promise((ok) => setTimeout(ok, 300));
+			const again = request({ host: "127.0.0.1", port: s.port, path: "/api/events", headers: { host: `localhost:${s.port}`, "x-brij-token": s.token } }, () => undefined);
+			again.on("error", () => undefined);
+			again.end();
+			await new Promise((ok) => setTimeout(ok, 1500));
+			assert.ok(!closed(), "a reload keeps the cards waiting");
+			again.destroy();
+		} finally {
+			req.destroy();
+		}
+		await until(async () => closed(), (c) => c, 8000, "brij says no page shows cards once the last one closes, so katy ends the cards waiting on it");
+		// katy answers `approvals: false`: the card still on brij's list has ended, so brij drops it and won't show or decide it.
+		const leftId = "44444444-4444-4444-8444-444444444444";
+		await new Promise((ok) => setTimeout(ok, 500));
+		assert.equal((await page("/api/decide", { id: leftId, decision: "deny" })).status, 404, "the ended card is gone from brij");
+		assert.ok(!logged().some((l) => l.startsWith("decide") && l.includes(leftId)), "katy was asked nothing for it");
+	}, { katy: { command: process.execPath, args: ["-e", STUB_RPC, "--"] } }, (dir) => {
+		process.env.STUB_LOG = join(dir, "stub.log");
+	});
+});

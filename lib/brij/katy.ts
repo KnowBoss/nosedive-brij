@@ -77,7 +77,7 @@ export function refusedWait(code: string | null, attempt: number): number | null
 }
 
 /** The katy commands that write the conversation: each gets a `key` (katy's idempotency key) when the caller gave none. */
-export const WRITES = new Set(["tell", "answer", "withdraw", "close", "reopen", "delete", "seen", "close-request", "help-request", "thread-request", "unsettle", "find-work", "proposal-approve", "proposal-decline", "push-request", "effort-switch", "hire", "fire", "approval", "import", "presence"]);
+export const WRITES = new Set(["tell", "answer", "withdraw", "close", "reopen", "delete", "seen", "close-request", "help-request", "thread-request", "unsettle", "find-work", "proposal-approve", "proposal-decline", "push-request", "effort-switch", "hire", "fire", "approval", "approval-decide", "import", "presence"]);
 
 /** This checkout (lib/brij/katy.ts is two folders down). */
 const CAPE_DIR = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
@@ -116,7 +116,7 @@ type Pending = { method: string; params: Record<string, unknown>; resolve: (v: R
 /** katy-rpc 1.11.0's `effort-switch` event: how a switchover `effort-switch` started is going. */
 export type SwitchEvent = { thread: string; to: string; from: string | null; state: "preparing" | "ready" | "failed"; branch?: string; error?: string; code?: string };
 
-export function startKaty(main: string, opts: { launch?: KatyLaunch; onChange?: () => void; onLink?: (link: KatyLink) => void; onEffort?: (e: { effort: string | null; branch: string | null; via?: string }) => void; onSwitch?: (e: SwitchEvent) => void; err?: (line: string) => void; waitMs?: number; refusedRetryMs?: number } = {}) {
+export function startKaty(main: string, opts: { launch?: KatyLaunch; onChange?: () => void; onApprovals?: (cards: Record<string, unknown>[], note?: string) => void; closeGraceMs?: number; onLink?: (link: KatyLink) => void; onEffort?: (e: { effort: string | null; branch: string | null; via?: string }) => void; onSwitch?: (e: SwitchEvent) => void; err?: (line: string) => void; waitMs?: number; refusedRetryMs?: number } = {}) {
 	const launch = opts.launch ?? defaultLaunch();
 	const err = opts.err ?? (() => {});
 	const link: KatyLink = { state: "starting", why: null, presence: null, version: null, hero: null, pilot: null };
@@ -133,6 +133,8 @@ export function startKaty(main: string, opts: { launch?: KatyLaunch; onChange?: 
 		Object.assign(link, patch);
 		opts.onLink?.({ ...link });
 	};
+	// Whether a page is open to show approval cards, as last said (`setShowing`): said again to every rpc that starts.
+	let showing = false;
 	const send = (id: number, p: Pending) => child?.stdin?.write(`${JSON.stringify({ id, method: p.method, params: p.params })}\n`);
 	// Every rpc not closed yet: if brij exits with one still running (stop's grace cut short), its group is signalled then.
 	const live = new Set<ChildProcess>();
@@ -174,7 +176,13 @@ export function startKaty(main: string, opts: { launch?: KatyLaunch; onChange?: 
 					send(id, p);
 				}
 				for (const w of waiting.splice(0)) w();
+				// katy-rpc 1.26.34: brij says whether a page is open to show approval cards (`hello` with `approvals`), so katy's
+				// permission hook holds a harness prompt only while one is; katy then sends the cards as `approvals` events.
+				if (opts.onApprovals) proc.stdin!.write(`${JSON.stringify({ id: ++next, method: "hello", params: { version: String(m.version ?? PROTOCOL), approvals: showing } })}\n`);
 				opts.onChange?.();
+			} else if (m.event === "approvals") {
+				// katy-rpc 1.26.34: the pending approval cards changed.
+				if (Array.isArray(m.approvals)) opts.onApprovals?.(m.approvals, typeof m.note === "string" ? m.note : undefined);
 			} else if (m.event === "changed") {
 				if (m.katy) setLink({ presence: m.katy });
 				opts.onChange?.();
@@ -199,6 +207,10 @@ export function startKaty(main: string, opts: { launch?: KatyLaunch; onChange?: 
 				retrying = refusedCode === "rpc-running" && Date.now() - refusedSince! < (opts.refusedRetryMs ?? RPC_RUNNING_RETRY_MS);
 				if (retrying) setLink({ state: "starting", why: `katy refused brij (${m.code}): ${m.error} brij tries again shortly.` });
 				else setLink({ state: "refused", why: `katy refused brij (${m.code}): ${m.error}` });
+			} else if (m.id !== undefined && !inflight.has(m.id) && m.ok && m.result?.approvals === false) {
+				// katy-rpc 1.26.34: katy answered brij's `hello` saying no page shows cards: the ones it sent have ended, so
+				// none stays to show again when a page opens (katy sends an empty list too; this holds with a katy that didn't).
+				opts.onApprovals?.([]);
 			} else if (m.id !== undefined && inflight.has(m.id)) {
 				const p = inflight.get(m.id)!;
 				inflight.delete(m.id);
@@ -295,6 +307,21 @@ export function startKaty(main: string, opts: { launch?: KatyLaunch; onChange?: 
 	run();
 	/** The pilot's presence as a write katy answered says it is, before its `presence` event comes (the switch follows at once). */
 	const setPilot = (pilot: PilotPresence) => setLink({ pilot });
-	return { link: () => ({ ...link }), call, stop, pid: () => child?.pid ?? null, setPilot };
+	/** Says (to katy-rpc 1.26.34 and later; an older katy ignores it) whether a page is open to show approval cards. */
+	// The last page closing is said after a short grace (`closeGraceMs`), so a reload doesn't end the cards waiting on it.
+	let closing: NodeJS.Timeout | undefined;
+	const tell = (on: boolean) => {
+		if (showing === on) return;
+		showing = on;
+		if (link.state === "ready" && child) child.stdin?.write(`${JSON.stringify({ id: ++next, method: "hello", params: { version: link.version ?? PROTOCOL, approvals: on } })}\n`);
+	};
+	const setShowing = (on: boolean) => {
+		if (closing) clearTimeout(closing);
+		closing = undefined;
+		if (on) return tell(true);
+		closing = setTimeout(() => tell(false), opts.closeGraceMs ?? 3000);
+		closing.unref?.();
+	};
+	return { link: () => ({ ...link }), call, stop, pid: () => child?.pid ?? null, setPilot, setShowing };
 }
 export type Katy = ReturnType<typeof startKaty>;
