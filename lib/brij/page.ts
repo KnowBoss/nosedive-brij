@@ -138,6 +138,9 @@ button:disabled{opacity:.5;cursor:default}
 .approval .sub span{overflow-wrap:anywhere}
 .approval .hint{font-size:13px;margin:2px 0;overflow-wrap:anywhere}
 .approval .risk{font-size:11px;padding:1px 6px;border-radius:9px;border:1px solid var(--line);white-space:nowrap}.approval .risk.low{color:var(--ok);border-color:var(--ok)}.approval .risk.mid{color:var(--warn);border-color:var(--warn)}.approval .risk.high{color:var(--bad);border-color:var(--bad)}
+.approval .rec{display:flex;gap:6px;align-items:baseline;flex-wrap:wrap;font-size:13px;margin:3px 0 1px;min-width:0}.approval .rec[hidden]{display:none}
+.approval .recchip{font-size:11px;font-weight:600;font-style:italic;padding:1px 7px;border-radius:9px;border:1px dashed;background:none;white-space:nowrap;cursor:default}.approval .recchip.approve{color:var(--ok);border-color:var(--ok)}.approval .recchip.deny{color:var(--bad);border-color:var(--bad)}.approval .recchip.ask{color:var(--warn);border-color:var(--warn)}.approval .recchip.unverified{color:var(--mute);border-color:var(--mute);font-weight:400}
+.approval .recwhy{flex:1 1 20ch;min-width:0;overflow-wrap:anywhere}.approval .recrule{font-size:12px;color:var(--mute);overflow-wrap:anywhere}
 button.link{padding:0;border:0;background:none;color:var(--accent);font-size:12px;text-decoration:underline}
 .approval pre{margin:4px 0 2px;padding:6px 8px;background:var(--chip);border-radius:6px;overflow-x:hidden;overflow-y:auto;max-height:30vh;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 button.approve{background:var(--ok);color:var(--on);border-color:var(--ok)}button.deny{color:var(--bad);border-color:var(--bad)}
@@ -2464,6 +2467,10 @@ function approvalCard(a) {
 	var left = el("span", "left", leftText(a));
 	left.title = "The terminal prompt is open alongside this card; the card ends at " + clock(a.expiresAt);
 	acts.appendChild(left);
+	// katy-rpc 1.26.48: katy's recommendation, under the call; filled in place when it lands (renderApprovals).
+	var rec = el("div", "rec");
+	rec.setAttribute("data-testid", "approval-rec");
+	fillRec(rec, a);
 	if (stale()) {
 		// An old approver key can't decide: say so on the card itself, never a card without buttons.
 		var rl = el("button", "primary", "Reload to decide");
@@ -2473,7 +2480,8 @@ function approvalCard(a) {
 		acts.appendChild(rl);
 		row.appendChild(acts);
 		card.appendChild(row);
-		return { card: card, left: left, a: a, stale: true };
+		card.appendChild(rec);
+		return { card: card, left: left, rec: rec, a: a, stale: true };
 	}
 	var no = el("button", "deny", "Deny");
 	var yes = el("button", "approve", "Approve");
@@ -2486,6 +2494,7 @@ function approvalCard(a) {
 	acts.appendChild(yes);
 	row.appendChild(acts);
 	card.appendChild(row);
+	card.appendChild(rec);
 	if (a.hint) {
 		var hint = el("div", "hint", a.hint);
 		hint.setAttribute("data-testid", "approval-hint");
@@ -2517,7 +2526,45 @@ function approvalCard(a) {
 	sub.appendChild(tog);
 	card.appendChild(sub);
 	card.appendChild(pre);
-	return { card: card, left: left, a: a };
+	return { card: card, left: left, rec: rec, a: a };
+}
+// katy's recommendation on a card (katy-rpc 1.26.48): a chip that says it is Katy's ("Katy: ✓ approve"), its glyph and
+// word as well as its colour, outlined and dashed so it never reads as the Approve or Deny button, then katy's one-line
+// reason and the ask rule that really applies, if katy named one. Advice only: the pilot's Approve or Deny decides.
+// None, an older katy's card or a value off the contract: hidden, so the card looks as before. A card whose
+// recommendedBy isn't "katy" carries a recommendation katy can't vouch for (a subagent's, a script's, or one with no
+// recommendedBy at all): "Unverified: ✓ approve", in a neutral grey, never Katy's colours.
+var RECS = { approve: ["✓", "approve", "Approve"], deny: ["✕", "deny", "Deny"], ask: ["?", "ask", "Ask"] };
+// Own keys only: "toString" or "__proto__" from the wire is no recommendation.
+function recOf(a) { return typeof a.recommendation === "string" && Object.prototype.hasOwnProperty.call(RECS, a.recommendation) ? RECS[a.recommendation] : null; }
+function recUnverified(a) { return a.recommendedBy !== "katy"; }
+function recKey(a) { return recOf(a) ? [a.recommendation, a.reason || "", a.rule || "", recUnverified(a) ? "unverified" : "katy"].join("\n") : ""; }
+function fillRec(rec, a) {
+	var key = recKey(a);
+	if (rec.getAttribute("data-key") === key) return;
+	rec.setAttribute("data-key", key);
+	rec.textContent = "";
+	rec.hidden = !key;
+	if (!key) return;
+	var r = recOf(a);
+	var unverified = recUnverified(a);
+	var chip = el("span", "recchip " + a.recommendation + (unverified ? " unverified" : ""), (unverified ? "Unverified: " : "Katy: ") + r[0] + " " + r[1]);
+	chip.title = unverified
+		? "A recommendation Katy can't vouch for: not made by Katy's own session as far as Katy can tell (" + r[2] + "; advice only: your Approve or Deny decides)"
+		: "Katy recommends: " + r[2] + " (advice only: your Approve or Deny decides)";
+	chip.setAttribute("data-testid", "approval-rec-chip");
+	rec.appendChild(chip);
+	if (a.reason) {
+		var why = el("span", "recwhy", a.reason);
+		why.setAttribute("data-testid", "approval-rec-reason");
+		rec.appendChild(why);
+	}
+	if (a.rule) {
+		var rule = el("span", "recrule", "rule: " + a.rule);
+		rule.title = "The ask rule that really applies, as Katy reads it";
+		rule.setAttribute("data-testid", "approval-rec-rule");
+		rec.appendChild(rule);
+	}
 }
 function renderApprovals() {
 	var box = $("approvals");
@@ -2527,6 +2574,9 @@ function renderApprovals() {
 		if (cards[a.id] && Boolean(cards[a.id].stale) !== stale()) { cards[a.id].card.remove(); delete cards[a.id]; }
 		if (!cards[a.id]) { cards[a.id] = approvalCard(a); sheet(false); }
 		var c = cards[a.id];
+		// katy's recommendation may land after the card: shown in place, the card not rebuilt.
+		c.a = a;
+		fillRec(c.rec, a);
 		c.left.textContent = leftText(a);
 		box.appendChild(c.card);
 	});
