@@ -2,7 +2,7 @@
 // CSS and JS, no build step and no dependencies: a header, a left frame and the chat in a right-hand panel. The client builds its DOM with createElement (text, never HTML).
 // Kept as String.raw so the client's regexes stay as written; the client avoids backticks and "${".
 
-import { AGENT_NAME, findWorkWhy, prLabel, repoName, suggestName, type Pool, type PoolAgent, type PoolDoc } from "./agents.ts";
+import { AGENT_NAME, findWorkWhy, prLabel, repoName, rosterFull, suggestName, type Pool, type PoolAgent, type PoolDoc } from "./agents.ts";
 
 const CSS = String.raw`
 :root{--bg:#f7f7f5;--panel:#fff;--ink:#1d1f23;--mute:#666b75;--line:#e3e3df;--accent:#2a63cc;--ok:#17703d;--warn:#8a5a00;--bad:#c53030;--chip:#eef0f3;--mine:#e6f0ff;--new:#b33c00;--on:#fff;color-scheme:light}
@@ -3264,6 +3264,7 @@ section{padding:10px 16px}.mute{color:var(--mute)}a{color:var(--accent)}
 button{font:inherit;font-size:13px;padding:3px 12px;border-radius:7px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}button:hover{border-color:var(--accent)}button:disabled{opacity:.5;cursor:default}
 button.fire{margin-left:8px;padding:0 10px;font-size:12px;color:var(--bad);border-color:var(--bad)}@media (pointer:coarse){button.fire,.hire button{min-height:32px;min-width:44px}}
 .hire .say{flex-basis:100%;font-size:12.5px}.hire .say.err{color:var(--bad)}.hire .say:empty{display:none}
+.full{margin:0 0 10px;padding:6px 10px;border:1px solid var(--warn);border-left-width:4px;border-radius:6px;color:var(--warn);font-size:13px}
 .find{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 10px}.find .say{flex-basis:100%;font-size:12.5px}.find .say.err{color:var(--bad)}.find .say:empty{display:none}@media (pointer:coarse){.find button{min-height:32px}}
 .agent{min-width:0}.agent .name{white-space:nowrap}.task{margin:6px 0 0;font-size:13px;min-width:0}.task summary{cursor:pointer;display:list-item;border-radius:4px}.task .ttl{font-weight:600}
 .task .brief{display:block;margin-left:1.1em;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.task[open] .brief{white-space:normal;overflow-wrap:anywhere}
@@ -3448,7 +3449,8 @@ function poolAgent(a: PoolAgent, now: number, canFire = false): string {
  * can i fire idle ones"): a Hire form with a suggested first-last name, and Fire on each idle card while more than one
  * agent is left. They call brij's page (`brijHire`, `brijFire`), which holds the approver key, so they work in brij's
  * left frame (and its phone sheet), not standalone. The roster's length is how many subagents katy runs at once. It
- * reloads itself every 10 s, except while the pilot types a name or a request runs.
+ * reloads itself every 10 s, except while the pilot types a name or a request runs. With every name busy it says
+ * "Roster full" (katy-rpc 1.26.38's `full`, else derived from the roster), worded by katy's `limit` (soft or hard).
  */
 export function katyPage(pool: Pool = { agents: null, why: "brij hasn't read katy's agents yet" }, now = Date.now(), nonce = "", session: KatySession | null = null, serving = session !== null): string {
 	let body: string;
@@ -3473,7 +3475,14 @@ export function katyPage(pool: Pool = { agents: null, why: "brij hasn't read kat
 	else {
 		const busy = pool.agents.filter((a) => a.busy).length;
 		const n = pool.agents.length;
-		body = `${find}${hire}<p class="mute" data-testid="katy-limit">${n} ${n === 1 ? "agent" : "agents"}, ${busy} busy: katy runs up to ${n} at once (hiring adds one, firing takes one off).</p><ul class="agents">${pool.agents.map((a) => poolAgent(a, now, n > 1)).join("")}</ul>`;
+		// Roster full (katy-rpc 1.26.38 `full`; derived for an older katy). katy's `limit` says what that means: "soft"
+		// still starts a new subagent, without a roster name; "hard" (or a katy that doesn't say) holds it back.
+		const full = !rosterFull(pool)
+			? ""
+			: pool.limit === "soft"
+				? `<p class="full" data-testid="katy-full" role="status">Roster full: every agent is busy; new subagents run without a roster name until one is free.</p>`
+				: `<p class="full" data-testid="katy-full" role="status">Roster full: hire one or wait. Every agent is busy, so katy starts no new subagent until one is free.</p>`;
+		body = `${find}${hire}${full}<p class="mute" data-testid="katy-limit">${n} ${n === 1 ? "agent" : "agents"}, ${busy} busy: katy runs up to ${n} at once (hiring adds one, firing takes one off).</p><ul class="agents">${pool.agents.map((a) => poolAgent(a, now, n > 1)).join("")}</ul>`;
 	}
 	return `<!doctype html>
 <html lang="en">
