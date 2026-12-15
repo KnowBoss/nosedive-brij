@@ -176,12 +176,12 @@ export function startKaty(main: string, opts: { launch?: KatyLaunch; onChange?: 
 					send(id, p);
 				}
 				for (const w of waiting.splice(0)) w();
-				// katy-rpc 1.26.28: brij says whether a page is open to show approval cards (`hello` with `approvals`), so katy's
+				// katy-rpc 1.26.34: brij says whether a page is open to show approval cards (`hello` with `approvals`), so katy's
 				// permission hook holds a harness prompt only while one is; katy then sends the cards as `approvals` events.
 				if (opts.onApprovals) proc.stdin!.write(`${JSON.stringify({ id: ++next, method: "hello", params: { version: String(m.version ?? PROTOCOL), approvals: showing } })}\n`);
 				opts.onChange?.();
 			} else if (m.event === "approvals") {
-				// katy-rpc 1.26.28: the pending approval cards changed.
+				// katy-rpc 1.26.34: the pending approval cards changed.
 				if (Array.isArray(m.approvals)) opts.onApprovals?.(m.approvals, typeof m.note === "string" ? m.note : undefined);
 			} else if (m.event === "changed") {
 				if (m.katy) setLink({ presence: m.katy });
@@ -208,7 +208,7 @@ export function startKaty(main: string, opts: { launch?: KatyLaunch; onChange?: 
 				if (retrying) setLink({ state: "starting", why: `katy refused brij (${m.code}): ${m.error} brij tries again shortly.` });
 				else setLink({ state: "refused", why: `katy refused brij (${m.code}): ${m.error}` });
 			} else if (m.id !== undefined && !inflight.has(m.id) && m.ok && m.result?.approvals === false) {
-				// katy-rpc 1.26.28: katy answered brij's `hello` saying no page shows cards: the ones it sent have ended, so
+				// katy-rpc 1.26.34: katy answered brij's `hello` saying no page shows cards: the ones it sent have ended, so
 				// none stays to show again when a page opens (katy sends an empty list too; this holds with a katy that didn't).
 				opts.onApprovals?.([]);
 			} else if (m.id !== undefined && inflight.has(m.id)) {
@@ -307,7 +307,7 @@ export function startKaty(main: string, opts: { launch?: KatyLaunch; onChange?: 
 	run();
 	/** The pilot's presence as a write katy answered says it is, before its `presence` event comes (the switch follows at once). */
 	const setPilot = (pilot: PilotPresence) => setLink({ pilot });
-	/** Says (to katy-rpc 1.26.28 and later; an older katy ignores it) whether a page is open to show approval cards. */
+	/** Says (to katy-rpc 1.26.34 and later; an older katy ignores it) whether a page is open to show approval cards. */
 	// The last page closing is said after a short grace (`closeGraceMs`), so a reload doesn't end the cards waiting on it.
 	let closing: NodeJS.Timeout | undefined;
 	const tell = (on: boolean) => {

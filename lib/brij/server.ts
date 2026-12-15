@@ -83,7 +83,7 @@ export type Served = {
 };
 
 /** The katy-rpc version that holds the harness's permission prompts as approval cards (`approvals`, `approval-decide`). */
-export const APPROVALS = [1, 26, 28] as const;
+export const APPROVALS = [1, 26, 34] as const;
 
 /** The katy-rpc version whose `effort-switch` events say how a switchover goes. */
 export const SWITCH_EVENTS = "1.11.0";
@@ -459,7 +459,7 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 		earlySignal = true;
 	};
 	for (const s of EARLY_SIGNALS) process.on(s, onEarlySignal);
-	// Approval cards (katy-rpc 1.26.28): the harness's permission prompts katy holds for the pilot, as katy's rpc last sent
+	// Approval cards (katy-rpc 1.26.34): the harness's permission prompts katy holds for the pilot, as katy's rpc last sent
 	// them, shaped for the page's cards (their feat and dive linked to the reader) once the reader exists.
 	let approvalCards: Record<string, unknown>[] = [];
 	let shapeCard: (card: Record<string, unknown>) => Record<string, unknown> = (card) => card;
@@ -906,7 +906,7 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 			}
 		}
 		if (url.pathname === "/api/decide") {
-			// An approval card's Approve or Deny (katy-rpc 1.26.28): the pilot's own word on a call their harness holds, so
+			// An approval card's Approve or Deny (katy-rpc 1.26.34): the pilot's own word on a call their harness holds, so
 			// page-only, as switching is: the token alone (a session's curl, maybe the very agent asking) can't decide.
 			if (!pageOnly) return json(res, 403, { error: "only brij's page can approve or deny: reload it", reload: true });
 			const id = typeof b.id === "string" && /^[0-9a-f-]{36}$/.test(b.id) ? b.id : null;

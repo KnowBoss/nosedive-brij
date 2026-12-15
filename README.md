@@ -58,7 +58,7 @@ open), katy's close counted down (from when its finding is on screen and the pag
 katy kept it open), toasts and banners. The pilot's own word (an option, seen, a close request, a
 proposal's verdict) comes only from brij's page (a same-origin fetch with its approver key).
 
-**Approval cards** (goal brij-approve-hook, katy-rpc 1.26.28): **a prompt router, not a security boundary.** With katy's
+**Approval cards** (goal brij-approve-hook, katy-rpc 1.26.34): **a prompt router, not a security boundary.** With katy's
 permission hook installed (`katy:hook install`), a permission prompt Claude Code is already about to raise, the main
 session's or a subagent's, shows as a card pinned above the threads: who asks, what (show command for all of it), where,
 its feat and dive, the time left on the card, and the call's risk grade when the pilot grades (`Risk grade` in KATY.md;

@@ -216,7 +216,7 @@ test("brij answers none of the bridge's session-side endpoints, even with the to
 			assert.equal((await call(s.port, "POST", path, auth, { text: "x" })).status, 404, `POST ${path}`);
 			assert.equal((await call(s.port, "GET", path, auth)).status, 404, `GET ${path}`);
 		}
-		// /api/decide is the page's own Approve or Deny on katy's approval cards (katy-rpc 1.26.28): never the token's.
+		// /api/decide is the page's own Approve or Deny on katy's approval cards (katy-rpc 1.26.34): never the token's.
 		assert.equal((await call(s.port, "POST", "/api/decide", auth, { id: "x", decision: "approve" })).status, 403, "POST /api/decide with the token alone");
 		assert.equal((await call(s.port, "GET", "/api/decide", auth)).status, 404, "GET /api/decide");
 	});

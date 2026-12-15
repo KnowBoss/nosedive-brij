@@ -1869,19 +1869,19 @@ function approvalStatus(ap) {
 	if (st === "pending" && live) {
 		var b = el("b", "", "Approve or Deny");
 		box.appendChild(b);
-		box.appendChild(el("span", "", " this in the card pinned at the top of the page; it falls back to the terminal at " + clock(ap.expiresAt) + "."));
+		box.appendChild(el("span", "", " this in the card pinned at the top of the page, or in the terminal prompt that is already open; the card ends at " + clock(ap.expiresAt) + ", the terminal prompt stays open."));
 		var go = el("button", "link", "Show the card");
 		go.type = "button";
 		go.onclick = function () { showCard(ap.id); };
 		box.appendChild(go);
 	} else if (st === "pending") {
-		box.appendChild(el("span", "", "Waiting for its card (reconnecting); it falls back to the terminal at " + clock(ap.expiresAt)));
+		box.appendChild(el("span", "", "Waiting for its card (reconnecting); the terminal prompt is already open, and the card ends at " + clock(ap.expiresAt)));
 	} else if (st === "approved") {
 		box.appendChild(el("span", "", "Approved by you at " + clock(ap.decidedAt) + ": it was allowed to run. Nothing to do."));
 	} else if (st === "denied") {
 		box.appendChild(el("span", "", "Denied by you at " + clock(ap.decidedAt) + ": it didn't run. Nothing to do."));
 	} else {
-		box.appendChild(el("span", "", "No answer here" + (ap.decidedAt ? " by " + clock(ap.decidedAt) : "") + ": it fell back to the terminal prompt. Nothing to do here."));
+		box.appendChild(el("span", "", "No answer here" + (ap.decidedAt ? " by " + clock(ap.decidedAt) : "") + ": the card ended; the terminal prompt, open alongside it all along, is where to answer. Nothing to do here."));
 	}
 	return box;
 }
@@ -2304,7 +2304,7 @@ function approvalCard(a) {
 	var what = whatLine(a);
 	what.title = a.command;
 	row.appendChild(what);
-	// katy-rpc 1.26.28: the call's risk grade, when the pilot grades (advisory only).
+	// katy-rpc 1.26.34: the call's risk grade, when the pilot grades (advisory only).
 	if (a.grade === "low" || a.grade === "mid" || a.grade === "high") {
 		var risk = el("span", "risk " + a.grade, a.grade + " risk");
 		risk.title = "katy grades this call " + a.grade + " risk (advisory)";
@@ -2313,7 +2313,7 @@ function approvalCard(a) {
 	}
 	var acts = el("span", "acts");
 	var left = el("span", "left", leftText(a));
-	left.title = "Then it falls back to the terminal prompt, at " + clock(a.expiresAt);
+	left.title = "The terminal prompt is open alongside this card; the card ends at " + clock(a.expiresAt);
 	acts.appendChild(left);
 	if (stale()) {
 		// An old approver key can't decide: say so on the card itself, never a card without buttons.

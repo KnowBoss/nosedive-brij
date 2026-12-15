@@ -709,9 +709,9 @@ test("Focus on something new: page-only, one tell with command new-effort carryi
 	});
 });
 
-// Goal brij-approve-hook (katy-rpc 1.26.28): the harness's permission prompts katy holds as approval cards show on brij's
+// Goal brij-approve-hook (katy-rpc 1.26.34): the harness's permission prompts katy holds as approval cards show on brij's
 // page (the `approvals` event), and the pilot's Approve or Deny there decides them in katy, page-only.
-test("approval cards: katy's pending cards reach the page; Approve and Deny decide them in katy, page-only", { skip: !katyRpcAtLeast(1, 26, 28) && "katy-rpc 1.26.28 isn't merged yet" }, async () => {
+test("approval cards: katy's pending cards reach the page; Approve and Deny decide them in katy, page-only", { skip: !katyRpcAtLeast(1, 26, 34) && "katy-rpc 1.26.34 isn't merged yet" }, async () => {
 	await withServer(async (s, _t, dir) => {
 		await ready(s);
 		const page = await pageOf(s);
@@ -754,7 +754,7 @@ test("approval cards: katy's pending cards reach the page; Approve and Deny deci
 	});
 });
 
-// A katy:rpc stand-in for katy-rpc 1.26.28: it sends three cards once a page is open (`hello` with `approvals: true`),
+// A katy:rpc stand-in for katy-rpc 1.26.34: it sends three cards once a page is open (`hello` with `approvals: true`),
 // with the one-off note a restarted rpc sends, answers each hello with the `approvals` it was told (and never sends the
 // empty list itself, as a katy before that fix didn't), records what brij tells it in $STUB_LOG, and answers
 // `approval-decide`: the second card is refused `changed`, as katy does for a card changed after it made it, so the
@@ -769,7 +769,7 @@ const changed = { ...card, id: "33333333-3333-4333-8333-333333333333", command: 
 const left = { ...card, id: "44444444-4444-4444-8444-444444444444", command: "pwd", summary: "run ` + "`pwd`" + String.raw`" };
 let pending = [card, changed, left];
 let sent = false;
-out({ event: "ready", protocol: "katy-rpc", version: "1.26.28", hero: { id: "h", name: "h", title: null }, katy: { state: "disconnected" }, presence: { presence: "here", since: null, by: null }, commands: [] });
+out({ event: "ready", protocol: "katy-rpc", version: "1.26.34", hero: { id: "h", name: "h", title: null }, katy: { state: "disconnected" }, presence: { presence: "here", since: null, by: null }, commands: [] });
 rl.on("line", (line) => {
 	const m = JSON.parse(line);
 	if (m.method === "hello") {
@@ -799,7 +799,7 @@ test("approval cards, whatever katy brij runs with: a page opening says so, a ca
 		const log = join(dir, "stub.log");
 		const logged = () => (existsSync(log) ? readFileSync(log, "utf8").split("\n").filter(Boolean) : []);
 		// brij's first hello (on katy's ready) may say no page is open yet: a close is a false after the page's true.
-		const closed = () => { const l = logged(); const at = l.indexOf('hello {"version":"1.26.28","approvals":true}'); return at >= 0 && l.slice(at + 1).includes('hello {"version":"1.26.28","approvals":false}'); };
+		const closed = () => { const l = logged(); const at = l.indexOf('hello {"version":"1.26.34","approvals":true}'); return at >= 0 && l.slice(at + 1).includes('hello {"version":"1.26.34","approvals":false}'); };
 		const page = await pageOf(s);
 		const { request } = await import("node:http");
 		let stream = "";
@@ -808,7 +808,7 @@ test("approval cards, whatever katy brij runs with: a page opening says so, a ca
 		req.end();
 		try {
 			await until(async () => stream, (t) => t.includes(`"id":"${cardId}"`), 8000, "the card on the page's stream");
-			assert.ok(logged().some((l) => l === 'hello {"version":"1.26.28","approvals":true}'), "brij said a page is open");
+			assert.ok(logged().some((l) => l === 'hello {"version":"1.26.34","approvals":true}'), "brij said a page is open");
 			const shown = JSON.parse(stream.match(/event: approvals\ndata: (.*)\n/)![1]!).approvals[0];
 			const first = JSON.parse(stream.match(/event: approvals\ndata: (.*)\n/)![1]!);
 			assert.deepEqual([shown.summary, shown.grade], ["run `git push origin main`", "high"]);
