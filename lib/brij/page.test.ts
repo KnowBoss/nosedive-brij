@@ -948,6 +948,71 @@ test("page's approval card links the asker's feat, and a land's dive by its doc'
 	assert.ok(html.includes('data-testid", "approval-dive"'));
 });
 
+// katy-rpc 1.26.48: katy's recommendation on a card, under the call; advice only.
+test("page's approval card shows katy's recommendation under the call: a chip (glyph, word and colour), the reason and the rule; live, in place; none as before", () => {
+	const html = page("n");
+	const css = html.match(/<style>([\s\S]*?)<\/style>/)![1]!;
+	for (const rule of [".approval .recchip.approve{color:var(--ok)", ".approval .recchip.deny{color:var(--bad)", ".approval .recchip.ask{color:var(--warn)", ".approval .rec[hidden]{display:none}"]) assert.ok(css.includes(rule), rule);
+	// Never styled as the Approve or Deny button: outlined and dashed, no fill.
+	const chipCss = /\.approval \.recchip\{([^}]*)\}/.exec(css)![1]!;
+	assert.ok(chipCss.includes("border:1px dashed") && chipCss.includes("background:none"), chipCss);
+	assert.ok(css.includes("button.approve{background:var(--ok)"), "the Approve button is filled");
+	// Under the call line: right after the row, before the hint, on a stale card too.
+	assert.ok(html.indexOf("card.appendChild(row);\n\tcard.appendChild(rec);\n\tif (a.hint) {") > 0, "under the call, above the hint");
+	assert.ok(html.includes("card.appendChild(row);\n\t\tcard.appendChild(rec);\n\t\treturn { card: card, left: left, rec: rec, a: a, stale: true };"));
+	const dom = fakeDom();
+	const src = html.slice(html.indexOf("var RECS = "), html.indexOf("function renderApprovals()"));
+	const fillRec = new Function("el", `${src}; return fillRec;`)(dom.el) as (rec: FakeEl, a: Record<string, unknown>) => void;
+	const show = (a: Record<string, unknown>) => {
+		const rec = dom.el("div", "rec");
+		fillRec(rec, a);
+		const kid = (id: string) => rec.childNodes.find((c) => c.attrs["data-testid"] === id);
+		const chip = kid("approval-rec-chip");
+		return { hidden: rec.hidden, chip: chip ? [chip.className, chip.textContent] : null, title: chip?.title, reason: kid("approval-rec-reason")?.textContent ?? null, rule: kid("approval-rec-rule")?.textContent ?? null };
+	};
+	assert.deepEqual(show({ recommendation: "approve", reason: "Reads the log, as you asked.", recommendedBy: "katy" }), { hidden: false, chip: ["recchip approve", "Katy: ✓ approve"], title: "Katy recommends: Approve (advice only: your Approve or Deny decides)", reason: "Reads the log, as you asked.", rule: null });
+	assert.deepEqual(show({ recommendation: "deny", reason: "Pushes to main; you asked for a PR.", rule: "Bash(git push:*)", recommendedBy: "katy" }).chip, ["recchip deny", "Katy: ✕ deny"]);
+	assert.equal(show({ recommendation: "deny", reason: "x", rule: "Bash(git push:*)" }).rule, "rule: Bash(git push:*)");
+	assert.deepEqual(show({ recommendation: "ask", reason: "Not what you asked for.", recommendedBy: "katy" }).chip, ["recchip ask", "Katy: ? ask"]);
+	// Who recommended: only katy's own reads as Katy's; anything else, a missing recommendedBy included, katy can't vouch
+	// for: "Unverified", in a neutral grey.
+	assert.deepEqual(show({ recommendation: "approve", reason: "x", recommendedBy: "katy" }).chip, ["recchip approve", "Katy: ✓ approve"]);
+	for (const recommendedBy of ["unverified", "someone-else", undefined, null]) {
+		const shown = show({ recommendation: "approve", reason: "Looks fine.", ...(recommendedBy === undefined ? {} : { recommendedBy }) });
+		assert.deepEqual(shown.chip, ["recchip approve unverified", "Unverified: ✓ approve"], String(recommendedBy));
+		assert.match(String(shown.title), /^A recommendation Katy can't vouch for/);
+		assert.equal(shown.reason, "Looks fine.");
+	}
+	assert.deepEqual(show({ recommendation: "deny", reason: "x", recommendedBy: "unverified" }).chip, ["recchip deny unverified", "Unverified: ✕ deny"]);
+	assert.ok(css.includes(".approval .recchip.unverified{color:var(--mute);border-color:var(--mute)"), "neutral");
+	assert.ok(css.indexOf(".approval .recchip.unverified{") > css.indexOf(".approval .recchip.ask{"), "after the coloured chips, so it wins");
+	// None, an older katy's card, or a value off the contract (an inherited key included): hidden and empty, the card as before.
+	for (const a of [{}, { recommendation: null, reason: null, rule: null }, { recommendation: "allow", reason: "x" }, { recommendation: "toString", reason: "x" }, { recommendation: "__proto__", reason: "x" }, { recommendation: "constructor", reason: "x" }, { recommendation: ["approve"], reason: "x" }]) assert.deepEqual(show(a), { hidden: true, chip: null, title: undefined, reason: null, rule: null }, JSON.stringify(a));
+
+	// Live: the approvals event again with katy's recommendation fills the card on screen in place; it is never rebuilt.
+	const render = html.slice(html.indexOf("function renderApprovals()"), html.indexOf("// The close countdown"));
+	const S = { approvals: [] as Record<string, unknown>[] };
+	const box = dom.el("div");
+	let built = 0;
+	const card = (a: Record<string, unknown>) => {
+		built++;
+		const rec = dom.el("div", "rec");
+		fillRec(rec, a);
+		return { card: Object.assign(dom.el("div", "approval"), { remove: () => {} }), left: dom.el("span", "left"), rec, a };
+	};
+	const doc = { title: "" };
+	const run = new Function("S", "$", "approvalCard", "fillRec", "stale", "sheet", "leftText", "document", `var cards = {}; ${render}; return function () { renderApprovals(); return cards; };`)(S, () => box, card, fillRec, () => false, () => {}, () => "5 min left", doc) as () => Record<string, { rec: FakeEl }>;
+	const a = { id: "c1", summary: "run `git push origin main`", expiresAt: new Date(Date.now() + 60_000).toISOString() };
+	S.approvals = [a];
+	const first = run().c1!.rec;
+	assert.equal(first.hidden, true, "no recommendation yet");
+	S.approvals = [{ ...a, recommendation: "deny", reason: "Pushes to main; you asked for a PR.", rule: "Bash(git push:*)", recommendedBy: "katy" }];
+	const second = run().c1!.rec;
+	assert.equal(second, first, "the same card");
+	assert.equal(built, 1, "not rebuilt");
+	assert.deepEqual([second.hidden, second.textContent], [false, "Katy: ✕ denyPushes to main; you asked for a PR.rule: Bash(git push:*)"]);
+});
+
 // The brij memo, Chat, "By effort" (2026-12-09, katy-efforts threads-by-effort).
 /** A tiny fake DOM for the effort picker's code: elements with children, attributes, text and handlers. */
 type FakeEl = {

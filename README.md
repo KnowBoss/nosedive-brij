@@ -85,6 +85,17 @@ signature proves a decision came through brij's rpc, not that a person clicked. 
 rules (a denied call never prompts, so it is never carded) and server-side branch protection on the trunk, and only
 those.
 
+**Katy's recommendation** (katy-rpc 1.26.48): katy's own session, which knows what it asked each agent to do, may put a
+recommendation on a card (`katy:approval-recommend`). The card shows it under the call: a chip that says it is Katy's,
+**Katy: ✓ approve**, **Katy: ✕ deny** or **Katy: ? ask** (its glyph and word as well as its colour; outlined and dashed,
+never styled as the Approve or Deny button), katy's one-line reason, and the `ask` rule that really applies when katy
+names one. katy's first recommendation on a card stands (a later one is refused), so it never changes under the pilot. It lands live: katy sends the `approvals` event again, and the card already on screen fills it in
+place (its buttons and an open "show command" stay). It is advice only: Approve and Deny work as before, and the pilot
+decides. A card with no recommendation, or from an older katy, looks as before. When the card's `recommendedBy` isn't
+`katy` (katy can't vouch that its own session made it: a subagent's, a script's, one over `katy:rpc`, or a card with
+no `recommendedBy` at all), the chip reads **Unverified: ✓ approve** (or ✕ deny, ? ask) in a neutral grey instead,
+never Katy's colours.
+
 **Sweep** (goal brij-sweep: ask Katy for their take on all open threads in view, with a chance for the pilot to push
 back before Katy cleans house): a broom button in the Comms header,
 "Katy reviews the threads in view and proposes keep or close; you can push back before Katy cleans up". It covers the
