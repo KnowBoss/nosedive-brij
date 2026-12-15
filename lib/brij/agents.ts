@@ -29,6 +29,11 @@ export type PoolAgent = {
 	 * Katy).
 	 */
 	task?: PoolTask | null;
+	/**
+	 * katy-rpc 1.26.51: its approval card has waited over 2 minutes (the card's id and since when); in Tidy katy fills a free
+	 * slot meanwhile. Null or absent otherwise, and from an older katy.
+	 */
+	blocked?: { card: string; since: string } | null;
 };
 /** A busy agent's task: its title, one line of its brief ("" before katy-rpc 1.24.0), its subagent type and start. */
 export type PoolTask = { title: string; brief: string; type: string | null; since: string | null };
@@ -91,7 +96,7 @@ export function poolView(main: string, raw: Record<string, unknown>, link: (id: 
 		const st = r.started && typeof r.started === "object" ? r.started : null;
 		const title = s(st?.description)?.trim();
 		const task: PoolTask | null = st && title ? { title, brief: s(st.brief)?.trim() ?? "", type: s(st.type), since: s(st.since) } : null;
-		return [{ name, busy: Boolean(r.busy), worktree: path, branch: s(w?.branch), repo: s(w?.repo), pr: pr && /^https?:\/\//.test(pr) ? pr : null, external: w?.external === true, since: s(w?.since) ?? task?.since ?? null, activeAt: s(r.activeAt), feat: doc(w?.feat), dive: doc(w?.dive), task }];
+		return [{ name, busy: Boolean(r.busy), worktree: path, branch: s(w?.branch), repo: s(w?.repo), pr: pr && /^https?:\/\//.test(pr) ? pr : null, external: w?.external === true, since: s(w?.since) ?? task?.since ?? null, activeAt: s(r.activeAt), feat: doc(w?.feat), dive: doc(w?.dive), task , blocked: r.blocked && typeof r.blocked === "object" && s(r.blocked.card) && s(r.blocked.since) ? { card: s(r.blocked.card)!, since: s(r.blocked.since)! } : null }];
 	});
 }
 

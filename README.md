@@ -246,7 +246,8 @@ blocks on you: N PRs for you so far, M decisions waiting" (N: katy's Look messag
 that sends no labels, "katy carries on within your rules" instead). **Find work in Tidy** (katy-rpc 1.26.51): katy
 answers `auto` and starts low-risk work in the idle slots itself, noting each start in the thread; brij passes `auto` on
 and says so ("Katy is filling N idle slots … with low-risk work itself"), with no proposal to approve. In Ship katy
-proposes and nothing starts until the pilot approves, as before.
+proposes and nothing starts until the pilot approves, as before. On /katy, an agent whose approval card has waited over 2 minutes shows
+**blocked** (katy's roster, katy-rpc 1.26.51): its card waits for the pilot, and in Tidy katy fills a free slot meanwhile.
 **Auto-return** (the pilot's return is detected from their own clicks and typing): every write from brij's page carries its approver key, and while the pilot is away, their own action
 there (a send, an answer, a button, a retract, a close or reopen) brings them back first (`katy:presence here --auto`,
 `by: auto`). Typing counts too: while the pilot types in the composer or a reply box, the page sends `/api/active` (page-only, the
