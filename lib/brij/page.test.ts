@@ -1932,3 +1932,64 @@ test("page: Focus on… lists no retired effort and says which are stale; the Th
 	assert.equal(p.dom.find("effort-old-pr")!.textContent, "old-pr · evaluateretired");
 	assert.equal(p.dom.find("effort-dusty")!.textContent, "dusty · designstale");
 });
+
+// Stop winds down (katy-rpc 1.26.37): katy's `windDown` on the pilot's presence drives the Stop button: Winding down…,
+// then Safe to switch, each opening katy's Winding down thread; leaving Stop clears both; an older katy sends none.
+test("page: the Stop button shows Winding down… and Safe to switch from katy's windDown, each opening its thread; an older katy's Stop is as before", () => {
+	const html = page("n");
+	const start = html.indexOf("function presence() {");
+	const end = html.indexOf("// This page's brij and version", start);
+	type Node = { tag: string; className: string; textContent: string; title?: string; type?: string; attrs: Record<string, string>; setAttribute: (k: string, v: string) => void; onclick?: () => void; kids: Node[]; appendChild: (n: Node) => void };
+	const node = (tag: string, cls = "", text = ""): Node => ({ tag, className: cls, textContent: text, attrs: {}, kids: [], setAttribute(k, v) { this.attrs[k] = v; }, appendChild(n) { this.kids.push(n); } });
+	const box = node("div");
+	Object.defineProperty(box, "textContent", { get: () => "", set: () => { box.kids = []; } });
+	const opened: string[] = [];
+	const posted: unknown[] = [];
+	const S: { brij: { presence: Record<string, unknown> | null } } = { brij: { presence: null } };
+	const window = { brijOpenThread: (id: string) => opened.push(id) };
+	const f = new Function("S", "$", "el", "window", "api", "confirm", "APPROVER", "toast", `${html.slice(start, end)}; return { render: renderPresence, label: stopLabel };`)(
+		S, () => box, (tag: string, cls?: string, text?: string) => node(tag, cls, text), window,
+		(path: string, body: unknown) => { posted.push([path, body]); return Promise.resolve({ body: {} }); }, () => true, "key", () => undefined,
+	) as { render: () => void; label: () => { text: string; title: string; thread: string | null; state: string | null } };
+	const stopButton = () => { f.render(); return box.kids.find((k) => k.attrs["data-testid"] === "presence-stop")!; };
+
+	// An older katy (no windDown), stopped: Stop as today, and a click on it does nothing.
+	S.brij.presence = { presence: "stop", since: "x", by: "test-pilot" };
+	let b = stopButton();
+	assert.deepEqual([b.textContent, b.className, b.attrs["data-wind-down"], b.attrs["aria-checked"]], ["Stop", "stop on", undefined, "true"]);
+	assert.match(b.title!, /^Kill switch/);
+	b.onclick!();
+	assert.deepEqual([opened, posted], [[], []]);
+
+	// Winding down: the button says so and opens the thread.
+	S.brij.presence = { presence: "stop", since: "x", by: "test-pilot", windDown: { state: "winding-down", thread: "t-wind", reported: [], safeAt: null } };
+	b = stopButton();
+	assert.deepEqual([b.textContent, b.className, b.attrs["data-wind-down"]], ["Winding down…", "stop on winding-down", "winding-down"]);
+	assert.match(b.title!, /Winding down thread/);
+	b.onclick!();
+	assert.deepEqual(opened, ["t-wind"]);
+	assert.deepEqual(posted, [], "no presence write: it only opens the thread");
+
+	// Safe to switch: the button says so and opens the thread's steps.
+	S.brij.presence = { presence: "stop", since: "x", by: "test-pilot", windDown: { state: "safe", thread: "t-wind", reported: ["ada-voss"], safeAt: "y" } };
+	b = stopButton();
+	assert.deepEqual([b.textContent, b.className, b.attrs["data-wind-down"]], ["Safe to switch", "stop on safe", "safe"]);
+	assert.match(b.title!, /safe to start a new chat/);
+	b.onclick!();
+	assert.deepEqual(opened, ["t-wind", "t-wind"]);
+
+	// Left Stop (here): katy sends no windDown, and a stale one is never shown outside Stop.
+	S.brij.presence = { presence: "here", since: "z", by: "test-pilot", windDown: { state: "safe", thread: "t-wind", reported: [], safeAt: "y" } };
+	b = stopButton();
+	assert.deepEqual([b.textContent, b.className, b.attrs["aria-checked"]], ["Stop", "stop", "false"]);
+	assert.deepEqual(f.label(), { text: "Stop", title: b.title, thread: null, state: null });
+	b.onclick!();
+	assert.deepEqual(posted, [["/api/presence", { presence: "stop", key: "key" }]], "outside Stop, Stop still sets stop");
+
+	// A malformed windDown (no thread) is ignored.
+	S.brij.presence = { presence: "stop", since: "x", by: "test-pilot", windDown: { state: "safe" } };
+	assert.equal(stopButton().textContent, "Stop");
+
+	// The red Stopped banner links the thread too, only with a wind-down.
+	assert.ok(html.includes('wb.setAttribute("data-testid", "wind-down-link");') && html.includes('"Safe to switch: see how"') && html.includes('"Winding down: see the thread"'));
+});
