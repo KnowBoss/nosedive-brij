@@ -71,7 +71,7 @@ textarea.locked{border-style:dashed;border-color:var(--warn);background:var(--ch
 .msg.queued{border-style:dotted;border-color:var(--warn)}
 #efforts{display:flex;gap:6px;padding:10px 12px 0;flex-wrap:wrap}#efforts[hidden]{display:none}#efforts button{display:inline-flex;gap:6px;align-items:center}#efforts button.on{background:var(--accent);color:#fff;border-color:var(--accent)}#efforts .cur{font-size:9px;color:var(--accent)}#efforts button.on .cur{color:#fff}#efforts .badge{background:#d9480f;color:#fff;border-radius:9px;padding:0 6px;font-size:11px}#efforts button.switch{border-style:dashed}#efforts button.switch:disabled{opacity:.7;cursor:progress}#efforts .where{flex-basis:100%;font-size:12px;color:var(--muted,#666)}
 #efforts .cur{display:inline-flex;align-items:center;flex:none;color:var(--accent);line-height:0}#efforts .cur svg{display:block}#efforts button.here{box-shadow:inset 0 0 0 1px var(--accent)}:is(#efforts,#focuspop) .where{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12px;color:var(--mute)}:is(#efforts,#focuspop) .where .branch{display:inline-flex;gap:4px;align-items:center;padding:1px 8px;border-radius:999px;background:var(--chip);color:var(--ink);font-size:12px}:is(#efforts,#focuspop) .where .branch code{font-weight:600}:is(#efforts,#focuspop) button.checkout{margin-left:auto}:is(#efforts,#focuspop) .checkoutbox{flex-basis:100%;display:flex;flex-direction:column;gap:6px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}:is(#efforts,#focuspop) .checkoutbox .say{margin:0;font-size:12.5px}:is(#efforts,#focuspop) .checkoutbox .acts{display:flex;gap:6px}:is(#efforts,#focuspop) .checkoutbox select{font:inherit;padding:3px 6px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink);max-width:100%}#viewsnote{padding:6px 12px 0}#viewsnote:empty{display:none}.hidden-note{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px;color:var(--mute)}button.linkish{border:0;background:none;padding:0;white-space:nowrap;color:var(--accent);text-decoration:underline;cursor:pointer;font-size:inherit}.state.failed{color:var(--bad)}
-#commshead{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;padding:8px 12px 6px;border-bottom:1px solid var(--line);background:var(--panel)}#commshead h2{margin:0;font-size:14px;font-weight:700;color:var(--ink)}#commshead .with{font-weight:400;color:var(--mute)}#commshead .hint{font-size:12px;color:var(--mute);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#commshead{align-items:center}#commshead .sweep{margin-left:auto;display:inline-flex;gap:6px;align-items:center;padding:3px 10px;font-size:12.5px}#commshead .sweep svg{flex:none}#commshead .sweep.near{border-color:var(--warn);color:var(--warn)}#commshead .sweep.over{border-color:var(--bad);color:var(--bad);font-weight:700}#commshead .sweep:focus-visible{outline:2px solid var(--accent);outline-offset:2px}@media (pointer:coarse){#commshead .sweep{min-height:44px;min-width:44px}}@media (max-width:600px){#commshead{padding:6px 10px 4px}#commshead .hint{display:none}}
+#commshead{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;padding:8px 12px 6px;border-bottom:1px solid var(--line);background:var(--panel)}#commshead h2{margin:0;font-size:14px;font-weight:700;color:var(--ink)}#commshead .with{font-weight:400;color:var(--mute)}#commshead .hint{font-size:12px;color:var(--mute);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#commshead{align-items:center}#commshead .sweep{margin-left:auto;display:inline-flex;gap:6px;align-items:center;padding:3px 10px;font-size:12.5px}#commshead .sweep svg{flex:none}#commshead .sweep.near{border-color:var(--warn);color:var(--warn);font-weight:700}#commshead .sweep.over{border-color:var(--bad);color:var(--bad);font-weight:700}#commshead .sweep.near::after{content:"\2022"}#commshead .sweep.over::after{content:"!"}#commshead .sweep:focus-visible{outline:2px solid var(--accent);outline-offset:2px}@media (pointer:coarse){#commshead .sweep{min-height:44px;min-width:44px}}@media (max-width:600px){#commshead{padding:6px 10px 4px}#commshead .hint{display:none}}
 #efforts{align-items:center}#efforts .lbl{font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--mute)}#efforts .viewpick{position:relative;display:flex;gap:6px;align-items:center;flex:none}#efforts .viewbtn{max-width:min(46vw,280px)}#efforts .viewbtn .name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}#efforts .viewbtn .caret{font-size:10px;color:var(--mute)}#efforts .viewmenu{position:absolute;left:0;top:100%;margin-top:4px;z-index:20;width:min(340px,calc(100vw - 24px));display:flex;flex-direction:column;gap:4px;padding:6px;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,.18)}#efforts .viewmenu[hidden]{display:none}#efforts .viewmenu input{font:inherit;font-size:16px;padding:6px 8px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}#efforts .opts{max-height:min(55vh,360px);overflow:auto;overscroll-behavior:contain}#efforts .opts .grp{padding:6px 8px 2px;font-size:11px;font-weight:600;color:var(--mute);text-transform:uppercase;letter-spacing:.04em}#efforts .opt{display:flex;gap:6px;align-items:center;min-height:34px;padding:4px 8px;border-radius:6px;cursor:pointer;font-size:13px}#efforts .opt .name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#efforts .opt:hover,#efforts .opt.active{background:var(--chip)}#efforts .opt.active{outline:2px solid var(--accent);outline-offset:-2px}#efforts .opt.on .name{font-weight:700}#efforts .opt.on .name::before{content:"\2713  "}#efforts .opts .none{padding:8px;font-size:12.5px;color:var(--mute)}#efforts .badge{white-space:nowrap}#efforts .where{flex:1 1 100%;min-width:0;flex-wrap:nowrap;white-space:nowrap}#efforts .where .branch{flex-shrink:0;max-width:55%;overflow:hidden}#efforts .where .branch code{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#efforts .where .about{min-width:0;overflow:hidden;text-overflow:ellipsis}#efforts .where button.checkout{flex:none}.newin{font-size:12px;color:var(--mute);padding:0 2px 4px}.newin[hidden]{display:none}.newin strong{color:var(--ink)}@media (max-width:600px){#efforts .viewbtn{max-width:calc(100vw - 80px)}}
 #views{display:flex;gap:6px;padding:10px 12px 0;flex-wrap:wrap}#views button.on{background:var(--accent);color:var(--on);border-color:var(--accent)}
 .thread{display:flex;flex-direction:column;gap:6px;padding:8px;border:1px solid var(--line);border-radius:12px}
@@ -2117,23 +2117,49 @@ function anyExpanded(threads) { return threads.some(function (t) { return !Fold.
 // thread, with a chance for the pilot to push back before Katy cleans house): one request for the threads in view (this tab, under the Threads filter); Katy answers
 // in a new thread with keep or close for each and asks before closing anything. Page-only (the pilot's word).
 var SWEEP_TIP = "Katy reviews the threads in view and proposes keep or close; you can push back before Katy cleans up";
-function sweepScope() { return S.view === "approvals" ? [] : threadList().filter(inEffort).filter(function (t) { return inView(t, S.view); }); }
+// The threads a Sweep sends, in the feed's order (by activity), so its first SWEEP_MAX are the ones the pilot sees first;
+// but the threads this browser swept in the last day go last, longest ago first, so running Sweep again reaches the rest.
+var SWEPT_MS = 24 * 60 * 60 * 1000;
+function sweptKey() { return "brij-swept-" + location.port; }
+// Thread id -> when this browser last sent it in a Sweep (localStorage), past a day forgotten.
+function sweptAt() {
+	var m = {}, now = Date.now();
+	try {
+		var v = JSON.parse(localStorage.getItem(sweptKey()) || "{}");
+		for (var k in v) if (Object.prototype.hasOwnProperty.call(v, k) && typeof v[k] === "number" && now - v[k] < SWEPT_MS) m[k] = v[k];
+	} catch (e) {}
+	return m;
+}
+function markSwept(ids) {
+	var m = sweptAt(), now = Date.now();
+	ids.forEach(function (id) { m[id] = now; });
+	try { localStorage.setItem(sweptKey(), JSON.stringify(m)); } catch (e) {}
+}
+function sweepScope() {
+	if (S.view === "approvals") return [];
+	var at = sweptAt();
+	var ts = threadList().filter(inEffort).filter(function (t) { return inView(t, S.view); }).sort(byActivity);
+	var swept = ts.filter(function (t) { return at[t.id]; }).sort(function (a, b) { return at[a.id] - at[b.id]; });
+	return ts.filter(function (t) { return !at[t.id]; }).concat(swept);
+}
 function sweepLabel() { return (S.view === "resolved" ? "closed" : S.view === "decisions" ? "Decide" : "open") + " threads in " + effortLabel(filterEffort()); }
 // How full a Sweep would be (it sends at most SWEEP_MAX): "" below 75% of the cap, "near" from there up to the cap, "over"
-// past it. The button shows it in colour (amber, red) and says it in its tooltip and label; it shows no count of its own.
+// past it. The button shows it in colour (amber, red), bold with a mark (a dot, "!"), and says it in its tooltip and label;
+// it shows no count of its own.
 function sweepLoad(n) { return n > SWEEP_MAX ? "over" : n >= Math.ceil(SWEEP_MAX * 0.75) ? "near" : ""; }
 function renderSweep() {
 	var b = $("sweep");
 	if (!b) return;
 	var n = sweepScope().length;
 	var why = !conversationReady() ? "Katy isn't serving the chat yet" : S.view === "approvals" ? "approvals aren't swept" : !n ? "no threads in view" : S.sweeping ? "asking Katy\u2026" : "";
-	var load = why ? "" : sweepLoad(n);
-	b.disabled = Boolean(why) || stale();
+	var off = Boolean(why) || stale();
+	var load = off ? "" : sweepLoad(n);
+	b.disabled = off;
 	b.className = "sweep" + (load ? " " + load : "");
 	b.setAttribute("data-load", load || "normal");
 	var over = load === "over" ? ". Sweep takes " + SWEEP_MAX + " at a time; run it again for the rest" : "";
 	b.title = why ? "Sweep: " + why : n + " " + sweepLabel() + over + ". " + SWEEP_TIP;
-	b.setAttribute("aria-label", why ? "Sweep (" + why + ")" : "Sweep: ask Katy to review the " + n + " " + sweepLabel() + (load === "near" ? ", close to the cap of " + SWEEP_MAX : load === "over" ? ", at or past the cap of " + SWEEP_MAX + ": Sweep takes the first " + SWEEP_MAX + "; run it again for the rest" : ""));
+	b.setAttribute("aria-label", why ? "Sweep (" + why + ")" : "Sweep: ask Katy to review the " + n + " " + sweepLabel() + (load === "near" ? ", close to the cap of " + SWEEP_MAX : load === "over" ? ", past the cap of " + SWEEP_MAX + ": Sweep takes the first " + SWEEP_MAX + "; run it again for the rest" : ""));
 }
 function sweep() {
 	var ts = sweepScope();
@@ -2144,6 +2170,7 @@ function sweep() {
 	api("/api/sweep", { threads: ts.map(function (t) { return t.id; }), scope: sweepLabel(), effort: selectedEffort(), idem: idem, key: APPROVER }).then(function (r) {
 		S.sweeping = false;
 		if (!r.ok) { renderSweep(); notify((r.body && r.body.error) || "Katy didn't take the sweep"); return; }
+		markSwept(ts.slice(0, r.body.threads || SWEEP_MAX).map(function (t) { return t.id; }));
 		// The Sweep thread opens where the pilot is looking: the Open tab, scrolled to once the feed has it.
 		var t = r.body.thread;
 		S.view = "open";

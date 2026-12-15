@@ -2106,8 +2106,8 @@ test("page: Sweep, a broom button in the Comms header, covers the threads in vie
 	const S: Record<string, unknown> = { view: "open" };
 	let ready = true;
 	const all = [{ id: "a", state: "open", effort: "x" }, { id: "b", state: "open", effort: "y" }, { id: "c", state: "resolved", effort: "x" }];
-	const f = new Function("S", "$", "threadList", "inEffort", "inView", "effortLabel", "filterEffort", "conversationReady", "stale", "SWEEP_MAX", `${html.slice(start, end)}; return { renderSweep: renderSweep, sweepScope: sweepScope };`)(
-		S, (id: string) => (id === "sweep" ? b : null), () => all, (t: { effort: string }) => t.effort === "x", (t: { state: string }, v: string) => (v === "resolved" ? t.state === "resolved" : t.state !== "resolved"), (k: string) => k, () => "x", () => ready, () => false, 60,
+	const f = new Function("S", "$", "threadList", "inEffort", "inView", "effortLabel", "filterEffort", "conversationReady", "stale", "SWEEP_MAX", "byActivity", "localStorage", "location", `${html.slice(start, end)}; return { renderSweep: renderSweep, sweepScope: sweepScope };`)(
+		S, (id: string) => (id === "sweep" ? b : null), () => all, (t: { effort: string }) => t.effort === "x", (t: { state: string }, v: string) => (v === "resolved" ? t.state === "resolved" : t.state !== "resolved"), (k: string) => k, () => "x", () => ready, () => false, 60, () => 0, fakeStorage(), { port: "1" },
 	) as { renderSweep: () => void; sweepScope: () => { id: string }[] };
 	f.renderSweep();
 	assert.deepEqual([b.disabled, b.title, b.attrs["aria-label"], b.className], [false, "1 open threads in x. Katy reviews the threads in view and proposes keep or close; you can push back before Katy cleans up", "Sweep: ask Katy to review the 1 open threads in x", "sweep"], "this tab under the Threads filter only");
@@ -2120,22 +2120,41 @@ test("page: Sweep, a broom button in the Comms header, covers the threads in vie
 	assert.deepEqual([b.disabled, b.title, b.className], [true, "Sweep: Katy isn't serving the chat yet", "sweep"]);
 });
 
-test("page: Sweep near its cap: normal under 75% of SWEEP_MAX, amber (near) from there to the cap, red (over) past it, said in its tooltip and label", () => {
+/** A localStorage for a page slice under test. */
+function fakeStorage() {
+	const m = new Map<string, string>();
+	return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, String(v)), removeItem: (k: string) => void m.delete(k), m };
+}
+
+/** renderSweep, sweepScope and sweep() from the page against fakes: `all` threads (each with its activity `at`), an api that takes the sweep. */
+function sweepPage(opts: { stale?: () => boolean } = {}) {
 	const html = page("n");
-	const css = html.match(/<style>([\s\S]*?)<\/style>/)![1]!;
-	assert.ok(css.includes("#commshead .sweep.near{border-color:var(--warn);color:var(--warn)}") && css.includes("#commshead .sweep.over{border-color:var(--bad);color:var(--bad);font-weight:700}"), "the theme's warn and bad colours, light and dark");
 	const start = html.indexOf("var SWEEP_TIP");
-	const end = html.indexOf("function sweep() {");
+	const end = html.indexOf('$("sweep").onclick = sweep;');
 	const b = { disabled: false, title: "", className: "sweep", attrs: {} as Record<string, string>, setAttribute(k: string, v: string) { this.attrs[k] = v; } };
 	const S: Record<string, unknown> = { view: "open" };
-	let all: { id: string; state: string }[] = [];
-	let ready = true;
-	const f = new Function("S", "$", "threadList", "inEffort", "inView", "effortLabel", "filterEffort", "conversationReady", "stale", "SWEEP_MAX", `${html.slice(start, end)}; return { renderSweep: renderSweep, sweepLoad: sweepLoad };`)(
-		S, (id: string) => (id === "sweep" ? b : null), () => all, () => true, (t: { state: string }) => t.state !== "resolved", (k: string) => k, () => "x", () => ready, () => false, 60,
-	) as { renderSweep: () => void; sweepLoad: (n: number) => string };
+	const st = { all: [] as { id: string; state: string; at: number }[], ready: true, sent: [] as string[][], storage: fakeStorage() };
+	const api = (_path: string, body: { threads: string[] }) => {
+		st.sent.push(body.threads);
+		return Promise.resolve({ ok: true, body: { thread: "sw", threads: Math.min(body.threads.length, 60) } });
+	};
+	const f = new Function("S", "$", "threadList", "inEffort", "inView", "effortLabel", "filterEffort", "conversationReady", "stale", "SWEEP_MAX", "byActivity", "localStorage", "location", "api", "selectedEffort", "APPROVER", "renderFeed", "toast", "notify", "document", "setTimeout",
+		`${html.slice(start, end)}; return { renderSweep: renderSweep, sweepLoad: sweepLoad, sweepScope: sweepScope, sweep: sweep };`)(
+		S, (id: string) => (id === "sweep" ? b : null), () => st.all, () => true, (t: { state: string }) => t.state !== "resolved", (k: string) => k, () => "x", () => st.ready, opts.stale ?? (() => false), 60,
+		(x: { at: number }, y: { at: number }) => x.at - y.at, st.storage, { port: "1" }, api, () => "x", "k", () => {}, () => {}, () => {}, { querySelector: () => ({ scrollIntoView() {} }) }, () => 0,
+	) as { renderSweep: () => void; sweepLoad: (n: number) => string; sweepScope: () => { id: string }[]; sweep: () => void };
+	return { html, b, S, st, f };
+}
+
+test("page: Sweep near its cap: normal under 75% of SWEEP_MAX, amber (near) from there to the cap, red (over) past it, bold with a mark, said in its tooltip and label", () => {
+	let stale = false;
+	const { html, b, st, f } = sweepPage({ stale: () => stale });
+	const css = html.match(/<style>([\s\S]*?)<\/style>/)![1]!;
+	assert.ok(css.includes("#commshead .sweep.near{border-color:var(--warn);color:var(--warn);font-weight:700}") && css.includes("#commshead .sweep.over{border-color:var(--bad);color:var(--bad);font-weight:700}"), "the theme's warn and bad colours, light and dark");
+	assert.ok(css.includes('#commshead .sweep.near::after{content:"\\2022"}') && css.includes('#commshead .sweep.over::after{content:"!"}'), "not colour alone: a dot when near, ! when over");
 	assert.deepEqual([0, 1, 44, 45, 59, 60, 61, 78].map(f.sweepLoad), ["", "", "", "near", "near", "near", "over", "over"], "45 is 75% of 60; 60 itself is still near");
 	const at = (n: number) => {
-		all = Array.from({ length: n }, (_, i) => ({ id: `t${i}`, state: "open" }));
+		st.all = Array.from({ length: n }, (_, i) => ({ id: `t${i}`, state: "open", at: i }));
 		f.renderSweep();
 		return [b.className, b.attrs["data-load"], b.title, b.attrs["aria-label"]];
 	};
@@ -2143,9 +2162,34 @@ test("page: Sweep near its cap: normal under 75% of SWEEP_MAX, amber (near) from
 	assert.deepEqual(at(44), ["sweep", "normal", `44 open threads in x. ${tip}`, "Sweep: ask Katy to review the 44 open threads in x"]);
 	assert.deepEqual(at(45), ["sweep near", "near", `45 open threads in x. ${tip}`, "Sweep: ask Katy to review the 45 open threads in x, close to the cap of 60"]);
 	assert.deepEqual(at(60), ["sweep near", "near", `60 open threads in x. ${tip}`, "Sweep: ask Katy to review the 60 open threads in x, close to the cap of 60"]);
-	assert.deepEqual(at(78), ["sweep over", "over", `78 open threads in x. Sweep takes 60 at a time; run it again for the rest. ${tip}`, "Sweep: ask Katy to review the 78 open threads in x, at or past the cap of 60: Sweep takes the first 60; run it again for the rest"]);
-	ready = false;
+	assert.deepEqual(at(78), ["sweep over", "over", `78 open threads in x. Sweep takes 60 at a time; run it again for the rest. ${tip}`, "Sweep: ask Katy to review the 78 open threads in x, past the cap of 60: Sweep takes the first 60; run it again for the rest"]);
+	stale = true;
+	assert.deepEqual([...at(78).slice(0, 2), b.disabled], ["sweep", "normal", true], "disabled while stale, no highlight");
+	stale = false;
+	st.ready = false;
 	assert.deepEqual(at(78).slice(0, 2), ["sweep", "normal"], "disabled, no highlight: it says why instead");
+});
+
+test("page: Sweep sends the threads in the feed's order, and a second Sweep sends the ones not yet swept first (remembered a day)", async () => {
+	const { st, f } = sweepPage();
+	// threadList() is by first message; the feed (and Sweep) go by activity: t77 was active first, t0 last.
+	st.all = Array.from({ length: 78 }, (_, i) => ({ id: `t${i}`, state: "open", at: 78 - i }));
+	const feed = st.all.map((t) => t.id).reverse();
+	assert.deepEqual(f.sweepScope().map((t) => t.id), feed);
+	f.sweep();
+	await new Promise((r) => setImmediate(r));
+	assert.deepEqual(st.sent[0]!.slice(0, 60), feed.slice(0, 60), "the first 60 the pilot sees");
+	// Nothing closed: the second Sweep leads with the 18 it didn't reach, then the swept ones in the feed's order.
+	f.sweep();
+	await new Promise((r) => setImmediate(r));
+	assert.deepEqual(st.sent[1], [...feed.slice(60), ...feed.slice(0, 60)]);
+	assert.deepEqual(st.sent[1]!.slice(0, 18), feed.slice(60));
+	const kept = JSON.parse(st.storage.m.get("brij-swept-1")!) as Record<string, number>;
+	assert.equal(Object.keys(kept).length, 78);
+	// Past a day, forgotten: the feed's order again.
+	const old = Date.now() - 25 * 60 * 60 * 1000;
+	st.storage.setItem("brij-swept-1", JSON.stringify(Object.fromEntries(Object.keys(kept).map((k) => [k, old]))));
+	assert.deepEqual(f.sweepScope().map((t) => t.id), feed);
 });
 
 // Dan Stace, 2026-12-10: "is there a control i have in brij to do this? or have you do it?" (of "Brij update: restart brij
