@@ -39,6 +39,52 @@ test("page shows its connection plainly, reconnects with backoff, and queues mes
 	assert.ok(!/disabled = [^;]*connected\(\)/.test(html), "the composer stays usable while disconnected (only katy's conversation not served yet disables it)");
 });
 
+// nosedive-brij#100: disconnected, the message and Retry squeezed into the header row and broke its layout.
+test("page: lost brij shows one full-width strip above the header, the header unchanged, and clears it on reconnect", () => {
+	const html = page("n");
+	const css = html.match(/<style>([\s\S]*?)<\/style>/)![1]!;
+	assert.ok(html.includes('<body>\n<div id="connstrip" role="alert" data-testid="conn-strip" hidden><span id="conntext"><b id="connmsg"></b><span id="conndetail" aria-live="off"></span></span><button type="button" id="connretry" data-testid="conn-retry">Retry now</button></div>\n<header id="bar">'), "above the header, an alert, the countdown not read out every second, Retry a real button at its end");
+	assert.ok(css.includes("#connstrip{display:flex;") && css.includes("#connstrip[hidden]{display:none}"), "full width");
+	assert.ok(css.includes("#conntext{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}"), "one line, truncating on a narrow window");
+	assert.ok(css.includes("#connretry:focus-visible{outline:"), "Retry shows focus");
+	assert.ok(html.includes('$("connretry").onclick = retryNow;'));
+	type Fake = { hidden: boolean; title: string; className: string; kids: string[]; attrs: Record<string, string>; text: string; textContent: string; appendChild(k: string): void; setAttribute(k: string, v: string): void; removeAttribute(k: string): void };
+	const nodes: Record<string, Fake> = {};
+	const $ = (id: string): Fake => (nodes[id] ??= {
+		hidden: id === "connstrip", title: "", className: "", kids: [], attrs: {}, text: "",
+		get textContent() { return this.text; },
+		set textContent(v: string) { this.text = v; this.kids = []; },
+		appendChild(k: string) { this.kids.push(k); },
+		setAttribute(k: string, v: string) { this.attrs[k] = v; },
+		removeAttribute(k: string) { delete this.attrs[k]; if (k === "title") this.title = ""; },
+	});
+	const made: string[] = [];
+	const el = (tag: string, _cls: string, text: string) => { made.push(tag); return `${tag}:${text}`; };
+	const S = { conn: "connected", brij: null, nextAt: 0, attempt: 0, why: "", authLost: false, outbox: [] as unknown[] };
+	const start = html.indexOf("function renderHeader() {");
+	const end = html.indexOf("// The pilot's presence, held by katy", start);
+	const connected = () => S.conn === "connected";
+	const renderHeader = new Function("S", "$", "el", "connected", "listening", "katyText", "sessionText", "katyLevel", "renderPresence", "renderBanner", `${html.slice(start, end)}; return renderHeader;`)(S, $, el, connected, connected, () => "", () => "s", () => "ok", () => {}, () => {}) as () => void;
+	renderHeader();
+	const strip = $("connstrip"), conn = $("conn"), bar = $("bar");
+	assert.deepEqual([strip.hidden, conn.kids, bar.className], [true, [], "ok"], "connected and listening: no strip, nothing spelled out in the header");
+	Object.assign(S, { conn: "disconnected", attempt: 3, nextAt: Date.now() + 3500, why: "no word from brij for 12 s", outbox: [{}] });
+	made.length = 0;
+	renderHeader();
+	const detail = "no word from brij for 12 s; reconnecting in 4 s (attempt 3); messages wait here until then";
+	assert.equal(strip.hidden, false, "disconnected: the strip shows");
+	assert.deepEqual([$("connmsg").textContent, $("conndetail").textContent], ["disconnected: commands won't be heard", detail]);
+	assert.equal($("conntext").title, `disconnected: commands won't be heard; ${detail}`, "the full text is the tooltip");
+	assert.deepEqual([conn.kids, made], [[], []], "the header is unchanged: no message or Retry squeezed into it, and no Retry rebuilt (it keeps focus)");
+	assert.equal(bar.className, "bad", "only the header's border turns red");
+	S.authLost = true;
+	renderHeader();
+	assert.ok($("conndetail").textContent.endsWith("; this link's token no longer works: open the link brij:status prints"));
+	S.conn = "connected";
+	renderHeader();
+	assert.deepEqual([strip.hidden, $("connmsg").textContent, $("conndetail").textContent, $("conntext").title, conn.kids], [true, "", "", "", []], "reconnected: the strip clears");
+});
+
 test("page groups the chat into Open and Closed threads: reply within one, close it, reopen or delete it there", () => {
 	const html = page("n");
 	assert.ok(html.includes('id="views"'));
@@ -1401,8 +1447,8 @@ test("page on a phone: a one-line header, the tabs in one scrolling row, and Kat
 	const html = page("n");
 	const css = html.match(/<style>([\s\S]*?)<\/style>/)![1]!;
 	const phone = css.match(/@media \(max-width:900px\)\{header\{[^\n]*\n/)![0];
-	assert.ok(phone.includes("header{display:flex;") && phone.includes("header:not(.bad) #conn{display:none}") && phone.includes("#home .brand,header .sep,#heroname{display:none}"), "one line: the icon without the word, the hero name in the sheet; katy's status stays on the Katy button");
-	assert.ok(phone.includes("header.bad{flex-wrap:wrap}"), "disconnected: the header still shows why, and Retry");
+	assert.ok(phone.includes("header{display:flex;") && phone.includes("header #conn{display:none}") && phone.includes("#home .brand,header .sep,#heroname{display:none}"), "one line: the icon without the word, the hero name in the sheet; katy's status stays on the Katy button");
+	assert.ok(!phone.includes("header.bad{flex-wrap:wrap}") && !phone.includes("header.bad #hr"), "disconnected: the header keeps its one line; the strip above it says why, with Retry");
 	assert.ok(phone.includes("#views{flex-wrap:nowrap;overflow-x:auto;"), "tabs and Collapse all in one row; the efforts are the View and Focus rows");
 	assert.ok(html.includes('<div id="views" role="toolbar" aria-label="Threads"></div>\n<div id="viewsnote" data-testid="views-note"></div>') && html.includes('renderHidden($("viewsnote"));'), "what the filter hides stays on its own line, not off screen in the row");
 	assert.ok(html.includes('if (!cards[a.id]) { cards[a.id] = approvalCard(a); sheet(false); }'), "a new approve card closes the sheet");

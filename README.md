@@ -185,8 +185,12 @@ should have <hero name katy is shipping from> in the header, after Brij, and cli
 - **Three columns** (`1fr auto 1fr`, the sides allowed to shrink so the middle stays centred on the page): the left holds
   the bridge icon, Brij and the hero name; the centre holds the **mounted page's title**; the right holds the connection
   note, presence, Focus and Katy. Each side clips with an ellipsis before it reaches the centre, the centre at about 40
-  characters, and the coloured bottom border and the disconnected note's wrap are kept. On a phone the centre folds away
-  and the title moves to the sheet's top line, after the hero name.
+  characters, and the coloured bottom border is kept. On a phone the centre folds away and the title moves to the sheet's
+  top line, after the hero name.
+- **Disconnected**, brij says so in one full-width red strip above the header, which keeps its one row: "disconnected:
+  commands won't be heard", why, the reconnect countdown and attempt on one line (truncated on a narrow window, the full
+  text its tooltip), and **Retry now** at its end. It is an alert; the countdown isn't read out each second, and Retry
+  keeps focus while it ticks. The strip clears once brij is back.
 
 - **katy's status** is a dot on the Katy button: green listening, amber busy or starting, red stale or brij disconnected,
   grey with no katy session. The session in full (harness, session, since when) is the button's tooltip and label, and

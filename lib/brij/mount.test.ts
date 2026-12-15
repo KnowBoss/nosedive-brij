@@ -428,7 +428,7 @@ test("page: the header is three columns (1fr auto 1fr) with the mounted page's t
 	assert.ok(at("hl") < at("home") && at("home") < at("heroname") && at("heroname") < at("dashtitle") && at("dashtitle") < at("hr") && at("hr") < at("conn") && at("conn") < at("presence") && at("presence") < at("focuswrap") && at("focuswrap") < at("leftkaty"));
 	assert.match(header, /<a id="dashtitle" data-testid="dash-title"><\/a>/, "the column exists with none mounted: empty");
 	assert.ok(css.includes("#dashtitle{grid-column:2;") && css.includes("max-width:40ch;") && css.includes("text-overflow:ellipsis"), "the centre clips at about 40 characters");
-	assert.ok(css.includes("#hl{grid-column:1;overflow:hidden}#hr{grid-column:3;justify-content:flex-end}") && css.includes("header.bad #hr{flex-wrap:wrap}"), "each side clips; the disconnected note still wraps");
+	assert.ok(css.includes("#hl{grid-column:1;overflow:hidden}#hr{grid-column:3;justify-content:flex-end}") && !css.includes("header.bad #hr{flex-wrap:wrap}"), "each side clips; disconnected, the header keeps its row (the strip above says why)");
 	assert.ok(css.includes("header.ok{border-bottom-color:var(--ok)}"), "the coloured bottom border stays");
 	const phone = css.match(/@media \(max-width:900px\)\{header\{[^\n]*\n/)![0];
 	assert.ok(phone.includes("header{display:flex;") && phone.includes("#dashtitle{display:none!important}"), "the centre folds away");
