@@ -40,8 +40,27 @@ export type KatyPresence =
  * the katy cape, or nosedive isn't there to run it), `refused` (katy refused brij: another major, or another brij's rpc).
  */
 export type LinkState = "starting" | "ready" | "missing" | "refused";
-/** The pilot's presence as katy holds it (katy-rpc 1.9.0): here, away (afk) or stop (the kill switch). */
-export type PilotPresence = { presence: "here" | "away" | "stop"; since: string | null; by: string | null; from?: string | null };
+/**
+ * Stop's wind-down as katy reports it on the pilot's presence (katy-rpc 1.26.37): `winding-down` while subagents still
+ * run to a safe point, then `safe` (Safe to switch posted); `thread` is katy's Winding down thread. None from an older katy.
+ */
+export type WindDown = { state: "winding-down" | "safe"; thread: string; reported: string[]; safeAt: string | null };
+/** The pilot's presence as katy holds it (katy-rpc 1.9.0): here, away (afk) or stop (the kill switch), with Stop's wind-down. */
+export type PilotPresence = { presence: "here" | "away" | "stop"; since: string | null; by: string | null; from?: string | null; windDown?: WindDown };
+
+/** Stop's wind-down from what katy sent, or undefined: anything not shaped as one (an older katy sends none). */
+export function windDownOf(value: unknown): WindDown | undefined {
+	if (!value || typeof value !== "object") return undefined;
+	const v = value as Record<string, unknown>;
+	if ((v.state !== "winding-down" && v.state !== "safe") || typeof v.thread !== "string" || !/^[A-Za-z0-9_.:-]{1,80}$/.test(v.thread)) return undefined;
+	return { state: v.state, thread: v.thread, reported: Array.isArray(v.reported) ? v.reported.filter((n): n is string => typeof n === "string") : [], safeAt: typeof v.safeAt === "string" ? v.safeAt : null };
+}
+
+/** The pilot's presence from a `presence` event or answer (its wind-down only when katy sent one). */
+export function pilotOf(m: Record<string, any>): PilotPresence {
+	const windDown = windDownOf(m.windDown);
+	return { presence: m.presence, since: m.since ?? null, by: m.by ?? null, from: m.from ?? null, ...(windDown ? { windDown } : {}) };
+}
 export type KatyLink = { state: LinkState; why: string | null; presence: KatyPresence | null; version: string | null; hero: { id: string; name: string; title: string | null } | null; pilot?: PilotPresence | null };
 
 /** Whether the rpc runs in its own process group (not on Windows, where there are none to signal). */
@@ -170,7 +189,7 @@ export function startKaty(main: string, opts: { launch?: KatyLaunch; onChange?: 
 				ready = true;
 				attempt = 0;
 				refusedSince = null;
-				setLink({ state: "ready", why: null, presence: m.katy ?? null, version: m.version ?? null, hero: m.hero ?? null, pilot: m.presence ?? null });
+				setLink({ state: "ready", why: null, presence: m.katy ?? null, version: m.version ?? null, hero: m.hero ?? null, pilot: m.presence ? pilotOf(m.presence) : null });
 				for (const [id, p] of inflight) {
 					p.tries++;
 					send(id, p);
@@ -196,7 +215,8 @@ export function startKaty(main: string, opts: { launch?: KatyLaunch; onChange?: 
 					opts.onSwitch?.({ thread: m.thread, to: heroKey(m.to), from: typeof m.from === "string" ? heroKey(m.from) : null, state: m.state, ...(typeof m.branch === "string" ? { branch: m.branch } : {}), ...(typeof m.error === "string" ? { error: m.error } : {}), ...(typeof m.code === "string" ? { code: m.code } : {}) });
 				}
 			} else if (m.event === "presence") {
-				if (m.presence) setLink({ pilot: { presence: m.presence, since: m.since ?? null, by: m.by ?? null, from: m.from ?? null } });
+				// katy-rpc 1.26.37: it comes too as Stop's wind-down moves (`windDown`).
+				if (m.presence) setLink({ pilot: pilotOf(m) });
 				opts.onChange?.();
 			} else if (m.event === "refused") {
 				refusedCode = typeof m.code === "string" ? m.code : null;

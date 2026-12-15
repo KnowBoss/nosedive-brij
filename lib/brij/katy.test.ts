@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { type KatyLaunch, refusedWait, startKaty } from "./katy.ts";
+import { type KatyLaunch, pilotOf, refusedWait, startKaty } from "./katy.ts";
 import { pidAlive } from "./hero.ts";
 import { gone, makeHero, SERVE_MAIN, until } from "./test-hero.ts";
 
@@ -147,4 +147,12 @@ test("refusedWait: 1, 2, 4, then every 5 s for rpc-running; other refusals keep 
 	assert.deepEqual([1, 2, 3, 4, 5, 9].map((n) => refusedWait("rpc-running", n)), [1000, 2000, 4000, 5000, 5000, 5000]);
 	assert.equal(refusedWait("version", 1), null);
 	assert.equal(refusedWait(null, 1), null);
+});
+
+test("the pilot's presence from katy: Stop's wind-down (katy-rpc 1.26.37) only when katy sent a well-formed one", () => {
+	assert.deepEqual(pilotOf({ event: "presence", presence: "stop", since: "a", by: "test-pilot", from: "here" }), { presence: "stop", since: "a", by: "test-pilot", from: "here" }, "an older katy: as before");
+	assert.deepEqual(pilotOf({ presence: "stop", since: "a", by: "p", windDown: { state: "winding-down", thread: "t-1", since: "a", stop: "s", reported: ["ada-voss", 3], safeAt: null } }).windDown, { state: "winding-down", thread: "t-1", reported: ["ada-voss"], safeAt: null });
+	assert.deepEqual(pilotOf({ presence: "stop", windDown: { state: "safe", thread: "t-1", safeAt: "b" } }).windDown, { state: "safe", thread: "t-1", reported: [], safeAt: "b" });
+	assert.equal(pilotOf({ presence: "stop", windDown: { state: "done", thread: "t-1" } }).windDown, undefined);
+	assert.equal(pilotOf({ presence: "stop", windDown: { state: "safe", thread: 'x"]{}' } }).windDown, undefined, "only a thread id");
 });

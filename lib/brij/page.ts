@@ -31,7 +31,7 @@ header .sep{color:var(--mute);margin:0 -6px}#heroname{min-width:0;max-width:28ch
 @media (pointer:coarse){#home{min-width:44px;min-height:44px;justify-content:center}#heroname{display:inline-flex;align-items:center;min-height:44px}#leftkaty{width:44px;height:44px}}
 #presence{display:inline-flex;border:1px solid var(--line);border-radius:999px;overflow:hidden;margin-left:auto}#presence:empty{display:none}
 #presence button{border:0;border-radius:0;padding:3px 10px;background:none;font-size:12px;color:var(--mute)}#presence button+button{border-left:1px solid var(--line)}
-#presence button.on.here{background:var(--ok);color:var(--on)}#presence button.on.away{background:var(--warn);color:var(--on)}#presence button.on.stop{background:var(--bad);color:var(--on);font-weight:700}
+#presence button.on.here{background:var(--ok);color:var(--on)}#presence button.on.away{background:var(--warn);color:var(--on)}#presence button.on.stop{background:var(--bad);color:var(--on);font-weight:700}#presence button.on.stop.safe{background:var(--ok)}.bannerline.stopped button.link{margin-left:8px;background:none;border:0;color:inherit;text-decoration:underline;cursor:pointer;font:inherit;padding:0}
 .bannerline.stopped{background:var(--bad);color:var(--on);margin:-8px -16px;padding:10px 16px;font-size:15px}.bannerline.away{color:var(--warn)}
 .kind{display:inline-block;flex:none;font-size:11px;font-weight:700;border-radius:999px;padding:0 7px;margin-left:6px;vertical-align:1px;color:var(--on)}button.line .kind{margin-left:0}.kind.decide{background:var(--bad)}.kind.look{background:var(--accent)}.kind.fyi{background:var(--mute)}
 .conn:empty{display:none}
@@ -520,19 +520,38 @@ function renderHeader() {
 // kill-switch"): Here, Away or Stop, set by this switch through katy; hidden until katy reports one.
 function presence() { return S.brij && S.brij.presence ? S.brij.presence.presence : null; }
 var PRESENCES = [["here", "Here", "You're at the keyboard: katy keeps working and serves Decides as they come"], ["away", "Away", "You're away from the keyboard: katy ships (finds work, builds it, lines up PRs for you to approve) and queues Decides; anything you do here brings you back"], ["stop", "Stop", "Kill switch: katy starts no subagents and makes no pushes, merges, lands or PRs; running ones stop at a safe point. Only you leave Stop"]];
+// Stop's wind-down (katy-rpc 1.26.37): while stopped, katy reports \`windDown\` on the presence: winding-down (subagents
+// still run to a safe point), then safe (Safe to switch posted). The Stop button says which and opens katy's Winding down
+// thread. None (an older katy, or not stopped): Stop as before.
+function windDown() {
+	var p = S.brij && S.brij.presence;
+	var w = p && p.presence === "stop" ? p.windDown : null;
+	return w && (w.state === "winding-down" || w.state === "safe") && typeof w.thread === "string" ? w : null;
+}
+// The labels come from PRESENCES, so renaming the switch's presences changes them here too.
+function stopLabel() {
+	var w = windDown();
+	if (!w) return { text: PRESENCES[2][1], title: PRESENCES[2][2], thread: null, state: null };
+	if (w.state === "safe") return { text: "Safe to switch", title: "Katy has wound down and nothing runs: safe to start a new chat. Open the Winding down thread for the steps; choose " + PRESENCES[0][1] + " or " + PRESENCES[1][1] + " to resume", thread: w.thread, state: "safe" };
+	return { text: "Winding down\u2026", title: "Katy is winding down: running subagents stop at a safe point and report in the Winding down thread. Open it", thread: w.thread, state: "winding-down" };
+}
 function renderPresence() {
 	var box = $("presence");
 	box.textContent = "";
 	var now = presence();
 	if (!now) return;
 	PRESENCES.forEach(function (p) {
-		var b = el("button", p[0] + (now === p[0] ? " on" : ""), p[1]);
+		var stop = p[0] === "stop" ? stopLabel() : null;
+		var b = el("button", p[0] + (now === p[0] ? " on" : "") + (stop && stop.state ? " " + stop.state : ""), stop ? stop.text : p[1]);
 		b.type = "button";
-		b.title = p[2];
+		b.title = stop ? stop.title : p[2];
 		b.setAttribute("role", "radio");
 		b.setAttribute("aria-checked", now === p[0] ? "true" : "false");
 		b.setAttribute("data-testid", "presence-" + p[0]);
+		if (stop && stop.state) b.setAttribute("data-wind-down", stop.state);
 		b.onclick = function () {
+			// Stopped and winding down: the button opens the Winding down thread.
+			if (stop && stop.thread && presence() === "stop") { if (typeof window.brijOpenThread === "function") window.brijOpenThread(stop.thread); return; }
 			if (presence() === p[0]) return;
 			if (p[0] === "stop" && !confirm("Stop katy? It starts nothing new, publishes nothing, and tells running subagents to stop at a safe point, until you leave Stop.")) return;
 			api("/api/presence", { presence: p[0], key: APPROVER }).then(function (r) { if (r && r.body && r.body.error && typeof toast === "function") toast(r.body.error, "error"); });
@@ -554,6 +573,14 @@ function renderBanner() {
 		sl.setAttribute("role", "alert");
 		sl.appendChild(el("b", "", "Stopped."));
 		sl.appendChild(el("span", "", "katy starts no subagents and makes no pushes, merges, lands or PRs; running subagents stop at a safe point. Reads go on. Choose Here or Away to resume."));
+		var wl = stopLabel();
+		if (wl.thread) {
+			var wb = el("button", "link", wl.state === "safe" ? "Safe to switch: see how" : "Winding down: see the thread");
+			wb.type = "button";
+			wb.setAttribute("data-testid", "wind-down-link");
+			wb.onclick = function () { if (typeof window.brijOpenThread === "function") window.brijOpenThread(wl.thread); };
+			sl.appendChild(wb);
+		}
 		box.appendChild(sl);
 	} else if (presence() === "away") {
 		var al = el("div", "bannerline away");

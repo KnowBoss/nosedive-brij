@@ -4,7 +4,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
 import { BrijError } from "./hero.ts";
 import { HERO_SINCE, isHero } from "./hero-mode.ts";
-import { type Katy, type KatyLink } from "./katy.ts";
+import { type Katy, type KatyLink, pilotOf } from "./katy.ts";
 import { type Pilot, pilotCommands } from "./pilot.ts";
 import { type ChatView, chatView } from "./view.ts";
 
@@ -161,8 +161,8 @@ export async function chatRoute(deps: ChatDeps & { feed: ChatFeed; json: Json; p
 		if (!deps.pageOnly || !supports(katy.link().version, 1, 13)) return;
 		try {
 			const r = await katy.call("presence", { presence: "here", auto: true, via: "brij" });
-			const p = r.presence as { presence: "here" | "away" | "stop"; since: string | null; by: string | null; from?: string | null } | undefined;
-			if (p) katy.setPilot?.({ presence: p.presence, since: p.since, by: p.by, from: p.from ?? null });
+			const p = r.presence as Record<string, any> | undefined;
+			if (p?.presence) katy.setPilot?.(pilotOf(p));
 		} catch (e) {
 			deps.err(`brij: couldn't bring the pilot back from away: ${(e as Error).message}`);
 		}
@@ -261,8 +261,8 @@ export async function chatRoute(deps: ChatDeps & { feed: ChatFeed; json: Json; p
 		if (!supports(katy.link().version, 1, 13)) return (json(res, 200, { active: false, why: "katy predates activity (katy-rpc 1.13.0)" }), true);
 		try {
 			const r = await katy.call("presence", { active: true, ...who });
-			const p = r.presence as { presence: "here" | "away" | "stop"; since: string | null; by: string | null; from?: string | null } | undefined;
-			if (p) katy.setPilot?.({ presence: p.presence, since: p.since, by: p.by, from: p.from ?? null });
+			const p = r.presence as Record<string, any> | undefined;
+			if (p?.presence) katy.setPilot?.(pilotOf(p));
 			json(res, 200, { active: true, logged: Boolean(r.logged), presence: p?.presence ?? null });
 		} catch (e) {
 			refused(res, json, e);
@@ -275,8 +275,8 @@ export async function chatRoute(deps: ChatDeps & { feed: ChatFeed; json: Json; p
 		if (!deps.pageOnly) return (json(res, 403, { error: "only brij's page can set your presence: reload it", reload: true }), true);
 		try {
 			const r = await katy.call("presence", { presence, ...who });
-			const p = r.presence as { presence: string; since: string | null; by: string | null; from?: string | null } | undefined;
-			if (p) katy.setPilot?.({ presence: p.presence as "here" | "away" | "stop", since: p.since, by: p.by, from: p.from ?? null });
+			const p = r.presence as Record<string, any> | undefined;
+			if (p?.presence) katy.setPilot?.(pilotOf(p));
 			deps.wrote?.();
 			json(res, 200, { presence: p?.presence ?? presence, changed: Boolean(r.changed) });
 		} catch (e) {

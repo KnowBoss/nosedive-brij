@@ -194,6 +194,13 @@ approver key), and follows katy's `presence` event. katy's messages carry their 
 Decide, Look or FYI chips; the **Decide** view lists threads with an open Decide (a question not answered yet, or a
 message of kind decide with no answer of the pilot's after it), from the state's `decisions`.
 
+**Stop winds down** (katy-rpc 1.26.37): while stopped, katy reports its wind-down on the pilot's presence (`windDown`,
+sent with each `presence` event as it moves). The Stop button then reads **Winding down…** while running subagents
+stop at a safe point and report, then **Safe to switch** once nothing runs (green: safe to close this harness chat or
+start a new one); either way a click on it, or the link in the red banner, opens katy's Winding down thread, where the
+reports and the new-chat steps are. Leaving Stop (Here or Away) clears both. With an older katy (no `windDown`), Stop
+looks and behaves as before.
+
 Presence is the pilot's: **Away** means the pilot is away from the keyboard and katy carries on with the work (it's the pilot
 who is away, not katy). The Away banner says so from their side: "You're
 away. katy is carrying on with the work: N PRs for you so far, M decisions waiting" (N: katy's Look messages since they left).
