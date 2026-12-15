@@ -147,7 +147,7 @@ test("/brij with katy: presence, the Decides (counted in all efforts) and the ag
 				const a = await until(() => call(s.port, "GET", "/brij", { cookie }), (r) => r.body.includes('data-testid="home-decides-count">1<'), 10_000, "the Decide");
 				assert.ok(a.body.includes("Ship it?") && /data-thread="[^"]+"/.test(a.body), "the Decide opens its thread");
 				assert.ok(/<span class="chip (ok|warn)">(listening|busy)<\/span>/.test(a.body) && a.body.includes("test session <code>s1</code>"), "katy's session and state");
-				assert.ok(a.body.includes('<span class="chip ok">Work</span>'), "the pilot's presence (here, shown as Work)");
+				assert.ok(a.body.includes('<span class="chip ok">Ship</span>'), "the pilot's presence (here, shown as Ship)");
 				assert.ok(a.body.includes('data-testid="home-busy">0</span><span>busy, 2 idle</span>'), "the agents");
 				assert.ok(a.body.includes('data-testid="home-prs"'), "the open PRs, from katy:pr --list");
 				assert.ok(!a.body.includes('data-testid="home-checkout"'));
