@@ -723,7 +723,7 @@ test("page shows a reply's options as buttons, the recommended first and tagged;
 	assert.ok(html.includes('if (rec) b.appendChild(el("span", "tag", "Recommended"));') && html.includes('el("button", (rec ? "rec" : "")'), "the recommended one is tagged Recommended");
 	assert.ok(html.includes("items.sort(function (a, b) { return (b.key === o.recommended) - (a.key === o.recommended); });"), "recommended first");
 	assert.ok(html.includes('var live = o.state === "pending" && !stale();') && html.includes("b.disabled = !live;"), "only pending ones can be clicked");
-	assert.ok(html.includes('"Replaced by newer options"') && html.includes('"Picked at "'));
+	assert.ok(html.includes('"Expired: ask " + katyName() + " again"') && html.includes('"Picked at "'));
 });
 
 // Dan Stace, 2026-12-09: "when you have a question for me, put it in a thraed. either a new one, or the most relevant one,
@@ -1580,6 +1580,48 @@ test("page's recommended option is outlined and tagged, not filled", () => {
 	const box = html.slice(html.indexOf("function optionsBox(o) {"), html.indexOf("function proposalStatus(p) {"));
 	assert.ok(!box.includes('"primary"'), "no filled button among the options");
 	assert.ok(html.includes(".options button.rec{border-color:var(--accent)}.options button.rec.picked{border-color:var(--ok)}"), "picked, it looks like any picked one");
+});
+
+/** The page's option buttons and folded thread line, run against the fake DOM. */
+function decides(S: Record<string, unknown>) {
+	const html = page("n", "KEY");
+	const cut = (from: string, to: string) => html.slice(html.indexOf(from), html.indexOf(to, html.indexOf(from)));
+	const src = [cut("function kindChip(k, n) {", "function messageCard(m) {"), cut("function optionsBox(o) {", "// An answer katy settled"), cut("function firstLine(text) {", "// An approval note's live line")].join("\n");
+	const dom = fakeDom();
+	const asked: unknown[] = [];
+	const deps: Record<string, unknown> = {
+		S, el: dom.el, document: dom.document, stale: () => false, APPROVER: "KEY", notify: () => {}, clock: (t: string) => t, katyName: () => "katy", settledNote: () => dom.el("span"),
+		api: (path: string, body: unknown) => { asked.push([path, body]); return new Promise(() => {}); },
+		activeAt: () => "2026-12-10T16:41:00.000Z", Fold: { since: () => null, set: () => {} }, stateChip: () => dom.el("span"), isNew: () => false, askedBadge: () => dom.el("span"), seen: () => {}, holdOn: () => {}, renderFeed: () => {}, refocus: () => {},
+	};
+	const fns = new Function(...Object.keys(deps), `${src}; return { optionsBox, foldedLine };`)(...Object.values(deps)) as { optionsBox: (o: unknown) => FakeEl; foldedLine: (t: unknown) => FakeEl };
+	return { ...fns, asked };
+}
+const buttonsOf = (box: FakeEl) => box.childNodes.filter((n) => n.tagName === "BUTTON");
+const optionsOf = (id: string, state = "pending") => ({ id, items: [{ key: `${id}-a`, label: "A" }, { key: `${id}-b`, label: "B" }], recommended: null, state, chosen: null, decidedAt: null });
+
+// brij#101: a second open Decide in a thread spent the first one's buttons, though katy still held it open.
+test("page: two open questions in a thread are both clickable; a click on one leaves the other live; an expired one is spent", () => {
+	const d = decides({ decisions: [] });
+	const [older, newer] = [d.optionsBox(optionsOf("qa")), d.optionsBox(optionsOf("qb"))];
+	assert.deepEqual([...buttonsOf(older!), ...buttonsOf(newer!)].map((b) => b.disabled), [false, false, false, false], "both live");
+	buttonsOf(newer!)[0]!.onclick!();
+	assert.deepEqual(d.asked, [["/api/choose", { options: "qb", choice: "qb-a", key: "KEY" }]]);
+	assert.deepEqual(buttonsOf(newer!).map((b) => b.disabled), [true, true], "the clicked one waits for katy");
+	assert.deepEqual(buttonsOf(older!).map((b) => b.disabled), [false, false], "the other stays live");
+	const expired = d.optionsBox(optionsOf("qc", "expired"));
+	assert.deepEqual(buttonsOf(expired).map((b) => b.disabled), [true, true], "an expired one's buttons are spent");
+	assert.ok(expired.textContent.includes("Expired: ask katy again"));
+	assert.ok(!expired.textContent.includes("Replaced"), "never 'replaced by newer options'");
+});
+
+test("page: a folded thread's chip counts its open Decides (\"2 decisions\"); one reads Decide, none falls back to the latest kind", () => {
+	const msg = (id: string, kind?: string) => ({ id, from: kind ? "session" : "pilot", text: id, replies: [], ...(kind ? { kind } : {}) });
+	const t = { id: "T", messages: [msg("hi"), msg("qa", "decide"), msg("qb", "decide")] };
+	const chip = (decisions: unknown[]) => decides({ decisions, closed: {} }).foldedLine(t).childNodes.find((n) => n.className.startsWith("kind "))?.textContent;
+	assert.equal(chip([{ id: "qa", thread: "T" }, { id: "qb", thread: "T" }]), "2 decisions");
+	assert.equal(chip([{ id: "qb", thread: "T" }, { id: "x", thread: "U" }]), "Decide", "one open here; another thread's don't count");
+	assert.equal(chip([]), "Decide", "no open Decide: the latest kind, as before");
 });
 
 // Goal brij-hire-fire (nosedive-dev kb/01a26097-f08f-7c0b-b656-32893020e02b.md; Dan Stace, 2026-12-10: "i dont see a hire
