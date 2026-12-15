@@ -214,7 +214,7 @@ katy's team does (katy#154), stored as before as `here`, `away` and `stop`:
 
 - **Ship** (`here`, a green rocket): the pilot is watching; the team builds and lands, and approvals come to them; katy
   serves Decides one at a time.
-- **Tidy** (`away`, a blue broom; set by hand, by the pilot's AFK timer, or by End of day's Wrap up for me): the pilot
+- **Tidy** (`away`, a blue sparkle; set by hand, by the pilot's AFK timer, or by End of day's Wrap up for me): the pilot
   isn't watching (they may be elsewhere, even at the keyboard in another app); the team does only low-risk work
   (reviews and checks, rebases, tests, docs, flaky-test fixes and cleanup), nothing that needs the pilot's word and no
   new risky builds, and its asks still come here and wait; a blue banner. Any interaction with brij means they're back
@@ -225,7 +225,9 @@ katy's team does (katy#154), stored as before as `here`, `away` and `stop`:
 
 Each state is an icon with its own colour and shape (colour is never the only cue), a tooltip with its name and one-line
 meaning, and an `aria-label`; the chosen one is filled with its colour. The names and meanings are katy's (`labels` on
-the presence, katy-rpc 1.26.51); with an older katy that sends none, the switch uses its own Ship / Tidy / Rest. The colours meet WCAG AA in both themes: each icon and the filled state's
+the presence, katy-rpc 1.26.51); with an older katy that sends none, the switch uses its own Ship / Tidy / Rest, whose
+meanings promise no more than such a katy does: its away rules aren't low-risk only, so the built-in Tidy meaning and
+banner say katy carries on within the pilot's rules; only katy's own labels say low-risk only. The colours meet WCAG AA in both themes: each icon and the filled state's
 icon against its background at 5:1 or more. It is page-only (`/api/presence` with the
 approver key), and follows katy's `presence` event. katy's messages carry their kind (`katy:say`/`katy:ask --kind`):
 Decide, Look or FYI chips; the **Decide** view lists threads with an open Decide (a question not answered yet, or a
@@ -240,7 +242,11 @@ looks and behaves as before.
 
 Presence is the pilot's: **Tidy** means the pilot isn't watching brij, and katy's team carries on with low-risk work
 without blocking on them. The Tidy banner says so from their side: "Tidy. katy's team does only low-risk work and never
-blocks on you: N PRs for you so far, M decisions waiting" (N: katy's Look messages since Tidy began).
+blocks on you: N PRs for you so far, M decisions waiting" (N: katy's Look messages since Tidy began; with an older katy
+that sends no labels, "katy carries on within your rules" instead). **Find work in Tidy** (katy-rpc 1.26.51): katy
+answers `auto` and starts low-risk work in the idle slots itself, noting each start in the thread; brij passes `auto` on
+and says so ("Katy is filling N idle slots … with low-risk work itself"), with no proposal to approve. In Ship katy
+proposes and nothing starts until the pilot approves, as before.
 **Auto-return** (the pilot's return is detected from their own clicks and typing): every write from brij's page carries its approver key, and while the pilot is away, their own action
 there (a send, an answer, a button, a retract, a close or reopen) brings them back first (`katy:presence here --auto`,
 `by: auto`). Typing counts too: while the pilot types in the composer or a reply box, the page sends `/api/active` (page-only, the

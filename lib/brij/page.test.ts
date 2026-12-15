@@ -2376,12 +2376,12 @@ test("page: the presence switch shows Ship, Tidy and Rest as icons with colours,
 	assert.deepEqual(all.map((b) => b.attrs["aria-checked"]), ["true", "false", "false"]);
 	assert.deepEqual(all.map((b) => b.className), ["here on", "away", "stop"], "each state's class carries its colour");
 	assert.deepEqual(all.map((b) => p.words(b)), ["", "", ""], "icons, not words");
-	// A distinct shape each: a rocket, a broom, a moon.
+	// A distinct shape each: a rocket, a sparkle (Sweep has the broom), a moon.
 	const shapes = all.map((b) => p.shape(b).join(" "));
 	assert.ok(shapes.every((s) => s.length > 0) && new Set(shapes).size === 3, "three distinct icons");
-	assert.ok(/^path:M8 1\.3c2\.1 1\.5/.test(shapes[0]!) && /^path:M13\.4 1\.6 8\.7 7\.3/.test(shapes[1]!) && /^path:M13\.2 9\.6A5\.6 5\.6/.test(shapes[2]!), "rocket, broom, moon");
+	assert.ok(/^path:M8 1\.3c2\.1 1\.5/.test(shapes[0]!) && /^path:M6\.5 2\.2 7\.8 6/.test(shapes[1]!) && /^path:M13\.2 9\.6A5\.6 5\.6/.test(shapes[2]!), "rocket, sparkle, moon");
 	assert.match(all[0]!.title!, /^Ship: You're watching: katy's team builds and lands, and approvals come to you$/);
-	assert.match(all[1]!.title!, /^Tidy: You're not watching \(set by hand, by your AFK timer or by Wrap up for me\): katy's team does only low-risk work \(reviews and checks, rebases, tests, docs, flaky-test fixes and cleanup\), nothing that needs your word and no new risky builds; its asks wait for you\. Anything you do here returns you to Ship, except after Wrap up for me, which keeps the working day$/);
+	assert.match(all[1]!.title!, /^Tidy: You're not watching: katy carries on within your rules and its asks wait for you\. Anything you do here returns you to Ship$/, "an older katy (no labels): no low-risk-only promise");
 	assert.match(all[2]!.title!, /^Rest: katy winds its team down/);
 	// Colour is never the only cue, and each state has its own: green, blue, purple; the chosen one filled.
 	for (const css of ["#presence button.here{color:var(--ok)}", "#presence button.away{color:var(--accent)}", "#presence button.stop{color:var(--rest)}", "#presence button.on.here{background:var(--ok)", "#presence button.on.away{background:var(--accent)", "#presence button.on.stop{background:var(--rest)", "--rest:#6b46c1", "--rest:#b197fc", "@media (pointer:coarse){#presence button{min-width:44px;min-height:44px;justify-content:center}}"]) assert.ok(p.html.includes(css), css);
@@ -2481,4 +2481,43 @@ test("page: an expanded thread with a feat shows its name under the title, and a
 	const html = page("n");
 	assert.ok(html.includes("var fl = featLine(S.threads[t.id]);\n\t\t\tif (fl) box.appendChild(fl);"), "the page puts it under an expanded thread's head row");
 	assert.ok(html.includes("function featLine(info)"), "the page's script carries it");
+});
+
+// Tidy auto-assign (katy-rpc 1.26.51): brij passes katy's `auto` on, and its Find work says katy starts the work itself.
+test("page: Find work in Tidy says katy starts low-risk work itself and notes each start; in Ship it still says katy proposes and waits", () => {
+	const html = page("n");
+	const start = html.indexOf("window.brijFindWork = function");
+	const end = html.indexOf("// This device's UI state", start);
+	const toasts: string[] = [];
+	const opened: string[] = [];
+	const run = (body: Record<string, unknown>) => {
+		const f = new Function("S", "katyEffort", "api", "notify", "toast", "window", "location", "APPROVER", "presenceLabel", `${html.slice(start, end)}; return window.brijFindWork;`)(
+			{}, () => "alpha", () => Promise.resolve({ ok: true, body }), () => undefined, (text: string) => toasts.push(text), { brijOpenThread: (id: string) => opened.push(id) }, {}, "key",
+			(i: number) => ({ name: ["Ship", "Tidy", "Rest"][i], meaning: "m" }),
+		) as () => Promise<Record<string, unknown>>;
+		return f();
+	};
+	return run({ idle: ["ada-ash", "bo-reed"], effort: "alpha", thread: "t1", auto: true }).then((r) => {
+		assert.equal(r.auto, true);
+		assert.equal(toasts.at(-1), "Katy is filling 2 idle slots in the alpha effort with low-risk work itself (Tidy): each start is noted in the new thread, and anything that needs your word waits for Ship");
+		return run({ idle: ["ada-ash"], effort: "alpha", thread: "t2" });
+	}).then((r) => {
+		assert.equal(r.auto, false);
+		assert.equal(toasts.at(-1), "Asked Katy to find work for 1 idle agent in the alpha effort: Katy proposes in the new thread, and nothing starts until you approve");
+		assert.deepEqual(opened, ["t1", "t2"]);
+		assert.ok(KATY_JS.includes('(r.auto ? " itself (Tidy): each start is noted in the thread now open in the chat."'), "the /katy view says so too");
+	});
+});
+
+// An older katy (no labels, katy-rpc 1.26.50 or older) works on in away as its own rules say, building and merging where
+// allowed: brij promises low-risk-only Tidy only in katy's own labels, never in its built-in words.
+test("page: without katy's labels Tidy promises nothing low-risk; with them, katy's words say so", () => {
+	const p = presenceSwitch();
+	p.S.brij.presence = { presence: "away", since: "x", by: "test-pilot" };
+	const bare = p.button("away").title!;
+	assert.doesNotMatch(bare, /low-risk/);
+	assert.match(p.html, /\(labelled\(\) \? "katy's team does only low-risk work and never blocks on you: " : "katy carries on within your rules and never blocks on you: "\)/);
+	const told = { here: { name: "Ship", meaning: "s" }, away: { name: "Tidy", meaning: "You're not watching: the team does only low-risk work." }, stop: { name: "Rest", meaning: "r" } };
+	p.S.brij.presence = { presence: "away", since: "x", by: "test-pilot", labels: told };
+	assert.equal(p.button("away").title, "Tidy: You're not watching: the team does only low-risk work.");
 });

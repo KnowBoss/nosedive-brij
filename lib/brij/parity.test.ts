@@ -451,6 +451,7 @@ test("Find work for idle agents: page-only; katy's find-work for every idle name
 			assert.deepEqual([asked.body.agent, asked.body.agents, asked.body.effort, asked.body.idle], ["ada-ash", many ? ["ada-ash", "bo-reed"] : undefined, "ui-polish", ["ada-ash", "bo-reed"]]);
 			assert.equal(asked.body.category, "tidy", "main mode on this checkout: kb cleanup only, as katy's find-work-categories says");
 			assert.ok(asked.body.thread, "the thread katy answers in");
+			assert.equal(asked.body.auto, undefined, "in Ship katy proposes and waits for the approval: no auto");
 			const heard = await katy.wait();
 			assert.equal(heard.length, 1);
 			const r = heard[0];

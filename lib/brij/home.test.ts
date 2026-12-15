@@ -354,3 +354,14 @@ test("/home's focus: the hero (katy's hero, or an older main) says no effort and
 	const none = homePage({ ...KATY_HOME, effort: { mode: "none", name: null, branch: "feat-x", heroPr: null, prUrl: null, pr: null } }, Date.now(), "n");
 	assert.ok(none.includes("The checkout is on <code>feat-x</code>, which records to no effort"));
 });
+
+// An older katy (no labels) works on in away as its own rules say: /brij promises low-risk-only Tidy only in katy's words.
+test("/brij: without katy's labels Tidy promises nothing low-risk; with them, katy's meaning says so", () => {
+	const at = Date.parse("2026-12-10T16:00:00Z");
+	const old = homePage({ ...KATY_HOME, presence: { presence: "away", since: null, by: "test-pilot" } }, at, "n");
+	assert.ok(old.includes('<span class="chip accent">Tidy</span>'));
+	assert.doesNotMatch(old.slice(old.indexOf('data-testid="home-presence"'), old.indexOf("</section>", old.indexOf('data-testid="home-presence"'))), /low-risk/);
+	const told = { here: { name: "Ship", meaning: "s" }, away: { name: "Tidy", meaning: "the team does only low-risk work" }, stop: { name: "Rest", meaning: "r" } };
+	const now = homePage({ ...KATY_HOME, presence: { presence: "away", since: null, by: "test-pilot", labels: told } }, at, "n");
+	assert.ok(now.includes("the team does only low-risk work; switch it in the header"));
+});

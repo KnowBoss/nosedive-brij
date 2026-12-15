@@ -640,18 +640,20 @@ function renderConnStrip() {
 // katy's team does: Ship (stored as here), Tidy (away) and Rest (stop); the stored values never change. Each is an icon
 // with its own colour and shape (colour is never the only cue), a tooltip with its name and meaning, and an aria-label.
 function presence() { return S.brij && S.brij.presence ? S.brij.presence.presence : null; }
-var PRESENCES = [["here", "Ship", "You're watching: katy's team builds and lands, and approvals come to you"], ["away", "Tidy", "You're not watching (set by hand, by your AFK timer or by Wrap up for me): katy's team does only low-risk work (reviews and checks, rebases, tests, docs, flaky-test fixes and cleanup), nothing that needs your word and no new risky builds; its asks wait for you. Anything you do here returns you to Ship, except after Wrap up for me, which keeps the working day"], ["stop", "Rest", "katy winds its team down: it starts nothing new and publishes nothing, running subagents stop at a safe point, and everything the next session needs is stored on disk. Only you leave Rest"]];
+var PRESENCES = [["here", "Ship", "You're watching: katy's team builds and lands, and approvals come to you"], ["away", "Tidy", "You're not watching: katy carries on within your rules and its asks wait for you. Anything you do here returns you to Ship"], ["stop", "Rest", "katy winds its team down: it starts nothing new and publishes nothing, running subagents stop at a safe point, and everything the next session needs is stored on disk. Only you leave Rest"]];
 // katy's own name and meaning for a presence (katy-rpc 1.26.51 \`labels\` on the presence), else the built-in ones above:
-// an older katy sends none.
+// an older katy sends none. Its away rules aren't Tidy's low-risk-only ones, so the built-in meanings promise no more
+// than any katy does: only katy's own labels (and labelled() below) say low-risk only.
+function labelled() { var p = S.brij && S.brij.presence; return Boolean(p && p.labels && p.labels.away && typeof p.labels.away.meaning === "string" && p.labels.away.meaning); }
 function presenceLabel(i) {
 	var p = S.brij && S.brij.presence;
 	var l = p && p.labels && p.labels[PRESENCES[i][0]];
 	return l && typeof l.name === "string" && l.name && typeof l.meaning === "string" && l.meaning ? { name: l.name, meaning: l.meaning } : { name: PRESENCES[i][1], meaning: PRESENCES[i][2] };
 }
-// Each state's icon (16 px, currentColor, aria-hidden): Ship a rocket, Tidy a broom, Rest a moon.
+// Each state's icon (16 px, currentColor, aria-hidden): Ship a rocket, Tidy a sparkle (not a broom: Sweep has one), Rest a moon.
 var PRESENCE_ICONS = {
 	here: [["path", { d: "M8 1.3c2.1 1.5 3.1 3.9 3.1 6.5v3H4.9v-3C4.9 5.2 5.9 2.8 8 1.3Z" }], ["circle", { cx: "8", cy: "6.4", r: "1.1" }], ["path", { d: "M4.9 8.6 3 10.4v2.4l1.9-1.1M11.1 8.6l1.9 1.8v2.4l-1.9-1.1M6.8 12.9 8 14.7l1.2-1.8" }]],
-	away: [["path", { d: "M13.4 1.6 8.7 7.3" }], ["path", { d: "M6.6 6.5 10 9.3l-2.1 4.6c-2-.1-4.6-2.4-5.4-4.5Z" }], ["path", { d: "M4.3 11.2l2-1.4M6 12.8l1.6-1.8" }]],
+	away: [["path", { d: "M6.5 2.2 7.8 6l3.8 1.3-3.8 1.3-1.3 3.8-1.3-3.8L1.4 7.3 5.2 6Z" }], ["path", { d: "M12.6 9.6v4.6M10.3 11.9h4.6" }]],
 	stop: [["path", { d: "M13.2 9.6A5.6 5.6 0 1 1 6.4 2.8a4.4 4.4 0 0 0 6.8 6.8Z" }]],
 };
 function presenceIcon(value) {
@@ -745,7 +747,7 @@ function renderBanner() {
 			(m.replies || []).forEach(function (r) { if (r.kind === "look" && r.at >= since) prs++; });
 		});
 		al.appendChild(el("b", "", presenceLabel(1).name + "."));
-		al.appendChild(el("span", "", "katy's team does only low-risk work and never blocks on you: " + prs + (prs === 1 ? " PR" : " PRs") + " for you so far, " + S.decisions.length + (S.decisions.length === 1 ? " decision" : " decisions") + " waiting." + (S.brij.presence.by === "timeout" ? " (Your idle timer ran out.)" : "") + " Do anything here to come back to " + presenceLabel(0).name + "."));
+		al.appendChild(el("span", "", (labelled() ? "katy's team does only low-risk work and never blocks on you: " : "katy carries on within your rules and never blocks on you: ") + prs + (prs === 1 ? " PR" : " PRs") + " for you so far, " + S.decisions.length + (S.decisions.length === 1 ? " decision" : " decisions") + " waiting." + (S.brij.presence.by === "timeout" ? " (Your idle timer ran out.)" : "") + " Do anything here to come back to " + presenceLabel(0).name + "."));
 		box.appendChild(al);
 	}
 	if (stale()) {
@@ -1479,9 +1481,11 @@ window.brijFindWork = function (idem) {
 			return { ok: false, error: (r.body && r.body.error) || "refused" };
 		}
 		var n = (r.body.idle || []).length;
-		toast("Asked Katy to find work for " + n + " idle " + (n === 1 ? "agent" : "agents") + " in " + (r.body.effort === "hero" || r.body.effort === "main" ? "the hero" : "the " + r.body.effort + " effort") + ": Katy proposes in the new thread, and nothing starts until you approve", "info");
+		var where = r.body.effort === "hero" || r.body.effort === "main" ? "the hero" : "the " + r.body.effort + " effort";
+		// Tidy (katy-rpc 1.26.51 \`auto\`): katy starts low-risk work itself, noting each start; no proposal to approve.
+		toast(r.body.auto === true ? "Katy is filling " + n + " idle " + (n === 1 ? "slot" : "slots") + " in " + where + " with low-risk work itself (" + presenceLabel(1).name + "): each start is noted in the new thread, and anything that needs your word waits for " + presenceLabel(0).name : "Asked Katy to find work for " + n + " idle " + (n === 1 ? "agent" : "agents") + " in " + where + ": Katy proposes in the new thread, and nothing starts until you approve", "info");
 		if (r.body.thread) window.brijOpenThread(r.body.thread);
-		return { ok: true, effort: r.body.effort, thread: r.body.thread };
+		return { ok: true, effort: r.body.effort, thread: r.body.thread, auto: r.body.auto === true };
 	}).catch(function () { return { ok: false, error: "brij isn't answering: nothing was sent" }; });
 };
 // This device's UI state: the browser keeps it (localStorage) and brij keeps a copy in
@@ -3646,7 +3650,7 @@ export const KATY_JS = String.raw`
 			document.querySelectorAll("button").forEach(function (b) { if (b.getAttribute("data-off") === null && !(b === find && r && r.ok)) b.disabled = false; });
 			if (!findSay) return;
 			findSay.className = r && r.ok ? "say" : "say err";
-			findSay.textContent = r && r.ok ? "Asked Katy to find work in " + (r.effort === "hero" || r.effort === "main" ? "the hero" : "the " + r.effort + " effort") + ": Katy answers in the thread now open in the chat." : (r && r.error) || "brij isn't answering";
+			findSay.textContent = r && r.ok ? (r.auto ? "Katy is starting low-risk work in " : "Asked Katy to find work in ") + (r.effort === "hero" || r.effort === "main" ? "the hero" : "the " + r.effort + " effort") + (r.auto ? " itself (Tidy): each start is noted in the thread now open in the chat." : ": Katy answers in the thread now open in the chat.") : (r && r.error) || "brij isn't answering";
 		}, function () {
 			busy = false;
 			document.querySelectorAll("button").forEach(function (b) { if (b.getAttribute("data-off") === null) b.disabled = false; });
