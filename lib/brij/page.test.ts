@@ -1957,7 +1957,7 @@ test("page's header: the bridge icon and Brij are one Home button, then the hero
 	const header = html.match(/<header id="bar">[\s\S]*?<\/header>/)![0];
 	assert.match(header, /^<header id="bar"><div id="hl" class="hside"><button type="button" id="home" data-testid="home" aria-label="Brij home" title="Home: where things stand"><svg [^>]*stroke="currentColor"[^>]*aria-hidden="true" focusable="false">[\s\S]*?<\/svg><span class="brand">Brij<\/span><\/button>/, "icon and word, one button, drawn in currentColor");
 	assert.ok(header.includes('<a id="heroname" data-testid="hero-name" href="/hero" title="The hero: team-&lt;x&gt;. Opens /hero">team-&lt;x&gt;</a>'), "the hero name, escaped, linking to /hero");
-	assert.ok(header.indexOf('id="heroname"') < header.indexOf('id="presence"') && header.indexOf('id="presence"') < header.indexOf('id="leftkaty"'), "[icon] Brij · hero … [Here/Away/Stop] [katy●]");
+	assert.ok(header.indexOf('id="heroname"') < header.indexOf('id="presence"') && header.indexOf('id="presence"') < header.indexOf('id="leftkaty"'), "[icon] Brij · hero … [Work/Play/Rest] [katy●]");
 	assert.ok(!header.includes('class="pill"'), "no session pill: its text is the Katy button's tooltip, and /katy's top line");
 	assert.ok(html.includes("<title>Brij</title>"), "the page title keeps Brij");
 	assert.ok(!/<img|url\(http/.test(header), "no external asset (brij's CSP allows none)");
@@ -2225,7 +2225,7 @@ test("page: Focus is in the header beside Katy (focus ⌖ <effort>, icon only on
 	const html = page("n");
 	const header = html.match(/<header id="bar">[\s\S]*?<\/header>/)![0];
 	// The chip sits to the left of Katy.
-	assert.ok(header.indexOf('id="presence"') < header.indexOf('id="focuswrap"') && header.indexOf('id="focuswrap"') < header.indexOf('id="leftkaty"'), "[Here/Away/Stop] [⌖ effort] [katy●]");
+	assert.ok(header.indexOf('id="presence"') < header.indexOf('id="focuswrap"') && header.indexOf('id="focuswrap"') < header.indexOf('id="leftkaty"'), "[Work/Play/Rest] [⌖ effort] [katy●]");
 	// The crosshair and the effort's name, with no "focus" word.
 	assert.match(header, /<button type="button" id="focus" data-testid="focus" aria-haspopup="dialog" aria-expanded="false" aria-controls="focuspop"><svg [^>]*stroke="currentColor"[^>]*aria-hidden="true"[^>]*><circle cx="8" cy="8" r="5"\/><circle cx="8" cy="8" r="1.6" fill="currentColor" stroke="none"\/><path d="M8 \.8v2\.6M8 12\.6v2\.6M\.8 8h2\.6M12\.6 8h2\.6"\/><\/svg><span class="fname" id="focusname"><\/span><\/button>/, "[crosshair] <effort>: no word");
 	assert.ok(!header.includes('class="flabel"'), "no 'focus' word");
@@ -2337,9 +2337,8 @@ test("page: Focus on… lists no retired effort and says which are stale; the Th
 	assert.equal(p.dom.find("effort-dusty")!.textContent, "dusty · designstale");
 });
 
-// Stop winds down (katy-rpc 1.26.37): katy's `windDown` on the pilot's presence drives the Stop button: Winding down…,
-// then Safe to switch, each opening katy's Winding down thread; leaving Stop clears both; an older katy sends none.
-test("page: the Stop button shows Winding down… and Safe to switch from katy's windDown, each opening its thread; an older katy's Stop is as before", () => {
+/** The page's presence switch, run against a stand-in DOM: render it from `S.brij.presence` and read its buttons. */
+function presenceSwitch(withSvg = true) {
 	const html = page("n");
 	const start = html.indexOf("function presence() {");
 	const end = html.indexOf("// This page's brij and version", start);
@@ -2349,53 +2348,115 @@ test("page: the Stop button shows Winding down… and Safe to switch from katy's
 	Object.defineProperty(box, "textContent", { get: () => "", set: () => { box.kids = []; } });
 	const opened: string[] = [];
 	const posted: unknown[] = [];
+	const confirms: string[] = [];
 	const S: { brij: { presence: Record<string, unknown> | null } } = { brij: { presence: null } };
 	const window = { brijOpenThread: (id: string) => opened.push(id) };
-	const f = new Function("S", "$", "el", "window", "api", "confirm", "APPROVER", "toast", `${html.slice(start, end)}; return { render: renderPresence, label: stopLabel };`)(
+	const document = withSvg ? { createElementNS: (_ns: string, tag: string) => node(tag) } : undefined;
+	const f = new Function("S", "$", "el", "window", "api", "confirm", "APPROVER", "toast", "document", `${html.slice(start, end)}; return { render: renderPresence, label: stopLabel };`)(
 		S, () => box, (tag: string, cls?: string, text?: string) => node(tag, cls, text), window,
-		(path: string, body: unknown) => { posted.push([path, body]); return Promise.resolve({ body: {} }); }, () => true, "key", () => undefined,
+		(path: string, body: unknown) => { posted.push([path, body]); return Promise.resolve({ body: {} }); }, (text: string) => { confirms.push(text); return true; }, "key", () => undefined, document,
 	) as { render: () => void; label: () => { text: string; title: string; thread: string | null; state: string | null } };
-	const stopButton = () => { f.render(); return box.kids.find((k) => k.attrs["data-testid"] === "presence-stop")!; };
+	const buttons = () => { f.render(); return box.kids; };
+	const button = (value: string) => buttons().find((k) => k.attrs["data-testid"] === "presence-" + value)!;
+	/** The shapes of a button's icon: its svg's children, tag and the first attribute that draws it. */
+	const shape = (b: Node) => b.kids.filter((k) => k.tag === "svg").flatMap((svg) => svg.kids.map((k) => `${k.tag}:${k.attrs.d ?? k.attrs.width}`));
+	/** The words beside the icon (Rest winding down or safe to switch). */
+	const words = (b: Node) => b.kids.filter((k) => k.tag === "span").map((k) => k.textContent).join("");
+	return { html, S, f, buttons, button, shape, words, opened, posted, confirms };
+}
 
-	// An older katy (no windDown), stopped: Stop as today, and a click on it does nothing.
+// Work / Play / Rest (katy#154): the presence switch shows an icon per state, each with its own colour and shape, a
+// tooltip with its name and meaning (katy's labels, katy-rpc 1.26.51, else the page's own), and an aria-label.
+test("page: the presence switch shows Work, Play and Rest as icons with colours, tooltips and aria-labels; the stored values are unchanged", () => {
+	const p = presenceSwitch();
+	p.S.brij.presence = { presence: "here", since: "x", by: "test-pilot" };
+	const all = p.buttons();
+	assert.deepEqual(all.map((b) => b.attrs["data-testid"]), ["presence-here", "presence-away", "presence-stop"], "the stored values, in order");
+	assert.deepEqual(all.map((b) => b.attrs["aria-label"]), ["Work", "Play", "Rest"]);
+	assert.deepEqual(all.map((b) => b.attrs["aria-checked"]), ["true", "false", "false"]);
+	assert.deepEqual(all.map((b) => b.className), ["here on", "away", "stop"], "each state's class carries its colour");
+	assert.deepEqual(all.map((b) => p.words(b)), ["", "", ""], "icons, not words");
+	// A distinct shape each: a briefcase, a kite, a moon.
+	const shapes = all.map((b) => p.shape(b).join(" "));
+	assert.ok(shapes.every((s) => s.length > 0) && new Set(shapes).size === 3, "three distinct icons");
+	assert.ok(shapes[0]!.startsWith("rect:") && /path:M8 1\.5 12\.5 6/.test(shapes[1]!) && /^path:M13\.2 9\.6A5\.6 5\.6/.test(shapes[2]!), "briefcase, kite, moon");
+	assert.match(all[0]!.title!, /^Work: katy's team moves the focused effort forward/);
+	assert.match(all[1]!.title!, /^Play: katy's team keeps the effort moving but never blocks on you/);
+	assert.match(all[2]!.title!, /^Rest: katy winds its team down/);
+	// Colour is never the only cue, and each state has its own: green, blue, purple; the chosen one filled.
+	for (const css of ["#presence button.here{color:var(--ok)}", "#presence button.away{color:var(--accent)}", "#presence button.stop{color:var(--rest)}", "#presence button.on.here{background:var(--ok)", "#presence button.on.away{background:var(--accent)", "#presence button.on.stop{background:var(--rest)", "--rest:#6b46c1", "--rest:#b197fc"]) assert.ok(p.html.includes(css), css);
+	// A click sets the stored value; Rest asks first, by its name.
+	p.button("away").onclick!();
+	p.button("stop").onclick!();
+	assert.deepEqual(p.posted, [["/api/presence", { presence: "away", key: "key" }], ["/api/presence", { presence: "stop", key: "key" }]]);
+	assert.match(p.confirms[0]!, /^Rest\? katy winds its team down: .* until you choose Work or Play\.$/);
+	// No SVG support: the buttons still carry their names for assistive tech and tooltips.
+	const bare = presenceSwitch(false);
+	bare.S.brij.presence = { presence: "away", since: "x", by: "test-pilot" };
+	assert.deepEqual(bare.buttons().map((b) => [b.attrs["aria-label"], b.kids.length]), [["Work", 0], ["Play", 0], ["Rest", 0]]);
+});
+
+test("page: the presence switch takes katy's names and meanings when katy sends labels, and its own with an older katy", () => {
+	const p = presenceSwitch();
+	const labels = { here: { name: "Graft", meaning: "the team grafts" }, away: { name: "Roam", meaning: "the team roams" }, stop: { name: "Nap", meaning: "the team naps" } };
+	p.S.brij.presence = { presence: "away", since: "x", by: "test-pilot", labels };
+	assert.deepEqual(p.buttons().map((b) => [b.attrs["aria-label"], b.title]), [["Graft", "Graft: the team grafts"], ["Roam", "Roam: the team roams"], ["Nap", "Nap: the team naps"]]);
+	// A malformed label falls back to the page's own for that state.
+	p.S.brij.presence = { presence: "away", since: "x", by: "test-pilot", labels: { here: { name: "" }, away: { name: "Roam", meaning: "the team roams" } } };
+	assert.deepEqual(p.buttons().map((b) => b.attrs["aria-label"]), ["Work", "Roam", "Rest"]);
+	// An older katy: no labels at all, the built-in names.
+	p.S.brij.presence = { presence: "stop", since: "x", by: "test-pilot" };
+	assert.deepEqual(p.buttons().map((b) => b.attrs["aria-label"]), ["Work", "Play", "Rest"]);
+	assert.equal(p.button("stop").attrs["aria-checked"], "true");
+});
+
+// Rest winds down (katy-rpc 1.26.37): katy's `windDown` on the pilot's presence drives the Rest button: Winding down…,
+// then Safe to switch, beside its moon, each opening katy's Winding down thread; leaving Rest clears both.
+test("page: the Rest button shows Winding down… and Safe to switch from katy's windDown, each opening its thread; an older katy's Rest is as before", () => {
+	const p = presenceSwitch();
+	const { S, opened, posted } = p;
+
+	// An older katy (no windDown), resting: the moon alone, and a click on it does nothing.
 	S.brij.presence = { presence: "stop", since: "x", by: "test-pilot" };
-	let b = stopButton();
-	assert.deepEqual([b.textContent, b.className, b.attrs["data-wind-down"], b.attrs["aria-checked"]], ["Stop", "stop on", undefined, "true"]);
-	assert.match(b.title!, /^Kill switch/);
+	let b = p.button("stop");
+	assert.deepEqual([p.words(b), b.className, b.attrs["data-wind-down"], b.attrs["aria-checked"], b.attrs["aria-label"]], ["", "stop on", undefined, "true", "Rest"]);
+	assert.match(b.title!, /^Rest: katy winds its team down/);
 	b.onclick!();
 	assert.deepEqual([opened, posted], [[], []]);
 
-	// Winding down: the button says so and opens the thread.
+	// Winding down: the words beside the moon, and a click opens the thread.
 	S.brij.presence = { presence: "stop", since: "x", by: "test-pilot", windDown: { state: "winding-down", thread: "t-wind", reported: [], safeAt: null } };
-	b = stopButton();
-	assert.deepEqual([b.textContent, b.className, b.attrs["data-wind-down"]], ["Winding down…", "stop on winding-down", "winding-down"]);
+	b = p.button("stop");
+	assert.deepEqual([p.words(b), b.className, b.attrs["data-wind-down"], b.attrs["aria-label"]], ["Winding down…", "stop on winding-down", "winding-down", "Rest: Winding down…"]);
+	assert.equal(p.shape(b).length, 1, "the moon stays");
 	assert.match(b.title!, /Winding down thread/);
 	b.onclick!();
 	assert.deepEqual(opened, ["t-wind"]);
 	assert.deepEqual(posted, [], "no presence write: it only opens the thread");
 
-	// Safe to switch: the button says so and opens the thread's steps.
+	// Safe to switch: the words say so, and a click opens the thread's steps.
 	S.brij.presence = { presence: "stop", since: "x", by: "test-pilot", windDown: { state: "safe", thread: "t-wind", reported: ["ada-voss"], safeAt: "y" } };
-	b = stopButton();
-	assert.deepEqual([b.textContent, b.className, b.attrs["data-wind-down"]], ["Safe to switch", "stop on safe", "safe"]);
-	assert.match(b.title!, /safe to start a new chat/);
+	b = p.button("stop");
+	assert.deepEqual([p.words(b), b.className, b.attrs["data-wind-down"]], ["Safe to switch", "stop on safe", "safe"]);
+	assert.match(b.title!, /safe to start a new chat.*choose Work or Play to resume/);
 	b.onclick!();
 	assert.deepEqual(opened, ["t-wind", "t-wind"]);
 
-	// Left Stop (here): katy sends no windDown, and a stale one is never shown outside Stop.
+	// Left Rest (Work): katy sends no windDown, and a stale one is never shown outside Rest.
 	S.brij.presence = { presence: "here", since: "z", by: "test-pilot", windDown: { state: "safe", thread: "t-wind", reported: [], safeAt: "y" } };
-	b = stopButton();
-	assert.deepEqual([b.textContent, b.className, b.attrs["aria-checked"]], ["Stop", "stop", "false"]);
-	assert.deepEqual(f.label(), { text: "Stop", title: b.title, thread: null, state: null });
+	b = p.button("stop");
+	assert.deepEqual([p.words(b), b.className, b.attrs["aria-checked"]], ["", "stop", "false"]);
+	assert.deepEqual(p.f.label(), { text: "Rest", title: b.title, thread: null, state: null });
 	b.onclick!();
-	assert.deepEqual(posted, [["/api/presence", { presence: "stop", key: "key" }]], "outside Stop, Stop still sets stop");
+	assert.deepEqual(posted, [["/api/presence", { presence: "stop", key: "key" }]], "outside Rest, Rest still sets stop");
 
 	// A malformed windDown (no thread) is ignored.
 	S.brij.presence = { presence: "stop", since: "x", by: "test-pilot", windDown: { state: "safe" } };
-	assert.equal(stopButton().textContent, "Stop");
+	assert.equal(p.words(p.button("stop")), "");
 
-	// The red Stopped banner links the thread too, only with a wind-down.
-	assert.ok(html.includes('wb.setAttribute("data-testid", "wind-down-link");') && html.includes('"Safe to switch: see how"') && html.includes('"Winding down: see the thread"'));
+	// The Rest banner links the thread too, only with a wind-down, and names the states by katy's labels.
+	assert.ok(p.html.includes('wb.setAttribute("data-testid", "wind-down-link");') && p.html.includes('"Safe to switch: see how"') && p.html.includes('"Winding down: see the thread"'));
+	assert.ok(p.html.includes('sl.appendChild(el("b", "", presenceLabel(2).name + "."));') && p.html.includes('al.appendChild(el("b", "", presenceLabel(1).name + "."));'));
 });
 
 // An expanded thread shows its feat (katy-rpc 1.26.15): its name under the title, a reader link to the doc.

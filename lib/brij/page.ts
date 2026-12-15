@@ -6,8 +6,8 @@ import { SWEEP_MAX } from "./chat.ts";
 import { AGENT_NAME, findWorkWhy, prLabel, repoName, rosterFull, suggestName, type Pool, type PoolAgent, type PoolDoc } from "./agents.ts";
 
 const CSS = String.raw`
-:root{--bg:#f7f7f5;--panel:#fff;--ink:#1d1f23;--mute:#666b75;--line:#e3e3df;--accent:#2a63cc;--ok:#17703d;--warn:#8a5a00;--bad:#c53030;--chip:#eef0f3;--mine:#e6f0ff;--new:#b33c00;--on:#fff;color-scheme:light}
-@media (prefers-color-scheme:dark){:root{--bg:#111316;--panel:#191c21;--ink:#e4e6ea;--mute:#9aa1ad;--line:#2a2e35;--accent:#6ea0ff;--ok:#3fbf73;--warn:#e0a640;--bad:#f06a6a;--chip:#252a31;--mine:#1f2b44;--new:#ff8a50;--on:#111316;color-scheme:dark}}
+:root{--bg:#f7f7f5;--panel:#fff;--ink:#1d1f23;--mute:#666b75;--line:#e3e3df;--accent:#2a63cc;--ok:#17703d;--warn:#8a5a00;--bad:#c53030;--chip:#eef0f3;--mine:#e6f0ff;--new:#b33c00;--rest:#6b46c1;--on:#fff;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#111316;--panel:#191c21;--ink:#e4e6ea;--mute:#9aa1ad;--line:#2a2e35;--accent:#6ea0ff;--ok:#3fbf73;--warn:#e0a640;--bad:#f06a6a;--chip:#252a31;--mine:#1f2b44;--new:#ff8a50;--rest:#b197fc;--on:#111316;color-scheme:dark}}
 *{box-sizing:border-box}
 html,body{height:100%}
 body{margin:0;display:flex;flex-direction:column;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,Segoe UI,sans-serif}
@@ -31,9 +31,10 @@ header .sep{color:var(--mute);margin:0 -6px}#heroname{min-width:0;max-width:28ch
 #leftkaty{position:relative;flex:none}#leftkaty .dot{position:absolute;top:-4px;right:-4px;width:11px;height:11px;border:2px solid var(--panel)}#lefthero{display:none}
 @media (pointer:coarse){#home{min-width:44px;min-height:44px;justify-content:center}#heroname{display:inline-flex;align-items:center;min-height:44px}#leftkaty{width:44px;height:44px}}
 #presence{display:inline-flex;border:1px solid var(--line);border-radius:999px;overflow:hidden;margin-left:auto}#presence:empty{display:none}
-#presence button{border:0;border-radius:0;padding:3px 10px;background:none;font-size:12px;color:var(--mute)}#presence button+button{border-left:1px solid var(--line)}
-#presence button.on.here{background:var(--ok);color:var(--on)}#presence button.on.away{background:var(--warn);color:var(--on)}#presence button.on.stop{background:var(--bad);color:var(--on);font-weight:700}#presence button.on.stop.safe{background:var(--ok)}.bannerline.stopped button.link{margin-left:8px;background:none;border:0;color:inherit;text-decoration:underline;cursor:pointer;font:inherit;padding:0}
-.bannerline.stopped{background:var(--bad);color:var(--on);margin:-8px -16px;padding:10px 16px;font-size:15px}.bannerline.away{color:var(--warn)}
+#presence button{display:inline-flex;gap:5px;align-items:center;border:0;border-radius:0;padding:3px 9px;background:none;font-size:12px;color:var(--mute)}#presence button+button{border-left:1px solid var(--line)}#presence button svg{display:block;flex:none}#presence button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+#presence button.here{color:var(--ok)}#presence button.away{color:var(--accent)}#presence button.stop{color:var(--rest)}
+#presence button.on.here{background:var(--ok);color:var(--on)}#presence button.on.away{background:var(--accent);color:var(--on)}#presence button.on.stop{background:var(--rest);color:var(--on);font-weight:700}#presence button.on.stop.safe{background:var(--ok)}.bannerline.stopped button.link{margin-left:8px;background:none;border:0;color:inherit;text-decoration:underline;cursor:pointer;font:inherit;padding:0}
+.bannerline.stopped{background:var(--rest);color:var(--on);margin:-8px -16px;padding:10px 16px;font-size:15px}.bannerline.away{color:var(--accent)}
 .kind{display:inline-block;flex:none;font-size:11px;font-weight:700;border-radius:999px;padding:0 7px;margin-left:6px;vertical-align:1px;color:var(--on)}button.line .kind{margin-left:0}.kind.decide{background:var(--bad)}.kind.look{background:var(--accent)}.kind.fyi{background:var(--mute)}
 .conn:empty{display:none}
 #banner:empty{display:none}#banner{display:flex;flex-direction:column;gap:4px;padding:8px 16px;background:var(--panel);border-bottom:1px solid var(--line)}
@@ -633,44 +634,78 @@ function renderConnStrip() {
 	text.title = head + "; " + more;
 	strip.hidden = false;
 }
-// The pilot's presence, held by katy (an away toggle with a third state, a kill switch): Here, Away or Stop, set by
-// this switch through katy; hidden until katy reports one.
+// The pilot's presence, held by katy (an away toggle with a third state that winds katy's team down), set by this switch
+// through katy; hidden until katy reports one. Its three states are named for what
+// katy's team does: Work (stored as here), Play (away) and Rest (stop); the stored values never change. Each is an icon
+// with its own colour and shape (colour is never the only cue), a tooltip with its name and meaning, and an aria-label.
 function presence() { return S.brij && S.brij.presence ? S.brij.presence.presence : null; }
-var PRESENCES = [["here", "Here", "You're at the keyboard: katy keeps working and serves Decides as they come"], ["away", "Away", "You're away from the keyboard: katy ships (finds work, builds it, lines up PRs for you to approve) and queues Decides; anything you do here brings you back"], ["stop", "Stop", "Kill switch: katy starts no subagents and makes no pushes, merges, lands or PRs; running ones stop at a safe point. Only you leave Stop"]];
-// Stop's wind-down (katy-rpc 1.26.37): while stopped, katy reports \`windDown\` on the presence: winding-down (subagents
-// still run to a safe point), then safe (Safe to switch posted). The Stop button says which and opens katy's Winding down
-// thread. None (an older katy, or not stopped): Stop as before.
+var PRESENCES = [["here", "Work", "katy's team moves the focused effort forward, or whatever you ask, and asks you before merges and other steps that need your permission"], ["away", "Play", "katy's team keeps the effort moving but never blocks on you: what needs your permission waits as a Decide while it takes on low-risk work (cleanups, research, small public fixes). You may be at the keyboard or not"], ["stop", "Rest", "katy winds its team down: it starts nothing new and publishes nothing, running subagents stop at a safe point, and everything the next session needs is stored on disk. Only you leave Rest"]];
+// katy's own name and meaning for a presence (katy-rpc 1.26.51 \`labels\` on the presence), else the built-in ones above:
+// an older katy sends none.
+function presenceLabel(i) {
+	var p = S.brij && S.brij.presence;
+	var l = p && p.labels && p.labels[PRESENCES[i][0]];
+	return l && typeof l.name === "string" && l.name && typeof l.meaning === "string" && l.meaning ? { name: l.name, meaning: l.meaning } : { name: PRESENCES[i][1], meaning: PRESENCES[i][2] };
+}
+// Each state's icon (16 px, currentColor): Work a briefcase, Play a kite, Rest a moon.
+var PRESENCE_ICONS = {
+	here: [["rect", { x: "2", y: "5", width: "12", height: "8.5", rx: "1.5" }], ["path", { d: "M5.8 5V3.6a1.1 1.1 0 0 1 1.1-1.1h2.2a1.1 1.1 0 0 1 1.1 1.1V5M2 8.8h12" }]],
+	away: [["path", { d: "M8 1.5 12.5 6 8 11.5 3.5 6Z" }], ["path", { d: "M8 1.5v10M3.5 6h9" }], ["path", { d: "M8 11.5c-1.6 1 .9 1.7-.9 3" }]],
+	stop: [["path", { d: "M13.2 9.6A5.6 5.6 0 1 1 6.4 2.8a4.4 4.4 0 0 0 6.8 6.8Z" }]],
+};
+function presenceIcon(value) {
+	if (typeof document === "undefined" || !document.createElementNS) return null;
+	var ns = "http://www.w3.org/2000/svg";
+	var svg = document.createElementNS(ns, "svg");
+	[["viewBox", "0 0 16 16"], ["width", "15"], ["height", "15"], ["fill", "none"], ["stroke", "currentColor"], ["stroke-width", "1.6"], ["stroke-linecap", "round"], ["stroke-linejoin", "round"], ["aria-hidden", "true"], ["focusable", "false"]].forEach(function (a) { svg.setAttribute(a[0], a[1]); });
+	PRESENCE_ICONS[value].forEach(function (p) {
+		var n = document.createElementNS(ns, p[0]);
+		Object.keys(p[1]).forEach(function (k) { n.setAttribute(k, p[1][k]); });
+		svg.appendChild(n);
+	});
+	return svg;
+}
+// Rest's wind-down (katy-rpc 1.26.37): while resting, katy reports \`windDown\` on the presence: winding-down (subagents
+// still run to a safe point), then safe (Safe to switch posted). The Rest button says which beside its moon and opens
+// katy's Winding down thread. None (an older katy, or not resting): Rest as before.
 function windDown() {
 	var p = S.brij && S.brij.presence;
 	var w = p && p.presence === "stop" ? p.windDown : null;
 	return w && (w.state === "winding-down" || w.state === "safe") && typeof w.thread === "string" ? w : null;
 }
-// The labels come from PRESENCES, so renaming the switch's presences changes them here too.
+// The names come from presenceLabel, so renaming the switch's presences changes them here too.
 function stopLabel() {
 	var w = windDown();
-	if (!w) return { text: PRESENCES[2][1], title: PRESENCES[2][2], thread: null, state: null };
-	if (w.state === "safe") return { text: "Safe to switch", title: "Katy has wound down and nothing runs: safe to start a new chat. Open the Winding down thread for the steps; choose " + PRESENCES[0][1] + " or " + PRESENCES[1][1] + " to resume", thread: w.thread, state: "safe" };
-	return { text: "Winding down\u2026", title: "Katy is winding down: running subagents stop at a safe point and report in the Winding down thread. Open it", thread: w.thread, state: "winding-down" };
+	var rest = presenceLabel(2);
+	if (!w) return { text: rest.name, title: rest.name + ": " + rest.meaning, thread: null, state: null };
+	if (w.state === "safe") return { text: "Safe to switch", title: "Katy has wound down and nothing runs: safe to start a new chat. Open the Winding down thread for the steps; choose " + presenceLabel(0).name + " or " + presenceLabel(1).name + " to resume", thread: w.thread, state: "safe" };
+	return { text: "Winding down…", title: "Katy is winding down: running subagents stop at a safe point and report in the Winding down thread. Open it", thread: w.thread, state: "winding-down" };
 }
 function renderPresence() {
 	var box = $("presence");
 	box.textContent = "";
 	var now = presence();
 	if (!now) return;
-	PRESENCES.forEach(function (p) {
+	PRESENCES.forEach(function (p, i) {
+		var label = presenceLabel(i);
 		var stop = p[0] === "stop" ? stopLabel() : null;
-		var b = el("button", p[0] + (now === p[0] ? " on" : "") + (stop && stop.state ? " " + stop.state : ""), stop ? stop.text : p[1]);
+		var b = el("button", p[0] + (now === p[0] ? " on" : "") + (stop && stop.state ? " " + stop.state : ""));
 		b.type = "button";
-		b.title = stop ? stop.title : p[2];
+		var icon = presenceIcon(p[0]);
+		if (icon) b.appendChild(icon);
+		// Rest winding down or safe to switch: the words beside the moon, as #93 showed them.
+		if (stop && stop.state) b.appendChild(el("span", "wd", stop.text));
+		b.title = stop ? stop.title : label.name + ": " + label.meaning;
+		b.setAttribute("aria-label", stop && stop.state ? label.name + ": " + stop.text : label.name);
 		b.setAttribute("role", "radio");
 		b.setAttribute("aria-checked", now === p[0] ? "true" : "false");
 		b.setAttribute("data-testid", "presence-" + p[0]);
 		if (stop && stop.state) b.setAttribute("data-wind-down", stop.state);
 		b.onclick = function () {
-			// Stopped and winding down: the button opens the Winding down thread.
+			// Resting and winding down: the button opens the Winding down thread.
 			if (stop && stop.thread && presence() === "stop") { if (typeof window.brijOpenThread === "function") window.brijOpenThread(stop.thread); return; }
 			if (presence() === p[0]) return;
-			if (p[0] === "stop" && !confirm("Stop katy? It starts nothing new, publishes nothing, and tells running subagents to stop at a safe point, until you leave Stop.")) return;
+			if (p[0] === "stop" && !confirm(label.name + "? katy winds its team down: it starts nothing new, publishes nothing, and tells running subagents to stop at a safe point, until you choose " + presenceLabel(0).name + " or " + presenceLabel(1).name + ".")) return;
 			api("/api/presence", { presence: p[0], key: APPROVER }).then(function (r) { if (r && r.body && r.body.error && typeof toast === "function") toast(r.body.error, "error"); });
 		};
 		box.appendChild(b);
@@ -688,8 +723,8 @@ function renderBanner() {
 		var sl = el("div", "bannerline stopped");
 		sl.setAttribute("data-testid", "stop-banner");
 		sl.setAttribute("role", "alert");
-		sl.appendChild(el("b", "", "Stopped."));
-		sl.appendChild(el("span", "", "katy starts no subagents and makes no pushes, merges, lands or PRs; running subagents stop at a safe point. Reads go on. Choose Here or Away to resume."));
+		sl.appendChild(el("b", "", presenceLabel(2).name + "."));
+		sl.appendChild(el("span", "", "katy winds its team down: it starts no subagents and makes no pushes, merges, lands or PRs; running subagents stop at a safe point. Reads go on. Choose " + presenceLabel(0).name + " or " + presenceLabel(1).name + " to resume."));
 		var wl = stopLabel();
 		if (wl.thread) {
 			var wb = el("button", "link", wl.state === "safe" ? "Safe to switch: see how" : "Winding down: see the thread");
@@ -708,8 +743,8 @@ function renderBanner() {
 			if (m.from === "session" && m.kind === "look" && m.at >= since) prs++;
 			(m.replies || []).forEach(function (r) { if (r.kind === "look" && r.at >= since) prs++; });
 		});
-		al.appendChild(el("b", "", "You're away."));
-		al.appendChild(el("span", "", "katy is carrying on with the work: " + prs + (prs === 1 ? " PR" : " PRs") + " for you so far, " + S.decisions.length + (S.decisions.length === 1 ? " decision" : " decisions") + " waiting." + (S.brij.presence.by === "timeout" ? " (Your idle timer ran out.)" : "") + " Do anything here to come back."));
+		al.appendChild(el("b", "", presenceLabel(1).name + "."));
+		al.appendChild(el("span", "", "katy's team keeps the effort moving and never blocks on you: " + prs + (prs === 1 ? " PR" : " PRs") + " for you so far, " + S.decisions.length + (S.decisions.length === 1 ? " decision" : " decisions") + " waiting." + (S.brij.presence.by === "timeout" ? " (Your idle timer ran out.)" : "") + " Do anything here to come back to " + presenceLabel(0).name + "."));
 		box.appendChild(al);
 	}
 	if (stale()) {

@@ -659,7 +659,7 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 		const k = view.katy as Record<string, string> | null;
 		const home: HomeView = {
 			katy: { serving, why: serving ? null : link.why ?? (link.state === "starting" ? "brij is starting katy:rpc" : "brij can't reach katy"), state: k?.state ?? null, session: k?.session ?? null, harness: k?.harness ?? null, since: k?.since ?? null },
-			presence: view.presence ? { presence: view.presence.presence, since: view.presence.since, by: view.presence.by } : null,
+			presence: view.presence ? { presence: view.presence.presence, since: view.presence.since, by: view.presence.by, ...(view.presence.labels ? { labels: view.presence.labels } : {}) } : null,
 			effort: null,
 			decisions: [],
 			agents: null,

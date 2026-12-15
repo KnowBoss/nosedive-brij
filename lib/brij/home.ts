@@ -8,6 +8,7 @@ import { parseWorktrees, readFile } from "./read.ts";
 import type { MountRow } from "./mount.ts";
 import { READ_HREF } from "./reader.ts";
 import { type EffortsView, heroPrRef } from "./view.ts";
+import type { PresenceLabels } from "./katy.ts";
 
 // The header's two targets (the word "bridge" became an icon reminiscent of a spaceship's bridge
 // that opens its own view, and the name of the hero katy ships from follows Brij and opens /hero, a view of the hero).
@@ -258,8 +259,8 @@ const gistOf = (text: string, n = 120) => {
 
 /** The views' shared look: /katy's palette (AA in both themes), cards per section, 44 px links on touch. */
 const VIEW_CSS = String.raw`
-:root{--bg:#f7f7f5;--panel:#fff;--ink:#1d1f23;--mute:#666b75;--line:#e3e3df;--accent:#2563eb;--ok:#17703d;--warn:#8a5a00;--bad:#c53030;--chip:#eef0f3;--on:#fff;color-scheme:light}
-@media (prefers-color-scheme:dark){:root{--bg:#111316;--panel:#191c21;--ink:#e4e6ea;--mute:#9aa1ad;--line:#2a2e35;--accent:#7aa7ff;--ok:#3fbf73;--warn:#e0a640;--bad:#f06a6a;--chip:#252a31;--on:#111316;color-scheme:dark}}
+:root{--bg:#f7f7f5;--panel:#fff;--ink:#1d1f23;--mute:#666b75;--line:#e3e3df;--accent:#2563eb;--ok:#17703d;--warn:#8a5a00;--bad:#c53030;--chip:#eef0f3;--rest:#6b46c1;--on:#fff;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#111316;--panel:#191c21;--ink:#e4e6ea;--mute:#9aa1ad;--line:#2a2e35;--accent:#7aa7ff;--ok:#3fbf73;--warn:#e0a640;--bad:#f06a6a;--chip:#252a31;--rest:#b197fc;--on:#111316;color-scheme:dark}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,Segoe UI,sans-serif}
 #top{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--panel)}#top h1{font-size:15px;margin:0}#top .other{margin-left:auto;font-size:13px}
@@ -271,7 +272,7 @@ section>h2{font-size:13px;margin:0 0 6px;text-transform:uppercase;letter-spacing
 ul.rows{list-style:none;margin:0;padding:0;display:grid;gap:6px}ul.rows li{overflow-wrap:anywhere}
 .row{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}.row .grow{flex:1 1 14em;min-width:0}
 .chip{display:inline-block;font-size:11.5px;font-weight:600;border-radius:999px;padding:0 8px;border:1px solid var(--line);color:var(--mute);white-space:nowrap}
-.chip.ok{background:var(--ok);border-color:var(--ok);color:var(--on)}.chip.warn{background:var(--warn);border-color:var(--warn);color:var(--on)}.chip.bad{background:var(--bad);border-color:var(--bad);color:var(--on)}.chip.accent{background:var(--accent);border-color:var(--accent);color:var(--on)}
+.chip.ok{background:var(--ok);border-color:var(--ok);color:var(--on)}.chip.warn{background:var(--warn);border-color:var(--warn);color:var(--on)}.chip.bad{background:var(--bad);border-color:var(--bad);color:var(--on)}.chip.rest{background:var(--rest);border-color:var(--rest);color:var(--on)}.chip.accent{background:var(--accent);border-color:var(--accent);color:var(--on)}
 .big{font-size:22px;font-weight:700;line-height:1}
 code{font:12.5px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow-wrap:anywhere}
 dl.facts{display:grid;grid-template-columns:max-content 1fr;gap:2px 12px;margin:0}dl.facts dt{color:var(--mute)}dl.facts dd{margin:0;overflow-wrap:anywhere}
@@ -380,7 +381,7 @@ export function homeEffort(efforts: EffortsView, origin: string | null, prs: PrR
 export type HomeView = {
 	/** Whether katy serves brij (its rpc is ready); `why` says why not. */
 	katy: { serving: boolean; why: string | null; state: string | null; session: string | null; harness: string | null; since: string | null };
-	presence: { presence: string; since: string | null; by: string | null } | null;
+	presence: { presence: string; since: string | null; by: string | null; labels?: PresenceLabels } | null;
 	effort: { mode: string; name: string | null; branch: string | null; pr: PrRow | null; heroPr: number | null; prUrl: string | null } | null;
 	decisions: { thread: string; title: string | null; text: string; at: string; effort: string | null }[];
 	agents: PoolAgent[] | null;
@@ -398,10 +399,11 @@ export type HomeView = {
 	mounts?: MountRow[];
 };
 
+/** Each presence by the name and colour the header's switch shows (Work, Play, Rest), with katy's meaning when it sent one. */
 const PRESENCE: Record<string, [string, string, string]> = {
-	here: ["Here", "ok", "katy serves your Decides as they come"],
-	away: ["Away", "warn", "katy ships within your rules and queues its Decides"],
-	stop: ["Stop", "bad", "katy starts nothing new and publishes nothing until you leave Stop"],
+	here: ["Work", "ok", "katy's team moves the focused effort forward and asks you before merges and other steps that need your permission"],
+	away: ["Play", "accent", "katy's team keeps the effort moving, never blocks on you, and queues what needs your permission as Decides"],
+	stop: ["Rest", "rest", "katy winds its team down: it starts nothing new and publishes nothing until you choose Work or Play"],
 };
 const KATY_STATE: Record<string, [string, string]> = { listening: ["listening", "ok"], busy: ["busy", "warn"], stale: ["stale", "bad"], disconnected: ["no session", ""] };
 
@@ -477,12 +479,14 @@ export function homePage(v: HomeView, now = Date.now(), nonce = ""): string {
 	const parts: string[] = [];
 	parts.push(waiting(v));
 	// Presence, and katy.
-	const p = v.presence ? PRESENCE[v.presence.presence] : null;
+	const builtIn = v.presence ? PRESENCE[v.presence.presence] : null;
+	const told = v.presence?.labels?.[v.presence.presence as keyof PresenceLabels];
+	const p = builtIn && told ? [told.name, builtIn[1], told.meaning] : builtIn;
 	const ks = v.katy.state ? KATY_STATE[v.katy.state] : null;
 	const katyLine = !v.katy.serving
 		? `<span class="chip bad">katy is not here</span><span class="mute">${esc(v.katy.why ?? "brij can't reach katy")}</span>`
 		: `<span>katy</span><span class="chip ${ks?.[1] ?? ""}">${esc(ks?.[0] ?? v.katy.state ?? "starting")}</span>${v.katy.session ? `<span class="mute">${esc(v.katy.harness ?? "")} session <code>${esc(v.katy.session.slice(0, 8))}</code>${v.katy.since ? `, connected ${esc(ago(v.katy.since, now))}` : ""}</span>` : `<span class="mute">messages wait for the next katy</span>`}`;
-	parts.push(`<section data-testid="home-presence"><h2>Presence</h2><ul class="rows">${p ? `<li class="row"><span>You're</span><span class="chip ${p[1]}">${p[0]}</span>${v.presence!.since ? `<span class="mute">since ${esc(ago(v.presence!.since, now))}</span>` : ""}<span class="grow mute">${esc(p[2])}; switch it in the header</span></li>` : ""}<li class="row">${katyLine}</li></ul></section>`);
+	parts.push(`<section data-testid="home-presence"><h2>Presence</h2><ul class="rows">${p ? `<li class="row"><span>katy's team:</span><span class="chip ${p[1]}">${esc(p[0])}</span>${v.presence!.since ? `<span class="mute">since ${esc(ago(v.presence!.since, now))}</span>` : ""}<span class="grow mute">${esc(p[2])}; switch it in the header</span></li>` : ""}<li class="row">${katyLine}</li></ul></section>`);
 	if (v.katy.serving) {
 		// The effort and its PR.
 		const e = v.effort;
