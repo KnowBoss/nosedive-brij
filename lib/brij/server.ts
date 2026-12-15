@@ -17,7 +17,7 @@ import { docRegistry, findVendor, resolveRead, VENDOR } from "./read.ts";
 import { readMissing, readPage, type ReadVendor } from "./reader.ts";
 import { migrateBridgeChat } from "./migrate.ts";
 import { pilotCommands, resolvePilot } from "./pilot.ts";
-import { describeTaken } from "./port.ts";
+import { describeTaken, freePortNear, windowsReserved } from "./port.ts";
 import { deviceUi, patchUi } from "./ui.ts";
 import { type EffortsView, effortsView } from "./view.ts";
 import { ageEfforts } from "./effort-age.ts";
@@ -212,6 +212,31 @@ export function dropStale(main: string, stale: Holder | null): void {
  */
 export function portTaken(main: string, port: number, why = describeTaken(main, port)): BrijError {
 	return new BrijError(`brij: port ${port} is taken${why ? ` (${why})` : ""}; set another with --port <n> or brij.port in .nosedive/local/config.yaml`, "port-taken", 409);
+}
+
+/**
+ * portTaken, and on Windows, when nothing names a holder, that Windows may reserve the port's range, how to check, and a
+ * port that binds now. brij still doesn't move to it: the pilot's saved link names the port.
+ */
+export async function explainTaken(main: string, port: number, platform: NodeJS.Platform = process.platform, why = describeTaken(main, port)): Promise<BrijError> {
+	if (!why && platform === "win32") why = windowsReserved(port, await freePortNear(port));
+	return portTaken(main, port, why);
+}
+
+/**
+ * The error a failed listen on <port> gives. A taken port (EADDRINUSE; on Windows also EACCES, which a port in a reserved
+ * range gives) goes through explain; should that reject, the plain error stands. Never rejects.
+ */
+export async function listenFailed(
+	main: string,
+	port: number,
+	e: NodeJS.ErrnoException,
+	platform: NodeJS.Platform = process.platform,
+	explain: (main: string, port: number, platform: NodeJS.Platform) => Promise<BrijError> = explainTaken,
+): Promise<BrijError> {
+	const plain = new BrijError(`brij: ${e.message}`, "failed", 500);
+	if (e.code !== "EADDRINUSE" && !(e.code === "EACCES" && platform === "win32")) return plain;
+	return explain(main, port, platform).catch(() => (e.code === "EADDRINUSE" ? portTaken(main, port, "") : plain));
 }
 
 /** The hero's fixed brij port: `brij.port` in `.nosedive/local/config.yaml` or `.nosedive/config.yaml`, else one derived from the hero's id. */
@@ -953,7 +978,7 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 			for (const s of EARLY_SIGNALS) process.off(s, onEarlySignal);
 		});
 		server.once("error", (e: NodeJS.ErrnoException) =>
-			fail(e.code === "EADDRINUSE" ? portTaken(main, wanted) : new BrijError(`brij: ${e.message}`, "failed", 500)),
+			void listenFailed(main, wanted, e).then(fail),
 		);
 		server.listen(wanted, "127.0.0.1", () => ok());
 	});
