@@ -2381,10 +2381,10 @@ test("page: the presence switch shows Work, Play and Rest as icons with colours,
 	assert.ok(shapes.every((s) => s.length > 0) && new Set(shapes).size === 3, "three distinct icons");
 	assert.ok(shapes[0]!.startsWith("rect:") && /path:M8 1\.5 12\.5 6/.test(shapes[1]!) && /^path:M13\.2 9\.6A5\.6 5\.6/.test(shapes[2]!), "briefcase, kite, moon");
 	assert.match(all[0]!.title!, /^Work: katy's team moves the focused effort forward/);
-	assert.match(all[1]!.title!, /^Play: You're not watching brij \(set by hand or by your AFK timer\): katy's team keeps the effort moving and never blocks on you.*Anything you do here means you're back to see approvals: it returns to Work$/);
+	assert.match(all[1]!.title!, /^Play: You're not watching brij \(set by hand or by your AFK timer\): katy's team keeps the effort moving and never blocks on you.*Anything you do here means you're back to see approvals and returns you to Work, except after Wrap up for me, which stays Play for the rest of your working day$/);
 	assert.match(all[2]!.title!, /^Rest: katy winds its team down/);
 	// Colour is never the only cue, and each state has its own: green, blue, purple; the chosen one filled.
-	for (const css of ["#presence button.here{color:var(--ok)}", "#presence button.away{color:var(--accent)}", "#presence button.stop{color:var(--rest)}", "#presence button.on.here{background:var(--ok)", "#presence button.on.away{background:var(--accent)", "#presence button.on.stop{background:var(--rest)", "--rest:#6b46c1", "--rest:#b197fc"]) assert.ok(p.html.includes(css), css);
+	for (const css of ["#presence button.here{color:var(--ok)}", "#presence button.away{color:var(--accent)}", "#presence button.stop{color:var(--rest)}", "#presence button.on.here{background:var(--ok)", "#presence button.on.away{background:var(--accent)", "#presence button.on.stop{background:var(--rest)", "--rest:#6b46c1", "--rest:#b197fc", "@media (pointer:coarse){#presence button{min-width:44px;min-height:44px;justify-content:center}}"]) assert.ok(p.html.includes(css), css);
 	// A click sets the stored value; Rest asks first, by its name.
 	p.button("away").onclick!();
 	p.button("stop").onclick!();

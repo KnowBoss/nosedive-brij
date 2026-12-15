@@ -278,7 +278,7 @@ export function guard(req: IncomingMessage, mount: Mount, presence: string | nul
 	if (!isWrite(req.method)) return null;
 	const given = String(first(req.headers[PAGE_KEY_HEADER]) ?? "").slice(0, 200);
 	if (!fromPage(req) || !given || !eq(given, mount.pageKey)) return { status: 403, error: "a write needs the page key: only the page itself may write" };
-	if (presence === "stop") return { status: 423, error: "katy's presence is Stop: nothing is written until you leave it" };
+	if (presence === "stop") return { status: 423, error: "katy's presence is Rest: nothing is written until you choose Work or Play" };
 	return null;
 }
 

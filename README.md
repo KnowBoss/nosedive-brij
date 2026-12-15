@@ -217,7 +217,8 @@ katy's team does (katy#154), stored as before as `here`, `away` and `stop`:
 - **Play** (`away`, a blue kite; set by hand or by the pilot's AFK timer): the pilot isn't watching brij (they may be
   elsewhere, even at the keyboard in another app); the team keeps the effort moving but never blocks on them, queuing
   what needs permission as Decides and taking on low-risk work; a blue banner. Any interaction with brij means they're
-  back and ready to see approvals, so it returns to Work (auto-return, below).
+  back and ready to see approvals, so it returns to Work (auto-return, below), except a Play set by End of day's Wrap
+  up for me, which stays for the rest of their working day. On a touch screen each state is a 44 px target.
 - **Rest** (`stop`, a purple moon): katy winds its team down: it starts no subagents and makes no pushes, merges, lands
   or PRs, and its publishing commands refuse with `stopped`; a purple banner until the pilot leaves it.
 
