@@ -399,10 +399,13 @@ export type HomeView = {
 	mounts?: MountRow[];
 };
 
-/** Each presence by the name and colour the header's switch shows (Ship, Tidy, Rest), with katy's meaning when it sent one. */
+/**
+ * Each presence by the name and colour the header's switch shows (Ship, Tidy, Rest), with katy's meaning when it sent one.
+ * The built-in meanings promise no more than an older katy (no labels) does: only katy's own say Tidy is low-risk only.
+ */
 const PRESENCE: Record<string, [string, string, string]> = {
 	here: ["Ship", "ok", "you're watching: katy's team builds and lands, and approvals come to you"],
-	away: ["Tidy", "accent", "you're not watching: katy's team does only low-risk work, and its asks wait for you; anything you do here returns to Ship, except after Wrap up for me, which keeps the working day"],
+	away: ["Tidy", "accent", "you're not watching: katy carries on within your rules, and its asks wait for you; anything you do here returns to Ship"],
 	stop: ["Rest", "rest", "katy winds its team down: it starts nothing new and publishes nothing until you choose Ship or Tidy"],
 };
 const KATY_STATE: Record<string, [string, string]> = { listening: ["listening", "ok"], busy: ["busy", "warn"], stale: ["stale", "bad"], disconnected: ["no session", ""] };
