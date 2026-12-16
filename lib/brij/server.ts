@@ -909,7 +909,7 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 				const r = await katy.call("find-work", { ...findWorkWho(ask, many), category: ask.category, effort: named, hint: ask.hint, pilot: pilot.user, ...(pilot.device ? { device: pilot.device } : {}), via: "brij", ...(key ? { key } : {}) });
 				feed.refresh();
 				wrote();
-				// katy-rpc 1.26.51: in Tidy katy starts low-risk work itself (`auto`), no proposal to approve.
+				// In Tidy a katy that answers `auto` starts low-risk work itself, no proposal to approve.
 				return json(res, 200, { thread: typeof r.thread === "string" ? r.thread : typeof r.id === "string" ? r.id : null, agent: ask.agent, ...(many ? { agents: ask.idle } : {}), category: ask.category, effort: ask.effort, idle: ask.idle, ...(r.auto === true ? { auto: true } : {}) });
 			} catch (e) {
 				const x = e as BrijError;

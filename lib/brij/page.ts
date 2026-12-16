@@ -641,8 +641,8 @@ function renderConnStrip() {
 // with its own colour and shape (colour is never the only cue), a tooltip with its name and meaning, and an aria-label.
 function presence() { return S.brij && S.brij.presence ? S.brij.presence.presence : null; }
 var PRESENCES = [["here", "Ship", "You're watching: katy's team builds and lands, and approvals come to you"], ["away", "Tidy", "You're not watching: katy carries on within your rules and its asks wait for you. Anything you do here returns you to Ship"], ["stop", "Rest", "katy winds its team down: it starts nothing new and publishes nothing, running subagents stop at a safe point, and everything the next session needs is stored on disk. Only you leave Rest"]];
-// katy's own name and meaning for a presence (katy-rpc 1.26.51 \`labels\` on the presence), else the built-in ones above:
-// an older katy sends none. Its away rules aren't Tidy's low-risk-only ones, so the built-in meanings promise no more
+// katy's own name and meaning for a presence (\`labels\` on the presence, when katy sends them), else the built-in ones
+// above: a katy that sends no presence labels. Its away rules aren't Tidy's low-risk-only ones, so the built-in meanings promise no more
 // than any katy does: only katy's own labels (and labelled() below) say low-risk only.
 function labelled() { var p = S.brij && S.brij.presence; return Boolean(p && p.labels && p.labels.away && typeof p.labels.away.meaning === "string" && p.labels.away.meaning); }
 function presenceLabel(i) {
@@ -742,7 +742,7 @@ function renderBanner() {
 		al.setAttribute("data-testid", "away-banner");
 		var waiting = S.decisions.length + (S.decisions.length === 1 ? " decision" : " decisions") + " waiting.";
 		var said;
-		// Tidy's low-risk work merges nothing, so its banner counts no PRs; an older katy's away may, so it still does.
+		// Tidy's low-risk work merges nothing, so its banner counts no PRs; the away of a katy that sends no presence labels may, so it still does.
 		if (labelled()) said = "katy's team does only low-risk work and never blocks on you: " + waiting;
 		else {
 			var since = S.brij.presence.since || "";
@@ -1489,7 +1489,7 @@ window.brijFindWork = function (idem) {
 		}
 		var n = (r.body.idle || []).length;
 		var where = r.body.effort === "hero" || r.body.effort === "main" ? "the hero" : "the " + r.body.effort + " effort";
-		// Tidy (katy-rpc 1.26.51 \`auto\`): katy starts low-risk work itself, noting each start; no proposal to approve.
+		// Tidy (katy's \`auto\`, when it sends one): katy starts low-risk work itself, noting each start; no proposal to approve.
 		toast(r.body.auto === true ? "Katy is filling " + n + " idle " + (n === 1 ? "slot" : "slots") + " in " + where + " with low-risk work itself (" + presenceLabel(1).name + "): each start is noted in the new thread, and anything that needs your word waits for " + presenceLabel(0).name : "Asked Katy to find work for " + n + " idle " + (n === 1 ? "agent" : "agents") + " in " + where + ": Katy proposes in the new thread, and nothing starts until you approve", "info");
 		if (r.body.thread) window.brijOpenThread(r.body.thread);
 		return { ok: true, effort: r.body.effort, thread: r.body.thread, auto: r.body.auto === true };

@@ -191,7 +191,7 @@ const KATY_HOME: HomeView = {
 test("/home with katy: presence and since when, the effort and its PR, the open Decides counted across efforts, the agents, the open PRs hero first", () => {
 	const html = homePage(KATY_HOME, Date.parse("2026-12-10T16:00:00Z"), "n0nce");
 	assert.ok(html.includes('<span>katy\'s team:</span><span class="chip accent">Tidy</span><span class="mute">since 30 min ago</span>'), "presence (away, shown as Tidy), since when");
-	// katy's labels (katy-rpc 1.26.51) name it and say what it means; Rest has its own colour.
+	// katy's presence labels, when it sends them, name it and say what it means; Rest has its own colour.
 	const told = homePage({ ...KATY_HOME, presence: { presence: "stop", since: null, by: "test-pilot", labels: { here: { name: "Ship", meaning: "w" }, away: { name: "Tidy", meaning: "p" }, stop: { name: "Rest", meaning: "katy winds its team down" } } } }, Date.parse("2026-12-10T16:00:00Z"), "n0nce");
 	assert.ok(told.includes('<span class="chip rest">Rest</span><span class="grow mute">katy winds its team down; switch it in the header</span>'), "katy's meaning");
 	assert.ok(html.includes("claude-code session <code>abcdef01</code>, connected 1 h ago"));
@@ -355,7 +355,7 @@ test("/home's focus: the hero (katy's hero, or an older main) says no effort and
 	assert.ok(none.includes("The checkout is on <code>feat-x</code>, which records to no effort"));
 });
 
-// An older katy (no labels) works on in away as its own rules say: /brij promises low-risk-only Tidy only in katy's words.
+// A katy that sends no presence labels works on in away as its own rules say: /brij promises low-risk-only Tidy only in katy's words.
 test("/brij: without katy's labels Tidy promises nothing low-risk; with them, katy's meaning says so", () => {
 	const at = Date.parse("2026-12-10T16:00:00Z");
 	const old = homePage({ ...KATY_HOME, presence: { presence: "away", since: null, by: "test-pilot" } }, at, "n");

@@ -157,10 +157,10 @@ test("the pilot's presence from katy: Stop's wind-down (katy-rpc 1.26.37) only w
 	assert.equal(pilotOf({ presence: "stop", windDown: { state: "safe", thread: 'x"]{}' } }).windDown, undefined, "only a thread id");
 });
 
-test("the pilot's presence from katy: Ship / Tidy / Rest labels (katy-rpc 1.26.51) only when katy sent all three well formed", () => {
+test("the pilot's presence from katy: Ship / Tidy / Rest labels only when katy sent all three well formed", () => {
 	const labels = { here: { name: "Ship", meaning: "builds and lands" }, away: { name: "Tidy", meaning: "low-risk work only" }, stop: { name: "Rest", meaning: "winds down" } };
 	assert.deepEqual(pilotOf({ event: "presence", presence: "away", since: "a", by: "p", from: "here", labels }), { presence: "away", since: "a", by: "p", from: "here", labels }, "the stored value as it was, with katy's labels");
-	assert.equal(pilotOf({ presence: "away" }).labels, undefined, "an older katy sends none");
+	assert.equal(pilotOf({ presence: "away" }).labels, undefined, "a katy that sends no presence labels");
 	assert.equal(pilotOf({ presence: "away", labels: { ...labels, stop: { name: "Rest" } } }).labels, undefined, "a meaning missing");
 	assert.equal(pilotOf({ presence: "away", labels: { here: labels.here, away: labels.away } }).labels, undefined, "a state missing");
 	assert.equal(pilotOf({ presence: "away", labels: "Ship" }).labels, undefined);

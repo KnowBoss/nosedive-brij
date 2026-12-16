@@ -30,8 +30,8 @@ export type PoolAgent = {
 	 */
 	task?: PoolTask | null;
 	/**
-	 * katy-rpc 1.26.51: its approval card has waited over 2 minutes (the card's id and since when); in Tidy katy fills a free
-	 * slot meanwhile. Null or absent otherwise, and from an older katy.
+	 * Its approval card has waited over 2 minutes (the card's id and since when); in Tidy katy fills a free
+	 * slot meanwhile. Null or absent otherwise, and from a katy that doesn't send it.
 	 */
 	blocked?: { card: string; since: string } | null;
 };
