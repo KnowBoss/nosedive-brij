@@ -2272,6 +2272,23 @@ test("page: on another pilot's effort the focus pill shows a handshake, and only
 	assert.match(focus.title, /^Helping on audit-log: pilot-b's effort\. Katy's focus: audit-log\. /);
 	assert.match(focus.attrs["aria-label"]!, /^Helping on audit-log: pilot-b's effort\. Katy's focus: audit-log\./, "said to a screen reader too (the emoji is aria-hidden)");
 	assert.equal(focus.className, "", "the pill looks as it does otherwise");
+	assert.equal(p.dom.find("effort-helping"), undefined, "the dialog closed");
+	// The dialog says it too, beside the effort's name; Focus on… names another pilot's effort's pilot.
+	S.focusOpen = true;
+	p.renderEfforts();
+	const where = p.dom.find("effort-where")!;
+	const helping = p.dom.find("effort-helping")!;
+	assert.equal(helping.textContent, "🤝 Helping on audit-log: pilot-b's effort");
+	assert.equal(helping.parentNode, where, "in the Focus row");
+	assert.equal(where.childNodes.indexOf(helping), where.childNodes.findIndex((n) => n.className === "about") + 1, "right after the effort's name and PR");
+	assert.equal(helping.title, "This effort is pilot-b's: you're helping on it, and it stays theirs");
+	S.brij = { efforts: { current: "reader-search", mode: "effort", branch: "nosedive/effort/reader-search", efforts: rows } };
+	p.renderEfforts();
+	assert.equal(p.dom.find("effort-helping"), undefined, "not on the pilot's own effort");
+	const labels = p.checkoutTargets((S.brij as { efforts: unknown }).efforts).map((t) => t.label);
+	assert.ok(labels.includes("audit-log (nosedive/effort/audit-log) · pilot-b's"), "Focus on… names whose another pilot's effort is");
+	assert.ok(!labels.some((l) => l.includes("pilot-a")), "never the pilot's own");
+	S.focusOpen = false;
 	// The pilot's own effort: no handshake, no Helping.
 	S.brij = { efforts: { current: "reader-search", mode: "effort", branch: "nosedive/effort/reader-search", efforts: rows } };
 	p.renderEfforts();
