@@ -306,7 +306,7 @@ function readLinks(text: string, hero = "/home/pilot/hero"): string[] {
 
 test("page: a hero .md in the chat links to the reader, /read/<path>, bare, quoted, as a markdown link or under the hero's path", () => {
 	assert.deepEqual(readLinks("see kb/01a25ba0-0000-7000-8000-000000000002.md and ORCHESTRATION.md."), ["[kb/01a25ba0-0000-7000-8000-000000000002.md](/read/kb/01a25ba0-0000-7000-8000-000000000002.md)", "[ORCHESTRATION.md](/read/ORCHESTRATION.md)"]);
-	assert.deepEqual(readLinks("in `efforts/team-bridge/x.md` now"), ["[efforts/team-bridge/x.md](/read/efforts/team-bridge/x.md)"], "inline code that is a path links, its code kept");
+	assert.deepEqual(readLinks("in `efforts/some-team/x.md` now"), ["[efforts/some-team/x.md](/read/efforts/some-team/x.md)"], "inline code that is a path links, its code kept");
 	assert.deepEqual(readLinks("[the chat goal](kb/a.md) and [docs](https://example.com/a.md)"), ["[the chat goal](/read/kb/a.md)"], "an http(s) link stays external");
 	assert.deepEqual(readLinks("/home/pilot/hero/capes/brij/README.md and /etc/x.md"), ["[/home/pilot/hero/capes/brij/README.md](/read/capes/brij/README.md)"], "an absolute path only under the hero");
 	assert.deepEqual(readLinks("./AGENTS.md ../up.md a/../b.md"), ["[./AGENTS.md](/read/AGENTS.md)"], "no climbing out");
@@ -1140,7 +1140,7 @@ test("page sends a new thread to the effort in view, or the focused one under Al
 
 // Batch 2: usable with 10 or more efforts: a search, recent ones near the top, every one reachable by keyboard.
 test("page's View menu with 12 efforts: focused pinned, the 3 most recent next, then the rest by name; a search narrows it; arrows, Enter and Esc work it", () => {
-	const names = ["web-shell", "audit-log", "reader-search", "katy-core", "brij-ui", "billing", "search-index", "mobile", "onboarding", "perf", "docs-site", "team-bridge"];
+	const names = ["web-shell", "audit-log", "reader-search", "katy-core", "brij-ui", "billing", "search-index", "mobile", "onboarding", "perf", "docs-site", "some-team"];
 	const efforts = names.map((name) => ({ name, stage: "build", branch: `nosedive/effort/${name}`, heroPr: null }));
 	const threads: Record<string, unknown> = {
 		t1: { effort: "billing", updatedAt: "2026-12-10T10:00:00Z", state: "open" },
@@ -1159,7 +1159,7 @@ test("page's View menu with 12 efforts: focused pinned, the 3 most recent next, 
 		"# Focused", "katy-core · build",
 		"# Recent", "perf · build1 new", "docs-site · build", "billing · build",
 		"# Everything", "All4 new", "Hero (no effort)",
-		"# Efforts", "audit-log · build", "brij-ui · build", "mobile · build3 new", "onboarding · build", "reader-search · build", "search-index · build", "team-bridge · build", "web-shell · build",
+		"# Efforts", "audit-log · build", "brij-ui · build", "mobile · build3 new", "onboarding · build", "reader-search · build", "search-index · build", "some-team · build", "web-shell · build",
 	], "every effort once; a deleted thread doesn't make one recent");
 	const search = p.dom.find("effort-search")!;
 	assert.equal(search.attrs.role, "combobox");

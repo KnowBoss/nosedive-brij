@@ -78,7 +78,7 @@ const state = async (s: { port: number; token: string }) => JSON.parse((await ca
 test("mounted thread actions are checked and a none or slow mount contributes no buttons", async () => {
 	const mount = (cape: string, action?: Mount["mod"]["threadActions"]): Mount => ({ cape, path: `/${cape}`, title: cape, version: 1, commit: "a".repeat(40), dir: "/tmp", pageKey: "k", mod: { handle() {}, header() { return null; }, ...(action ? { threadActions: action } : {}) } });
 	const errors: string[] = [];
-	const thread = { id: "01a2709d-7b10-7eea-a269-ba83e3ae75ab", title: "Thread diff", effort: "helm", feat: "01a2709d-7b10-7eea-a269-ba83e3ae75aa" };
+	const thread = { id: "01a25ba0-0000-7000-8000-000000000016", title: "Thread diff", effort: "some-effort", feat: "01a25ba0-0000-7000-8000-000000000017" };
 	const actions = await readThreadActions(
 		[
 			mount("diff", (got) => {

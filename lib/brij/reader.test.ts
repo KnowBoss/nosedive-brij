@@ -55,10 +55,10 @@ test("reader: a file without frontmatter is all body; CRLF and a BOM are tolerat
 const readHref = new Function(`${READ_HREF}; return readHref;`)() as (href: string, doc: string, fromRoot?: boolean) => { href: string; external: boolean } | null;
 
 test("reader: links rewrite into the reader: relative .md against the doc's folder, kb/<id>.md and bare uuids, http(s) to a new tab", () => {
-	const at = "capes/bridge/kb/01a242fb-2de1-7cdc-b7c3-9c3c19c1bd9f.md";
-	assert.deepEqual(readHref("01a241e3-8f0b-7bd3-a746-1cf916351258.md", at), { href: "/read/capes/bridge/kb/01a241e3-8f0b-7bd3-a746-1cf916351258.md", external: false }, "a sibling in its own kb");
+	const at = "capes/some-cape/kb/01a25ba0-0000-7000-8000-000000000010.md";
+	assert.deepEqual(readHref("01a25ba0-0000-7000-8000-000000000011.md", at), { href: "/read/capes/some-cape/kb/01a25ba0-0000-7000-8000-000000000011.md", external: false }, "a sibling in its own kb");
 	assert.deepEqual(readHref("../../../kb/01a25ba0-0000-7000-8000-000000000002.md", at), { href: "/read/kb/01a25ba0-0000-7000-8000-000000000002.md", external: false }, "up to the hero's kb");
-	assert.deepEqual(readHref("../README.md#usage", at), { href: "/read/capes/bridge/README.md#usage", external: false }, "the anchor is kept");
+	assert.deepEqual(readHref("../README.md#usage", at), { href: "/read/capes/some-cape/README.md#usage", external: false }, "the anchor is kept");
 	assert.deepEqual(readHref("./ORCHESTRATION.md", "README.md"), { href: "/read/ORCHESTRATION.md", external: false });
 	assert.deepEqual(readHref("/kb/x.md", at), { href: "/read/kb/x.md", external: false }, "/… is from the hero root");
 	assert.deepEqual(readHref("/read/kb/x.md", at), { href: "/read/kb/x.md", external: false }, "a reader link stays one");
@@ -66,7 +66,7 @@ test("reader: links rewrite into the reader: relative .md against the doc's fold
 	assert.deepEqual(readHref("kb/my%20doc.md", "README.md"), { href: "/read/kb/my%20doc.md", external: false });
 	assert.deepEqual(readHref("https://example.com/a.md", at), { href: "https://example.com/a.md", external: true });
 	assert.deepEqual(readHref("#spec", at), { href: "#spec", external: false });
-	for (const dead of ["../../../../x.md", "../src/i01a242fb2de17cdcb7c39c3c19c1bd9f.ts", "javascript:alert(1)", "data:text/html,x", "//evil.example/x.md", "", "file:///etc/x.md"])
+	for (const dead of ["../../../../x.md", "../src/i01a25ba0000070008000000000000010.ts", "javascript:alert(1)", "data:text/html,x", "//evil.example/x.md", "", "file:///etc/x.md"])
 		assert.equal(readHref(dead, at), null, `dropped: ${dead}`);
 });
 
@@ -87,7 +87,7 @@ test("reader: in a local doc (.nosedive/local), relative links stay in its folde
 test("reader: the card's frontmatter links: kb/<id>.md from the doc's root (the hero's or a cape's), a bare <id>.md beside the doc", () => {
 	const cardHref = new Function(`${READ_HREF}; return cardHref;`)() as (key: string, doc: string) => { href: string } | null;
 	assert.equal(cardHref("kb/b.md", "kb/a.md")!.href, "/read/kb/b.md");
-	assert.equal(cardHref("kb/b.md", "capes/bridge/kb/a.md")!.href, "/read/capes/bridge/kb/b.md");
+	assert.equal(cardHref("kb/b.md", "capes/some-cape/kb/a.md")!.href, "/read/capes/some-cape/kb/b.md");
 	assert.equal(cardHref("01a25ba0-0000-7000-8000-000000000006.md", "kb/a.md")!.href, "/read/kb/01a25ba0-0000-7000-8000-000000000006.md");
 	assert.equal(cardHref("artifacts/x.sh", "kb/a.md"), null, "not a .md: shown as text");
 });

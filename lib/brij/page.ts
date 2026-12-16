@@ -1368,7 +1368,7 @@ function renderCheckout(box, info) {
 	checkoutPanel = p;
 	if (p.parentNode !== box) box.appendChild(p);
 }
-// What a failed switch says: which branch the checkout is on, and what to do next (guide).
+// What a failed switch says: which branch the checkout is on, and what to do next.
 function switchFailedText(sw) {
 	var info = effortsInfo();
 	// katy names no branch on a detached HEAD; nor does the bar (efforts read, branch null).
