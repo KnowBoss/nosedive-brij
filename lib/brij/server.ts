@@ -10,7 +10,7 @@ import { BrijError, brijDir, git, mainCheckout, pidAlive, readText, startTicks }
 import { HERO, heroKey, isHero } from "./hero-mode.ts";
 import { type KatyLaunch, type SwitchEvent, startKaty } from "./katy.ts";
 import { katyPage, page } from "./page.ts";
-import { checkoutFacts, heroFacts, heroName, heroPage, type HomeView, homePage, prRows, type PrRow, prUrl } from "./home.ts";
+import { checkoutFacts, heroFacts, heroName, heroPage, homeEffort, type HomeView, homePage, prRows, type PrRow } from "./home.ts";
 import { AGENT_NAME, EFFORT_NAME, FIND_WORK_AGENTS, findWorkIdle, findWorkWho, findWorkWhy, type Pool, poolView, repoName } from "./agents.ts";
 import { heroDifits } from "./difit.ts";
 import { docRegistry, findVendor, resolveRead, VENDOR } from "./read.ts";
@@ -689,9 +689,8 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 		const chat = feed.view();
 		home.decisions = chat.decisions.map((d) => ({ thread: d.thread, title: d.title ?? null, text: d.text, at: d.at, effort: chat.threads[d.thread]?.effort ?? null }));
 		if (efforts) {
-			const cur = efforts.mode === "effort" && efforts.current ? efforts.efforts.find((e) => e.name === efforts!.current) ?? null : null;
 			const origin = git(main, "remote", "get-url", "origin");
-			home.effort = { mode: efforts.mode, name: cur?.name ?? null, branch: efforts.branch, heroPr: cur?.heroPr ?? null, prUrl: prUrl(origin.ok ? origin.out : null, cur?.heroPr ?? null), pr: pr.rows?.find((r) => r.kind === "hero") ?? null };
+			home.effort = homeEffort(efforts, origin.ok ? origin.out : null, pr.rows);
 		}
 		return home;
 	};

@@ -283,7 +283,23 @@ export type EffortsView = { current: string | null; mode: string; branch: string
  * (lib/brij/effort-age.ts): retired, its branch merged into the trunk and its root gone from it (or the branch deleted);
  * quiet, the days since its branch's last commit.
  */
-export type EffortRow = { name: string; stage: string | null; branch: string | null; heroPr: number | null; path?: string | null; retired?: boolean; quietDays?: number | null };
+export type EffortRow = { name: string; stage: string | null; branch: string | null; heroPr: number | null; heroPrUrl?: string | null; path?: string | null; retired?: boolean; quietDays?: number | null };
+
+/** A hero PR's URL as katy records it (`…/pull/<n>` or `…/pullrequest/<n>`): katy's own case-sensitive pattern, so the two agree. */
+export const HERO_PR_URL = /^https:\/\/\S+\/(pull|pullrequest)\/([0-9]+)\/?$/;
+
+/**
+ * An effort root's `meta.hero-pr`: the PR's URL (its number from the tail) or, the deprecated form, a bare number (no URL).
+ * Anything else reads as no PR.
+ */
+export function heroPrRef(v: unknown): { heroPr: number | null; url: string | null } {
+	const s = typeof v === "number" ? String(v) : typeof v === "string" ? v.trim() : "";
+	const m = HERO_PR_URL.exec(s);
+	const n = m ? Number(m[2]) : /^[0-9]+$/.test(s) ? Number(s) : NaN;
+	const heroPr = Number.isSafeInteger(n) && n > 0 ? n : null;
+	// No number, no URL: `…/pull/0` or a tail past the safe integers reads as no PR at all.
+	return { heroPr, url: m && heroPr !== null ? s : null };
+}
 
 /** `katy:efforts`'s answer as the picker reads it. */
 export function effortsView(result: Record<string, any>): EffortsView {
@@ -294,7 +310,7 @@ export function effortsView(result: Record<string, any>): EffortsView {
 		mode: heroKey(String(result?.mode ?? HERO)),
 		branch: typeof result?.branch === "string" && result.branch ? result.branch : null,
 		...(typeof result?.trunk === "string" && result.trunk ? { trunk: result.trunk } : {}),
-		efforts: list.filter((e: any) => e && typeof e.name === "string").map((e: any) => ({ name: e.name, stage: typeof e.stage === "string" ? e.stage : null, branch: typeof e.branch === "string" ? e.branch : null, heroPr: Number.isInteger(e.heroPr) && e.heroPr > 0 ? e.heroPr : null, ...(typeof e.path === "string" ? { path: e.path } : {}) })),
+		efforts: list.filter((e: any) => e && typeof e.name === "string").map((e: any) => ({ name: e.name, stage: typeof e.stage === "string" ? e.stage : null, branch: typeof e.branch === "string" ? e.branch : null, heroPr: Number.isInteger(e.heroPr) && e.heroPr > 0 ? e.heroPr : null, ...(heroPrRef(e.heroPrUrl).url ? { heroPrUrl: e.heroPrUrl.trim() } : {}), ...(typeof e.path === "string" ? { path: e.path } : {}) })),
 	};
 }
 

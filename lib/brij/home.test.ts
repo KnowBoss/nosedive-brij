@@ -3,8 +3,9 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { configRoots, heroFacts, heroName, heroPage, type HomeView, homePage, linkFields, prGroups, prNumber, type PrRow, prRows, prTitle, prUrl, VIEW_JS, workItemUrl } from "./home.ts";
+import { configRoots, heroFacts, heroName, heroPage, homeEffort, type HomeView, homePage, linkFields, prGroups, prNumber, type PrRow, prRows, prTitle, prUrl, VIEW_JS, workItemUrl } from "./home.ts";
 import { makeHero, ROOT } from "./test-hero.ts";
+import { heroPrRef } from "./view.ts";
 
 // The header's targets: /home, the pilot's view of what waits on them, and /hero, the team's view
 // of the hero, both in brij's left frame.
@@ -69,6 +70,61 @@ test("heroFacts reads the hero's files: root, efforts (pilots list or one pilot)
 		assert.deepEqual(f.pilots, [{ name: "ada-lovelace", gist: "Ada, who writes the engines", path: `kb/${PILOT}.md` }]);
 		assert.ok(f.rules?.startsWith("# KATY"));
 		assert.deepEqual(f.quality, { path: `kb/${QUALITY}.md`, name: "quality-2026-12-01", gist: "Quality assessment 2026-11-17..2026-12-01 of web-app: 4 merged PRs", assessed: "2026-12-01" });
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("heroPrRef reads meta.hero-pr: a PR URL (GitHub or Azure DevOps, katy's pattern) with its number, or a bare number with no URL", () => {
+	assert.deepEqual(heroPrRef("https://github.com/example/team/pull/7"), { heroPr: 7, url: "https://github.com/example/team/pull/7" });
+	assert.deepEqual(heroPrRef("https://dev.azure.com/org/Proj/_git/repo/pullrequest/9/"), { heroPr: 9, url: "https://dev.azure.com/org/Proj/_git/repo/pullrequest/9/" });
+	assert.deepEqual(heroPrRef("42"), { heroPr: 42, url: null }, "the deprecated bare number");
+	assert.deepEqual(heroPrRef(42), { heroPr: 42, url: null });
+	for (const bad of ["http://github.com/example/team/pull/7", "https://github.com/example/team/Pull/7", "https://github.com/example/team/pull/x", "0", "-3", "", null, undefined]) assert.deepEqual(heroPrRef(bad), { heroPr: null, url: null }, String(bad));
+	// A URL in katy's pattern whose number isn't a PR's: no number, so no URL either.
+	for (const bad of ["https://github.com/example/team/pull/0", "https://github.com/example/team/pull/99999999999999999999"]) assert.deepEqual(heroPrRef(bad), { heroPr: null, url: null }, bad);
+});
+
+test("homeEffort: /brij's effort bar links katy's heroPrUrl as recorded, else the URL built from the origin and the number", () => {
+	const efforts = (e: Record<string, unknown>) => ({ current: "a", mode: "effort", branch: "nosedive/effort/a", efforts: [{ name: "a", stage: null, branch: "nosedive/effort/a", heroPr: 9, ...e }] });
+	const hero: PrRow = { kind: "hero", url: "https://github.com/example/team/pull/9", id: "9", title: null, draft: false, status: "open", repo: null, effort: "a", branch: null, hint: null };
+	assert.deepEqual(homeEffort(efforts({ heroPrUrl: "https://dev.azure.com/org/Proj/_git/team/pullrequest/9" }), "git@github.com:example/team.git", [hero]), { mode: "effort", name: "a", branch: "nosedive/effort/a", heroPr: 9, prUrl: "https://dev.azure.com/org/Proj/_git/team/pullrequest/9", pr: hero }, "katy's URL, not one rebuilt from the origin");
+	assert.equal(homeEffort(efforts({}), "git@github.com:example/team.git", null).prUrl, "https://github.com/example/team/pull/9", "no heroPrUrl: built from the origin");
+	assert.deepEqual(homeEffort({ ...efforts({ heroPrUrl: "https://github.com/example/team/pull/9" }), mode: "hero" }, "git@github.com:example/team.git", null), { mode: "hero", name: null, branch: "nosedive/effort/a", heroPr: null, prUrl: null, pr: null }, "the hero: no effort, no PR");
+});
+
+test("heroFacts reads katy's effort meta in the old form (branch, a bare hero-pr), the new (hero-branch, a hero-pr URL) and both together", () => {
+	const dir = makeHero();
+	const OLD = "01a25ba0-0000-7000-8000-00000000e0c1";
+	const NEW = "01a25ba0-0000-7000-8000-00000000e0c2";
+	const BOTH = "01a25ba0-0000-7000-8000-00000000e0c3";
+	try {
+		writeFileSync(join(dir, ".nosedive", "config.yaml"), `id: ${ROOT}\nroots:\n  - kb/${ROOT}.md\n  - efforts/old/${OLD}.md\n  - efforts/new/${NEW}.md\n  - efforts/both/${BOTH}.md\n`);
+		const root = (id: string, name: string, metaLines: string) => {
+			mkdirSync(join(dir, "efforts", name), { recursive: true });
+			writeFileSync(join(dir, "efforts", name, `${id}.md`), `---\nkind: katy:effort\nid: ${id}\nname: ${name}\nmeta:\n  pilot: ada-lovelace\n${metaLines}---\n`);
+		};
+		root(OLD, "old", "  branch: nosedive/effort/old\n  hero-pr: 42\n");
+		root(NEW, "new", "  hero-branch: nosedive/effort/new\n  hero-pr: https://dev.azure.com/org/Proj/_git/team/pullrequest/9\n");
+		root(BOTH, "both", '  branch: nosedive/effort/stale\n  hero-branch: nosedive/effort/both\n  hero-pr: "https://github.com/example/elsewhere/pull/11"\n');
+		spawnSync("git", ["-C", dir, "remote", "add", "origin", "git@github.com:example/team-test.git"]);
+		const f = heroFacts(dir, {
+			current: "new",
+			efforts: [
+				{ name: "old", stage: null, branch: null, heroPr: 42, heroPrUrl: "https://github.com/example/team-test/pull/42" },
+				{ name: "only-katy", stage: "build", branch: "nosedive/effort/only-katy", heroPr: 5, heroPrUrl: "https://github.com/example/other/pull/5" },
+			],
+		});
+		assert.deepEqual(f.efforts.map((e) => [e.name, e.branch, e.heroPr, e.pr]), [
+			["new", "nosedive/effort/new", 9, "https://dev.azure.com/org/Proj/_git/team/pullrequest/9"],
+			["both", "nosedive/effort/both", 11, "https://github.com/example/elsewhere/pull/11"],
+			["old", "nosedive/effort/old", 42, "https://github.com/example/team-test/pull/42"],
+			["only-katy", "nosedive/effort/only-katy", 5, "https://github.com/example/other/pull/5"],
+		], "the URL as recorded (not rebuilt from the origin), hero-branch before branch, katy's URL for a root without one");
+		const bare = heroFacts(dir).efforts.find((e) => e.name === "old");
+		assert.equal(bare?.pr, "https://github.com/example/team-test/pull/42", "a bare number with no katy: the URL built from the origin");
+		const html = heroPage(f, "n");
+		assert.ok(html.includes('href="https://dev.azure.com/org/Proj/_git/team/pullrequest/9"') && html.includes('href="https://github.com/example/elsewhere/pull/11"'), "/hero links each recorded URL");
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}

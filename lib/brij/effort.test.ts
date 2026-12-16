@@ -71,6 +71,11 @@ test("chatView carries each thread's effort (null: the hero) and katy's newByEff
 		branch: "brij-ui",
 		efforts: [{ name: "brij-ui", stage: "implement", branch: "effort/brij-ui", heroPr: 12 }],
 	});
+	assert.deepEqual(effortsView({ mode: "effort", effort: "a", efforts: [{ name: "a", stage: null, branch: "effort/a", heroPr: 12, heroPrUrl: "https://github.com/example/team/pull/12" }, { name: "b", heroPr: 3, heroPrUrl: null }, { name: "c", heroPr: 4, heroPrUrl: "javascript:alert(1)" }] }).efforts, [
+		{ name: "a", stage: null, branch: "effort/a", heroPr: 12, heroPrUrl: "https://github.com/example/team/pull/12" },
+		{ name: "b", stage: null, branch: null, heroPr: 3 },
+		{ name: "c", stage: null, branch: null, heroPr: 4 },
+	], "katy's heroPrUrl (katy-rpc 1.26.52) when it is a PR URL");
 	// The hero by either name: katy says hero from katy-rpc 1.26.22, main before; brij keys it hero.
 	for (const mode of ["hero", "main"]) assert.deepEqual(effortsView({ mode, effort: null }), { current: null, mode: "hero", branch: null, efforts: [] }, mode);
 	assert.deepEqual(chatView({ threads: [], items: [], newByEffort: { main: 2, "brij-ui": 1 } }).newByEffort, { hero: 2, "brij-ui": 1 }, "an older katy's main count");
