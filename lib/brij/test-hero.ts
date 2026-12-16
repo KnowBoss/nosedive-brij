@@ -87,16 +87,33 @@ export function katyClient(dir: string, args: string[] = []) {
 	return { call, close, events, proc };
 }
 
-/** Polls `get` until `ok` holds for what it returns (default 5 s), answering the last value; throws past the deadline. */
+/** A throw worth another try: a file read while half-written or not there yet, or a server mid-restart. */
+const transient = (error: unknown) => error instanceof SyntaxError || ["ENOENT", "ECONNREFUSED", "ECONNRESET"].includes((error as { code?: string })?.code ?? "");
+
+/**
+ * Polls `get` until `ok` holds for what it returns (default 5 s), answering the last value; throws past the deadline.
+ * A `get` that throws a transient error (a half-written JSON file, a missing file, a refused or reset connection)
+ * counts as not yet; if the last try threw, the deadline throws an error naming `what`, with the last one as its
+ * `cause`. Any other throw fails at once.
+ */
 export async function until<T>(get: () => Promise<T> | T, ok: (v: T) => boolean, ms = 5000, what = "a condition"): Promise<T> {
 	const end = Date.now() + ms;
-	let v = await get();
-	while (!ok(v)) {
-		if (Date.now() > end) throw new Error(`timed out waiting for ${what}: ${JSON.stringify(v)?.slice(0, 800)}`);
+	for (;;) {
+		let v: T | undefined;
+		let failed: { error: unknown } | null = null;
+		try {
+			v = await get();
+		} catch (error) {
+			if (!transient(error)) throw error;
+			failed = { error };
+		}
+		if (!failed && ok(v as T)) return v as T;
+		if (Date.now() > end) {
+			if (failed) throw new Error(`timed out waiting for ${what}: its last try threw ${String((failed.error as Error)?.message ?? failed.error)}`, { cause: failed.error });
+			throw new Error(`timed out waiting for ${what}: ${JSON.stringify(v)?.slice(0, 800)}`);
+		}
 		await new Promise((r) => setTimeout(r, 50));
-		v = await get();
 	}
-	return v;
 }
 
 export function opts(dir: string, extra: Partial<ServeOpts> = {}) {
