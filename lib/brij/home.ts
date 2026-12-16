@@ -8,7 +8,7 @@ import { parseWorktrees, readFile } from "./read.ts";
 import type { MountRow } from "./mount.ts";
 import { READ_HREF } from "./reader.ts";
 
-// The header's two targets (goal brij-bridge-icon: the word "bridge" became an icon reminiscent of a spaceship's bridge
+// The header's two targets (the word "bridge" became an icon reminiscent of a spaceship's bridge
 // that opens its own view, and the name of the hero katy ships from follows Brij and opens /hero, a view of the hero).
 // Two views, both in the left frame:
 // - `/brij` (was `/home`), the pilot's: what waits on them now (presence, the effort and its PR, Decides, the agents, open PRs), from
@@ -291,7 +291,7 @@ dl.facts{display:grid;grid-template-columns:max-content 1fr;gap:2px 12px;margin:
 /**
  * The views' script: links marked `data-left` open through brij's page (its URL bar and Back follow; on a phone, in its
  * sheet), a Decide's link opens its thread in the chat, and, in brij's frame, the bar follows this page. `/brij` also
- * reloads its content in place every 10 s while visible (a fetch, not a meta refresh: ux-polish M17).
+ * reloads its content in place every 10 s while visible (a fetch, not a meta refresh).
  */
 export const VIEW_JS = String.raw`
 (function () {
@@ -514,8 +514,9 @@ export function homePage(v: HomeView, now = Date.now(), nonce = ""): string {
 }
 
 /**
- * "Waiting on you", first on `/brij`, outstanding diffs included: the open Decides across all efforts (each opens its thread), the diffs whose difit runs (each
- * opens in the left frame), and brij's own PRs waiting on the pilot's preview. A count up top, each row linked.
+ * "Waiting on you", first on `/brij`, outstanding diffs included: the open Decides across all efforts (each opens its
+ * thread), the diffs whose difit runs (each opens in the left frame), and brij's own PRs waiting on the pilot's
+ * preview. A count up top, each row linked.
  */
 function waiting(v: HomeView): string {
 	const rows: string[] = [];

@@ -1,7 +1,7 @@
 // The chat as brij's page shows it, built from katy's conversation (`katy:thread`: katy's presence, threads and items).
 // The page keeps the earlier bridge's shape: messages grouped by thread, each pilot
 // message with its replies, a reply's options and proposal, and each thread's state. brij stores none of it: every
-// `changed` event from katy:rpc rebuilds it (decision brij-store-owner: katy-owns-conversation).
+// `changed` event from katy:rpc rebuilds it (katy owns the conversation).
 
 import { heroKey, HERO, isHero, OLD_HERO } from "./hero-mode.ts";
 
@@ -108,7 +108,7 @@ export function chatView(result: KatyThreadResult): ChatView {
 	const optionsById = new Map<string, Options>();
 	const proposals = new Map<string, Proposal[]>();
 	const closed = new Map<string, { by: "pilot" | "session"; at: string }>();
-	// Each thread's effort-switch request, settled by katy's word in it (goal brij-ux-polish, M10).
+	// Each thread's effort-switch request, settled by katy's word in it.
 	const switches = new Map<string, Message>();
 	const add = (m: Message) => {
 		messages.push(m);
@@ -127,7 +127,7 @@ export function chatView(result: KatyThreadResult): ChatView {
 	/**
 	 * katy's message, question or proposal: a reply under the message its `replyTo` names, else a card of its own at thread
 	 * level. Never under the thread's latest pilot message by default: katy may have written it before reading that message
-	 * and an answer would show under the wrong message (goal katy-ask-anchoring).
+	 * and an answer would show under the wrong message.
 	 */
 	const fromKaty = (item: KatyItem, reply: Reply) => {
 		const thread = item.thread ?? item.id!;

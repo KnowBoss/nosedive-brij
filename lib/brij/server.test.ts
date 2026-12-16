@@ -11,7 +11,7 @@ import { call, katyClient, makeHero, opts, ROOT, SHAPED, until, withServer } fro
 
 // Ported from the earlier bridge cape's tests: its serve, token,
 // origin, CSP and single-holder tests, with brij's names. The claim and session-lifetime tests stay behind: brij runs on
-// its own until brij:stop (decision brij-lifetime), and katy holds the claim.
+// its own until brij:stop, and katy holds the claim.
 
 test("brij serves on 127.0.0.1, records its hold in .nosedive/local/brij/serve.json, and its link carries the token", async () => {
 	await withServer(async (s, _t, dir) => {
@@ -109,7 +109,7 @@ test("/katy shows katy's agent pool as katy:agents reads it: a busy name with it
 	rmSync(wt, { recursive: true, force: true });
 });
 
-// goal brij-bridge-icon: the header's two views, /brij and /hero; /home and /bridge redirect to /brij, the home view's
+// The header's two views, /brij and /hero; /home and /bridge redirect to /brij, the home view's
 // route named after the app.
 test("brij serves /brij and /hero behind the token, framable by its own origin only; /home and /bridge redirect to /brij", async () => {
 	await withServer(async (s) => {
@@ -346,7 +346,7 @@ function capeRepo(): string {
 	mkdirSync(join(dir, "capes", "brij"), { recursive: true });
 	writeFileSync(join(dir, "capes", "brij", "a.ts"), "1\n");
 	git("add", "-A");
-	git("commit", "-q", "-m", "feat(brij-serves-chat): first");
+	git("commit", "-q", "-m", "feat(some-feat): first");
 	writeFileSync(join(dir, "other.md"), "x\n");
 	git("add", "-A");
 	git("commit", "-q", "-m", "docs: not the cape");
@@ -362,7 +362,7 @@ test("brij knows its version (the last commit touching the cape) and its boot, i
 	const cape = join(repo, "capes", "brij");
 	try {
 		const v = capeVersion(cape)!;
-		assert.equal(v.subject, "feat(brij-serves-chat): first", "the cape's last commit, not the checkout's");
+		assert.equal(v.subject, "feat(some-feat): first", "the cape's last commit, not the checkout's");
 		assert.match(v.hash, /^[0-9a-f]{7,}$/);
 		assert.equal(capeVersion(tmpdir()), null, "not a checkout: no version");
 		let boot = "";
@@ -396,14 +396,14 @@ test("brij sees newer cape commits in its checkout: a Brij update in the state, 
 			spawnSync("git", ["-C", repo, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qam", "docs: still not the cape"]);
 			await new Promise((ok) => setTimeout(ok, 200));
 			assert.equal((await state()).update, null);
-			commitCape(repo, "2\n", "feat(brij-serves-chat): second");
-			commitCape(repo, "3\n", "feat(brij-serves-chat): third");
+			commitCape(repo, "2\n", "feat(some-feat): second");
+			commitCape(repo, "3\n", "feat(some-feat): third");
 			const to = capeVersion(cape)!.hash;
 			const deadline = Date.now() + 5000;
 			while (!(await state()).update && Date.now() < deadline) await new Promise((ok) => setTimeout(ok, 50));
 			const b = await state();
 			assert.equal(b.version.hash, from, "the server still runs what it started with");
-			assert.deepEqual(b.update.commits.map((c: { subject: string }) => c.subject), ["feat(brij-serves-chat): third", "feat(brij-serves-chat): second"]);
+			assert.deepEqual(b.update.commits.map((c: { subject: string }) => c.subject), ["feat(some-feat): third", "feat(some-feat): second"]);
 			assert.equal(b.update.from, from);
 			assert.equal(b.update.to, to);
 			await new Promise((ok) => setTimeout(ok, 200));
@@ -506,7 +506,7 @@ test("reader: kb/<id>.md missing from the hero's kb is found in another root's k
 		writeFileSync(join(dir, "capes", "brij", "kb", `${cape}.md`), "---\nkind: cape\n---\n");
 		writeFileSync(join(dir, ".nosedive", "config.yaml"), `id: ${ROOT}\nroots:\n  - kb/${ROOT}.md\n  - capes/brij/kb/${cape}.md\n`);
 		mkdirSync(join(dir, ".nosedive", "repos"));
-		const repo = "01a1b128-2c08-790f-80f4-e2c40a98bfcc";
+		const repo = "01a25ba0-0000-7000-8000-000000000003";
 		writeFileSync(join(dir, ".nosedive", "repos", `${repo}.md`), "---\nkind: repo\n---\n");
 		assert.equal(findDoc(dir, SHAPED), `kb/${SHAPED}.md`);
 		assert.equal(findDoc(dir, cape), `capes/brij/kb/${cape}.md`);

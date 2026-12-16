@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { configRoots, heroFacts, heroName, heroPage, type HomeView, homePage, linkFields, prGroups, prNumber, type PrRow, prRows, prTitle, prUrl, VIEW_JS, workItemUrl } from "./home.ts";
 import { makeHero, ROOT } from "./test-hero.ts";
 
-// goal brij-bridge-icon: /home, the pilot's view of what waits on them, and /hero, the team's view
+// The header's targets: /home, the pilot's view of what waits on them, and /hero, the team's view
 // of the hero, both in brij's left frame.
 
 const EFFORT_A = "01a25ba0-0000-7000-8000-00000000e0a1";
@@ -128,7 +128,7 @@ const KATY_HOME: HomeView = {
 	checkout: { branch: null, worktrees: [] },
 	diffs: [{ url: "http://localhost:4966/", port: 4966, worktree: "/w/a", branch: "feat-a", compares: "HEAD origin/main --merge-base", agent: "ada-voss", feat: { name: "login.web", href: "/read/kb/x.md" } }],
 	diffsWhy: null,
-	previews: [{ agent: "ada-voss", pr: "https://github.com/KnowBoss/nosedive-brij/pull/31", branch: "brij-comms-header" }],
+	previews: [{ agent: "ada-voss", pr: "https://github.com/KnowBoss/nosedive-brij/pull/31", branch: "some-branch" }],
 	previewing: null,
 };
 
@@ -141,14 +141,14 @@ test("/home with katy: presence and since when, the effort and its PR, the open 
 	assert.ok(html.indexOf('data-testid="home-waiting"') < html.indexOf('data-testid="home-presence"'), "Waiting on you comes first");
 	assert.ok(html.includes('data-testid="home-waiting-count">4</span>'), "2 Decides, 1 diff, 1 preview");
 	assert.ok(html.includes('<a href="http://localhost:4966/" data-left="1" aria-label="Review the diff of login.web in difit">Review</a>') && html.includes("HEAD origin/main --merge-base") && html.includes("ada-voss"), "each running difit, opening in the left frame");
-	assert.ok(html.includes('data-testid="home-preview"') && html.includes('href="https://github.com/KnowBoss/nosedive-brij/pull/31"') && html.includes("<code>brij-comms-header</code>"), "brij PRs waiting on the pilot's preview");
+	assert.ok(html.includes('data-testid="home-preview"') && html.includes('href="https://github.com/KnowBoss/nosedive-brij/pull/31"') && html.includes("<code>some-branch</code>"), "brij PRs waiting on the pilot's preview");
 	assert.ok(html.includes('data-thread="t-1"') && html.includes("Ship it?") && html.includes("Which &lt;db&gt;?"), "each Decide opens its thread; text escaped");
 	assert.ok(html.includes('data-testid="home-busy">1</span><span>busy, 1 idle</span>') && html.includes('<a href="/katy" data-left="1">All agents</a>') && html.includes(">login.web</a>"), "busy and idle, each busy agent's feat");
 	const prs = [...html.matchAll(/data-testid="home-pr" data-kind="(\w+)"/g)].map((m) => m[1]);
 	assert.deepEqual(prs, ["hero", "feat"], "the hero PR first");
 	assert.ok(html.includes('<section data-testid="home-prs"><h2>Open PRs</h2><div class="prs"><h3>hero <span class="mute">alpha</span></h3>'), "the hero's group first, with its effort");
 	assert.ok(html.includes('id="content" data-live="1"'), "reloaded in place");
-	assert.ok(!/http-equiv="refresh"/.test(html), "never a meta refresh (ux-polish M17)");
+	assert.ok(!/http-equiv="refresh"/.test(html), "never a meta refresh");
 	assert.ok(!html.includes('data-testid="home-checkout"'));
 });
 

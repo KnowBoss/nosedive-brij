@@ -6,17 +6,17 @@ import { fileURLToPath } from "node:url";
 import { BrijError } from "./hero.ts";
 import { heroKey } from "./hero-mode.ts";
 
-// brij's one katy:rpc (katy-owns-the-conversation; decision brij-store-owner: katy-owns-conversation): the conversation is
-// katy's, and brij reads and writes it only through `katy:rpc --app brij --protocol 1`, katy-rpc 1.0.0's public contract
-// (katy's README, "Apps: katy over JSON"). One process for brij's life: restarted with backoff when it dies, ended when brij
-// stops (katy ends it too once brij is gone). Every write carries a `key`, so a resend after a restart stores nothing twice.
+// brij's one katy:rpc (katy owns the conversation, not brij): the conversation is katy's, and brij reads and writes
+// it only through `katy:rpc --app brij --protocol 1`, katy-rpc 1.0.0's public contract (katy's README, "Apps: katy
+// over JSON"). One process for brij's life: restarted with backoff when it dies, ended when brij stops (katy ends it
+// too once brij is gone). Every write carries a `key`, so a resend after a restart stores nothing twice.
 //
 // The rpc runs in a process group of its own, and brij stops the whole group: a launcher (`npx -y nosedive@dev katy:rpc`
 // is node, then `sh -c`, then katy's node) adds layers a plain kill of the child doesn't reach, and a katy:rpc left
 // running holds brij's slot, so the next brij is refused (`rpc-running`). brij passes its pid as `KATY_APP_PID`, so a katy
 // that knows it can tell its app is gone.
 //
-// Two ways to have no katy, told apart (the brij memo, "Works without katy"):
+// Two ways to have no katy, told apart (brij works without katy):
 // - no katy session: the rpc sends `ready` with `"katy":{"state":"disconnected"}` and serves everything; what the pilot
 //   sends waits in katy's queue for the next katy;
 // - no katy cape: `nosedive katy:rpc` fails before any `ready` (nosedive: "no cape katy ..."); brij can't show or keep the

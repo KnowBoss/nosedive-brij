@@ -5,9 +5,9 @@ import { BrijError, heroDir, pidAlive, readText } from "./hero.ts";
 import { restart } from "./restart.ts";
 import { holderFile, readHolder, serve, tokenFile } from "./server.ts";
 
-// brij's actions (decision brij-action-surface: split JSON actions, none of `nosedive bridge`'s flags kept): each prints
+// brij's actions (split JSON actions, none of `nosedive bridge`'s flags kept): each prints
 // one line of JSON, `{"ok":true,...}`, or `{"ok":false,"error","code","status"}` with exit code 1. `brij:serve` starts
-// brij detached (decision brij-lifetime: it runs across agent sessions until `brij:stop` or a restart of the machine).
+// brij detached (it runs across agent sessions until `brij:stop` or a restart of the machine).
 
 /** A failure already printed as JSON: nosedive only turns it into exit code 1. */
 export class BrijFailed extends Error {}

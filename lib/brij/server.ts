@@ -24,10 +24,10 @@ import { ageEfforts } from "./effort-age.ts";
 import { type ActionThread, type DiscoverOpts, type Found, type HeaderCentre, OWNED, dayIn, discoverMounts, nosediveCommand, guard as mountGuard, pilotZone, readHeader, readMountContext, readThreadActions, serveMount, under } from "./mount.ts";
 
 // brij:serve's server, ported from the earlier bridge cape (`bridge --serve`) with its behaviour
-// kept: a token-guarded page on 127.0.0.1, on the hero's fixed port, one per hero. What changed (the brij memo, "What
-// moves"): it runs on its own until `brij:stop` (no session holds it, so no claim and no exit with a parent), its machine
+// kept: a token-guarded page on 127.0.0.1, on the hero's fixed port, one per hero. What changed: it
+// runs on its own until `brij:stop` (no session holds it, so no claim and no exit with a parent), its machine
 // names say brij (`brij_t_<port>`, `X-Brij-Token`, `.nosedive/local/brij/`), and the conversation is katy's
-// (katy-owns-the-conversation): brij runs one katy:rpc and shows and adds to the conversation through it (chat.ts),
+// (katy owns the conversation): brij runs one katy:rpc and shows and adds to the conversation through it (chat.ts),
 // keeping none of it here.
 
 /** Who holds the hero's brij: `.nosedive/local/brij/serve.json`. A dead pid is stale, and taken over. */
@@ -440,7 +440,7 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 		}
 		refresh();
 	};
-	// The switchover the pilot's Switch started (goal brij-effort-switchover): brij never switches; katy does, in a thread
+	// The switchover the pilot's Switch started: brij never switches; katy does, in a thread
 	// of its own, and says how it goes by its `effort-switch` events. Ready: the efforts are read again; failed: the page
 	// says why, the picker stays where it was.
 	// brij frees the picker itself when katy can't say how it ended: katy:rpc stopping mid-switch (the switch ran in it),
@@ -525,7 +525,7 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 	const feed = chatFeed({ katy, pilot, send: (event, data) => send(event, data), err });
 	// brij's own switch while it prepares; else one katy runs without brij; else brij's last (ended) one.
 	const shownSwitching = () => (switching?.state === "preparing" || !katySwitching || katySwitching.thread === switching?.thread ? switching : { thread: katySwitching.thread ?? "", to: katySwitching.to, from: null, state: "preparing" as const, at: katySwitching.since ?? now(), byKaty: true });
-	// The hero brij's header names (goal brij-bridge-icon): the one katy ships from (its ready event's hero), else brij's own.
+	// The hero brij's header names: the one katy ships from (its ready event's hero), else brij's own.
 	const ownHero = heroName(main);
 	const shownHero = () => {
 		const h = katy.link().hero;
@@ -733,7 +733,7 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 				return res.end(katyPage(await readPool(), Date.now(), kn, katyView(katy.link()).katy, katy.link().state === "ready"));
 			}
 			if (url.pathname === "/brij" || url.pathname === "/hero") {
-				// The header's two views (goal brij-bridge-icon), framable by brij's page only, standalone too. /home reloads its
+				// The header's two views, framable by brij's page only, standalone too. /home reloads its
 				// content in place (a same-origin fetch of itself); /hero loads the reader's scripts to render KATY.md.
 				const vn = randomBytes(16).toString("base64");
 				res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-frame-options": "SAMEORIGIN", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff", "content-security-policy": `default-src 'none'; script-src 'nonce-${vn}'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'` });
@@ -917,7 +917,7 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 			}
 		}
 		if (url.pathname === "/api/hire" || url.pathname === "/api/fire") {
-			// /katy's Hire and Fire (goal brij-hire-fire): katy's pilot-side hire and fire over brij's rpc, the pilot's own
+			// /katy's Hire and Fire: katy's pilot-side hire and fire over brij's rpc, the pilot's own
 			// word, so page-only, as switching is. katy refuses a taken name, a busy agent and the last one, and says why.
 			const hiring = url.pathname === "/api/hire";
 			if (!pageOnly) return json(res, 403, { error: `only brij's page can ${hiring ? "hire" : "fire"} an agent: reload it`, reload: true });

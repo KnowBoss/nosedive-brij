@@ -7,9 +7,9 @@ import { pidAlive } from "./hero.ts";
 import { defaultLaunch, whyNoReady } from "./katy.ts";
 import { call, gone, katyClient, until, withServer } from "./test-hero.ts";
 
-// brij's chat over katy:rpc (katy-owns-the-conversation): the earlier bridge's chat tests, carried over to a conversation katy keeps. Where the bridge printed a `bridge-message` line for the
-// session that held it, a hooked katy now gets the item from `katy:wait`; where the session curled /api/reply, katy runs
-// `katy:say --reply-to`.
+// brij's chat over katy:rpc (katy owns the conversation): the earlier bridge's chat tests, carried over to a
+// conversation katy keeps. Where the bridge printed a `bridge-message` line for the session that held it, a hooked
+// katy now gets the item from `katy:wait`; where the session curled /api/reply, katy runs `katy:say --reply-to`.
 
 type Served = { port: number; token: string };
 const auth = (s: Served) => ({ "x-brij-token": s.token });
