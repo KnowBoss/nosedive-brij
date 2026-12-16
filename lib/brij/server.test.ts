@@ -501,7 +501,7 @@ test("reader: /read/<path> shows hero and .nosedive/local .md files only: no tra
 test("reader: kb/<id>.md missing from the hero's kb is found in another root's kb, then in .nosedive/repos", () => {
 	const dir = makeHero();
 	try {
-		const cape = "01a241e3-0ba1-7992-81ab-65e0eead6499";
+		const cape = "01a25ba0-0000-7000-8000-000000000012";
 		mkdirSync(join(dir, "capes", "brij", "kb"), { recursive: true });
 		writeFileSync(join(dir, "capes", "brij", "kb", `${cape}.md`), "---\nkind: cape\n---\n");
 		writeFileSync(join(dir, ".nosedive", "config.yaml"), `id: ${ROOT}\nroots:\n  - kb/${ROOT}.md\n  - capes/brij/kb/${cape}.md\n`);
@@ -543,7 +543,7 @@ test("reader: kb/<id>.md in another root's kb (and a bare id) redirects there, l
 	const wts = mkdtempSync(join(tmpdir(), "brij-wts-"));
 	const git = (...a: string[]) => spawnSync("git", ["-C", dir, "-c", "user.email=t@t", "-c", "user.name=t", ...a], { encoding: "utf8" });
 	try {
-		const cape = "01a241e3-0ba1-7992-81ab-65e0eead6499";
+		const cape = "01a25ba0-0000-7000-8000-000000000012";
 		mkdirSync(join(dir, "capes", "brij", "kb"), { recursive: true });
 		writeFileSync(join(dir, "capes", "brij", "kb", `${cape}.md`), "---\nkind: cape\n---\n");
 		writeFileSync(join(dir, ".nosedive", "config.yaml"), `id: ${ROOT}\nroots:\n  - kb/${ROOT}.md\n  - capes/brij/kb/${cape}.md\n`);
@@ -554,7 +554,7 @@ test("reader: kb/<id>.md in another root's kb (and a bare id) redirects there, l
 		// A dive doc only in feat worktrees: the newest copy wins.
 		assert.equal(git("add", "-A").status, 0);
 		assert.equal(git("commit", "-qm", "init").status, 0);
-		const dive = "01a25745-7000-70b3-b008-9c2af93a4f63";
+		const dive = "01a25ba0-0000-7000-8000-000000000013";
 		for (const name of ["old.feat", "new.feat"]) {
 			assert.equal(git("worktree", "add", "-q", "-b", name, join(wts, name)).status, 0);
 			writeFileSync(join(wts, name, "kb", `${dive}.md`), `---\nkind: dive\nname: ${name}\n---\n`);
@@ -562,8 +562,8 @@ test("reader: kb/<id>.md in another root's kb (and a bare id) redirects there, l
 		utimesSync(join(wts, "old.feat", "kb", `${dive}.md`), new Date(2026, 0, 1), new Date(2026, 0, 1));
 		assert.deepEqual(worktreeDoc(dir, dive), { file: join(realpathSync(wts), "new.feat", "kb", `${dive}.md`), name: "new.feat" });
 		assert.deepEqual(resolveRead(dir, `kb/${dive}.md`), { file: join(realpathSync(wts), "new.feat", "kb", `${dive}.md`), source: "worktree new.feat" });
-		symlinkSync("/etc/hostname", join(wts, "new.feat", "kb", "01a25745-7000-70b3-b008-000000000000.md"));
-		assert.equal(resolveRead(dir, "kb/01a25745-7000-70b3-b008-000000000000.md"), null, "a worktree's symlink out is refused");
+		symlinkSync("/etc/hostname", join(wts, "new.feat", "kb", "01a25ba0-0000-7000-8000-000000000015.md"));
+		assert.equal(resolveRead(dir, "kb/01a25ba0-0000-7000-8000-000000000015.md"), null, "a worktree's symlink out is refused");
 		writeFileSync(join(dir, "kb", `${dive}.md`), "---\nkind: dive\n---\n");
 		assert.equal((resolveRead(dir, `kb/${dive}.md`) as { source: string | null }).source, null, "the main kb's own copy wins over a worktree's");
 		assert.equal(worktreeDoc(dir, "../x"), null);
@@ -655,7 +655,7 @@ test("reader: GET /read/<path> behind the token: the doc's page, framable by bri
 
 test("reader: /read/kb/<id>.md of a doc in another root's kb redirects to it", async () => {
 	await withServer(async (s, _t, dir) => {
-		const cape = "01a241e3-0ba1-7992-81ab-65e0eead6499";
+		const cape = "01a25ba0-0000-7000-8000-000000000012";
 		mkdirSync(join(dir, "capes", "brij", "kb"), { recursive: true });
 		writeFileSync(join(dir, "capes", "brij", "kb", `${cape}.md`), "---\nkind: cape\n---\n");
 		writeFileSync(join(dir, ".nosedive", "config.yaml"), `id: ${ROOT}\nroots:\n  - kb/${ROOT}.md\n  - capes/brij/kb/${cape}.md\n`);
@@ -695,7 +695,7 @@ test("/api/doc/<id> serves, as plain text behind the token, only a doc a view re
 			const git = (...a: string[]) => spawnSync("git", ["-C", dir, "-c", "user.email=t@t", "-c", "user.name=t", ...a], { encoding: "utf8" });
 			git("add", "-A");
 			git("commit", "-qm", "init");
-			const dive = "01a25745-7000-70b3-b008-9c2af93a4f63";
+			const dive = "01a25ba0-0000-7000-8000-000000000013";
 			git("worktree", "add", "-q", "-b", "f", join(wts, "f"));
 			writeFileSync(join(wts, "f", "kb", `${dive}.md`), "---\nkind: dive\nname: on.deck\n---\n");
 			const h = { "x-brij-token": s.token };
@@ -713,7 +713,7 @@ test("/api/doc/<id> serves, as plain text behind the token, only a doc a view re
 			// A symlink in the worktree's kb/ that resolves outside it is never registered, nor served once it moves out.
 			const secret = join(wts, "secret.md");
 			writeFileSync(secret, "---\nkind: note\n---\nsecret\n");
-			const out = "01a25745-7000-70b3-b008-9c2af93a4f64";
+			const out = "01a25ba0-0000-7000-8000-000000000014";
 			symlinkSync(secret, join(wts, "f", "kb", `${out}.md`));
 			assert.equal(s.linkDoc(out, { source: "worktree", worktree: realpathSync(join(wts, "f")) }), null, "a symlink out of kb/");
 			rmSync(join(wts, "f", "kb", `${dive}.md`));
@@ -734,7 +734,7 @@ test("/api/doc/<id>?thread=<thread> reads only kb docs from a registered tree fo
 				await katy.call("connect", { session: "thread-doc", harness: "test", mode: "hook" });
 				const note = await katy.call("say", { session: "thread-doc", text: "The plan", title: "Plan" });
 				const thread = String(note.id);
-				const doc = "01a2709d-7b10-7eea-a269-ba83e3ae75ab";
+				const doc = "01a25ba0-0000-7000-8000-000000000016";
 				const tree = join(home, "docks", ROOT, thread);
 				mkdirSync(join(tree, "kb"), { recursive: true });
 				spawnSync("git", ["init", "-q", tree]);
@@ -744,7 +744,7 @@ test("/api/doc/<id>?thread=<thread> reads only kb docs from a registered tree fo
 				const read = await until(() => call(s.port, "GET", path, h), (r) => r.status === 200, 10_000, "the known thread doc");
 				assert.equal(read.body, "# Thread plan\n");
 				assert.equal((await call(s.port, "GET", path)).status, 401, "the thread doc is authenticated");
-				assert.equal((await call(s.port, "GET", `/api/doc/${doc}?thread=01a2709d-7b10-7eea-a269-ba83e3ae75ac`, h)).status, 404, "an unknown katy thread is refused");
+				assert.equal((await call(s.port, "GET", `/api/doc/${doc}?thread=01a25ba0-0000-7000-8000-000000000018`, h)).status, 404, "an unknown katy thread is refused");
 				const nestedNote = await katy.call("say", { session: "thread-doc", text: "Not a tree", title: "Nested" });
 				const nestedThread = String(nestedNote.id);
 				const nestedHero = join(home, "docks", "nested-hero");
