@@ -2294,17 +2294,49 @@ test("page: on another pilot's effort the focus pill shows a handshake, and only
 	p.renderEfforts();
 	assert.equal(p.dom.$("focushelp")!.hidden, true);
 	assert.ok(!focus.title.includes("Helping"));
-	// An older katy sends no mine: not a helper.
-	S.brij = { efforts: { current: "audit-log", mode: "effort", branch: "nosedive/effort/audit-log", efforts: [{ ...EFFORTS[0]!, pilot: "pilot-b" }] } };
-	p.renderEfforts();
-	assert.equal(p.dom.$("focushelp")!.hidden, true, "no mine: the pilot's own");
-	assert.match(focus.title, /^Katy's focus: audit-log\./);
+	// The handshake shows whenever mine is false; a row with no mine, or a non-boolean one, marks nothing.
+	for (const row of [{ ...EFFORTS[0]!, pilot: "pilot-b" }, { ...EFFORTS[0]!, pilot: "pilot-b", mine: "false" }, { ...EFFORTS[0]!, pilot: "pilot-b", mine: 0 }] as { pilot: string; mine?: unknown }[]) {
+		S.brij = { efforts: { current: "audit-log", mode: "effort", branch: "nosedive/effort/audit-log", efforts: [row] } };
+		p.renderEfforts();
+		assert.equal(p.dom.$("focushelp")!.hidden, true, `mine ${JSON.stringify(row.mine)}: nothing marked`);
+		assert.match(focus.title, /^Katy's focus: audit-log\./);
+	}
 	// The hero, and a branch no effort records to, are no one's effort.
 	S.brij = { efforts: { current: null, mode: "hero", branch: "main", efforts: rows } };
 	p.renderEfforts();
 	assert.equal(p.dom.$("focushelp")!.hidden, true);
 	const css = page("n").match(/<style>([\s\S]*?)<\/style>/)![1]!;
 	assert.ok(css.includes("#focus .helper[hidden]{display:none}"), "hidden stays hidden");
+});
+
+// Another pilot's effort worked on the trunk (its branch is the trunk): katy's helper marker keeps it current, mode effort.
+test("page: helping on another pilot's effort that records to the trunk shows the handshake and the dialog's Helping line", () => {
+	const rows = [{ name: "shaping", stage: "design", branch: "main", heroPr: null, pilot: "pilot-b", mine: false }, { ...EFFORTS[0]!, pilot: "pilot-a", mine: true }];
+	const S: Record<string, unknown> = { brij: { efforts: { current: "shaping", mode: "effort", branch: "shaping", trunk: "main", efforts: rows } }, threads: {}, newByEffort: {}, effort: null, focusOpen: true };
+	const p = picker(S);
+	p.renderEfforts();
+	assert.equal(p.dom.$("focushelp")!.hidden, false);
+	assert.equal(p.dom.$("focusname")!.textContent, "shaping");
+	assert.match(p.dom.$("focus")!.title, /^Helping on shaping: pilot-b's effort\. Katy's focus: shaping\. katy's focus: the main checkout is on shaping → main/);
+	assert.equal(p.dom.find("effort-helping")!.textContent, "🤝 Helping on shaping: pilot-b's effort");
+	// On the trunk's own name too.
+	S.brij = { efforts: { current: "shaping", mode: "effort", branch: "main", trunk: "main", efforts: rows } };
+	p.renderEfforts();
+	assert.equal(p.dom.$("focushelp")!.hidden, false);
+	assert.match(p.dom.$("focus")!.title, /^Helping on shaping: pilot-b's effort\./);
+});
+
+// A row with mine: false but no pilot still says it is someone else's: "another pilot".
+test("page: another pilot's effort with no pilot named says 'another pilot' on the pill, in the dialog and in Focus on…", () => {
+	const rows = [{ ...EFFORTS[0]!, mine: false }, { ...EFFORTS[1]!, mine: false, pilot: "" }];
+	const S: Record<string, unknown> = { brij: { efforts: { current: "audit-log", mode: "effort", branch: "nosedive/effort/audit-log", efforts: rows } }, threads: {}, newByEffort: {}, effort: null, focusOpen: true };
+	const p = picker(S);
+	p.renderEfforts();
+	assert.equal(p.dom.$("focushelp")!.hidden, false);
+	assert.match(p.dom.$("focus")!.title, /^Helping on audit-log: another pilot's effort\./);
+	assert.equal(p.dom.find("effort-helping")!.textContent, "🤝 Helping on audit-log: another pilot's effort");
+	const labels = p.checkoutTargets((S.brij as { efforts: unknown }).efforts).map((t) => t.label);
+	assert.ok(labels.includes("reader-search (nosedive/effort/reader-search) · another pilot's"), "an empty pilot reads as none");
 });
 
 test("page: a held Enter never confirms Focus on: arming puts the focus on Cancel, and a repeated key in the confirm does nothing", () => {

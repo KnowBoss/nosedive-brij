@@ -284,8 +284,8 @@ export type EffortsView = { current: string | null; mode: string; branch: string
  * quiet, the days since its branch's last commit. `established` is katy's (katy-rpc 1.26.56): true when the trunk's roots
  * list the effort's root, false when its root is only on its effort branch (or a retire took it off); an older katy sends
  * none, and brij then marks nothing. `pilot` (its pilot's name) and `mine` (whether it is this pilot's) are katy's too:
- * `mine: false` is an effort the pilot helps on (katy-rpc 1.26.65 switches to it as its helper); with no `mine`, brij
- * reads it as the pilot's own.
+ * `mine: false` is an effort the pilot helps on (katy-rpc 1.26.65 switches to it as its helper), and brij marks it
+ * whenever `mine` is false; with no `mine`, or a non-boolean one, brij marks nothing.
  */
 export type EffortRow = { name: string; stage: string | null; branch: string | null; heroPr: number | null; heroPrUrl?: string | null; path?: string | null; established?: boolean; pilot?: string; mine?: boolean; retired?: boolean; quietDays?: number | null };
 
