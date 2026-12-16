@@ -76,7 +76,9 @@ test("chatView carries each thread's effort (null: the hero) and katy's newByEff
 		{ name: "b", stage: null, branch: null, heroPr: 3 },
 		{ name: "c", stage: null, branch: null, heroPr: 4 },
 	], "katy's heroPrUrl (katy-rpc 1.26.52) when it is a PR URL");
-	// The hero by either name: katy says hero from katy-rpc 1.26.22, main before; brij keys it hero.
+	// katy-rpc 1.26.56's established: a boolean is carried, anything else (or none, from an older katy) is left out.
+	const est = effortsView({ efforts: [{ name: "a", established: true }, { name: "b", established: false }, { name: "c" }, { name: "d", established: "false" }, { name: "e", established: 0 }, { name: "f", established: null }] }).efforts;
+	assert.deepEqual(est.map((e) => [e.name, "established" in e, e.established]), [["a", true, true], ["b", true, false], ["c", false, undefined], ["d", false, undefined], ["e", false, undefined], ["f", false, undefined]]);	// The hero by either name: katy says hero from katy-rpc 1.26.22, main before; brij keys it hero.
 	for (const mode of ["hero", "main"]) assert.deepEqual(effortsView({ mode, effort: null }), { current: null, mode: "hero", branch: null, efforts: [] }, mode);
 	assert.deepEqual(chatView({ threads: [], items: [], newByEffort: { main: 2, "brij-ui": 1 } }).newByEffort, { hero: 2, "brij-ui": 1 }, "an older katy's main count");
 	assert.deepEqual(chatView({ threads: [], items: [], newByEffort: { hero: 3 } }).newByEffort, { hero: 3 });
