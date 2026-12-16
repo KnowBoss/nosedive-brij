@@ -1307,6 +1307,14 @@ function renderWhere(put, info) {
 		: "effort " + cur + (e && e.heroPr ? " \u00b7 PR #" + e.heroPr : " \u00b7 no PR yet"));
 	about.title = about.textContent;
 	row.appendChild(about);
+	// Helping on another pilot's effort: said in the dialog too, as the pill's tooltip says it.
+	var whose = cur === null || cur === "hero" ? null : helpingOn(info, cur);
+	if (whose) {
+		var help = el("span", "helping", "\u{1F91D} Helping on " + cur + ": " + whose + "'s effort");
+		help.setAttribute("data-testid", "effort-helping");
+		help.title = "This effort is " + whose + "'s: you're helping on it, and it stays theirs";
+		row.appendChild(help);
+	}
 	var sw = switching();
 	var busy = sw && sw.state === "preparing";
 	// The wording is "Focus on <effort>" throughout, never "switch to".
@@ -1336,7 +1344,7 @@ function branchOnlyTag(e) {
 function checkoutTargets(info) {
 	var here = katyAt();
 	// Retired efforts are gone from the list; branch-only and stale ones (no commit in STALE_DAYS) say so.
-	var list = info.efforts.filter(function (e) { return e.name !== here && !e.retired; }).map(function (e) { return { key: e.name, branch: e.branch || e.name, label: e.name + (e.branch && e.branch !== e.name ? " (" + e.branch + ")" : "") + (branchOnly(e) ? " \u00b7 branch only" : "") + (staleDays(e) ? " \u00b7 stale, " + staleDays(e) + " days quiet" : "") }; });
+	var list = info.efforts.filter(function (e) { return e.name !== here && !e.retired; }).map(function (e) { return { key: e.name, branch: e.branch || e.name, label: e.name + (e.branch && e.branch !== e.name ? " (" + e.branch + ")" : "") + (branchOnly(e) ? " \u00b7 branch only" : "") + (e.mine === false && e.pilot ? " \u00b7 " + e.pilot + "'s" : "") + (staleDays(e) ? " \u00b7 stale, " + staleDays(e) + " days quiet" : "") }; });
 	if (here !== "hero") list.push({ key: "hero", branch: info.trunk || "main", label: "Hero (no effort): the trunk, " + (info.trunk || "main") });
 	return list;
 }
