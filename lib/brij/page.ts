@@ -2094,7 +2094,13 @@ function foldedLine(t) {
 	return line;
 }
 // The Parked group's head under the open threads: "Parked (N)", a button that shows or hides them (collapsed on each load).
-function parkedHead(n) {
+// Katy may still ask in a parked thread (its words leave it parked): the head says so, New and Decide, even collapsed.
+function parkedHead(ts) {
+	var n = ts.length;
+	var ids = {};
+	ts.forEach(function (t) { ids[t.id] = true; });
+	var fresh = ts.filter(isNew).length;
+	var decides = (S.decisions || []).filter(function (d) { return ids[d.thread]; }).length;
 	var h = el("button", "parkedhead");
 	h.type = "button";
 	h.setAttribute("data-testid", "parked-group");
@@ -2102,6 +2108,14 @@ function parkedHead(n) {
 	h.title = (S.parkedOpen ? "Hide" : "Show") + " the parked threads: ideas or specs kept for later, out of the sweep's way; a word from you in one unparks it";
 	h.appendChild(el("span", "n", S.parkedOpen ? "▾" : "▸"));
 	h.appendChild(el("span", "", "Parked (" + n + ")"));
+	if (decides) { var dc = kindChip("decide", decides); dc.setAttribute("data-testid", "parked-decide"); h.appendChild(dc); }
+	if (fresh) {
+		var nb = el("span", "asked", fresh + " new");
+		nb.setAttribute("data-testid", "parked-new");
+		nb.title = katyName() + " asked you something in " + (fresh === 1 ? "a parked thread" : fresh + " parked threads");
+		h.appendChild(nb);
+	}
+	h.setAttribute("aria-label", "Parked (" + n + ")" + (decides ? ", " + decides + (decides === 1 ? " decision" : " decisions") : "") + (fresh ? ", " + fresh + " new" : ""));
 	h.onclick = function () { S.parkedOpen = !S.parkedOpen; renderFeed(); };
 	return h;
 }
@@ -2261,9 +2275,11 @@ function renderSweep() {
 	b.disabled = off;
 	b.className = "sweep" + (load ? " " + load : "");
 	b.setAttribute("data-load", load || "normal");
-	var over = load === "over" ? ". Sweep takes " + SWEEP_MAX + " at a time; run it again for the rest" : "";
+	// The cap is on the count, whatever the weight: past it, Sweep says it takes SWEEP_MAX at a time.
+	var capped = !why && n > SWEEP_MAX;
+	var over = capped ? ". Sweep takes " + SWEEP_MAX + " at a time; run it again for the rest" : "";
 	b.title = why ? "Sweep: " + why : n + " " + sweepLabel() + over + ". " + SWEEP_TIP;
-	b.setAttribute("aria-label", why ? "Sweep (" + why + ")" : "Sweep: ask Katy to review the " + n + " " + sweepLabel() + (load === "near" ? ", close to the cap of " + SWEEP_MAX : load === "over" ? ", past the cap of " + SWEEP_MAX + ": Sweep takes the first " + SWEEP_MAX + "; run it again for the rest" : ""));
+	b.setAttribute("aria-label", why ? "Sweep (" + why + ")" : "Sweep: ask Katy to review the " + n + " " + sweepLabel() + (capped ? ", past the cap of " + SWEEP_MAX + ": Sweep takes the first " + SWEEP_MAX + "; run it again for the rest" : load === "near" ? ", close to the cap of " + SWEEP_MAX : ""));
 }
 function sweep() {
 	var ts = sweepScope();
@@ -2448,7 +2464,7 @@ function renderFeed() {
 	}
 	shown.forEach(drawThread);
 	if (parked.length) {
-		feed.appendChild(parkedHead(parked.length));
+		feed.appendChild(parkedHead(parked));
 		if (S.parkedOpen) parked.forEach(drawThread);
 	}
 	function drawThread(t) {
@@ -2542,7 +2558,8 @@ function renderFeed() {
 			}
 			if (isParked(t)) {
 				var pk = S.threads[t.id].parked;
-				var pz = el("span", "state", "parked" + (pk.by === "katy" ? " by " + katyName() : "") + (pk.at ? " " + snoozeWhen(pk.at) : ""));
+				var pw = pk.at ? parkedWhen(pk.at) : "";
+				var pz = el("span", "state", "parked" + (pk.by === "katy" ? " by " + katyName() : "") + (pw ? " " + pw : ""));
 				pz.setAttribute("data-testid", "parked");
 				pz.title = "Kept for later, out of the sweep's way; your next word here unparks it";
 				bar.appendChild(pz);
@@ -2909,6 +2926,13 @@ function snoozeWhen(iso) {
 	var d = new Date(iso);
 	var t = new Date();
 	return (d.toDateString() === t.toDateString() ? "" : d.toLocaleDateString([], { weekday: "short" }) + " ") + clock(iso);
+}
+// When a thread was parked: as a snooze's time within the week, a full date past it; "" for a time that won't parse.
+function parkedWhen(iso, now) {
+	var d = new Date(iso);
+	if (isNaN(d.getTime())) return "";
+	if ((now || Date.now()) - d.getTime() > 7 * 24 * 3600000) return d.toLocaleDateString([], { year: "numeric", month: "short", day: "numeric" });
+	return snoozeWhen(iso);
 }
 function tomorrowAt9() { var d = new Date(); d.setDate(d.getDate() + 1); d.setHours(9, 0, 0, 0); return d; }
 /** The recommended option of the thread's open question, if katy has one: what "Go with your recommendation" picks. */

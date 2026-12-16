@@ -139,8 +139,9 @@ closes the agreed threads, each with its finding, then sums up. Every closed thr
 time. A thread's Actions offer **Park** (or **Unpark** once parked), page-only `POST /api/park {thread, parked}`, which
 brij passes to katy's `park` or `unpark`; katy's own `katy:park` parks one too, and the pilot's next word in a thread
 unparks it. katy marks a parked thread `parked: true` (with `parkedAt` and `parkedBy`), and the Open list moves it into
-its own group at the bottom, **Parked (N)**, collapsed until clicked. Sweep weighs a parked thread at
-`PARKED_SWEEP_WEIGHT` (0.1, not 1) toward its near and over marks, and its instruction leaves parked threads out of the
+its own group at the bottom, **Parked (N)**, collapsed until clicked; katy's word leaves a thread parked, so the
+group's head shows a New count and a Decide mark when a thread in it has one. Sweep weighs a parked thread at
+`PARKED_SWEEP_WEIGHT` (0.1, not 1) toward its near and over marks (its 60-thread cap still counts every thread), and its instruction leaves parked threads out of the
 numbered rows for one closing line, `Parked (N): <title>, …`; with only parked threads in view, it is a sweep of parked
 threads, row by row. An older katy sends no `parked` and offers no Park: nothing changes.
 

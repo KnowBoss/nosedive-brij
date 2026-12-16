@@ -2869,7 +2869,7 @@ test("page: the Open list puts parked threads in a Parked (N) group at its botto
 	const html = page("n");
 	const feed = html.slice(html.indexOf("function renderFeed() {"), html.indexOf("function queuedCard(q) {"));
 	assert.ok(feed.includes('var parked = S.view === "open" ? shown.filter(isParked) : [];'), "only the Open list groups them");
-	assert.ok(feed.includes("shown.forEach(drawThread);\n\tif (parked.length) {\n\t\tfeed.appendChild(parkedHead(parked.length));\n\t\tif (S.parkedOpen) parked.forEach(drawThread);\n\t}"), "after the other open threads, drawn alike once expanded");
+	assert.ok(feed.includes("shown.forEach(drawThread);\n\tif (parked.length) {\n\t\tfeed.appendChild(parkedHead(parked));\n\t\tif (S.parkedOpen) parked.forEach(drawThread);\n\t}"), "after the other open threads, drawn alike once expanded");
 	assert.ok(feed.includes("if (!shown.length && !parked.length && "), "only parked threads: no 'No open threads'");
 	assert.ok(html.includes("parkedOpen: false"), "collapsed on each load");
 	assert.ok(html.includes('function isParked(t) { return t.state !== "resolved" && Boolean(S.threads && S.threads[t.id] && S.threads[t.id].parked); }'), "no parked from an older katy: none is parked");
@@ -2877,17 +2877,46 @@ test("page: the Open list puts parked threads in a Parked (N) group at its botto
 	assert.ok(css.includes("button.parkedhead:focus-visible{outline:2px solid var(--accent)") && css.includes("@media (pointer:coarse){button.parkedhead{min-height:44px}}"));
 	// The group's head against the fake DOM: a click shows the threads, another hides them.
 	const dom = fakeDom();
-	const S: Record<string, unknown> = { parkedOpen: false };
+	const S: Record<string, unknown> = { parkedOpen: false, decisions: [] };
 	let redraws = 0;
-	const head = new Function("S", "el", "renderFeed", `${html.slice(html.indexOf("function parkedHead(n)"), html.indexOf("// An approval note's live line"))}; return parkedHead;`)(S, dom.el, () => redraws++) as (n: number) => FakeEl;
-	const h = head(3);
-	assert.deepEqual([h.tagName, h.attrs["data-testid"], h.attrs["aria-expanded"], h.textContent], ["BUTTON", "parked-group", "false", "▸Parked (3)"]);
+	const fresh = new Set<string>();
+	const kindChip = (k: string, n: number) => { const c = dom.el("span", `kind ${k}`, n > 1 ? `${n} decisions` : "Decide"); c.setAttribute("data-testid", `kind-${k}`); return c; };
+	const head = new Function("S", "el", "renderFeed", "isNew", "kindChip", "katyName", `${html.slice(html.indexOf("function parkedHead(ts)"), html.indexOf("// An approval note's live line"))}; return parkedHead;`)(S, dom.el, () => redraws++, (t: { id: string }) => fresh.has(t.id), kindChip, () => "Katy") as (ts: { id: string }[]) => FakeEl;
+	const three = [{ id: "p1" }, { id: "p2" }, { id: "p3" }];
+	const h = head(three);
+	assert.deepEqual([h.tagName, h.attrs["data-testid"], h.attrs["aria-expanded"], h.textContent, h.attrs["aria-label"]], ["BUTTON", "parked-group", "false", "▸Parked (3)", "Parked (3)"]);
 	assert.match(h.title, /^Show the parked threads: ideas or specs kept for later, out of the sweep's way/);
 	h.onclick!();
 	assert.deepEqual([S.parkedOpen, redraws], [true, 1]);
-	const open = head(3);
+	const open = head(three);
 	assert.deepEqual([open.attrs["aria-expanded"], open.textContent], ["true", "▾Parked (3)"]);
 	assert.match(open.title, /^Hide/);
+	// Katy's word leaves a thread parked but New, and a parked thread may hold an open Decide: the head says both, collapsed.
+	S.parkedOpen = false;
+	fresh.add("p2");
+	S.decisions = [{ thread: "p3" }, { thread: "p3" }, { thread: "elsewhere" }];
+	const busy = head(three);
+	const kid = (testid: string) => busy.childNodes.find((c) => c.attrs["data-testid"] === testid);
+	assert.equal(kid("parked-new")?.textContent, "1 new");
+	assert.equal(kid("parked-new")?.title, "Katy asked you something in a parked thread");
+	assert.equal(kid("parked-decide")?.textContent, "2 decisions", "only the parked threads' Decides");
+	assert.equal(busy.attrs["aria-label"], "Parked (3), 2 decisions, 1 new");
+	fresh.clear();
+	S.decisions = [{ thread: "p1" }];
+	const one = head(three);
+	assert.deepEqual([one.childNodes.some((c) => c.attrs["data-testid"] === "parked-new"), one.attrs["aria-label"]], [false, "Parked (3), 1 decision"]);
+	assert.ok(html.includes("feed.appendChild(parkedHead(parked));"), "the head gets the parked threads, not a count");
+});
+
+test("page: a parked thread's time reads as a snooze's within the week and as a full date past it; a malformed one says no time", () => {
+	const html = page("n");
+	const now = Date.parse("2026-12-16T12:00:00.000Z");
+	const parkedWhen = new Function("snoozeWhen", `${html.slice(html.indexOf("function parkedWhen(iso, now)"), html.indexOf("function tomorrowAt9()"))}; return parkedWhen;`)((iso: string) => `snooze:${iso}`) as (iso: string, now: number) => string;
+	assert.equal(parkedWhen("2026-12-15T09:00:00.000Z", now), "snooze:2026-12-15T09:00:00.000Z");
+	const old = parkedWhen("2026-11-02T09:00:00.000Z", now);
+	assert.ok(old.includes("2026") && !old.startsWith("snooze:"), `a full date: ${old}`);
+	for (const bad of ["not a date", "", "2026-13-45"]) assert.equal(parkedWhen(bad, now), "", JSON.stringify(bad));
+	assert.ok(html.includes('var pw = pk.at ? parkedWhen(pk.at) : "";') && html.includes('(pw ? " " + pw : "")'), "no Invalid Date on the bar");
 });
 
 /** The thread's Actions menu, open, against the fake DOM: its items' keys and labels, and what each asks. */
@@ -2978,4 +3007,16 @@ test("page: Sweep weighs a parked thread at PARKED_SWEEP_WEIGHT toward its near 
 	S.threads = {};
 	f.renderSweep();
 	assert.equal(b.attrs["data-load"], "near", "an older katy (no parked): unchanged");
+	// The cap is on the count: 50 open and 20 parked weigh 52 (near, not over), but Sweep still takes 60 at a time.
+	st.all = [...open(50), ...parked(20)];
+	S.threads = threads(st.all);
+	f.renderSweep();
+	assert.deepEqual([b.className, b.attrs["data-load"]], ["sweep near", "near"]);
+	assert.match(b.title, /^70 open threads in x\. Sweep takes 60 at a time; run it again for the rest\. /);
+	assert.equal(b.attrs["aria-label"], "Sweep: ask Katy to review the 70 open threads in x, past the cap of 60: Sweep takes the first 60; run it again for the rest");
+	st.all = [...open(20), ...parked(50)];
+	S.threads = threads(st.all);
+	f.renderSweep();
+	assert.equal(b.attrs["data-load"], "normal", "weight 25: no mark");
+	assert.match(b.title, /Sweep takes 60 at a time/, "the cap still said");
 });
