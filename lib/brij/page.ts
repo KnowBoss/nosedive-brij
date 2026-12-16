@@ -376,7 +376,7 @@ function rich(text) {
 	return root;
 }
 // "maud-drake wants to push main to local repo …": who asks first (a subagent's roster name, KATY for the main session,
-// else "a subagent of KATY"), then what (approvals.bridge).
+// else "a subagent of KATY"), then what.
 function wantsText(a) {
 	var who = String(a.askerShort || a.asker || "A session");
 	// "A subagent of KATY", "An unknown session"; a roster name stays as it is ("maud-drake").
@@ -2007,7 +2007,7 @@ function foldedLine(t) {
 	line.onclick = function () { var f = document.activeElement === line; Fold.set(t.id, false); seen(t.id); holdOn(t.id); renderFeed(); refocus(t.id, f); };
 	return line;
 }
-// An approval note's live line: what to do while it's pending, the outcome after (approvals.bridge).
+// An approval note's live line: what to do while it's pending, the outcome after.
 function approvalStatus(ap) {
 	var st = ap.state || "expired";
 	var live = st === "pending" && S.approvals.some(function (a) { return a.id === ap.id; });
@@ -2425,7 +2425,7 @@ function queuedCard(q) {
 	card.appendChild(meta);
 	return card;
 }
-// Approvals (approvals.bridge): each gated command the approve hook holds, pinned above the threads until decided.
+// Approvals: each gated command the approve hook holds, pinned above the threads until decided.
 function decide(a, decision, buttons) {
 	if (S.deciding[a.id]) return;
 	S.deciding[a.id] = true;
