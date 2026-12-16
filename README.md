@@ -116,7 +116,7 @@ no effort records to, "no effort" in grey. On another pilot's effort (katy:effor
 switches to one as its helper) a handshake 🤝 follows the crosshair, and only the tooltip and name say whose it is,
 "Helping on <effort>: <pilot>'s effort", the pilot as katy's `pilot` name. Its popover says the same, "🤝 Helping on
 <effort>: <pilot>'s effort", after the effort's name in the Focus row, and Focus on… tags another pilot's effort
-"· <pilot>'s". An older katy sends no `mine`, and nothing is marked. Esc anywhere in the chip or its popover closes it, the focus back on the
+"· <pilot>'s". They show whenever `mine` is false; a row with no `mine`, or a non-boolean one, marks nothing. Esc anywhere in the chip or its popover closes it, the focus back on the
 chip. One click or tap opens its popover: the real branch, its effort and PR; **Focus on…** another effort or the hero ("Focus on the hero…", "Yes, focus on the hero"; listed as "Hero (no effort): the trunk, <trunk>"),
 the only way to move the checkout, in two steps, so an accidental click never moves it:
 "Focus on <effort>…" only reveals the confirm, "Move your main checkout to <branch>?" and "Yes, focus on <effort>",
