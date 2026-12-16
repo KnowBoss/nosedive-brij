@@ -7,6 +7,7 @@ import { prLabel, repoName, type PoolAgent } from "./agents.ts";
 import { parseWorktrees, readFile } from "./read.ts";
 import type { MountRow } from "./mount.ts";
 import { READ_HREF } from "./reader.ts";
+import { type EffortsView, heroPrRef } from "./view.ts";
 
 // The header's two targets (the word "bridge" became an icon reminiscent of a spaceship's bridge
 // that opens its own view, and the name of the hero katy ships from follows Brij and opens /hero, a view of the hero).
@@ -108,7 +109,7 @@ export type HeroFacts = {
 };
 
 /** What katy's `efforts` says on top of the files: the current effort, and efforts on branches the checkout lacks. */
-export type KatyEfforts = { current: string | null; efforts: { name: string; stage: string | null; branch: string | null; heroPr: number | null }[] } | null;
+export type KatyEfforts = { current: string | null; efforts: { name: string; stage: string | null; branch: string | null; heroPr: number | null; heroPrUrl?: string | null }[] } | null;
 
 const isEffort = (fm: string) => /^kind:\s*(?:(?:katy|bridge):)?effort\s*$/m.test(fm);
 const mdFiles = (dir: string) => {
@@ -176,19 +177,21 @@ export function heroFacts(main: string, katy: KatyEfforts = null): HeroFacts {
 		const pilots = metaList(fm, "pilots");
 		const one = meta(fm, "pilot");
 		if (!pilots.length && one) pilots.push(one);
-		const n = Number(meta(fm, "hero-pr"));
-		const heroPr = Number.isInteger(n) && n > 0 ? n : null;
-		efforts.push({ name, path, gist: top(fm, "gist"), pilots, branch: meta(fm, "branch"), heroPr, pr: prUrl(heroOrigin, heroPr), stage: meta(fm, "stage"), current: false });
+		// katy's effort meta: `hero-branch` (`branch` deprecated), `hero-pr` the PR's URL (a bare number deprecated).
+		const { heroPr, url } = heroPrRef(meta(fm, "hero-pr"));
+		efforts.push({ name, path, gist: top(fm, "gist"), pilots, branch: meta(fm, "hero-branch") ?? meta(fm, "branch"), heroPr, pr: url, stage: meta(fm, "stage"), current: false });
 	}
 	for (const k of katy?.efforts ?? []) {
 		const e = efforts.find((x) => x.name === k.name);
 		if (e) {
 			e.branch ??= k.branch;
 			e.heroPr ??= k.heroPr;
-			e.pr ??= prUrl(heroOrigin, e.heroPr);
+			e.pr ??= k.heroPrUrl ?? null;
 			e.stage ??= k.stage;
-		} else efforts.push({ name: k.name, path: null, gist: null, pilots: [], branch: k.branch, heroPr: k.heroPr, pr: prUrl(heroOrigin, k.heroPr), stage: k.stage, current: false });
+		} else efforts.push({ name: k.name, path: null, gist: null, pilots: [], branch: k.branch, heroPr: k.heroPr, pr: k.heroPrUrl ?? null, stage: k.stage, current: false });
 	}
+	// No URL recorded: build one from the hero's origin and the number.
+	for (const e of efforts) e.pr ??= prUrl(heroOrigin, e.heroPr);
 	for (const e of efforts) e.current = e.name === katy?.current;
 	efforts.sort((a, b) => Number(b.current) - Number(a.current) || a.name.localeCompare(b.name));
 
@@ -362,6 +365,15 @@ export function prRows(raw: Record<string, unknown> | null): PrRow[] {
 	const s = (v: unknown) => (typeof v === "string" && v ? v : null);
 	const rows = list.map((p): PrRow => ({ kind: s(p.kind) ?? "feat", url: s(p.url) && /^https?:\/\//.test(String(p.url)) ? String(p.url) : null, id: p.id === undefined || p.id === null ? null : String(p.id), title: s(p.title), draft: p.draft === true, status: s(p.status) ?? "unknown", repo: s(p.repo), effort: s(p.effort), branch: s(p.branch), hint: s(p.hint) }));
 	return [...rows.filter((r) => r.kind === "hero"), ...rows.filter((r) => r.kind !== "hero" && r.status === "open")];
+}
+
+/**
+ * /brij's effort bar from katy's efforts answer: the current effort (in effort mode) with its PR's link, katy's
+ * `heroPrUrl` as recorded when it has one, else built from the hero's origin and the number; and the hero PR's row.
+ */
+export function homeEffort(efforts: EffortsView, origin: string | null, prs: PrRow[] | null): NonNullable<HomeView["effort"]> {
+	const cur = efforts.mode === "effort" && efforts.current ? efforts.efforts.find((e) => e.name === efforts.current) ?? null : null;
+	return { mode: efforts.mode, name: cur?.name ?? null, branch: efforts.branch, heroPr: cur?.heroPr ?? null, prUrl: cur?.heroPrUrl ?? prUrl(origin, cur?.heroPr ?? null), pr: prs?.find((r) => r.kind === "hero") ?? null };
 }
 
 /** What `/brij` shows: katy's word where katy serves brij, else brij's own (the checkout's branch, the worktrees). */
