@@ -6,6 +6,7 @@ import { HERO_LABEL, HERO_MEANS, isHero } from "./hero-mode.ts";
 import { prLabel, repoName, type PoolAgent } from "./agents.ts";
 import { parseWorktrees, readFile } from "./read.ts";
 import type { MountRow } from "./mount.ts";
+import { cacheKey, commitUrl, mirrorOf, type Pin, pinOf, prSearchUrl } from "./pins.ts";
 import { READ_HREF } from "./reader.ts";
 import { type EffortsView, heroPrRef } from "./view.ts";
 import type { PresenceLabels } from "./katy.ts";
@@ -95,7 +96,13 @@ export function prUrl(origin: string | null, n: number | null): string | null {
 export type HeroRoot = { path: string; id: string | null; name: string | null; title: string | null; gist: string | null };
 export type HeroEffort = { name: string; path: string | null; gist: string | null; leads: string[]; branch: string | null; heroPr: number | null; pr: string | null; stage: string | null; current: boolean };
 export type HeroRepo = { id: string | null; name: string; gist: string | null; path: string; origin: string | null };
-export type HeroCape = HeroRepo & { ref: string | null; commit: string | null };
+/**
+ * A cape the hero wears: its link's ref and pinned commit, where that pin is on the ref in the cape's cached mirror (null:
+ * no mirror, or it lacks the ref or the commit), and what the running brij serves when it is this cape off its pin.
+ */
+export type HeroCape = HeroRepo & { ref: string | null; commit: string | null; pin: Pin | null; serving: { branch: string | null; sha: string } | null };
+/** What the running brij serves, when it runs from a checkout of its repo: branch (null when detached), sha and origin. */
+export type Serving = { branch: string | null; sha: string; origin: string };
 export type HeroPilot = { name: string; gist: string | null; path: string };
 export type HeroQuality = { path: string; name: string | null; gist: string | null; assessed: string };
 export type HeroFacts = {
@@ -161,9 +168,11 @@ function newestQuality(main: string): HeroQuality | null {
 /**
  * The hero as `/hero` shows it, from its files: the root, the effort roots `roots:` lists (with katy's word on the current
  * one and efforts only on other branches), the repos in `.nosedive/repos` split into implementation repos and the capes the
- * root wears (`.cape` links, their ref and commit), the `pilot` docs, KATY.md and the newest quality report.
+ * root wears (`.cape` links, their ref and commit, and where the pin is in the cape's mirror), the `pilot` docs, KATY.md
+ * and the newest quality report. `serving` is the checkout the running brij serves, said on its cape when off the pin;
+ * `env` finds nosedive's cache (`NOSEDIVE_USER_DIR`).
  */
-export function heroFacts(main: string, katy: KatyEfforts = null): HeroFacts {
+export function heroFacts(main: string, katy: KatyEfforts = null, opts: { serving?: Serving | null; env?: NodeJS.ProcessEnv } = {}): HeroFacts {
 	const config = readText(join(main, ".nosedive", "config.yaml")) ?? "";
 	const root = heroRoot(main);
 	const origin = git(main, "remote", "get-url", "origin");
@@ -215,7 +224,12 @@ export function heroFacts(main: string, katy: KatyEfforts = null): HeroFacts {
 			const repo = repos.find((r) => r.path === l.key);
 			if (repo) worn.add(repo.path);
 			const local = repo ? null : readFile(main, l.key) ? frontOf(readText(join(main, l.key))) : "";
-			capes.push({ ...(repo ?? { id: local ? top(local, "id") : null, name: (local && top(local, "name")) || l.key, gist: local ? top(local, "gist") : null, path: l.key, origin: null }), ref: l.fields.ref ?? null, commit: l.fields.commit ?? null });
+			const ref = l.fields.ref ?? null;
+			const commit = l.fields.commit ?? null;
+			const mirror = repo?.origin ? mirrorOf(repo.origin, main, repo.id, opts.env) : null;
+			const s = opts.serving;
+			const serving = s && repo?.origin && commit && cacheKey(s.origin) === cacheKey(repo.origin) && s.sha !== commit ? { branch: s.branch, sha: s.sha } : null;
+			capes.push({ ...(repo ?? { id: local ? top(local, "id") : null, name: (local && top(local, "name")) || l.key, gist: local ? top(local, "gist") : null, path: l.key, origin: null }), ref, commit, pin: mirror && ref && commit ? pinOf(mirror, ref, commit) : null, serving });
 		}
 	}
 	capes.sort((a, b) => a.name.localeCompare(b.name));
@@ -597,6 +611,27 @@ function waiting(v: HomeView, now: number): string {
 	return `<section data-testid="home-waiting"><h2>Waiting on you ${count}</h2>${rows.join("")}</section>`;
 }
 
+/**
+ * A cape's version on /hero: `main @ 9a3b6a3`, then where the pin is on main (nothing at its tip, "N behind", or "off
+ * main" with the commit and the PRs holding it linked), then what the running brij serves when that isn't the pin.
+ */
+function capeVersion(c: HeroCape): string {
+	const short = c.commit?.slice(0, 7);
+	const out = [`<span class="chip" data-testid="hero-cape-pin" title="${esc(c.commit ?? "")}">${esc([c.ref, short].filter(Boolean).join(" @ ") || "local")}</span>`];
+	const p = c.pin;
+	if (p?.at === "behind") out.push(`<span class="chip warn" data-testid="hero-cape-flag" title="The pin is on ${esc(c.ref ?? "")}, ${p.behind} commit${p.behind === 1 ? "" : "s"} back from its tip in the cached mirror">${p.behind} behind</span>`);
+	if (p?.at === "off" && c.commit) {
+		out.push(`<span class="chip bad" data-testid="hero-cape-flag" title="The pin isn't on ${esc(c.ref ?? "")} in the cached mirror">off ${esc(c.ref ?? "")}</span>`);
+		const cu = commitUrl(c.origin, c.commit);
+		if (cu) out.push(ext(cu, `<code>${esc(short!)}</code>`, `The pinned commit ${c.commit}`));
+		if (p.branches.length) out.push(`<span class="mute">tip of ${p.branches.map((b) => `<code>${esc(b)}</code>`).join(", ")}</span>`);
+		const pu = prSearchUrl(c.origin, c.commit);
+		if (pu) out.push(ext(pu, "its PR", `The pull requests holding ${c.commit}`));
+	}
+	if (c.serving) out.push(`<span class="chip warn" data-testid="hero-cape-serving" title="This brij runs ${esc(c.serving.sha)}, not the hero's pin">serving ${c.serving.branch ? `<code>${esc(c.serving.branch)}</code> @ ` : ""}<code>${esc(c.serving.sha.slice(0, 7))}</code></span>`);
+	return out.join("");
+}
+
 /** `/hero`: the team's view of the hero, from its files. `vendor` names the reader's scripts, to render KATY.md. */
 export function heroPage(f: HeroFacts, nonce = "", vendor: { marked: string | null; purify: string | null } = { marked: null, purify: null }): string {
 	const parts: string[] = [];
@@ -608,7 +643,7 @@ export function heroPage(f: HeroFacts, nonce = "", vendor: { marked: string | nu
 	parts.push(`<section id="efforts" data-testid="hero-efforts"><h2>Efforts</h2>${eff}</section>`);
 	const repo = (x: HeroRepo, version = "") => `<li class="row" data-testid="hero-repo">${left(readHref(x.path), `<b>${esc(x.name)}</b>`)}${version}${x.origin ? `<code class="mute" title="${esc(x.origin)}">${esc(repoName(x.origin))}</code>` : ""}${x.gist ? `<span class="grow mute">${esc(x.gist)}</span>` : ""}</li>`;
 	parts.push(`<section data-testid="hero-repos"><h2>Repos</h2>${f.repos.length ? `<ul class="rows">${f.repos.map((x) => repo(x)).join("")}</ul>` : `<p class="mute">No implementation repos in .nosedive/repos.</p>`}</section>`);
-	parts.push(`<section data-testid="hero-capes"><h2>Capes it wears</h2>${f.capes.length ? `<ul class="rows">${f.capes.map((c) => repo(c, `<span class="chip" title="${esc(c.commit ?? "")}">${esc([c.ref, c.commit?.slice(0, 7)].filter(Boolean).join(" @ ") || "local")}</span>`)).join("")}</ul>` : `<p class="mute">No capes on the hero root.</p>`}</section>`);
+	parts.push(`<section data-testid="hero-capes"><h2>Capes it wears</h2>${f.capes.length ? `<ul class="rows">${f.capes.map((c) => repo(c, capeVersion(c))).join("")}</ul>` : `<p class="mute">No capes on the hero root.</p>`}</section>`);
 	parts.push(`<section data-testid="hero-pilots"><h2>Pilots</h2>${f.pilots.length ? `<ul class="rows">${f.pilots.map((p) => `<li class="row" data-testid="hero-pilot">${left(readHref(p.path), `<b>${esc(p.name)}</b>`)}${p.gist ? `<span class="grow mute">${esc(p.gist)}</span>` : ""}</li>`).join("")}</ul>` : `<p class="mute">No pilot docs.</p>`}</section>`);
 	const rules = f.rules === null
 		? `<p class="mute">This hero has no KATY.md.</p>`

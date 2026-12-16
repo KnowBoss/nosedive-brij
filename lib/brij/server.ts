@@ -10,6 +10,7 @@ import { BrijError, brijDir, git, mainCheckout, pidAlive, readText, startTicks }
 import { HERO, heroKey, isHero } from "./hero-mode.ts";
 import { busyTicks, isBusy, type KatyLaunch, NO_KATY_CAPE, type SwitchEvent, startKaty } from "./katy.ts";
 import { katyPage, page } from "./page.ts";
+import { servingOf } from "./pins.ts";
 import { checkoutFacts, heroFacts, heroName, heroPage, homeEffort, type HomeView, homePage, prRows, type PrRow } from "./home.ts";
 import { AGENT_NAME, EFFORT_NAME, FIND_WORK_AGENTS, findWorkIdle, findWorkWho, findWorkWhy, type Pool, poolView, repoName } from "./agents.ts";
 import { heroDifits } from "./difit.ts";
@@ -346,6 +347,9 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 	// brij run from a checkout of a branch says "preview <branch> <sha>", its
 	// version and updates are that checkout's, never the hero's pinned cape build's.
 	const preview = previewing();
+	// What this brij serves, read once as it starts (the code it runs doesn't change until a restart): /hero says so on the
+	// brij cape when it isn't the hero's pin (#113).
+	const serving = brijRepo ? servingOf(CAPE_DIR) : null;
 	const pinDir = capeSources(main)[0] ?? null;
 	const pinned = preview && pinDir ? capeVersion(pinDir) : null;
 	const capeDir = opts.version?.dir ?? (preview ? CAPE_DIR : pinDir ?? CAPE_DIR);
@@ -897,7 +901,7 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 				if (url.pathname === "/brij") return res.end(homePage(await readHome(), Date.now(), vn));
 				const found = findVendor(vendorSearch());
 				const src = (name: string) => (found[name] ? `/vendor/${name}?v=${encodeURIComponent(found[name]!.version)}` : null);
-				return res.end(heroPage(heroFacts(main, efforts), vn, { marked: src("marked.js"), purify: src("purify.js") }));
+				return res.end(heroPage(heroFacts(main, efforts, { serving }), vn, { marked: src("marked.js"), purify: src("purify.js") }));
 			}
 			const nonce = randomBytes(16).toString("base64");
 			if (reading) return readRoute(res, url, nonce);
