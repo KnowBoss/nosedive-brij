@@ -10,7 +10,7 @@ import { serve } from "./server.ts";
 import { call, katyClient, katyRpcAtLeast, makeHero, opts, until } from "./test-hero.ts";
 import { uiFile } from "./ui.ts";
 
-// brij-chat-moves-to-katy: the team bridge's chat moved into katy's conversation once; brij keeps only its UI state,
+// The team bridge's chat moved into katy's conversation once; brij keeps only its UI state,
 // and the conversation crosses machines through katy's state code.
 
 const sh = (dir: string, ...args: string[]) => {

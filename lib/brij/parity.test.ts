@@ -6,10 +6,10 @@ import { test } from "node:test";
 import { imagesDir, pruneImages } from "./chat.ts";
 import { call, katyClient, katyDir, katyRpcAtLeast, until, withServer } from "./test-hero.ts";
 
-// brij-chat-parity: the earlier bridge's chat tests carried over to
-// brij over katy's commands. Where the bridge printed `bridge-request`, `bridge-resolve`, `bridge-message` with `choice` or
-// `command` for its session, a hooked katy's `katy:wait` now gets the item; where the session curled /api/reply or
-// /api/resolve, katy runs `katy:say` or `katy:close`.
+// Chat parity: the earlier bridge's chat tests carried over to brij over katy's commands. Where the bridge printed
+// `bridge-request`, `bridge-resolve`, `bridge-message` with `choice` or `command` for its session, a hooked katy's
+// `katy:wait` now gets the item; where the session curled /api/reply or /api/resolve, katy runs `katy:say` or
+// `katy:close`.
 
 type Served = { port: number; token: string };
 const auth = (s: Served) => ({ "x-brij-token": s.token });
@@ -127,7 +127,7 @@ test("katy's options become buttons: hints, the recommended one; the page's clic
 			await katy.wait();
 			const old = await katy.call("ask", { session: "s1", question: "Which first?", options: ["A", "B"], thread: sent.body.thread });
 			const q = await katy.call("ask", { session: "s1", question: "Land it?", options: ["Land", "Not yet"], hints: { Land: "as shown in difit" }, recommended: "Land", thread: sent.body.thread });
-			// Asked with --thread alone, they name no message: each is katy's own card in the thread, not under "what next?" (katy-ask-anchoring).
+			// Asked with --thread alone, they name no message: each is katy's own card in the thread, not under "what next?".
 			const asked = (v: any) => v.messages.filter((m: any) => m.thread === sent.body.thread && m.from === "session");
 			const st = await until(() => state(s), (v) => asked(v).length === 2, 5000, "the questions");
 			assert.equal(st.messages[0].replies.length, 0, "nothing hangs under the pilot's message unless it names it");
@@ -257,7 +257,7 @@ test("a find-work proposal: Approve or Decline, page-only; katy hears the verdic
 			await katy.wait();
 			const first = await katy.call("propose", { session: "s1", text: "Tidy the README", thread: sent.body.thread });
 			const second = await katy.call("propose", { session: "s1", text: "Finish dive 0fd611", thread: sent.body.thread });
-			// Proposed with --thread alone, they name no message: katy's own cards in the thread (katy-ask-anchoring).
+			// Proposed with --thread alone, they name no message: katy's own cards in the thread.
 			const proposed = (v: any) => v.messages.filter((m: any) => m.thread === sent.body.thread && m.proposal);
 			const st = await until(() => state(s), (v) => proposed(v).length === 2, 5000, "proposals");
 			assert.equal(st.messages[0].findWork.agent, "ada-ash", "the find-work request starts the thread");
@@ -405,7 +405,8 @@ test("typing is activity: the page's /api/active (page-only) keeps the idle time
 	}
 });
 
-// Goal brij-hire-fire (a Hire button for a new agent, and Fire for idle ones): /katy's Hire and Fire reach katy's pilot-side hire and fire over brij's rpc, page-only.
+// Hire and Fire (a Hire button for a new agent, and Fire for idle ones): /katy's Hire and Fire reach katy's pilot-side
+// hire and fire over brij's rpc, page-only.
 test("Hire and Fire: page-only; katy's hire adds a name (given or katy's), fire takes an idle one off, never the last; katy's refusals come back", async () => {
 	await withServer(async (s, _t, dir) => {
 		await ready(s);
@@ -620,7 +621,7 @@ test("the thread's quick actions reach katy page-only: Where's this at?, Go with
 	});
 });
 
-// An answer must never show under the wrong message (goal katy-ask-anchoring).
+// An answer must never show under the wrong message.
 const needs120 = katyRpcAtLeast(1, 20) ? {} : { skip: "brij's pinned katy predates katy-rpc 1.20.0 (ask and propose --reply-to)" };
 test("katy's ask names the pilot's message it answers (--reply-to): brij hangs it there, not under a newer message; one with --thread alone stands at thread level", needs120, async () => {
 	await withServer(async (s, _t, dir) => {
@@ -646,7 +647,7 @@ test("katy's ask names the pilot's message it answers (--reply-to): brij hangs i
 	});
 });
 
-// Sweep (goal brij-sweep): a broom button asks Katy for their take on all open threads in view, in a new thread, with a
+// Sweep: a broom button asks Katy for their take on all open threads in view, in a new thread, with a
 // chance for the pilot to push back before Katy cleans house.
 test("Sweep: page-only, one tell with command sweep naming the threads in view; Katy proposes, asks, and closes only what the pilot agreed, each with its finding", async () => {
 	await withServer(async (s, _t, dir) => {
@@ -712,7 +713,7 @@ test("Focus on something new: page-only, one tell with command new-effort carryi
 	});
 });
 
-// Goal brij-approve-hook (katy-rpc 1.26.34): the harness's permission prompts katy holds as approval cards show on brij's
+// Approval cards (katy-rpc 1.26.34): the harness's permission prompts katy holds as approval cards show on brij's
 // page (the `approvals` event), and the pilot's Approve or Deny there decides them in katy, page-only.
 test("approval cards: katy's pending cards reach the page; Approve and Deny decide them in katy, page-only", async () => {
 	await withServer(async (s, _t, dir) => {

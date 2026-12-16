@@ -8,7 +8,7 @@ import { type Katy, type KatyLink, pilotOf } from "./katy.ts";
 import { type Pilot, pilotCommands } from "./pilot.ts";
 import { type ChatView, chatView } from "./view.ts";
 
-// brij's chat: the page's endpoints, each one katy command over brij's katy:rpc (katy-owns-the-conversation). brij keeps
+// brij's chat: the page's endpoints, each one katy command over brij's katy:rpc (katy owns the conversation). brij keeps
 // none of the conversation: katy's `changed` events rebuild the view (`chatView`) and brij pushes it to its pages as a
 // `messages` event, as the team bridge did. The endpoints keep the bridge's paths and answers, so the page's client is
 // the bridge's.
@@ -216,7 +216,7 @@ export async function chatRoute(deps: ChatDeps & { feed: ChatFeed; json: Json; p
 		return run("tell", params, (r) => ({ id: r.id, thread: r.thread ?? r.id, state: "queued" }));
 	}
 	if (path === "/api/sweep") {
-		// Sweep (goal brij-sweep): the pilot asks Katy to weigh in on the threads in view. One pilot message, a new thread,
+		// Sweep: the pilot asks Katy to weigh in on the threads in view. One pilot message, a new thread,
 		// with the structured command `sweep` whose instruction lists the threads and the protocol (katy-rpc 1.0.0's tell
 		// --command/--instruction: no katy change). Page-only: the pilot's own word.
 		if (!deps.pageOnly) return (json(res, 403, { error: "only brij's page can ask Katy to sweep: reload it", reload: true }), true);
@@ -296,15 +296,16 @@ export async function chatRoute(deps: ChatDeps & { feed: ChatFeed; json: Json; p
 	}
 	const known = (t: string) => Boolean(view.threads[t]) || view.messages.some((m) => m.thread === t);
 	if (path === "/api/close-request") {
-		// Close is a request, "close this if it's done", never a close itself: katy hears a close request; the thread is checking until katy replies there or
-		// closes it. A second click while checking asks nothing more (katy's rule).
+		// Close is a request, "close this if it's done", never a close itself: katy hears a close request; the thread is
+		// checking until katy replies there or closes it. A second click while checking asks nothing more (katy's rule).
 		if (!known(thread)) return (json(res, 404, { error: `no thread ${thread}` }), true);
 		if (view.threads[thread]?.state === "resolved") return (json(res, 409, { error: "that thread is already closed", state: "resolved" }), true);
 		return run("close-request", { thread, ...who }, (r) => ({ thread, checking: view.threads[thread]?.checking ?? r.at ?? new Date().toISOString(), ...(r.already ? { already: true } : {}) }));
 	}
 	if (path === "/api/help-request") {
-		// Help (a button on messages that has katy explain the thing and recommend how to proceed safely): katy hears a help request about one of the thread's messages (or
-		// the thread); the thread is asked: help until katy says something in it. Asking again meanwhile asks nothing more.
+		// Help (a button on messages that has katy explain the thing and recommend how to proceed safely): katy hears a
+		// help request about one of the thread's messages (or the thread); the thread is asked: help until katy says
+		// something in it. Asking again meanwhile asks nothing more.
 		if (!supports(katy.link().version, 1, 18)) return (json(res, 409, { error: "this katy predates Help (katy-rpc 1.18.0): update the katy cape", code: "unsupported" }), true);
 		if (!known(thread)) return (json(res, 404, { error: `no thread ${thread}` }), true);
 		const message = given(b.message) ? str(b.message, 80) : "";
@@ -472,11 +473,11 @@ const oneLine = (t: string, n: number) => {
 };
 
 /**
- * Sweep's message to Katy (goal brij-sweep: ask Katy for their take on all open threads in view, in a new thread, with a
- * chance for the pilot to push back before Katy cleans house): the pilot's line, and the instruction Katy follows: propose keep or close per thread, grouped by
- * action under headers that say what each icon means (rows keep their numbers), ask before closing, close
- * only what the pilot agreed, each with its finding, then sum up. With more threads in view than it sends (`total`, past
- * SWEEP_MAX), both say it takes the first N of them.
+ * Sweep's message to Katy (ask Katy for their take on all open threads in view, in a new thread, with a chance for the
+ * pilot to push back before Katy cleans house): the pilot's line, and the instruction Katy follows: propose keep or
+ * close per thread, grouped by action under headers that say what each icon means (rows keep their numbers), ask
+ * before closing, close only what the pilot agreed, each with its finding, then sum up. With more threads in view than
+ * it sends (`total`, past SWEEP_MAX), both say it takes the first N of them.
  */
 export function sweepRequest(threads: { id: string; title: string; state?: string }[], scope: string, total = threads.length): { text: string; instruction: string } {
 	const n = threads.length;

@@ -2,8 +2,8 @@ import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { brijDir, readText } from "./hero.ts";
 
-// brij's own state: the UI of each device the pilot opens brij on (the brij memo, "Chat state": "brij's, local:
-// .nosedive/local/brij/ holds token, serve.json and UI state (layout, drafts, per-device seen); never in the state ref").
+// brij's own state: the UI of each device the pilot opens brij on. It is brij's and local: .nosedive/local/brij/ holds
+// the token, serve.json and UI state (layout, drafts, per-device seen), never the state ref.
 // The conversation is katy's; this is only how the page was left: the panel's width, the left frame's URL, what is
 // collapsed, unsent drafts, and when each thread was last seen there. The browser keeps a copy (localStorage) and brij
 // keeps this one, so a cleared browser on the device gets its layout and drafts back.

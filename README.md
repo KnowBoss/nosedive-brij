@@ -49,8 +49,7 @@ everything above it; katy's new words are read to a screen reader once they show
 katy's message, question or proposal hangs under a pilot message only when its `replyTo` names that message
 (`katy:say`, `katy:ask` and `katy:propose --reply-to`, katy-rpc 1.20.0 for the last two). One that names nothing, or a
 message brij doesn't have, is katy's own card at thread level, in time order: a question katy wrote before reading the
-pilot's newest message never reads as the answer to it, so an answer never shows under the wrong message (goal
-katy-ask-anchoring).
+pilot's newest message never reads as the answer to it, so an answer never shows under the wrong message.
 
 Every chat feature of the earlier bridge is one of katy's commands: a message (`tell`, with images pasted or
 dropped into katy's `images/` and `/katy:<name>` commands from the pilot doc's `meta.katy.commands`), Retract until
@@ -65,7 +64,7 @@ open), katy's close counted down (from when its finding is on screen and the pag
 katy kept it open), toasts and banners. The pilot's own word (an option, seen, a close request, a
 proposal's verdict) comes only from brij's page (a same-origin fetch with its approver key).
 
-**Approval cards** (goal brij-approve-hook, katy-rpc 1.26.34): **a prompt router, not a security boundary.** With katy's
+**Approval cards** (katy-rpc 1.26.34): **a prompt router, not a security boundary.** With katy's
 permission hook installed (`katy:hook install`), a permission prompt Claude Code is already about to raise, the main
 session's or a subagent's, shows as a card pinned above the threads: who asks, what (show command for all of it), where,
 its feat and dive, the time left on the card, and the call's risk grade when the pilot grades (`Risk grade` in KATY.md;
@@ -96,8 +95,8 @@ decides. A card with no recommendation, or from an older katy, looks as before. 
 no `recommendedBy` at all), the chip reads **Unverified: ✓ approve** (or ✕ deny, ? ask) in a neutral grey instead,
 never Katy's colours.
 
-**Sweep** (goal brij-sweep: ask Katy for their take on all open threads in view, with a chance for the pilot to push
-back before Katy cleans house): a broom button in the Comms header,
+**Sweep** (ask Katy for their take on all open threads in view, with a chance for the pilot to push back before Katy
+cleans house): a broom button in the Comms header,
 "Katy reviews the threads in view and proposes keep or close; you can push back before Katy cleans up". It covers the
 threads in view (this tab under the Threads filter), says how many, and sends Katy one message that opens a new thread: a
 `tell` with the command `sweep`, whose instruction lists the threads and how to proceed (page-only `POST /api/sweep`; no
@@ -109,7 +108,7 @@ The chat panel is headed **Comms with katy** (threads, Decides and approvals), w
 labelled **Threads**, since "View" alone left unclear what it views.
 
 Threads by effort (katy-rpc 1.3.0): katy tags each thread with an effort, or none: the hero (work on the hero's trunk, outside any effort; `hero` from katy-rpc 1.26.22, `main` before, and brij reads either). Two controls, each with its
-own indicator (goal brij-ux-polish, batch 2). **Focus** is where katy has the main checkout and what it ships; it sits in
+own indicator. **Focus** is where katy has the main checkout and what it ships; it sits in
 the header to the left of the Katy button, reading [crosshair] <effort> in currentColor, with no word, so it doesn't
 read as a second hero name,
 "Katy's focus: <effort>" in its name and tooltip, the icon alone on a phone. On the trunk it reads "Hero" (its tooltip: the hero, work on the hero's trunk, outside any effort); on a branch
@@ -137,7 +136,7 @@ none: `hero` to a katy at katy-rpc 1.26.22 or later, `main` to an older one), an
 katy's focused effort, read again on katy's `effort` event, until the pilot picks another, and again whenever katy
 switches. With no effort roots, or a hero whose pilot katy can't name, neither control shows.
 
-Switching (katy-rpc 1.11.0, goal brij-effort-switchover): picking only filters; brij never switches the checkout itself.
+Switching (katy-rpc 1.11.0): picking only filters; brij never switches the checkout itself.
 **Check out…** (beside Focus), once confirmed, sends `effort-switch` to katy
 (`POST /api/effort-switch {to}`). Katy opens a "Switching to <effort>" thread, tells the pilot to stand by while their
 environment is prepared, sets up the git environment (the main checkout on the effort's branch, `nosedive.hero`, the
@@ -169,7 +168,7 @@ pin. The preview and update lines each collapse to one line, kept collapsed in t
 comes; the update line's **Ask Katy to restart** sends Katy a message asking Katy to restart brij on the same port (the
 one brij listens on, even when the page comes through a forwarded port) and token, so the open page just reloads.
 
-The header (goal brij-bridge-icon: the word "bridge" became an icon reminiscent of a spaceship's bridge that opens its
+The header (the word "bridge" became an icon reminiscent of a spaceship's bridge that opens its
 own view in the left frame, and the name of the hero katy ships from follows Brij and opens `/hero`) reads
 `[bridge icon] Brij · <hero name> … [Here/Away/Stop] [katy●]`:
 

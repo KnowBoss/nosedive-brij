@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { chatView, threadFeat } from "./view.ts";
 
-// An answer showing under the wrong message (goal katy-ask-anchoring): katy's question 3 was composed before katy read
+// An answer showing under the wrong message: katy's question 3 was composed before katy read
 // the pilot's message, and landed 0.3 s after it; brij hung it under that message.
 const T = "5e2a119e-3493-4558-8e62-daa44fbed94c";
 const Q2 = "f715c9e5-02e8-4eae-bfad-eb884a16b5a2";

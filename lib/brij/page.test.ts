@@ -305,7 +305,7 @@ function readLinks(text: string, hero = "/home/pilot/hero"): string[] {
 }
 
 test("page: a hero .md in the chat links to the reader, /read/<path>, bare, quoted, as a markdown link or under the hero's path", () => {
-	assert.deepEqual(readLinks("see kb/01a24214-83bf-7339-a6c1-1f5480329875.md and ORCHESTRATION.md."), ["[kb/01a24214-83bf-7339-a6c1-1f5480329875.md](/read/kb/01a24214-83bf-7339-a6c1-1f5480329875.md)", "[ORCHESTRATION.md](/read/ORCHESTRATION.md)"]);
+	assert.deepEqual(readLinks("see kb/01a25ba0-0000-7000-8000-000000000002.md and ORCHESTRATION.md."), ["[kb/01a25ba0-0000-7000-8000-000000000002.md](/read/kb/01a25ba0-0000-7000-8000-000000000002.md)", "[ORCHESTRATION.md](/read/ORCHESTRATION.md)"]);
 	assert.deepEqual(readLinks("in `efforts/team-bridge/x.md` now"), ["[efforts/team-bridge/x.md](/read/efforts/team-bridge/x.md)"], "inline code that is a path links, its code kept");
 	assert.deepEqual(readLinks("[the chat goal](kb/a.md) and [docs](https://example.com/a.md)"), ["[the chat goal](/read/kb/a.md)"], "an http(s) link stays external");
 	assert.deepEqual(readLinks("/home/pilot/hero/capes/brij/README.md and /etc/x.md"), ["[/home/pilot/hero/capes/brij/README.md](/read/capes/brij/README.md)"], "an absolute path only under the hero");
@@ -623,7 +623,8 @@ test("page carries its brij's boot and version, and shows New version, a restart
 	assert.ok(html.includes("S.brij.boot !== BOOT"), "a stale approver key is caught by the boot id");
 });
 
-// Closing a thread only asks the session to close it if it's done; that action is now Wrap up, in the thread's quick actions.
+// Closing a thread only asks the session to close it if it's done; that action is now Wrap up, in the thread's
+// quick actions.
 test("page's Wrap up asks the session to close it if done (page-only, with the key), shows '<name> is checking…' and is disabled meanwhile", () => {
 	const html = page("n", "KEY");
 	assert.ok(html.includes('add("wrap", "Wrap up", k + " gives its finding, then closes the thread; work it started carries on", function () { requestClose(id); }, checking);'));
@@ -1010,7 +1011,7 @@ test("page's approval card shows katy's recommendation under the call: a chip (g
 	assert.deepEqual([second.hidden, second.textContent], [false, "Katy: ✕ denyPushes to main; you asked for a PR.rule: Bash(git push:*)"]);
 });
 
-// The brij memo, Chat, "By effort" (2026-12-09, katy-efforts threads-by-effort).
+// Threads by effort: the effort picker filters the chat's threads by the effort katy tagged each with.
 /** A tiny fake DOM for the effort picker's code: elements with children, attributes, text and handlers. */
 type FakeEl = {
 	tagName: string; className: string; hidden: boolean; disabled: boolean; title: string; type: string; value: string; selected: boolean; id: string;
@@ -1071,8 +1072,8 @@ const EFFORTS = [{ name: "audit-log", stage: "design", branch: "nosedive/effort/
 /** The View menu's rows: group headings as "# <group>", options by their text. */
 const viewRows = (p: ReturnType<typeof picker>) => p.dom.find("effort-options")!.childNodes.map((n) => (n.className === "grp" ? `# ${n.textContent}` : n.textContent));
 
-// Batch 2 (goal brij-ux-polish): switching katy's focus to another effort and switching only the chat's view are distinct,
-// so Focus and View are two controls, each with its indicator.
+// Switching katy's focus to another effort and switching only the chat's view are distinct, so Focus and View are
+// two controls, each with its indicator.
 test("page's View menu filters the threads (No effort: untagged; All: every one), pins the focused effort with each New count, and never moves the checkout", () => {
 	const html = page("n");
 	assert.ok(html.includes('<div id="efforts" role="toolbar" aria-label="Efforts" data-testid="efforts" hidden></div>'), "the controls, hidden with no efforts");
@@ -1193,8 +1194,8 @@ test("page's View menu with 12 efforts: focused pinned, the 3 most recent next, 
 	assert.deepEqual([S.viewOpen, p.dom.find("effort-menu")!.hidden, S.effort], [false, true, "search-index"], "Esc closes, the view unchanged");
 });
 
-// H1 + M9 (goal brij-ux-polish; the view read as if the checkout were on main while git was on another branch): the filter
-// never moves the checkout; the real branch is a chip; Check out… is apart and confirmed.
+// The view read as if the checkout were on main while git was on another branch, so the filter never moves the
+// checkout; the real branch is a chip; Check out… is apart and confirmed.
 test("page on a branch no effort records to: Hero (no effort) is only the view, the chip names the real branch, and no effort is focused", () => {
 	const S: Record<string, unknown> = { brij: { efforts: { current: null, mode: "none", branch: "brij", efforts: EFFORTS } }, threads: {}, effort: null };
 	const p = picker(S);
@@ -1298,8 +1299,8 @@ test("page's Check out… names the branch it leaves and the one it goes to, ask
 	assert.deepEqual([busy.dom.find("checkout-open")!.textContent, busy.dom.find("checkout-open")!.disabled], ["Focusing on reader-search…", true]);
 });
 
-// The moot of brij#11: the first switch after a page load said nothing when it ended. guide (goal brij-ux-polish): a
-// failed switch says which branch is still checked out and what to do next.
+// #11: the first switch after a page load said nothing when it ended. A failed switch says which branch is still
+// checked out and what to do next.
 test("page says how the first switch after a load ended, never again an ending from before the load, and a failure says where you are and what next", () => {
 	const make = () => {
 		const S: Record<string, unknown> = { brij: null, switchSeen: undefined };
@@ -1338,7 +1339,7 @@ test("/katy shows the repo and PR of an agent working outside the hero, and a he
 	const { poolView, prLabel, repoName } = await import("./agents.ts");
 	const agents = poolView("/nowhere", {
 		roster: [
-			{ name: "nico-lark", busy: true, activeAt: null, worktree: { path: "/s/brij", branch: "work/brij-pool-repo", repo: "git@github.com:KnowBoss/nosedive-brij.git", pr: "https://github.com/KnowBoss/nosedive-brij/pull/16", external: true, since: null } },
+			{ name: "nico-lark", busy: true, activeAt: null, worktree: { path: "/s/brij", branch: "work/some-branch", repo: "git@github.com:KnowBoss/nosedive-brij.git", pr: "https://github.com/KnowBoss/nosedive-brij/pull/16", external: true, since: null } },
 			{ name: "ada-voss", busy: true, activeAt: null, worktree: { path: "/w/feat-a", branch: "a", repo: null, pr: "javascript:alert(1)", external: false } },
 			{ name: "milo-hart", busy: true, activeAt: null, worktree: { path: "/w/feat-b", branch: "b" } },
 		],
@@ -1355,7 +1356,7 @@ test("/katy shows the repo and PR of an agent working outside the hero, and a he
 	assert.equal(prLabel("https://dev.azure.com/o/p/_git/r/pullrequest/7"), "https://dev.azure.com/o/p/_git/r/pullrequest/7");
 });
 
-// Goal brij-pool-task: a busy agent's card shows what katy thinks it is doing (or what katy told it), makes clear more will
+// A busy agent's card shows what katy thinks it is doing (or what katy told it), makes clear more will
 // come when it reports, and links its feat by title (falling back to its name) to open the doc.
 test("/katy says what a busy agent is on: Katy's task and its brief's line, expandable, a quiet note until it reports; feat and dive by title", async () => {
 	const { mkdtempSync, mkdirSync, writeFileSync } = await import("node:fs");
@@ -1367,7 +1368,7 @@ test("/katy says what a busy agent is on: Katy's task and its brief's line, expa
 	mkdirSync(join(main, "kb"));
 	mkdirSync(join(clone, "kb"));
 	const FEAT = "01a26133-0000-7000-8000-0000000000f1", NAMED = "01a26133-0000-7000-8000-0000000000f2", OUT = "01a26133-0000-7000-8000-0000000000f3", NONE = "01a26133-0000-7000-8000-0000000000f4";
-	writeFileSync(join(main, "kb", `${FEAT}.md`), `---\nkind: goal\nid: ${FEAT}\nname: brij-pool-task\n---\n\n# Brij pool task\n\nBody.\n`);
+	writeFileSync(join(main, "kb", `${FEAT}.md`), `---\nkind: goal\nid: ${FEAT}\nname: some-goal\n---\n\n# Some goal\n\nBody.\n`);
 	writeFileSync(join(main, "kb", `${NAMED}.md`), `---\nkind: goal\nid: ${NAMED}\nname: no-title\n---\n\nNo heading.\n`);
 	writeFileSync(join(clone, "kb", `${OUT}.md`), `---\nkind: goal\nid: ${OUT}\nname: outside\n---\n\n# Outside <goal>\n`);
 	const link = (id: string) => (id === FEAT || id === NAMED ? `/read/kb/${id}.md` : null);
@@ -1384,7 +1385,7 @@ test("/katy says what a busy agent is on: Katy's task and its brief's line, expa
 	assert.deepEqual(agents[0]!.task, { title: "Spec brij <sweep>", brief: "Your job: spec Sweep, then build it as draft PRs.", type: "general-purpose", since: "2026-12-10T18:20:00Z" });
 	assert.equal(agents[0]!.since, "2026-12-10T18:20:00Z", "no worktree: busy since Katy started it");
 	assert.equal(agents[1]!.task?.brief, "", "a Katy before 1.24.0: the title alone");
-	assert.deepEqual([agents[2]!.feat, agents[2]!.dive], [{ id: FEAT, name: "brij-pool-task", title: "Brij pool task", href: `/read/kb/${FEAT}.md` }, { id: NAMED, name: "no-title", title: null, href: `/read/kb/${NAMED}.md` }]);
+	assert.deepEqual([agents[2]!.feat, agents[2]!.dive], [{ id: FEAT, name: "some-goal", title: "Some goal", href: `/read/kb/${FEAT}.md` }, { id: NAMED, name: "no-title", title: null, href: `/read/kb/${NAMED}.md` }]);
 	assert.deepEqual([agents[1]!.feat, agents[1]!.dive], [{ id: OUT, name: "outside", title: "Outside <goal>", href: null }, { id: NONE, name: null, title: null, href: null }], "in the agent's own clone: titled, unlinked; nowhere: nothing");
 	assert.equal(agents[3]!.task, null);
 	const html = katyPage({ why: null, agents }, now, "n");
@@ -1399,7 +1400,7 @@ test("/katy says what a busy agent is on: Katy's task and its brief's line, expa
 	assert.ok(!nell.includes("katy-note"), "a worktree landed: no note");
 	assert.ok(nell.includes(`<span title="The doc is only in this agent's own clone, which brij's reader doesn't open">Outside &lt;goal&gt;</span>`), "an outside clone's doc by title, unlinked");
 	const ada = card("ada-voss");
-	assert.ok(ada.includes(`<a href="/read/kb/${FEAT}.md" title="Open the feat's doc in the reader">Brij pool task</a>`), "the feat by title, linked to the reader");
+	assert.ok(ada.includes(`<a href="/read/kb/${FEAT}.md" title="Open the feat's doc in the reader">Some goal</a>`), "the feat by title, linked to the reader");
 	assert.ok(ada.includes(`<a href="/read/kb/${NAMED}.md" title="Open the dive's doc in the reader">no-title</a>`), "the dive by name when it has no title");
 	assert.ok(ada.includes(`title="Copy the quid ${FEAT}" aria-label="Copy feat quid"`) && ada.includes(`aria-label="Copy dive quid"`));
 	assert.ok(!ada.includes("katy-task") && !ada.includes("katy-note"), "no task held, a PR: neither");
@@ -1412,7 +1413,7 @@ test("/katy says what a busy agent is on: Katy's task and its brief's line, expa
 	assert.doesNotThrow(() => new Function(KATY_JS));
 });
 
-// M10 (goal brij-ux-polish): a switch's thread is filed under its target. The latest one shows in every effort while it
+// A switch's thread is filed under its target. The latest one shows in every effort while it
 // runs or after it failed (the check on #11: the pilot sees katy's word); a ready one, or an older one, never leaks.
 test("a switch's thread: the latest in flight or failed shows in every effort; a settled or older one only under its target", () => {
 	const efforts = { current: "brij-ui", mode: "effort", branch: "brij-ui", efforts: [{ name: "brij-ui" }, { name: "katy-core" }, { name: "audit-log" }] };
@@ -1460,8 +1461,8 @@ test("a switch's thread: the latest in flight or failed shows in every effort; a
 	assert.equal(chip({ state: "sent", at: old }).textContent, "sent, not heard yet", "a plain message still says so");
 });
 
-// H2 (goal brij-ux-polish; a filter that hid every thread looked like losing them): the filter says what it
-// hides, with Show all, and the Decide tab stays while any effort has a Decide.
+// A filter that hid every thread looked like losing them, so the filter says what it hides, with Show all, and the
+// Decide tab stays while any effort has a Decide.
 test("page says how many threads the effort filter hides, with Show all, and keeps Decide with its count in all efforts", () => {
 	const html = page("n");
 	const src = html.slice(html.indexOf("function isApproval(t)"), html.indexOf("// Whether any of these threads is expanded"));
@@ -1502,7 +1503,7 @@ test("page says how many threads the effort filter hides, with Show all, and kee
 	assert.deepEqual([S.view, S.effort], ["decisions", "*"]);
 });
 
-// brij-ux-polish H6, H7, the minimum: on a phone the chrome took 40% of the screen, and
+// Phone layout, the minimum: on a phone the chrome took 40% of the screen, and
 // nothing reached the agent pool or the reader.
 test("page on a phone: a one-line header, the tabs in one scrolling row, and Katy and reader links opening the left frame as a sheet", () => {
 	const html = page("n");
@@ -1544,7 +1545,7 @@ test("page on a phone: a one-line header, the tabs in one scrolling row, and Kat
 	assert.ok(html.includes('if (ev.key !== "Escape" || !document.body.classList.contains("sheet")) return;') && html.includes("}, true);"), "Esc closes it, before the page's other Esc handlers");
 });
 
-// brij-ux-polish H3, H4: text on the state fills and the state colours as text reach WCAG
+// Contrast: text on the state fills and the state colours as text reach WCAG
 // AA (4.5:1) in light and dark mode. The fills are light in dark mode, so text on them is --on: white in light, dark ink in dark.
 test("page's colours reach WCAG AA: text on every state fill, and every state colour as text, in light and dark mode", () => {
 	const html = page("n");
@@ -1574,7 +1575,7 @@ test("page's colours reach WCAG AA: text on every state fill, and every state co
 	assert.ok(pool.includes(".agent.busy .st{color:var(--on);"));
 });
 
-// brij-ux-polish H8: the feed is no live region (every redraw was read again); katy's new words are read once each.
+// Screen readers: the feed is no live region (every redraw was read again); katy's new words are read once each.
 test("page reads katy's new words once each through a small live region, not the whole feed; approvals stay assertive", () => {
 	const html = page("n");
 	assert.ok(html.includes('<div id="feed"></div>'), "no aria-live on the feed");
@@ -1602,7 +1603,7 @@ test("page reads katy's new words once each through a small live region, not the
 	assert.equal(box.textContent, "", "nothing new: nothing read");
 });
 
-// brij-ux-polish H5: the last thread's menu fell behind the composer, hiding Close anyway.
+// The last thread's menu fell behind the composer, hiding Close anyway.
 test("page's thread menu opens upward when the feed has more room above its button, and scrolls into view", () => {
 	const html = page("n");
 	assert.ok(html.includes("requestAnimationFrame(function () { placeMenu(m, first); });"), "placed before it is painted");
@@ -1625,7 +1626,7 @@ test("page's thread menu opens upward when the feed has more room above its butt
 	assert.equal(menu(660, 760, false).scrolled, null, "a redraw while open: flipped again, not scrolled");
 });
 
-// brij-ux-polish L5 (warden: a confirm or undo): Delete no longer sits beside Reopen.
+// A destructive action needs a confirm or undo: Delete no longer sits beside Reopen.
 test("page's closed thread offers Reopen on its bar and Delete in its menu, after a confirm", () => {
 	const html = page("n");
 	const closed = html.slice(html.indexOf('} else if (t.state === "resolved") {'), html.indexOf("} else {", html.indexOf('} else if (t.state === "resolved") {')));
@@ -1635,7 +1636,7 @@ test("page's closed thread offers Reopen on its bar and Delete in its menu, afte
 	assert.ok(html.includes('if (confirm("Delete this closed thread? It goes from the chat and the saved state for good.")) act("/api/delete", { thread: id });'), "asks first");
 });
 
-// brij-ux-polish M3: a filled recommended option read as already picked.
+// A filled recommended option read as already picked.
 test("page's recommended option is outlined and tagged, not filled", () => {
 	const html = page("n");
 	const box = html.slice(html.indexOf("function optionsBox(o) {"), html.indexOf("function proposalStatus(p) {"));
@@ -1685,7 +1686,7 @@ test("page: a folded thread's chip counts its open Decides (\"2 decisions\"); on
 	assert.equal(chip([]), "Decide", "no open Decide: the latest kind, as before");
 });
 
-// Goal brij-hire-fire: the pilot can hire a new agent and fire idle ones from /katy.
+// Hire and Fire: the pilot can hire a new agent and fire idle ones from /katy.
 test("/katy offers Hire with a suggested name, and Fire on idle cards while more than one agent is left; both go through brij's page", () => {
 	const agent = (name: string, busy: boolean) => ({ name, busy, worktree: null, branch: null, repo: null, pr: null, external: false, since: null, activeAt: null, feat: null, dive: null });
 	const html = katyPage({ why: null, agents: [agent("milo-hart", true), agent("ada-voss", false), agent("bo-reed", false)] }, 0, "n");
@@ -1949,7 +1950,7 @@ test("page: an answer katy settled from the pilot's message reads 'Picked by you
 	assert.doesNotThrow(() => new Function([...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)][0]![1]!));
 });
 
-// goal brij-bridge-icon: the header reads [bridge icon] Brij · <hero name>, and katy's status rides the Katy button (the
+// The header reads [bridge icon] Brij · <hero name>, and katy's status rides the Katy button (the
 // session info pill is gone, to win back header space; its status indicator rolled into the button that goes to /katy).
 test("page's header: the bridge icon and Brij are one Home button, then the hero name linking to /hero, then presence and Katy with katy's dot", () => {
 	const html = page("n", "", { heroName: "team-<x>" });
@@ -2062,7 +2063,8 @@ test("page marks katy's focused effort with a crosshair icon, named and titled w
 	assert.ok(css.includes("#efforts .cur{display:inline-flex;align-items:center;flex:none;color:var(--accent);line-height:0}") && css.includes("#efforts button.on,#efforts button.on .cur{color:var(--on)}"), "accent, and --on on a selected button");
 });
 
-// A header above the threads makes clear this is the comms panel; without it a "View" picker was ambiguous (a view of what?).
+// A header above the threads makes clear this is the comms panel; without it a "View" picker was ambiguous (a view
+// of what?).
 test("page heads the chat panel as Comms with katy, names the panel by it, and labels the picker Threads", () => {
 	const html = page("n");
 	const panel = html.match(/<aside id="panel"[^>]*>\n<div id="commshead"[^\n]*\n/)![0];
@@ -2075,7 +2077,7 @@ test("page heads the chat panel as Comms with katy, names the panel by it, and l
 	assert.ok(css.includes("@media (max-width:600px){#commshead{padding:6px 10px 4px}#commshead .hint{display:none}}"), "one short line on a phone");
 });
 
-// Sweep (goal brij-sweep), with a broom icon.
+// Sweep, with a broom icon.
 test("page: Sweep, a broom button in the Comms header, covers the threads in view and asks Katy page-only; disabled, it says why", () => {
 	const html = page("n");
 	const head = html.match(/<div id="commshead"[^\n]*<\/div>/)![0];

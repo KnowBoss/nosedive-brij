@@ -9,7 +9,7 @@ import { toKaty } from "./chat.ts";
 import { heroKey, isHero } from "./hero-mode.ts";
 import { chatView, effortsView } from "./view.ts";
 
-// Threads by effort (the brij memo, Chat, "By effort"; katy-rpc 1.3.0): katy tags each thread with an effort (null: main)
+// Threads by effort (katy-rpc 1.3.0): katy tags each thread with an effort (null: main)
 // and counts New threads per effort; brij shows them, offers the efforts (katy:efforts) and sends the selected one.
 
 type Served = { port: number; token: string };
@@ -103,7 +103,7 @@ test("brij offers katy's efforts, sends a new thread under the selected one (the
 	);
 });
 
-// M10 (goal brij-ux-polish): a switch's request settles in brij's projection of katy's own events (no new katy schema),
+// A switch's request settles in brij's projection of katy's own events (no new katy schema),
 // so threads recorded before the upgrade settle too: katy's word in it marks it heard, its outcome answered.
 test("chatView settles an effort switch's request: heard on katy's first word, answered with ready or failed and the branch", () => {
 	const at = "2026-12-10T14:00:00.000Z";
@@ -123,7 +123,7 @@ test("chatView settles an effort switch's request: heard on katy's first word, a
 	];
 	const view = chatView({ threads: [thread("s1", "reader-search"), thread("s2", "billing-export"), thread("s3", "audit-log"), thread("s4", "main")], items });
 	const by = Object.fromEntries(view.messages.map((m) => [m.id, [m.state, m.switch, m.replies.length]]));
-	// katy's words name no message (--thread alone): they stand at thread level, and still settle the request (katy-ask-anchoring).
+	// katy's words name no message (--thread alone): they stand at thread level, and still settle the request.
 	assert.deepEqual(by.s1, ["answered", { to: "reader-search", state: "ready", branch: "reader-search" }, 0], "ready: answered");
 	assert.deepEqual(by.s2, ["answered", { to: "billing-export", state: "failed", branch: "reader-search", error: "uncommitted changes", code: "dirty" }, 0], "failed: answered, with the branch the checkout is still on");
 	assert.deepEqual(by.s3, ["sent", { to: "audit-log", state: "preparing" }, 0], "no word from katy yet: as katy has it");
@@ -132,7 +132,7 @@ test("chatView settles an effort switch's request: heard on katy's first word, a
 	assert.ok(!view.messages.some((m) => m.id === "o1" || m.id === "o2"), "an outcome is no message of its own");
 });
 
-// The switchover (goal brij-effort-switchover; katy-rpc 1.11.0): Switch asks katy, which opens a "Switching to <effort>"
+// The switchover (katy-rpc 1.11.0): Switch asks katy, which opens a "Switching to <effort>"
 // thread, says stand by, prepares the git environment and says ready; brij follows its effort-switch and effort events.
 test("Switch asks katy: a Switching thread with katy's stand-by, then ready, and brij's efforts follow; a dirty tree fails and stays", async () => {
 	await withServer(
@@ -169,7 +169,7 @@ test("Switch asks katy: a Switching thread with katy's stand-by, then ready, and
 			assert.equal(failed.brij.switching.code, "dirty");
 			assert.match(failed.brij.switching.error, /uncommitted changes/);
 			assert.equal(failed.brij.efforts.current, "katy-core");
-			// M10: each request settles on katy's outcome (answered, never "not heard yet"), with where the checkout is.
+			// Each request settles on katy's outcome (answered, never "not heard yet"), with where the checkout is.
 			type R = { thread: string; from: string; state: string; switch?: { to: string; state: string; branch?: string; code?: string } };
 			const settled = await until(() => state(s), (v) => (v.messages as R[]).some((m) => m.thread === again.body.thread && m.switch?.state === "failed"), 5000, "the failed request settled");
 			const req = (t: string) => (settled.messages as R[]).find((m) => m.thread === t && m.from === "pilot")!;
@@ -184,7 +184,7 @@ test("Switch asks katy: a Switching thread with katy's stand-by, then ready, and
 	);
 });
 
-// brij frees the picker itself when katy can't say how a switch ended (the moot of brij#11): only the page may ask, an
+// brij frees the picker itself when katy can't say how a switch ended (#11): only the page may ask, an
 // older katy (no effort-switch events) is refused at once, and a katy:rpc that stops mid-switch, or a switch with no
 // word in time, ends as failed.
 

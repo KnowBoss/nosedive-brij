@@ -8,7 +8,7 @@ import { procAddress } from "./port.ts";
 // names a worktree's difit today (katy:agent records worktree, feat, dive and PR; only a build record keeps a difit URL),
 // so brij finds them itself, mechanically: each process this user runs whose program is difit, its working directory,
 // and the port it listens on, from /proc (Linux only; elsewhere none are found, and `/brij` says so). The smaller,
-// portable source is katy's: a `--difit <url>` on katy:agent (goal brij-land-on-review's Ready card needs it too).
+// portable source is katy's: a `--difit <url>` on katy:agent (a Ready card for landing after review would need it too).
 
 /** A difit this user runs: its pid, the work tree it diffs, the loopback port it serves, and what it compares. */
 export type Difit = { pid: number; cwd: string; port: number; args: string[] };
