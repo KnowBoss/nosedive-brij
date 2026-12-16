@@ -112,7 +112,10 @@ own indicator. **Focus** is where katy has the main checkout and what it ships; 
 the header to the left of the Katy button, reading [crosshair] <effort> in currentColor, with no word, so it doesn't
 read as a second hero name,
 "Katy's focus: <effort>" in its name and tooltip, the icon alone on a phone. On the trunk it reads "Hero" (its tooltip: the hero, work on the hero's trunk, outside any effort); on a branch
-no effort records to, "no effort" in grey. Esc anywhere in the chip or its popover closes it, the focus back on the
+no effort records to, "no effort" in grey. On another pilot's effort (katy:efforts' `mine: false`; katy-rpc 1.26.65
+switches to one as its helper) a handshake 🤝 follows the crosshair, and only the tooltip and name say whose it is,
+"Helping on <effort>: <pilot>'s effort", the pilot as katy's `pilot` name; an older katy sends no `mine`, and nothing
+is marked. Esc anywhere in the chip or its popover closes it, the focus back on the
 chip. One click or tap opens its popover: the real branch, its effort and PR; **Focus on…** another effort or the hero ("Focus on the hero…", "Yes, focus on the hero"; listed as "Hero (no effort): the trunk, <trunk>"),
 the only way to move the checkout, in two steps, so an accidental click never moves it:
 "Focus on <effort>…" only reveals the confirm, "Move your main checkout to <branch>?" and "Yes, focus on <effort>",

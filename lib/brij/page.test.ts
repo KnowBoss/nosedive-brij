@@ -1040,7 +1040,7 @@ function fakeDom() {
 		return e as FakeEl;
 	};
 	const dom = { focused: null as FakeEl | null };
-	const ids: Record<string, FakeEl> = { efforts: make("div"), newin: make("div"), focuswrap: make("span"), focus: make("button"), focusname: make("span"), focuspop: make("div") };
+	const ids: Record<string, FakeEl> = { efforts: make("div"), newin: make("div"), focuswrap: make("span"), focus: make("button"), focushelp: make("span"), focusname: make("span"), focuspop: make("div") };
 	const all = (n: FakeEl): FakeEl[] => [n, ...n.childNodes.flatMap(all)];
 	// The panel's efforts box, then the header's focus popover (Focus moved there).
 	const find = (id: string) => [...all(ids.efforts!), ...all(ids.focuspop!)].find((n) => n.attrs["data-testid"] === id);
@@ -2227,7 +2227,7 @@ test("page: Focus is in the header beside Katy (focus ⌖ <effort>, icon only on
 	// The chip sits to the left of Katy.
 	assert.ok(header.indexOf('id="presence"') < header.indexOf('id="focuswrap"') && header.indexOf('id="focuswrap"') < header.indexOf('id="leftkaty"'), "[Ship/Tidy/Rest] [⌖ effort] [katy●]");
 	// The crosshair and the effort's name, with no "focus" word.
-	assert.match(header, /<button type="button" id="focus" data-testid="focus" aria-haspopup="dialog" aria-expanded="false" aria-controls="focuspop"><svg [^>]*stroke="currentColor"[^>]*aria-hidden="true"[^>]*><circle cx="8" cy="8" r="5"\/><circle cx="8" cy="8" r="1.6" fill="currentColor" stroke="none"\/><path d="M8 \.8v2\.6M8 12\.6v2\.6M\.8 8h2\.6M12\.6 8h2\.6"\/><\/svg><span class="fname" id="focusname"><\/span><\/button>/, "[crosshair] <effort>: no word");
+	assert.match(header, /<button type="button" id="focus" data-testid="focus" aria-haspopup="dialog" aria-expanded="false" aria-controls="focuspop"><svg [^>]*stroke="currentColor"[^>]*aria-hidden="true"[^>]*><circle cx="8" cy="8" r="5"\/><circle cx="8" cy="8" r="1.6" fill="currentColor" stroke="none"\/><path d="M8 \.8v2\.6M8 12\.6v2\.6M\.8 8h2\.6M12\.6 8h2\.6"\/><\/svg><span class="helper" id="focushelp" data-testid="focus-helper" aria-hidden="true" hidden>🤝<\/span><span class="fname" id="focusname"><\/span><\/button>/, "[crosshair] <effort>: no word (the handshake hidden but when helping)");
 	assert.ok(!header.includes('class="flabel"'), "no 'focus' word");
 	const css = html.match(/<style>([\s\S]*?)<\/style>/)![1]!;
 	assert.ok(css.includes("@media (max-width:900px){#focus .fname{display:none}"), "icon only on a phone");
@@ -2258,6 +2258,36 @@ test("page: Focus is in the header beside Katy (focus ⌖ <effort>, icon only on
 	assert.deepEqual([t.dom.$("focusname")!.textContent, t.dom.$("focus")!.className], ["Hero", ""]);
 	assert.match(t.dom.$("focus")!.attrs["aria-label"]!, /^Katy's focus: Hero\./);
 	assert.match(t.dom.$("focus")!.title, /katy's focus: the hero, work on the hero's trunk, outside any effort; the main checkout is on main/, "its tooltip says what it means");
+});
+
+// Helping on another pilot's effort (katy-rpc 1.26.65): a handshake on the focus pill, its pilot named in the tooltip only.
+test("page: on another pilot's effort the focus pill shows a handshake, and only its tooltip names whose effort it is", () => {
+	const rows = [{ ...EFFORTS[0]!, pilot: "pilot-b", mine: false }, { ...EFFORTS[1]!, pilot: "pilot-a", mine: true }];
+	const S: Record<string, unknown> = { brij: { efforts: { current: "audit-log", mode: "effort", branch: "nosedive/effort/audit-log", efforts: rows } }, threads: {}, newByEffort: {}, effort: null, focusOpen: false };
+	const p = picker(S);
+	p.renderEfforts();
+	const focus = p.dom.$("focus")!;
+	assert.equal(p.dom.$("focushelp")!.hidden, false, "the handshake shows");
+	assert.equal(p.dom.$("focusname")!.textContent, "audit-log", "the pill's text is the effort alone: no pilot name");
+	assert.match(focus.title, /^Helping on audit-log: pilot-b's effort\. Katy's focus: audit-log\. /);
+	assert.match(focus.attrs["aria-label"]!, /^Helping on audit-log: pilot-b's effort\. Katy's focus: audit-log\./, "said to a screen reader too (the emoji is aria-hidden)");
+	assert.equal(focus.className, "", "the pill looks as it does otherwise");
+	// The pilot's own effort: no handshake, no Helping.
+	S.brij = { efforts: { current: "reader-search", mode: "effort", branch: "nosedive/effort/reader-search", efforts: rows } };
+	p.renderEfforts();
+	assert.equal(p.dom.$("focushelp")!.hidden, true);
+	assert.ok(!focus.title.includes("Helping"));
+	// An older katy sends no mine: not a helper.
+	S.brij = { efforts: { current: "audit-log", mode: "effort", branch: "nosedive/effort/audit-log", efforts: [{ ...EFFORTS[0]!, pilot: "pilot-b" }] } };
+	p.renderEfforts();
+	assert.equal(p.dom.$("focushelp")!.hidden, true, "no mine: the pilot's own");
+	assert.match(focus.title, /^Katy's focus: audit-log\./);
+	// The hero, and a branch no effort records to, are no one's effort.
+	S.brij = { efforts: { current: null, mode: "hero", branch: "main", efforts: rows } };
+	p.renderEfforts();
+	assert.equal(p.dom.$("focushelp")!.hidden, true);
+	const css = page("n").match(/<style>([\s\S]*?)<\/style>/)![1]!;
+	assert.ok(css.includes("#focus .helper[hidden]{display:none}"), "hidden stays hidden");
 });
 
 test("page: a held Enter never confirms Focus on: arming puts the focus on Cancel, and a repeated key in the confirm does nothing", () => {
