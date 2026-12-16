@@ -135,6 +135,8 @@ export function katyView(link: KatyLink) {
 		presence: link.state === "ready" && link.pilot ? link.pilot : null,
 		// The name this katy takes for the hero mode (katy-rpc 1.26.22: hero; main before, or with the version unknown), for hints.
 		heroName: toKaty("hero", link.version),
+		// Whether this katy parks threads (katy-rpc 1.26.68): the page offers Park and Unpark only then.
+		...(link.state === "ready" && supports(link.version, ...PARKING) ? { parking: true } : {}),
 		conversation: {
 			from: "katy",
 			ready: link.state === "ready",
@@ -226,8 +228,9 @@ export async function chatRoute(deps: ChatDeps & { feed: ChatFeed; json: Json; p
 		if (!deps.pageOnly) return (json(res, 403, { error: "only brij's page can ask Katy to sweep: reload it", reload: true }), true);
 		const view = feed.view();
 		const ids = Array.isArray(b.threads) ? [...new Set(b.threads.map((x) => String(x).slice(0, 80)))] : [];
-		const shown = ids.filter((id) => view.threads[id]);
-		const threads = shown.slice(0, SWEEP_MAX).map((id) => ({ id, title: view.threads[id]!.title ?? view.messages.find((m) => m.thread === id)?.text ?? id, state: view.threads[id]!.state }));
+		// Parked threads (katy-rpc 1.26.68) go last, so a full Sweep's rows are the threads in play.
+		const shown = ids.filter((id) => view.threads[id]).sort((x, y) => Number(Boolean(view.threads[x]!.parked)) - Number(Boolean(view.threads[y]!.parked)));
+		const threads = shown.slice(0, SWEEP_MAX).map((id) => ({ id, title: view.threads[id]!.title ?? view.messages.find((m) => m.thread === id)?.text ?? id, state: view.threads[id]!.state, ...(view.threads[id]!.parked ? { parked: true } : {}) }));
 		if (!threads.length) return (json(res, 400, { error: "no threads to sweep: the ones in view are gone; reload", code: "invalid" }), true);
 		const scope = str(b.scope, 120).trim() || "the threads in view";
 		const effort = typeof b.effort === "string" && /^(main|[a-z0-9][a-z0-9-]{0,39})$/.test(b.effort) ? b.effort : undefined;
@@ -289,7 +292,7 @@ export async function chatRoute(deps: ChatDeps & { feed: ChatFeed; json: Json; p
 		}
 		return true;
 	}
-	const PAGE_ONLY: Record<string, string> = { "/api/close-request": "ask to close a thread", "/api/help-request": "ask katy for help", "/api/thread-request": "ask katy about a thread", "/api/unsettle": "undo a settled answer", "/api/seen": "mark a thread seen", "/api/choose": "pick an option", "/api/proposal": "approve a proposal" };
+	const PAGE_ONLY: Record<string, string> = { "/api/close-request": "ask to close a thread", "/api/help-request": "ask katy for help", "/api/thread-request": "ask katy about a thread", "/api/unsettle": "undo a settled answer", "/api/seen": "mark a thread seen", "/api/choose": "pick an option", "/api/proposal": "approve a proposal", "/api/park": "park a thread" };
 	if (PAGE_ONLY[path] && !deps.pageOnly) return (json(res, 403, { error: `only brij's page can ${PAGE_ONLY[path]}: reload it`, reload: true }), true);
 	let view = feed.view();
 	const thread = str(b.thread, 80);
@@ -326,6 +329,15 @@ export async function chatRoute(deps: ChatDeps & { feed: ChatFeed; json: Json; p
 		if (view.threads[thread]?.state === "resolved" && kind !== "status" && kind !== "help") return (json(res, 409, { error: "that thread is already closed", state: "resolved" }), true);
 		const extra = { ...(given(b.message) ? { message: str(b.message, 80) } : {}), ...(kind === "snooze" ? { until: str(b.until, 40) } : {}) };
 		return run("thread-request", { thread, kind, ...extra, ...who }, (r) => ({ id: r.id, thread, kind, ...(r.until ? { until: r.until } : {}), ...(r.label ? { label: r.label } : {}), ...(r.already ? { already: true } : {}) }));
+	}
+	if (path === "/api/park") {
+		// Park or Unpark (katy-rpc 1.26.68 `park` / `unpark`): an idea or spec kept for later, out of the sweep's way. Not a
+		// snooze (no wake time); katy isn't asked anything, and unparks it on the pilot's next word there.
+		if (!supports(katy.link().version, ...PARKING)) return (json(res, 409, { error: "this katy predates parked threads (katy-rpc 1.26.68): update the katy cape", code: "unsupported" }), true);
+		if (!known(thread)) return (json(res, 404, { error: `no thread ${thread}` }), true);
+		const park = b.parked !== false;
+		if (park && view.threads[thread]?.state !== "open") return (json(res, 409, { error: "only an open thread can be parked", state: view.threads[thread]?.state ?? null }), true);
+		return run(park ? "park" : "unpark", { thread, ...who }, (r) => ({ thread, parked: Boolean(r.parked), ...(typeof r.at === "string" ? { at: r.at } : {}), changed: Boolean(r.changed) }));
 	}
 	if (path === "/api/unsettle") {
 		// Undo an answer katy settled from the pilot's typed word: the question's buttons are live again; katy hears it.
@@ -469,6 +481,8 @@ export async function imageRoute(main: string, req: IncomingMessage, res: Server
 
 /** At most this many threads in one Sweep (its instruction stays well under katy's 16 KB message cap). */
 export const SWEEP_MAX = 60;
+/** What a parked thread weighs toward Sweep's near and over marks (katy-rpc 1.26.68's design), an open one weighing 1. */
+export const PARKED_SWEEP_WEIGHT = 0.1;
 /** The group headers of Katy's Sweep proposal, in order: each header says what its icon means, so no legend is needed. */
 export const SWEEP_GROUPS = ["✅ Close", "🔁 Keep: work running", "⏳ Keep: waiting on you", "💡 Keep: parked idea or spec"] as const;
 const oneLine = (t: string, n: number) => {
@@ -483,8 +497,14 @@ const oneLine = (t: string, n: number) => {
  * before closing, close only what the pilot agreed, each with its finding, then sum up. With more threads in view than
  * it sends (`total`, past SWEEP_MAX), both say it takes the first N of them.
  */
-export function sweepRequest(threads: { id: string; title: string; state?: string }[], scope: string, total = threads.length): { text: string; instruction: string } {
-	const n = threads.length;
+export function sweepRequest(all: { id: string; title: string; state?: string; parked?: boolean }[], scope: string, total = all.length): { text: string; instruction: string } {
+	const n = all.length;
+	// Parked threads (katy-rpc 1.26.68) are left out of the rows: one compact line closes the list. Only parked ones in
+	// view: a sweep of parked threads, reviewed row by row.
+	const inPlay = all.filter((t) => !t.parked);
+	const parkedOnly = !inPlay.length;
+	const threads = parkedOnly ? all : inPlay;
+	const parked = parkedOnly ? [] : all.filter((t) => t.parked);
 	const first = total > n ? `first ${n} of ${total}` : "";
 	const text = `Sweep: review ${first ? `the ${first} threads` : n === 1 ? "this thread" : `these ${n} threads`} (${oneLine(scope, 80)}) and propose keep or close for each`;
 	const instruction = [
@@ -498,15 +518,21 @@ export function sweepRequest(threads: { id: string; title: string; state?: strin
 		"4. Only on Apply (or Go with your recommendation): for each thread agreed to close, say its one-line finding in that thread, then close it. Close nothing else; a kept thread stays as it is.",
 		"5. Then post a summary in this thread: closed N, kept M, each by its title. On Hold off, close nothing and say so.",
 		"Never close this Sweep thread while its question is pending; the pilot can reopen any closed thread.",
+		...(parkedOnly && all.some((t) => t.parked) ? ["This is a sweep of parked threads (ideas or specs kept for later): review each row as above."] : []),
+		...(parked.length ? ["The Parked line after the list names threads kept for later: leave them out of the rows, carry that line into your proposal as it is, and review them row by row only in a sweep of parked threads."] : []),
 		"",
 		`Threads (${oneLine(scope, 80)}${first ? `, the ${first}: run Sweep again for the rest` : ""}):`,
 		...threads.map((t, i) => `${i + 1}. ${t.id}${t.state === "resolved" ? " (closed)" : ""}: ${oneLine(t.title, 120)}`),
+		...(parked.length ? [`Parked (${parked.length}): ${parked.map((t) => oneLine(t.title, 40)).join(", ")}`] : []),
 	].join("\n");
 	return { text, instruction };
 }
 
 /** katy-rpc 1.26.23: `efforts --match <words>` answers the effort roots whose name or gist match the pilot's words. */
 export const EFFORT_MATCH: [number, number, number] = [1, 26, 23];
+
+/** katy-rpc 1.26.68: the pilot parks a thread (out of the sweep's way) and unparks it; katy:thread marks it `parked`. */
+export const PARKING: [number, number, number] = [1, 26, 68];
 
 /**
  * Focus on something new (the pilot says in words what Katy should focus on, and Katy starts a new effort with the pilot as
