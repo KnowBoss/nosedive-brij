@@ -239,7 +239,7 @@ export function checkoutFacts(main: string): { branch: string | null; worktrees:
 
 const esc = (v: string) => v.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 const readHref = (path: string) => `/read/${path.split("/").map(encodeURIComponent).join("/")}`;
-const ext = (href: string, label: string, title = href) => `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer" title="${esc(title)}">${label}</a>`;
+const ext = (href: string, label: string, title = href, aria?: string) => `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer" title="${esc(title)}"${aria ? ` aria-label="${esc(aria)}"` : ""}>${label}</a>`;
 /** A link that opens in brij's left frame (the views' script routes it through the page, so the URL bar follows). */
 const left = (href: string, label: string, extra = "") => `<a href="${esc(href)}" data-left="1"${extra}>${label}</a>`;
 /** How long ago `iso` was, from `now`: "just now", "12 min ago", "3 h ago", "2 d ago". */
@@ -306,22 +306,19 @@ export const VIEW_JS = String.raw`
 		if (thread && typeof host.brijOpenThread === "function") { ev.preventDefault(); host.brijOpenThread(thread); return; }
 		if (a.getAttribute("data-left")) { ev.preventDefault(); host.brijOpenRead(a.getAttribute("href")); }
 	});
-	// An Open PRs title keeps its tooltip (the full title) only while it is cut off. Delegated, so it survives the reload
-	// below; on leaving, the title is put back as served (its last attribute), so the reload sees no change.
+	// An Open PRs title is served with its full text in data-title, and gets a tooltip only while the pointer rests on it
+	// cut off; a title that fits is never touched. Delegated, so it survives the reload below, which compares the markup
+	// as served (served()), so a tooltip being shown is no change.
 	document.addEventListener("mouseover", function (ev) {
 		var t = ev.target && ev.target.closest ? ev.target.closest(".pr-title") : null;
-		var full = t ? t.getAttribute("title") || t.getAttribute("data-title") : null;
-		if (!full || t.scrollWidth > t.clientWidth) return;
-		t.setAttribute("data-title", full);
-		t.removeAttribute("title");
+		var full = t ? t.getAttribute("data-title") : null;
+		if (full && t.scrollWidth > t.clientWidth) t.setAttribute("title", full);
 	});
 	document.addEventListener("mouseout", function (ev) {
 		var t = ev.target && ev.target.closest ? ev.target.closest(".pr-title") : null;
-		var full = t ? t.getAttribute("data-title") : null;
-		if (!full || t.contains(ev.relatedTarget)) return;
-		t.removeAttribute("data-title");
-		t.setAttribute("title", full);
+		if (t && t.hasAttribute("title") && !t.contains(ev.relatedTarget)) t.removeAttribute("title");
 	});
+	function served(html) { return html.replace(/( data-title="([^"]*)") title="\2"/g, "$1"); }
 	var box = document.getElementById("content");
 	if (!box || !box.hasAttribute("data-live")) return;
 	var busy = false;
@@ -333,7 +330,7 @@ export const VIEW_JS = String.raw`
 			if (!html) return;
 			var next = new DOMParser().parseFromString(html, "text/html").getElementById("content");
 			// Never under the pilot's keyboard focus: the next reload brings it.
-			if (next && next.innerHTML !== box.innerHTML && !box.contains(document.activeElement)) box.innerHTML = next.innerHTML;
+			if (next && next.innerHTML !== served(box.innerHTML) && !box.contains(document.activeElement)) box.innerHTML = next.innerHTML;
 		}, function () { busy = false; });
 	}, 10000);
 })();
@@ -398,16 +395,18 @@ const PRESENCE: Record<string, [string, string, string]> = {
 const KATY_STATE: Record<string, [string, string]> = { listening: ["listening", "ok"], busy: ["busy", "warn"], stale: ["stale", "bad"], disconnected: ["no session", ""] };
 
 /**
- * A PR title split for scanning: a conventional-commit prefix (`type(scope): ` or `type: `, the type lowercase) and a
- * trailing work item reference (` #123`) come out of the text.
+ * A PR title split for scanning: a conventional-commit prefix (`type(scope)!: `, the scope and `!` optional, the type
+ * lowercase) comes off first, its `tag` the prefix as written less the colon; then a trailing work item reference
+ * (` #123`), unless taking it would leave one word (`Closes #12`) or a text ending in `:`.
  */
-export function prTitle(title: string): { type: string | null; scope: string | null; text: string; workItem: string | null } {
-	let text = title.trim();
+export function prTitle(title: string): { type: string | null; scope: string | null; tag: string | null; text: string; workItem: string | null } {
+	const all = title.trim();
+	const cc = /^([a-z]+)(?:\(([^()]+)\))?(!)?:\s+(\S.*)$/.exec(all);
+	let text = cc ? cc[4]! : all;
 	let workItem: string | null = null;
 	const wi = /^(.*\S)\s+#(\d+)$/.exec(text);
-	if (wi) [text, workItem] = [wi[1]!, wi[2]!];
-	const cc = /^([a-z]+)(?:\(([^()]+)\))?!?:\s+(\S.*)$/.exec(text);
-	return cc ? { type: cc[1]!, scope: cc[2]?.trim() || null, text: cc[3]!, workItem } : { type: null, scope: null, text, workItem };
+	if (wi && /\s/.test(wi[1]!) && !wi[1]!.endsWith(":")) [text, workItem] = [wi[1]!, wi[2]!];
+	return cc ? { type: cc[1]!, scope: cc[2]?.trim() || null, tag: `${cc[1]}${cc[2] === undefined ? "" : `(${cc[2]})`}${cc[3] ?? ""}`, text, workItem } : { type: null, scope: null, tag: null, text, workItem };
 }
 
 /** A PR's number: its `id`, else read from its URL (`/pull/<n>`, `/pullrequest/<n>`); null when neither says. */
@@ -423,35 +422,42 @@ export function workItemUrl(prUrl: string | null, n: string): string | null {
 	return vs ? `https://${vs[1]}.visualstudio.com/${vs[2]}/_workitems/edit/${n}` : null;
 }
 
-/** The Open PRs card's groups: the hero's first, then each repo's by name, every group's rows in the order katy gave them. */
-export function prGroups(rows: PrRow[]): { name: string; hero: boolean; rows: PrRow[] }[] {
+/**
+ * The Open PRs card's groups: the hero's first (told by its `kind`, not a name), then each repo's by name, then the rows
+ * with no repo (`name` null), every group's rows in the order katy gave them.
+ */
+export function prGroups(rows: PrRow[]): { name: string | null; hero: boolean; rows: PrRow[] }[] {
 	const hero = rows.filter((r) => r.kind === "hero");
 	const byRepo = new Map<string, PrRow[]>();
-	for (const r of rows) if (r.kind !== "hero") byRepo.set(r.repo ?? "no repo", [...(byRepo.get(r.repo ?? "no repo") ?? []), r]);
-	const repos = [...byRepo].sort(([a], [b]) => a.localeCompare(b)).map(([name, rows]) => ({ name, hero: false, rows }));
-	return [...(hero.length ? [{ name: "hero", hero: true, rows: hero }] : []), ...repos];
+	for (const r of rows) if (r.kind !== "hero") byRepo.set(r.repo ?? "", [...(byRepo.get(r.repo ?? "") ?? []), r]);
+	const repos = [...byRepo].filter(([name]) => name).sort(([a], [b]) => a.localeCompare(b)).map(([name, rows]) => ({ name: name as string | null, hero: false, rows }));
+	const none = byRepo.get("");
+	return [...(hero.length ? [{ name: "hero", hero: true, rows: hero }] : []), ...repos, ...(none ? [{ name: null, hero: false, rows: none }] : [])];
 }
 
 /** One Open PRs row on the card's grid: tag | title (and work item) | number | state, one line. */
 function prLine(p: PrRow): string {
-	const t = p.title ? prTitle(p.title) : null;
-	const tag = t?.type ? `<span class="pr-tag">${esc(t.scope ? `${t.type}(${t.scope})` : t.type)}</span>` : "";
+	const full = p.title?.trim() || null;
+	const t = full ? prTitle(full) : null;
+	const tag = t?.tag ? `<span class="pr-tag">${esc(t.tag)}</span>` : "";
 	const wiHref = t?.workItem ? workItemUrl(p.url, t.workItem) : null;
 	const wi = t?.workItem ? `<span class="pr-wi mute">${wiHref ? ext(wiHref, `#${esc(t.workItem)}`, `Work item ${t.workItem}`) : `#${esc(t.workItem)}`}</span>` : "";
-	// `title` last: the views' script takes it off while the title fits, and puts it back as it was.
-	const what = t ? `<span class="pr-title" title="${esc(p.title!)}">${esc(t.text)}</span>${wi}` : `<span class="pr-title mute" title="${esc(p.hint ?? p.branch ?? "")}">${esc(p.hint ?? p.branch ?? "")}</span>`;
+	// Served with `data-title` only: the views' script adds `title` while the pointer rests on one cut off, and takes it off after.
+	const what = t ? `<span class="pr-title" data-title="${esc(full!)}">${esc(t.text)}</span>${wi}` : `<span class="pr-title mute" data-title="${esc(p.hint ?? p.branch ?? "")}">${esc(p.hint ?? p.branch ?? "")}</span>`;
 	const n = prNumber(p);
-	const num = n ? (p.url ? ext(p.url, esc(n)) : esc(n)) : "";
+	// The link's tooltip and name carry the full title, for keyboard and touch, where a cut-off title has no hover.
+	const num = p.url ? ext(p.url, n ? esc(n) : "PR", full ?? p.url, `PR${n ? ` ${n}` : ""}${full ? `: ${full}` : ""}`) : n ? esc(n) : "";
 	const chip = p.status === "open" ? (p.draft ? `<span class="chip">draft</span>` : `<span class="chip accent">open</span>`) : `<span class="chip">${esc(p.status === "none" ? "none yet" : p.status)}</span>`;
-	return `<li data-testid="home-pr" data-kind="${esc(p.kind)}">${tag}<span class="pr-what">${what}</span><span class="pr-id">${num}</span><span class="pr-st">${chip}</span></li>`;
+	return `<li role="listitem" data-testid="home-pr" data-kind="${esc(p.kind)}">${tag}<span class="pr-what">${what}</span><span class="pr-id">${num}</span><span class="pr-st">${chip}</span></li>`;
 }
 
 /** The Open PRs card: one grid for every group, so the columns line up across them, a small heading per group. */
 function prCard(rows: PrRow[]): string {
 	return `<div class="prs">${prGroups(rows).map((g) => {
 		const efforts = [...new Set(g.rows.map((r) => r.effort).filter(Boolean))];
-		const head = g.hero ? `hero${efforts.length ? ` <span class="mute">${esc(efforts.join(", "))}</span>` : ""}` : esc(g.name);
-		return `<h3>${head}</h3><ul>${g.rows.map(prLine).join("")}</ul>`;
+		const head = g.hero ? `hero${efforts.length ? ` <span class="mute">${esc(efforts.join(", "))}</span>` : ""}` : g.name === null ? `<span class="mute">no repo</span>` : esc(g.name);
+		// `role="list"`: the ul is `display:contents` for the grid, which drops its list role in some browsers.
+		return `<h3>${head}</h3><ul role="list">${g.rows.map(prLine).join("")}</ul>`;
 	}).join("")}</div>`;
 }
 
