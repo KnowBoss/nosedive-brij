@@ -2337,6 +2337,42 @@ test("page: Focus on… lists no retired effort and says which are stale; the Th
 	assert.equal(p.dom.find("effort-dusty")!.textContent, "dusty · designstale");
 });
 
+// Branch only (katy-rpc 1.26.56): katy's established: false marks the effort; true, none (an older katy) or a
+// non-boolean marks nothing.
+test("page: the Threads menu and Focus on… mark a branch-only effort (established: false) in words, with a tooltip; true, missing or a non-boolean marks nothing", () => {
+	const efforts = [
+		{ name: "audit-log", stage: "design", branch: "nosedive/effort/audit-log", heroPr: null, established: true },
+		{ name: "fresh", stage: "design", branch: "nosedive/effort/fresh", heroPr: null, established: false },
+		{ name: "older", stage: "design", branch: "nosedive/effort/older", heroPr: null },
+		{ name: "odd", stage: "design", branch: "nosedive/effort/odd", heroPr: null, established: "false" },
+		{ name: "dusty", stage: "design", branch: "nosedive/effort/dusty", heroPr: null, established: false, quietDays: 20 },
+		{ name: "done", stage: "evaluate", branch: "nosedive/effort/done", heroPr: null, established: false, retired: true },
+	];
+	const S: Record<string, unknown> = { brij: { efforts: { current: "audit-log", mode: "effort", branch: "brij", efforts } }, threads: {}, newByEffort: {}, effort: null, focusOpen: true };
+	const p = picker(S);
+	const labels = p.checkoutTargets({ efforts, branch: "brij" }).map((t: { label: string }) => t.label);
+	assert.deepEqual(labels, [
+		"fresh (nosedive/effort/fresh) · branch only",
+		"older (nosedive/effort/older)",
+		"odd (nosedive/effort/odd)",
+		"dusty (nosedive/effort/dusty) · branch only · stale, 20 days quiet",
+		"Hero (no effort): the trunk, main",
+	]);
+	p.renderEfforts();
+	p.dom.find("effort-view")!.onclick!();
+	assert.equal(p.dom.find("effort-audit-log")!.textContent.includes("branch only"), false, "established: true");
+	assert.equal(p.dom.find("effort-fresh")!.textContent, "fresh · designbranch only");
+	const tag = p.dom.find("effort-branch-only-fresh")!;
+	assert.equal(tag.textContent, "branch only", "in words, not colour alone");
+	assert.match(String(tag.title), /root is on its effort branch, not on the trunk/);
+	assert.match(String(p.dom.find("effort-fresh")!.title), /Branch only: /);
+	assert.equal(p.dom.find("effort-older")!.textContent, "older · design", "no established: an older katy");
+	assert.ok(!p.dom.find("effort-branch-only-older"));
+	assert.equal(p.dom.find("effort-odd")!.textContent, "odd · design", "a non-boolean is ignored");
+	assert.equal(p.dom.find("effort-dusty")!.textContent, "dusty · designbranch onlystale");
+	assert.equal(p.dom.find("effort-done")!.textContent, "done · evaluateretired", "retired says retired only");
+});
+
 /** The page's presence switch, run against a stand-in DOM: render it from `S.brij.presence` and read its buttons. */
 function presenceSwitch(withSvg = true) {
 	const html = page("n");
