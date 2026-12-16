@@ -46,8 +46,8 @@ export type LinkState = "starting" | "ready" | "missing" | "refused";
  */
 export type WindDown = { state: "winding-down" | "safe"; thread: string; reported: string[]; safeAt: string | null };
 /**
- * Each presence's name and one-line meaning as katy words them (katy-rpc 1.26.51 `labels`): Ship (here), Tidy (away) and
- * Rest (stop). None from an older katy: the page falls back to its own names.
+ * Each presence's name and one-line meaning as katy words them (`labels` on the presence): Ship (here), Tidy (away) and
+ * Rest (stop). None from a katy that sends no presence labels: the page falls back to its own names.
  */
 export type PresenceLabels = Record<"here" | "away" | "stop", { name: string; meaning: string }>;
 /**
@@ -64,7 +64,7 @@ export function windDownOf(value: unknown): WindDown | undefined {
 	return { state: v.state, thread: v.thread, reported: Array.isArray(v.reported) ? v.reported.filter((n): n is string => typeof n === "string") : [], safeAt: typeof v.safeAt === "string" ? v.safeAt : null };
 }
 
-/** katy's labels for the three presences, or undefined: anything not shaped as them (an older katy sends none). */
+/** katy's labels for the three presences, or undefined: anything not shaped as them (a katy that sends no presence labels). */
 export function labelsOf(value: unknown): PresenceLabels | undefined {
 	if (!value || typeof value !== "object") return undefined;
 	const out: Partial<PresenceLabels> = {};

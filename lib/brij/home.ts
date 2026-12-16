@@ -401,7 +401,7 @@ export type HomeView = {
 
 /**
  * Each presence by the name and colour the header's switch shows (Ship, Tidy, Rest), with katy's meaning when it sent one.
- * The built-in meanings promise no more than an older katy (no labels) does: only katy's own say Tidy is low-risk only.
+ * The built-in meanings promise no more than a katy that sends no presence labels does: only katy's own say Tidy is low-risk only.
  */
 const PRESENCE: Record<string, [string, string, string]> = {
 	here: ["Ship", "ok", "you're watching: katy's team builds and lands, and approvals come to you"],

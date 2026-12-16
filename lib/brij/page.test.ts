@@ -2366,7 +2366,7 @@ function presenceSwitch(withSvg = true) {
 }
 
 // Ship / Tidy / Rest (katy#154): the presence switch shows an icon per state, each with its own colour and shape, a
-// tooltip with its name and meaning (katy's labels, katy-rpc 1.26.51, else the page's own), and an aria-label.
+// tooltip with its name and meaning (katy's presence labels when it sends them, else the page's own), and an aria-label.
 test("page: the presence switch shows Ship, Tidy and Rest as icons with colours, tooltips and aria-labels; the stored values are unchanged", () => {
 	const p = presenceSwitch();
 	p.S.brij.presence = { presence: "here", since: "x", by: "test-pilot" };
@@ -2381,7 +2381,7 @@ test("page: the presence switch shows Ship, Tidy and Rest as icons with colours,
 	assert.ok(shapes.every((s) => s.length > 0) && new Set(shapes).size === 3, "three distinct icons");
 	assert.ok(/^path:M8 1\.3c2\.1 1\.5/.test(shapes[0]!) && /^path:M6\.5 2\.2 7\.8 6/.test(shapes[1]!) && /^path:M13\.2 9\.6A5\.6 5\.6/.test(shapes[2]!), "rocket, sparkle, moon");
 	assert.match(all[0]!.title!, /^Ship: You're watching: katy's team builds and lands, and approvals come to you$/);
-	assert.match(all[1]!.title!, /^Tidy: You're not watching: katy carries on within your rules and its asks wait for you\. Anything you do here returns you to Ship$/, "an older katy (no labels): no low-risk-only promise");
+	assert.match(all[1]!.title!, /^Tidy: You're not watching: katy carries on within your rules and its asks wait for you\. Anything you do here returns you to Ship$/, "a katy that sends no presence labels: no low-risk-only promise");
 	assert.match(all[2]!.title!, /^Rest: katy winds its team down/);
 	// Colour is never the only cue, and each state has its own: green, blue, purple; the chosen one filled.
 	for (const css of ["#presence button.here{color:var(--ok)}", "#presence button.away{color:var(--accent)}", "#presence button.stop{color:var(--rest)}", "#presence button.on.here{background:var(--ok)", "#presence button.on.away{background:var(--accent)", "#presence button.on.stop{background:var(--rest)", "--rest:#6b46c1", "--rest:#b197fc", "@media (pointer:coarse){#presence button{min-width:44px;min-height:44px;justify-content:center}}"]) assert.ok(p.html.includes(css), css);
@@ -2396,7 +2396,7 @@ test("page: the presence switch shows Ship, Tidy and Rest as icons with colours,
 	assert.deepEqual(bare.buttons().map((b) => [b.attrs["aria-label"], b.kids.length]), [["Ship", 0], ["Tidy", 0], ["Rest", 0]]);
 });
 
-test("page: the presence switch takes katy's names and meanings when katy sends labels, and its own with an older katy", () => {
+test("page: the presence switch takes katy's names and meanings when katy sends labels, and its own with a katy that sends none", () => {
 	const p = presenceSwitch();
 	const labels = { here: { name: "Graft", meaning: "the team grafts" }, away: { name: "Roam", meaning: "the team roams" }, stop: { name: "Nap", meaning: "the team naps" } };
 	p.S.brij.presence = { presence: "away", since: "x", by: "test-pilot", labels };
@@ -2404,7 +2404,7 @@ test("page: the presence switch takes katy's names and meanings when katy sends 
 	// A malformed label falls back to the page's own for that state.
 	p.S.brij.presence = { presence: "away", since: "x", by: "test-pilot", labels: { here: { name: "" }, away: { name: "Roam", meaning: "the team roams" } } };
 	assert.deepEqual(p.buttons().map((b) => b.attrs["aria-label"]), ["Ship", "Roam", "Rest"]);
-	// An older katy: no labels at all, the built-in names.
+	// A katy that sends no presence labels: the built-in names.
 	p.S.brij.presence = { presence: "stop", since: "x", by: "test-pilot" };
 	assert.deepEqual(p.buttons().map((b) => b.attrs["aria-label"]), ["Ship", "Tidy", "Rest"]);
 	assert.equal(p.button("stop").attrs["aria-checked"], "true");
@@ -2483,7 +2483,7 @@ test("page: an expanded thread with a feat shows its name under the title, and a
 	assert.ok(html.includes("function featLine(info)"), "the page's script carries it");
 });
 
-// Tidy auto-assign (katy-rpc 1.26.51): brij passes katy's `auto` on, and its Find work says katy starts the work itself.
+// Tidy auto-assign (a katy that answers find-work with `auto`): brij passes katy's `auto` on, and its Find work says katy starts the work itself.
 test("page: Find work in Tidy says katy starts low-risk work itself and notes each start; in Ship it still says katy proposes and waits", () => {
 	const html = page("n");
 	const start = html.indexOf("window.brijFindWork = function");
@@ -2509,7 +2509,7 @@ test("page: Find work in Tidy says katy starts low-risk work itself and notes ea
 	});
 });
 
-// An older katy (no labels, katy-rpc 1.26.50 or older) works on in away as its own rules say, building and merging where
+// A katy that sends no presence labels works on in away as its own rules say, building and merging where
 // allowed: brij promises low-risk-only Tidy only in katy's own labels, never in its built-in words.
 test("page: without katy's labels Tidy promises nothing low-risk; with them, katy's words say so", () => {
 	const p = presenceSwitch();
@@ -2523,7 +2523,7 @@ test("page: without katy's labels Tidy promises nothing low-risk; with them, kat
 	assert.equal(p.button("away").title, "Tidy: You're not watching: the team does only low-risk work.");
 });
 
-// Tidy's low-risk work merges nothing, so its banner counts no PRs; an older katy's away (no labels) still counts them.
+// Tidy's low-risk work merges nothing, so its banner counts no PRs; the away of a katy that sends no presence labels still counts them.
 test("page: the Tidy banner counts no PRs, only decisions; without katy's labels the away banner still counts PRs", () => {
 	const html = page("n");
 	const start = html.indexOf("function presence() {");
@@ -2546,8 +2546,8 @@ test("page: the Tidy banner counts no PRs, only decisions; without katy's labels
 	assert.equal(said(), "Tidy. katy carries on within your rules and never blocks on you: 2 PRs for you so far, 1 decision waiting. Do anything here to come back to Ship.");
 });
 
-// katy-rpc 1.26.51: an agent whose approval card has waited over 2 minutes is `blocked` on katy's roster; /katy says so.
-test("/katy shows a blocked agent (its card waiting over 2 minutes); an older katy's roster or a malformed one shows none", async () => {
+// An agent whose approval card has waited over 2 minutes is `blocked` on katy's roster, when katy sends it; /katy says so.
+test("/katy shows a blocked agent (its card waiting over 2 minutes); a roster without blocked or a malformed one shows none", async () => {
 	const { poolView } = await import("./agents.ts");
 	const since = new Date(Date.now() - 180_000).toISOString();
 	const agents = poolView("/nowhere", {
