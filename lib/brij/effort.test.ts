@@ -32,14 +32,14 @@ function efforts(dir: string) {
 	const git = (...a: string[]) => spawnSync("git", ["-C", dir, "-c", "user.email=t@example.com", "-c", "user.name=t", ...a], { encoding: "utf8" });
 	mkdirSync(join(dir, "efforts"), { recursive: true });
 	const root = (id: string, name: string, stage: string) =>
-		writeFileSync(join(dir, "efforts", `${id}.md`), `---\nkind: katy:effort\nid: ${id}\nname: ${name}\ngist: ${name}\nmeta:\n  branch: effort/${name}\n  pilot: dan\n  stage: ${stage}\n---\n\n# ${name}\n`);
+		writeFileSync(join(dir, "efforts", `${id}.md`), `---\nkind: katy:effort\nid: ${id}\nname: ${name}\ngist: ${name}\nmeta:\n  branch: effort/${name}\n  pilot: test-pilot\n  stage: ${stage}\n---\n\n# ${name}\n`);
 	root("01a25c51-0000-7000-8000-0000000000e1", "brij-ui", "implement");
 	root("01a25c51-0000-7000-8000-0000000000e2", "katy-core", "design");
 	const config = join(dir, ".nosedive", "config.yaml");
 	writeFileSync(config, readFileSync(config, "utf8") + "  - efforts/01a25c51-0000-7000-8000-0000000000e1.md\n  - efforts/01a25c51-0000-7000-8000-0000000000e2.md\n");
 	// katy:efforts needs to know the pilot (katy's state-pilot), as every effort is someone's.
 	const local = join(dir, ".nosedive", "local", "config.yaml");
-	writeFileSync(local, readFileSync(local, "utf8") + "katy:\n  state-pilot: dan\n");
+	writeFileSync(local, readFileSync(local, "utf8") + "katy:\n  state-pilot: test-pilot\n");
 	git("add", "-A");
 	git("commit", "-q", "-m", "efforts");
 	git("branch", "effort/katy-core");
@@ -65,7 +65,7 @@ test("chatView carries each thread's effort (null: the hero) and katy's newByEff
 		newByEffort: { "brij-ui": 1 },
 	});
 	assert.deepEqual([view.threads.a!.effort, view.threads.b!.effort, view.newByEffort], ["brij-ui", null, { "brij-ui": 1 }]);
-	assert.deepEqual(effortsView({ mode: "effort", effort: "brij-ui", branch: "brij-ui", efforts: [{ name: "brij-ui", stage: "implement", branch: "effort/brij-ui", pilot: "dan", heroPr: 12 }] }), {
+	assert.deepEqual(effortsView({ mode: "effort", effort: "brij-ui", branch: "brij-ui", efforts: [{ name: "brij-ui", stage: "implement", branch: "effort/brij-ui", pilot: "test-pilot", heroPr: 12 }] }), {
 		current: "brij-ui",
 		mode: "effort",
 		branch: "brij-ui",

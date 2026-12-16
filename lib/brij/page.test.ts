@@ -4,7 +4,7 @@ import { FIND_WORK_AGENTS, findWorkIdle, findWorkWho, findWorkWhy, rosterFull, s
 import { supports } from "./chat.ts";
 import { FEAT_LINE, KATY_JS, katyPage, page, RICH, TOAST, TOAST_MS } from "./page.ts";
 
-// Ported from team-nosedive's bridge cape (capes/bridge/src/i01a242fb…test.ts, frozen 2026-12-09) with brij's names.
+// Ported from the earlier bridge cape's page tests with brij's names.
 
 test("page carries its nonce on its one script, and the script compiles", () => {
 	const html = page("abc123");
@@ -294,7 +294,7 @@ test("page's other background redraws (a close countdown, a sent outbox, a queue
 });
 
 /** The rich renderer's reader links: each `a.readlink` as `[text](href)`, in order, with `HERO` set as the page sets it. */
-function readLinks(text: string, hero = "/home/dev/hero"): string[] {
+function readLinks(text: string, hero = "/home/pilot/hero"): string[] {
 	type Node = { tag?: string; text?: string; className?: string; href?: string; textContent?: string; children: Node[]; appendChild: (c: Node) => Node };
 	const node = (tag?: string, t?: string): Node => ({ tag, text: t, children: [], appendChild(c) { this.children.push(c); return c; } });
 	const document = { createElement: (tag: string) => node(tag), createTextNode: (t: string) => node(undefined, t) };
@@ -308,7 +308,7 @@ test("page: a hero .md in the chat links to the reader, /read/<path>, bare, quot
 	assert.deepEqual(readLinks("see kb/01a24214-83bf-7339-a6c1-1f5480329875.md and ORCHESTRATION.md."), ["[kb/01a24214-83bf-7339-a6c1-1f5480329875.md](/read/kb/01a24214-83bf-7339-a6c1-1f5480329875.md)", "[ORCHESTRATION.md](/read/ORCHESTRATION.md)"]);
 	assert.deepEqual(readLinks("in `efforts/team-bridge/x.md` now"), ["[efforts/team-bridge/x.md](/read/efforts/team-bridge/x.md)"], "inline code that is a path links, its code kept");
 	assert.deepEqual(readLinks("[the chat goal](kb/a.md) and [docs](https://example.com/a.md)"), ["[the chat goal](/read/kb/a.md)"], "an http(s) link stays external");
-	assert.deepEqual(readLinks("/home/dev/hero/capes/brij/README.md and /etc/x.md"), ["[/home/dev/hero/capes/brij/README.md](/read/capes/brij/README.md)"], "an absolute path only under the hero");
+	assert.deepEqual(readLinks("/home/pilot/hero/capes/brij/README.md and /etc/x.md"), ["[/home/pilot/hero/capes/brij/README.md](/read/capes/brij/README.md)"], "an absolute path only under the hero");
 	assert.deepEqual(readLinks("./AGENTS.md ../up.md a/../b.md"), ["[./AGENTS.md](/read/AGENTS.md)"], "no climbing out");
 	assert.deepEqual(readLinks("https://dev.azure.com/x/README.md"), [], "a URL ending in .md stays a plain external link");
 	assert.deepEqual(readLinks("```\nkb/a.md\n```"), [], "fenced code stays text");
@@ -318,8 +318,7 @@ test("page: a hero .md in the chat links to the reader, /read/<path>, bare, quot
 	assert.ok(html.includes("if (!/^[a-z][a-z0-9+.-]*:/i.test(u) && u.charAt(0) !== \"/\" && heroMd(u)) u = heroMd(u);"), "the URL bar takes /read/… and bare hero paths");
 });
 
-// Dan Stace, 2026-12-08: "i need the difit links you give me (which i love and you should add to every thread when you
-// believe it is done and ready for me to review) to open in the iframe be default".
+// The difit links katy gives (one on every thread it believes done and ready for review) open in the left frame by default.
 test("page: a link to a local difit (another localhost port) opens in the left frame; others, and brij's own port, stay new tabs", () => {
 	type Node = { tag?: string; text?: string; className?: string; href?: string; textContent?: string; onclick?: (ev: object) => void; children: Node[]; appendChild: (c: Node) => Node };
 	const node = (tag?: string, t?: string): Node => ({ tag, text: t, children: [], appendChild(c) { this.children.push(c); return c; } });
@@ -338,7 +337,7 @@ test("page: a link to a local difit (another localhost port) opens in the left f
 	assert.deepEqual(opened, ["http://localhost:4966"]);
 });
 
-// Dan Stace, 2026-12-08: "can we add a back button to the iframe browser?"
+// The left frame is a small browser, so it gets a Back button.
 test("page's left frame has a Back button: a page-kept stack of what the frame showed, disabled when empty", () => {
 	const html = page("n");
 	assert.ok(html.includes('id="leftback" data-testid="left-back"') && html.includes('aria-label="Back" disabled>\u2190</button>'), "a disabled \u2190 first in the bar");
@@ -376,7 +375,7 @@ test("page cools a send down: the box locks with a countdown, a second Enter or 
 	assert.ok(html.includes("b[1].readOnly = Boolean(c);"), "the box locks, its text kept");
 	assert.ok(!html.includes("hurry(") && !html.includes("/ 2;"), "Enter no longer halves the time left");
 	assert.ok(html.includes('": Enter or Send sends now, Esc to edit"'), "the hint");
-	assert.ok(html.includes('endsAt: now ? 0 : Date.now() + COOL_MS'), "the Send button skips the countdown (Dan Stace, 2026-12-07)");
+	assert.ok(html.includes('endsAt: now ? 0 : Date.now() + COOL_MS'), "the Send button skips the countdown");
 	assert.ok(html.includes('$("composer").addEventListener("submit", function (ev) { ev.preventDefault(); sendText($("text"), null, true); });'), "the composer's Send sends at once");
 	assert.ok(html.includes('if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); sendText($("text"), null, false, ev.repeat); }'), "the composer's Enter counts down, a repeat flagged");
 	assert.ok(html.includes('if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); sendText(replyText, S.replyTo, false, ev.repeat); }'), "a reply's Enter counts down, a repeat flagged");
@@ -490,7 +489,7 @@ test("page makes typing pleasant: Esc or Undo cancels a pending send back into i
 	assert.ok(!html.includes("alert("), "no popups: notes are toasts");
 });
 
-test("page keeps the chat in a resizable right panel, with a URL-driven frame on the left defaulting to /katy (Dan Stace, 2026-12-07)", () => {
+test("page keeps the chat in a resizable right panel, with a URL-driven frame on the left defaulting to /katy", () => {
 	const html = page("n");
 	assert.ok(/<main id="main"[^>]*>[\s\S]*id="leftbar"[\s\S]*<iframe id="left" data-testid="left-frame"[\s\S]*<\/main>\s*<div id="grip"[^>]*><\/div>\s*<aside id="panel"[^>]*>[\s\S]*id="views"[\s\S]*id="feed"[\s\S]*id="composer"[\s\S]*<\/aside>/.test(html));
 	assert.ok(html.includes('return localStorage.getItem(LEFT_KEY) || "/katy"'), "/katy by default, the choice kept");
@@ -499,7 +498,7 @@ test("page keeps the chat in a resizable right panel, with a URL-driven frame on
 	assert.ok(html.includes('grip.addEventListener("dblclick"'), "a double-click resets it");
 	assert.ok(html.includes("#panel{width:var(--panel-w,560px);min-width:340px;max-width:75vw;"), "560 px by default");
 	assert.ok(html.includes("@media (max-width:900px){#main,#grip{display:none}#panel{width:100%;max-width:none}}"), "below 900 px only the chat, and the Katy button");
-	// Dan Stace, 2026-12-07: "lets move the Agents button to the top bar and make it an icon. and the open button should be an icon as well".
+	// The Agents and open buttons are icons, and Agents sits in the top bar.
 	const header = html.match(/<header id="bar">[\s\S]*?<\/header>/)![0];
 	assert.match(header, /<button type="button" class="glyph" id="leftkaty" data-testid="left-katy" title="Katy: connecting\.\.\." aria-label="Katy \(connecting\.\.\.\)"><svg [^>]*aria-hidden="true"[^>]*>[\s\S]*?<\/svg><span class="dot" id="session" data-testid="katy-status"><\/span><\/button>/, "Katy is a people icon in the header, carrying katy's status dot");
 	const bar = html.match(/<form id="leftbar"[\s\S]*?<\/form>/)![0];
@@ -513,13 +512,13 @@ test("page keeps the chat in a resizable right panel, with a URL-driven frame on
 	assert.ok(!html.includes('"/agents"'), "no /agents: its roster is /katy, its worktrees /overview");
 });
 
-test("page collapses threads to one line each, all at once or one by one, kept in this browser (Dan Stace, 2026-12-07)", () => {
+test("page collapses threads to one line each, all at once or one by one, kept in this browser", () => {
 	const html = page("n");
 	for (const text of ['"Collapse all"', '"Expand all"', 'data-testid", "fold-all"', 'data-testid", "thread-line"', '"brij-fold-all-"', '"brij-fold-"', "Fold.set(t.id, false)", "Fold.set(t.id, true)"]) assert.ok(html.includes(text), text);
 	assert.ok(html.includes('S.view !== "approvals" && Fold.folded(t.id)'), "approval records and pinned cards are left alone");
 });
 
-test("page: the fold-all toggle reads Collapse all while any thread in the tab is expanded, Expand all once none is (Dan Stace, 2026-12-08)", () => {
+test("page: the fold-all toggle reads Collapse all while any thread in the tab is expanded, Expand all once none is", () => {
 	const html = page("n");
 	assert.ok(html.includes('var open = anyExpanded(list.filter(function (t) { return inView(t, S.view); }));'), "counted in the current tab only");
 	assert.ok(html.includes('var f = el("button", "fold", open ? "Collapse all" : "Expand all");'));
@@ -533,7 +532,7 @@ test("page: the fold-all toggle reads Collapse all while any thread in the tab i
 	assert.equal(anyExpanded({ a: false })([{ id: "b" }]), false, "an expanded thread in the other tab doesn't count");
 });
 
-test("page: the pilot's collapse always wins: an open reply box, menu or close countdown never holds a thread open; a reply meanwhile marks it new (Dan Stace, 2026-12-08)", () => {
+test("page: the pilot's collapse always wins: an open reply box, menu or close countdown never holds a thread open; a reply meanwhile marks it new", () => {
 	const html = page("n");
 	// The bug: a thread whose reply box was open stayed open through Collapse all and its own Collapse.
 	assert.ok(html.includes('if (S.view !== "approvals" && Fold.folded(t.id)) {'), "folded means folded");
@@ -563,7 +562,7 @@ test("page: the pilot's collapse always wins: an open reply box, menu or close c
 	assert.ok(html.includes('nw.setAttribute("data-testid", "thread-new");') && html.includes("if (since && lastAt && lastAt > since) {"), "a reply after the collapse shows new on the line, never reopens it");
 });
 
-test("page's approval card puts who asks first, then what, with the hook's one-line hint (Dan Stace, 2026-12-07: \"i acnt tell what's happening\")", () => {
+test("page's approval card puts who asks first, then what, with the hook's one-line hint, so the pilot can tell what is happening", () => {
 	const html = page("n");
 	for (const text of ['" wants to " + (a.summary || a.label)', 'var what = whatLine(a)', 'var text = wantsText(a);', 'data-testid", "approval-hint"', ".approval .hint{"]) assert.ok(html.includes(text), text);
 	assert.ok(!html.includes('"Approve " + (a.summary'), "no bare 'Approve <summary>?' line");
@@ -624,8 +623,7 @@ test("page carries its brij's boot and version, and shows New version, a restart
 	assert.ok(html.includes("S.brij.boot !== BOOT"), "a stale approver key is caught by the boot id");
 });
 
-// Dan Stace, 2026-12-07: "clicking close should just issue a request for you to close the thing, but in terms of "close
-// this if it's done"". Dan Stace, 2026-12-10: Close is Wrap up, in the thread's quick actions.
+// Closing a thread only asks the session to close it if it's done; that action is now Wrap up, in the thread's quick actions.
 test("page's Wrap up asks the session to close it if done (page-only, with the key), shows '<name> is checking…' and is disabled meanwhile", () => {
 	const html = page("n", "KEY");
 	assert.ok(html.includes('add("wrap", "Wrap up", k + " gives its finding, then closes the thread; work it started carries on", function () { requestClose(id); }, checking);'));
@@ -634,9 +632,8 @@ test("page's Wrap up asks the session to close it if done (page-only, with the k
 	assert.ok(html.includes("S.threads[t.id].checking"), "checking comes from the thread's stored state");
 });
 
-// Dan Stace, 2026-12-10: "i think we need a quick action picker where Close currently sits on a thread. i am finding myself
-// clicking it just to get you to remind me where the thread's at" and "btw, i have literally never clicked close anyway.
-// lets kill that".
+// A quick action picker replaces Close on a thread: Close was mostly clicked to ask where a thread was at, and Close anyway
+// went unused, so it is gone.
 test("page's thread Actions popover: two clicks to Where's this at?, Explain / help, Go with your recommendation (only with one), Snooze, Wrap up or Drop it; keyboard and touch; no Close anyway", () => {
 	const html = page("n", "KEY");
 	for (const label of ['"Where\'s this at?"', '"Explain / help"', '"Go with your recommendation: " + rec.label', '"Snooze 1 hour"', '"Snooze until tomorrow"', '"Wrap up"', '"Drop it"']) assert.ok(html.includes(label), label);
@@ -655,8 +652,7 @@ test("page's thread Actions popover: two clicks to Where's this at?, Explain / h
 	assert.ok(html.includes('x.setAttribute("data-focus", "act:" + id + ":" + key);') && html.includes("var focusK = ae && ae.getAttribute ? ae.getAttribute(\"data-focus\") : null;"), "the keyboard focus survives a redraw");
 });
 
-// Dan Stace, 2026-12-08: "when you decide to close a thread, can we make it so that it closes after a countdown, so i can
-// see your closing notes?"
+// When the session closes a thread, it closes after a countdown, so the pilot can read the closing notes.
 test("page counts the session's close down: seen live, the thread stays open and expanded with Keep (n); Keep or Esc reopens it, 0 collapses it", () => {
 	const html = page("n");
 	assert.ok(html.includes("var before = {}; threadList().forEach(function (t) { before[t.id] = t.state; });") && html.includes("sessionClosed(before); up(); liveRender(); showClosed();"), "on each messages event, against the threads before it");
@@ -682,8 +678,7 @@ test("page counts the session's close down: seen live, the thread stays open and
 	assert.deepEqual(Object.keys(S.closed), [], "reopened elsewhere: the countdown goes");
 });
 
-// Dan Stace, 2026-12-08: "can we add a back button to the iframe browser?"
-// Dan Stace, 2026-12-09: "the timer should only start after you render your finding so i have time to read it".
+// The close timer starts only once katy's finding is rendered, so the pilot has time to read it.
 test("page starts katy's close countdown only once its finding is on screen and the page visible, marks the finding, and says when katy kept a thread open", () => {
 	const html = page("n");
 	assert.ok(html.includes("S.closed[id] = { endsAt: 0, seenAt: Date.now(), show: true };"), "no clock when the close arrives");
@@ -719,7 +714,7 @@ test("page starts katy's close countdown only once its finding is on screen and 
 	assert.equal(kept.b?.shown, true, "still open 60 s after checking ended: katy kept it open");
 });
 
-// Dan Stace, 2026-12-08: "when you have specific options for me, give me buttons i can click instead of using the word".
+// Specific options for the pilot are buttons to click, not words to type.
 test("page shows a reply's options as buttons, the recommended first and tagged; a click posts /api/choose with the key; then disabled, the pick marked", () => {
 	const html = page("n", "KEY");
 	assert.ok(html.includes("if (rp.options) r.appendChild(optionsBox(rp.options));"));
@@ -730,12 +725,11 @@ test("page shows a reply's options as buttons, the recommended first and tagged;
 	assert.ok(html.includes('"Expired: ask " + katyName() + " again"') && html.includes('"Picked at "'));
 });
 
-// Dan Stace, 2026-12-09: "when you have a question for me, put it in a thraed. either a new one, or the most relevant one,
-// and mark it new".
+// A question for the pilot goes in a thread (a new one or the most relevant one), marked new.
 test("page marks a thread the session asked in New, in its place by activity with the tab counting them; opening it posts /api/seen", () => {
 	const html = page("n", "KEY");
 	assert.ok(html.includes('function isNew(t) { return Boolean(S.threads[t.id] && S.threads[t.id].new) && t.state !== "resolved"; }'));
-	assert.ok(!html.includes("shown.filter(isNew).concat("), "not pinned first (Dan Stace, 2026-12-09: \"let's put new ones at the bottom of the list\")");
+	assert.ok(!html.includes("shown.filter(isNew).concat("), "not pinned first: new ones sit at the bottom of the list");
 	assert.ok(html.includes('(fresh ? ", " + fresh + " new" : "")'), "the tab counts them");
 	assert.ok(html.includes("if (isNew(t)) line.insertBefore(askedBadge(), line.firstChild);") && html.includes('box.appendChild(askedBadge());'), "the badge, collapsed or expanded");
 	assert.ok(html.includes("line.onclick = function () { var f = document.activeElement === line; Fold.set(t.id, false); seen(t.id); holdOn(t.id); renderFeed(); refocus(t.id, f); };"), "expanding it marks it seen");
@@ -743,7 +737,7 @@ test("page marks a thread the session asked in New, in its place by activity wit
 	assert.ok(html.includes('api("/api/seen", { thread: id, key: APPROVER })'), "page-only, with the key");
 });
 
-// Dan Stace, 2026-12-09: "my quick actions should by exposed in the chat box via /katy:sleep"; "lets call it katy.commands".
+// The pilot's quick actions are exposed in the chat box as /katy:<name> commands, kept in katy.commands.
 test("page: typing / in the composer lists the pilot's /katy:<name> commands with their instructions; an unknown one is refused inline", () => {
 	const html = page("n");
 	assert.ok(html.includes('id="cmds" role="listbox" aria-label="Commands" data-testid="commands" hidden'));
@@ -811,7 +805,7 @@ function toasts(parentToast?: (text: string, kind?: string) => unknown) {
 	return { toast: api.toast, live: () => (box()?.children ?? []).filter((c) => !c.classList.contains("out")), box, win };
 }
 
-test("toasts: bottom-left, stacking upward; info fades after about 5 s or on a click, polite; errors stay until dismissed, assertive (Dan Stace, 2026-12-07)", (t) => {
+test("toasts: bottom-left, stacking upward; info fades after about 5 s or on a click, polite; errors stay until dismissed, assertive", (t) => {
 	t.mock.timers.enable({ apis: ["setTimeout"] });
 	const { toast, live, box, win } = toasts();
 	assert.equal(typeof win.brijToast, "function", "the page offers its stack to its frame");
@@ -912,7 +906,7 @@ test("page lists Open and Closed threads by their last word, the newest last, as
 	const html = page("n");
 	assert.ok(html.includes('if (S.view !== "approvals") shown.sort(byActivity);'));
 	assert.ok(!html.includes("shown.filter(isNew).concat("), "New threads too, in their place");
-	// Dan Stace, 2026-12-09: "when i click on a new issue it then jumps to the bottom on read": a redraw keeps the view;
+	// Opening a new thread must not jump the feed to the bottom when it is marked read: a redraw keeps the view;
 	// only new words move it to the bottom, while the pilot follows it (the check on #15: a katy message right after an
 	// expand at the bottom must still be followed, and later ones too).
 	assert.ok(html.includes("var plan = scrollPlan(grew, follow, toBottomNext);"));
@@ -929,8 +923,7 @@ test("page lists Open and Closed threads by their last word, the newest last, as
 	assert.equal(plan(false, false, true), "bottom", "a tab switch");
 });
 
-// Dan Stace, 2026-12-09: "i want to be able to click on a thread's gist (what's shown in the collapsed view) a second time to
-// collapse it".
+// A second click on a thread's gist (what the collapsed view shows) collapses it again.
 test("page: an open thread is headed by its gist, a button: a click (or Enter, Space) collapses it, aria-expanded says which", () => {
 	const html = page("n");
 	assert.ok(html.includes('line.setAttribute("aria-expanded", "false");'), "the collapsed line");
@@ -1078,8 +1071,8 @@ const EFFORTS = [{ name: "audit-log", stage: "design", branch: "nosedive/effort/
 /** The View menu's rows: group headings as "# <group>", options by their text. */
 const viewRows = (p: ReturnType<typeof picker>) => p.dom.find("effort-options")!.childNodes.map((n) => (n.className === "grp" ? `# ${n.textContent}` : n.textContent));
 
-// Batch 2 (goal brij-ux-polish; Dan Stace, 2026-12-10: "should there be a distinction between switching to focus on a
-// different effort and switching the chat only?"): Focus and View are two controls, each with its indicator.
+// Batch 2 (goal brij-ux-polish): switching katy's focus to another effort and switching only the chat's view are distinct,
+// so Focus and View are two controls, each with its indicator.
 test("page's View menu filters the threads (No effort: untagged; All: every one), pins the focused effort with each New count, and never moves the checkout", () => {
 	const html = page("n");
 	assert.ok(html.includes('<div id="efforts" role="toolbar" aria-label="Efforts" data-testid="efforts" hidden></div>'), "the controls, hidden with no efforts");
@@ -1200,8 +1193,8 @@ test("page's View menu with 12 efforts: focused pinned, the 3 most recent next, 
 	assert.deepEqual([S.viewOpen, p.dom.find("effort-menu")!.hidden, S.effort], [false, true, "search-index"], "Esc closes, the view unchanged");
 });
 
-// H1 + M9 (goal brij-ux-polish; Dan Stace, 2026-12-10: "does this mean i am on main? i'm confused because git says my
-// branch is brij"): the filter never moves the checkout; the real branch is a chip; Check out… is apart and confirmed.
+// H1 + M9 (goal brij-ux-polish; the view read as if the checkout were on main while git was on another branch): the filter
+// never moves the checkout; the real branch is a chip; Check out… is apart and confirmed.
 test("page on a branch no effort records to: Hero (no effort) is only the view, the chip names the real branch, and no effort is focused", () => {
 	const S: Record<string, unknown> = { brij: { efforts: { current: null, mode: "none", branch: "brij", efforts: EFFORTS } }, threads: {}, effort: null };
 	const p = picker(S);
@@ -1221,7 +1214,7 @@ test("page on a branch no effort records to: Hero (no effort) is only the view, 
 });
 
 test("page's Check out… names the branch it leaves and the one it goes to, asks katy only on confirm, and leaves the dirty check to the switch", () => {
-	const S: Record<string, unknown> = { brij: { efforts: { current: null, mode: "none", branch: "brij", efforts: EFFORTS }, pilot: "dan" }, threads: {}, effort: "reader-search" };
+	const S: Record<string, unknown> = { brij: { efforts: { current: null, mode: "none", branch: "brij", efforts: EFFORTS }, pilot: "ada" }, threads: {}, effort: "reader-search" };
 	const p = picker(S);
 	p.renderEfforts();
 	p.dom.find("checkout-open")!.onclick!();
@@ -1362,9 +1355,8 @@ test("/katy shows the repo and PR of an agent working outside the hero, and a he
 	assert.equal(prLabel("https://dev.azure.com/o/p/_git/r/pullrequest/7"), "https://dev.azure.com/o/p/_git/r/pullrequest/7");
 });
 
-// Goal brij-pool-task (nosedive-dev kb/01a26133-0b5f-76ac-9c22-13963940fec2.md; Dan Stace, 2026-12-10: "remy is busy but i
-// don't know on what?", "show what you think they are doing (or what you told them) and make it clear that more info will
-// trickle in when they report", "what i want is the feat title (fall back to name) as a link to open the doc").
+// Goal brij-pool-task: a busy agent's card shows what katy thinks it is doing (or what katy told it), makes clear more will
+// come when it reports, and links its feat by title (falling back to its name) to open the doc.
 test("/katy says what a busy agent is on: Katy's task and its brief's line, expandable, a quiet note until it reports; feat and dive by title", async () => {
 	const { mkdtempSync, mkdirSync, writeFileSync } = await import("node:fs");
 	const { tmpdir } = await import("node:os");
@@ -1435,7 +1427,7 @@ test("a switch's thread: the latest in flight or failed shows in every effort; a
 	assert.equal(at({ brij: { efforts } })({ ...sw("t1", "failed"), state: "resolved" }), false, "closed: back to its effort");
 	assert.equal(at({ brij: { efforts } })(sw("t0", "failed", "audit-log")), false, "an older failed switch: under its target only");
 	assert.equal(at({ brij: { efforts } })(sw("t0", "preparing", "audit-log")), false, "an older one that never said: under its target only");
-	assert.equal(at({ brij: { efforts: { ...efforts, current: "audit-log" } } })(sw("t1", "ready")), false, "ready: under its target only, even once katy moved on (Dan's lost threads)");
+	assert.equal(at({ brij: { efforts: { ...efforts, current: "audit-log" } } })(sw("t1", "ready")), false, "ready: under its target only, even once katy moved on (threads must not seem lost)");
 	assert.equal(at({ brij: { efforts: { ...efforts, current: "katy-core" } }, effort: "brij-ui" })(sw("t1", "failed")), false, "katy on its target: in its effort only");
 	// No katy outcome: brij's own ending (its timeout) settles it; a request nobody runs, after a minute, is stale.
 	const now = new Date().toISOString();
@@ -1468,7 +1460,7 @@ test("a switch's thread: the latest in flight or failed shows in every effort; a
 	assert.equal(chip({ state: "sent", at: old }).textContent, "sent, not heard yet", "a plain message still says so");
 });
 
-// H2 (goal brij-ux-polish; Dan Stace, 2026-12-10: "i just lost all my threads. what happened?"): the filter says what it
+// H2 (goal brij-ux-polish; a filter that hid every thread looked like losing them): the filter says what it
 // hides, with Show all, and the Decide tab stays while any effort has a Decide.
 test("page says how many threads the effort filter hides, with Show all, and keeps Decide with its count in all efforts", () => {
 	const html = page("n");
@@ -1510,7 +1502,7 @@ test("page says how many threads the effort filter hides, with Show all, and kee
 	assert.deepEqual([S.view, S.effort], ["decisions", "*"]);
 });
 
-// brij-ux-polish H6, H7 (goal 01a26054 in nosedive-dev), the minimum: on a phone the chrome took 40% of the screen, and
+// brij-ux-polish H6, H7, the minimum: on a phone the chrome took 40% of the screen, and
 // nothing reached the agent pool or the reader.
 test("page on a phone: a one-line header, the tabs in one scrolling row, and Katy and reader links opening the left frame as a sheet", () => {
 	const html = page("n");
@@ -1552,7 +1544,7 @@ test("page on a phone: a one-line header, the tabs in one scrolling row, and Kat
 	assert.ok(html.includes('if (ev.key !== "Escape" || !document.body.classList.contains("sheet")) return;') && html.includes("}, true);"), "Esc closes it, before the page's other Esc handlers");
 });
 
-// brij-ux-polish H3, H4 (goal 01a26054 in nosedive-dev): text on the state fills and the state colours as text reach WCAG
+// brij-ux-polish H3, H4: text on the state fills and the state colours as text reach WCAG
 // AA (4.5:1) in light and dark mode. The fills are light in dark mode, so text on them is --on: white in light, dark ink in dark.
 test("page's colours reach WCAG AA: text on every state fill, and every state colour as text, in light and dark mode", () => {
 	const html = page("n");
@@ -1693,8 +1685,7 @@ test("page: a folded thread's chip counts its open Decides (\"2 decisions\"); on
 	assert.equal(chip([]), "Decide", "no open Decide: the latest kind, as before");
 });
 
-// Goal brij-hire-fire (nosedive-dev kb/01a26097-f08f-7c0b-b656-32893020e02b.md; Dan Stace, 2026-12-10: "i dont see a hire
-// button to get a new agent any more. nor can i fire idle ones").
+// Goal brij-hire-fire: the pilot can hire a new agent and fire idle ones from /katy.
 test("/katy offers Hire with a suggested name, and Fire on idle cards while more than one agent is left; both go through brij's page", () => {
 	const agent = (name: string, busy: boolean) => ({ name, busy, worktree: null, branch: null, repo: null, pr: null, external: false, since: null, activeAt: null, feat: null, dive: null });
 	const html = katyPage({ why: null, agents: [agent("milo-hart", true), agent("ada-voss", false), agent("bo-reed", false)] }, 0, "n");
@@ -1933,8 +1924,7 @@ test("/katy's Find work script: the confirmation under the button stays, as Hire
 	assert.deepEqual([frame.reloads(), Boolean(frame.els.findsay!.textContent)], [1, true], "kept past the 10 s reload");
 });
 
-// Dan Stace, 2026-12-10: "i think i need a help button on messages. that will have katy explain the thing and make a
-// recommendation for how to proceed safely".
+// A Help button on messages has katy explain the thing and recommend how to proceed safely.
 test("page: a labelled ? Help button on katy's messages, questions and each thread's head asks katy page-only, and the thread says '<name> is explaining…' meanwhile", () => {
 	const html = page("n", "KEY");
 	assert.ok(html.includes('mw.appendChild(helpButton(threadOf(m), m.id, m.options ? "question" : "message"))'), "katy's message or question card");
@@ -1950,8 +1940,7 @@ test("page: a labelled ? Help button on katy's messages, questions and each thre
 	assert.ok(closed.includes("askedNote(bar, t.id);"), "a closed thread says so too: Help there leaves it closed");
 });
 
-// Dan Stace, 2026-12-10: "the original button should probably get marked as though it was clicked if you functionally have
-// a decision".
+// When katy settles a decision from the pilot's typed message, the original button is marked as though it was clicked.
 test("page: an answer katy settled from the pilot's message reads 'Picked by your message' (linked), the other buttons spent, with Undo (page-only)", () => {
 	const html = page("n", "KEY");
 	assert.ok(html.includes('else if (o.state === "chosen" && o.settled) box.appendChild(settledNote(o));'));
@@ -1960,9 +1949,8 @@ test("page: an answer katy settled from the pilot's message reads 'Picked by you
 	assert.doesNotThrow(() => new Function([...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)][0]![1]!));
 });
 
-// goal brij-bridge-icon (nosedive-dev 01a260c3): the header reads [bridge icon] Brij · <hero name>, and katy's status rides
-// the Katy button (Dan Stace, 2026-12-10: "de-emphasize the session info pill to get some space back, perhaps roll the
-// status indicator into the button that goes to /katy ?").
+// goal brij-bridge-icon: the header reads [bridge icon] Brij · <hero name>, and katy's status rides the Katy button (the
+// session info pill is gone, to win back header space; its status indicator rolled into the button that goes to /katy).
 test("page's header: the bridge icon and Brij are one Home button, then the hero name linking to /hero, then presence and Katy with katy's dot", () => {
 	const html = page("n", "", { heroName: "team-<x>" });
 	const header = html.match(/<header id="bar">[\s\S]*?<\/header>/)![0];
@@ -2053,8 +2041,8 @@ test("/katy's top line says katy's session in full: who holds it, since when, it
 	assert.ok(katyPage({ agents: [], why: null }, now, "n", null).includes("katy:rpc isn't serving brij yet."));
 });
 
-// Dan Stace, 2026-12-10: "can we make the current pill an icon that shows this is the one katy has in focus right now? and
-// is this mechanical, based on the current git branch?"
+// The current-effort pill is an icon showing the effort katy has in focus, and it says that this is mechanical, from the
+// current git branch.
 test("page marks katy's focused effort with a crosshair icon, named and titled with the checkout's branch and the effort's, and says it is mechanical", () => {
 	const S: Record<string, unknown> = { brij: { efforts: { current: "audit-log", mode: "effort", branch: "brij", efforts: EFFORTS } }, threads: {}, newByEffort: {}, effort: null };
 	const p = picker(S);
@@ -2074,8 +2062,7 @@ test("page marks katy's focused effort with a crosshair icon, named and titled w
 	assert.ok(css.includes("#efforts .cur{display:inline-flex;align-items:center;flex:none;color:var(--accent);line-height:0}") && css.includes("#efforts button.on,#efforts button.on .cur{color:var(--on)}"), "accent, and --on on a selected button");
 });
 
-// Dan Stace, 2026-12-10: "i think we need to put a header above the threads that makes it clear this is the comms panel,
-// otherwise the "view" picker feels ambiguous .. like, view of what?"
+// A header above the threads makes clear this is the comms panel; without it a "View" picker was ambiguous (a view of what?).
 test("page heads the chat panel as Comms with katy, names the panel by it, and labels the picker Threads", () => {
 	const html = page("n");
 	const panel = html.match(/<aside id="panel"[^>]*>\n<div id="commshead"[^\n]*\n/)![0];
@@ -2088,7 +2075,7 @@ test("page heads the chat panel as Comms with katy, names the panel by it, and l
 	assert.ok(css.includes("@media (max-width:600px){#commshead{padding:6px 10px 4px}#commshead .hint{display:none}}"), "one short line on a phone");
 });
 
-// Sweep (goal brij-sweep; Dan Stace, 2026-12-10: "maybe we call it Sweep (broom icon)").
+// Sweep (goal brij-sweep), with a broom icon.
 test("page: Sweep, a broom button in the Comms header, covers the threads in view and asks Katy page-only; disabled, it says why", () => {
 	const html = page("n");
 	const head = html.match(/<div id="commshead"[^\n]*<\/div>/)![0];
@@ -2192,8 +2179,8 @@ test("page: Sweep sends the threads in the feed's order, and a second Sweep send
 	assert.deepEqual(f.sweepScope().map((t) => t.id), feed);
 });
 
-// Dan Stace, 2026-12-10: "is there a control i have in brij to do this? or have you do it?" (of "Brij update: restart brij
-// to get it" on a preview build); "also if i could collapse that banner that would be nice".
+// The pilot gets a control in brij for "Brij update: restart brij to get it" on a preview build (or can ask Katy to do it),
+// and can collapse that banner.
 test("page: a preview says its branch and commit; the preview and update lines collapse, kept per commit until a newer one; Ask Katy to restart sends a message", () => {
 	const html = page("n");
 	assert.ok(html.includes('if (b && b.preview) box.appendChild(previewLine(b.preview));') && html.includes('if (b && b.update) box.appendChild(updateLine(b, b.update));'));

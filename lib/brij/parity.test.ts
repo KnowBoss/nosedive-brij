@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { imagesDir, pruneImages } from "./chat.ts";
 import { call, katyClient, katyDir, katyRpcAtLeast, until, withServer } from "./test-hero.ts";
 
-// brij-chat-parity: the team bridge's chat tests (capes/bridge/src/i92dab55a…test.ts, frozen 2026-12-09) carried over to
+// brij-chat-parity: the earlier bridge's chat tests carried over to
 // brij over katy's commands. Where the bridge printed `bridge-request`, `bridge-resolve`, `bridge-message` with `choice` or
 // `command` for its session, a hooked katy's `katy:wait` now gets the item; where the session curled /api/reply or
 // /api/resolve, katy runs `katy:say` or `katy:close`.
@@ -249,7 +249,7 @@ test("a find-work proposal: Approve or Decline, page-only; katy hears the verdic
 		const page = await pageOf(s);
 		// The thread a find-work pick starts (brij's /katy view sends it; here another app does, as katy's find-work).
 		const app = katyClient(dir);
-		const asked = await app.call("find-work", { agent: "ada-ash", category: "tidy", pilot: "dan", via: "test" });
+		const asked = await app.call("find-work", { agent: "ada-ash", category: "tidy", pilot: "test-pilot", via: "test" });
 		await app.close();
 		const sent = { body: { thread: asked.thread } };
 		const katy = await hooked(dir);
@@ -405,8 +405,7 @@ test("typing is activity: the page's /api/active (page-only) keeps the idle time
 	}
 });
 
-// Goal brij-hire-fire (Dan Stace, 2026-12-10: "i dont see a hire button to get a new agent any more. nor can i fire idle
-// ones"): /katy's Hire and Fire reach katy's pilot-side hire and fire over brij's rpc, page-only.
+// Goal brij-hire-fire (a Hire button for a new agent, and Fire for idle ones): /katy's Hire and Fire reach katy's pilot-side hire and fire over brij's rpc, page-only.
 test("Hire and Fire: page-only; katy's hire adds a name (given or katy's), fire takes an idle one off, never the last; katy's refusals come back", async () => {
 	await withServer(async (s, _t, dir) => {
 		await ready(s);
@@ -522,8 +521,7 @@ const katy118 = (() => {
 })();
 const needs118 = katy118 ? {} : { skip: "brij's pinned katy predates katy-rpc 1.18.0 (Help, settle)" };
 
-// Dan Stace, 2026-12-10: "i think i need a help button on messages. that will have katy explain the thing and make a
-// recommendation for how to proceed safely".
+// Help: a button on messages that has katy explain the thing and recommend how to proceed safely.
 test("Help asks katy to explain a message: page-only, katy's wait gets it with the message's text, explaining until katy replies under it", needs118, async () => {
 	await withServer(async (s, _t, dir) => {
 		await ready(s);
@@ -554,8 +552,7 @@ test("Help asks katy to explain a message: page-only, katy's wait gets it with t
 	});
 });
 
-// Dan Stace, 2026-12-10: "the original button should probably get marked as though it was clicked if you functionally have
-// a decision".
+// A decision settled from typed words marks the original button as though it was clicked.
 test("katy settles its question from the pilot's typed answer: the option reads picked by that message; Undo (page-only) makes the buttons live again", needs118, async () => {
 	await withServer(async (s, _t, dir) => {
 		await ready(s);
@@ -586,8 +583,7 @@ test("katy settles its question from the pilot's typed answer: the option reads 
 	});
 });
 
-// Dan Stace, 2026-12-10: "i think we need a quick action picker where Close currently sits on a thread ... lets me pick, in
-// two clicks, some way i want you to engage with this thread".
+// Quick actions: a picker where Close sat on a thread, to say in two clicks how katy should engage with it.
 test("the thread's quick actions reach katy page-only: Where's this at?, Go with your recommendation (picked via action), Snooze and Drop it", needs118, async () => {
 	await withServer(async (s, _t, dir) => {
 		await ready(s);
@@ -624,7 +620,7 @@ test("the thread's quick actions reach katy page-only: Where's this at?, Go with
 	});
 });
 
-// Dan Stace, 2026-12-10 16:41 UTC: "somehow an answer came in on the wrong message" (goal katy-ask-anchoring).
+// An answer must never show under the wrong message (goal katy-ask-anchoring).
 const needs120 = katyRpcAtLeast(1, 20) ? {} : { skip: "brij's pinned katy predates katy-rpc 1.20.0 (ask and propose --reply-to)" };
 test("katy's ask names the pilot's message it answers (--reply-to): brij hangs it there, not under a newer message; one with --thread alone stands at thread level", needs120, async () => {
 	await withServer(async (s, _t, dir) => {

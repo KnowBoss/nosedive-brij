@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { frontmatter, hasMermaid, readPage, READ_HREF, READ_JS, readMissing } from "./reader.ts";
 
-// Ported from team-nosedive's bridge cape (capes/bridge/src/i01a25721…test.ts, frozen 2026-12-09) with brij's names.
+// Ported from the earlier bridge cape's reader tests with brij's names.
 
 const DOC = `---
 kind: goal
