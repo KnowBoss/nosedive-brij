@@ -5,6 +5,37 @@ the chat with katy, approval cards, a left frame (katy's agent pool, the worktre
 and a header reading "[bridge icon] Brij · <hero name>". It is a nosedive cape, split out of team-nosedive's local `bridge` cape with its behaviour
 kept; it works without katy, and a katy in hook mode talks to the pilot through it, over katy's commands.
 
+## What it looks like
+
+Taken from a demo hero with an invented conversation (`npm run screenshots -- <demo hero checkout>`, see
+[scripts/screenshots.ts](scripts/screenshots.ts)).
+
+Katy's agents on the left, the chat on the right, in the effort katy is focused on, with a Decide waiting; the header
+holds the pilot's presence (Here, Away, Stop), Focus and Katy:
+
+![Brij: katy's agents and the chat with an open Decide](docs/screenshots/brij.png)
+
+`/brij`, Brij home: what waits on the pilot, their presence, the focus and its PR, the busy agents, and the open PRs
+grouped by repo:
+
+![/brij, where things stand](docs/screenshots/home.png)
+
+A Decide the pilot answered, and katy carrying on in the same thread:
+
+![An answered Decide](docs/screenshots/decide-answered.png)
+
+`/katy`: katy's session, the agent pool (who is busy, in which worktree, with which PR), Hire and Fire:
+
+![/katy, katy's agents](docs/screenshots/katy.png)
+
+Focus: where katy has the main checkout, and Focus on… another effort or something new:
+
+![The Focus popover](docs/screenshots/focus.png)
+
+The Threads picker: the focused effort, recent ones, All and No effort, each with its New count, and a search:
+
+![The Threads picker](docs/screenshots/threads.png)
+
 ## Wear it
 
 In the hero, register the repo under the name `brij` (so the actions read `brij:<action>`) and attach it:
