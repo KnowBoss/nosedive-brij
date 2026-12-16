@@ -3,8 +3,8 @@ import { join, sep } from "node:path";
 import { readText } from "./hero.ts";
 import { procAddress } from "./port.ts";
 
-// The diffs waiting on the pilot for `/brij`'s "Waiting on you" (Dan Stace, 2026-12-10: "can we add something to /home
-// that shows outstanding diffs. maybe in waiting on you?"): the difits running for the hero's worktrees. Nothing in katy
+// The diffs waiting on the pilot for `/brij`'s "Waiting on you", so outstanding diffs show on the pilot's home view:
+// the difits running for the hero's worktrees. Nothing in katy
 // names a worktree's difit today (katy:agent records worktree, feat, dive and PR; only a build record keeps a difit URL),
 // so brij finds them itself, mechanically: each process this user runs whose program is difit, its working directory,
 // and the port it listens on, from /proc (Linux only; elsewhere none are found, and `/brij` says so). The smaller,

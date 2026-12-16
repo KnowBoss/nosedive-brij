@@ -7,8 +7,7 @@ import { pidAlive } from "./hero.ts";
 import { defaultLaunch, whyNoReady } from "./katy.ts";
 import { call, gone, katyClient, until, withServer } from "./test-hero.ts";
 
-// brij's chat over katy:rpc (katy-owns-the-conversation): the team bridge's chat tests (capes/bridge/src/i92dab55a…test.ts,
-// frozen 2026-12-09), carried over to a conversation katy keeps. Where the bridge printed a `bridge-message` line for the
+// brij's chat over katy:rpc (katy-owns-the-conversation): the earlier bridge's chat tests, carried over to a conversation katy keeps. Where the bridge printed a `bridge-message` line for the
 // session that held it, a hooked katy now gets the item from `katy:wait`; where the session curled /api/reply, katy runs
 // `katy:say --reply-to`.
 
@@ -69,7 +68,7 @@ test("katy's note starts a thread of its own; katy's reply hangs under the pilot
 			assert.equal(shown.title, "Landed");
 			const sent = await post(s, "/api/message", { text: "thanks", thread: note.id });
 			await session.call("wait", { session: "s1", timeout: 5 });
-			// Written in the thread, naming nothing (as katy:ask --thread was at 16:41 on 2026-12-10): it is no answer to "thanks".
+			// Written in the thread, naming nothing (as a katy:ask --thread can be): it is no answer to "thanks".
 			await session.call("say", { session: "s1", text: "Also: 0fd612 is next.", thread: note.id });
 			await session.call("say", { session: "s1", text: "Welcome.", "reply-to": sent.body.id });
 			const v = await until(() => state(s), (x) => x.messages.some((m: any) => m.id === sent.body.id && m.replies.length === 1), 5000, "the reply under the pilot's message");

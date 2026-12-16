@@ -1,4 +1,4 @@
-// brij:serve's page, ported from team-nosedive's bridge cape with its behaviour kept: one static HTML document, inline
+// brij:serve's page, ported from the earlier bridge cape with its behaviour kept: one static HTML document, inline
 // CSS and JS, no build step and no dependencies: a header, a left frame and the chat in a right-hand panel. The client builds its DOM with createElement (text, never HTML).
 // Kept as String.raw so the client's regexes stay as written; the client avoids backticks and "${".
 
@@ -164,8 +164,7 @@ button.approve{background:var(--ok);color:var(--on);border-color:var(--ok)}butto
  * links (opened in a new tab, no referrer). A hero `.md` (a bare path like `kb/<id>.md`, `ORCHESTRATION.md` or one under
  * the hero's absolute path `HERO`, or a `[text](path.md)` link) links to the reader, `/read/<path>`, and opens in the
  * left frame (`brijOpenRead`). A link to a local difit (`http://localhost:<port>` or `127.0.0.1`, any port but brij's
- * own) opens in the left frame too (Dan Stace, 2026-12-08: "i need the difit links you give me ... to open in the iframe be
- * default"); a modified click still opens a new tab. Anything else is plain text.
+ * own) opens in the left frame too (difit links open in the frame by default); a modified click still opens a new tab. Anything else is plain text.
  */
 export const RICH = String.raw`
 var BT = String.fromCharCode(96);
@@ -386,7 +385,7 @@ function wantsText(a) {
 `;
 
 /**
- * Toasts (Dan Stace, 2026-12-07: "this should be a toast that goes away after a while. maybe in the bottom left"): the
+ * Toasts (a transient note that fades, bottom left, rather than a lasting line): the
  * transient notes of both pages, bottom-left, stacking upward. Info fades after TOAST_MS and closes on a click; an error
  * stays until dismissed. Persistent banners (version, restart, disconnected) are not toasts.
  */
@@ -516,8 +515,7 @@ function saveOutbox() {
 	try { localStorage.setItem(KEY, JSON.stringify(S.outbox)); } catch (e) {}
 }
 // Every write from this page carries its approver key: it proves the pilot acted here, which also brings them back from
-// away (auto-return; Dan Stace, 2026-12-10: "detect when i am back from afk automatically? like when i click a button or
-// type in chat?"). Scrolling and reading send nothing.
+// away (auto-return: a click or typing in the chat means the pilot is back, with no toggle needed). Scrolling and reading send nothing.
 function api(path, body) {
 	var b = body || {};
 	if (b.key === undefined) b.key = APPROVER;
@@ -557,9 +555,8 @@ function katyText() {
 	if (k.state === "stale") return katyName() + " has gone quiet (stale)";
 	return "connected: listening";
 }
-// katy's status on the Katy button (goal brij-bridge-icon, "Header space"; Dan Stace, 2026-12-10: "de-emphasize the
-// session info pill to get some space back, perhaps roll the status indicator into the button that goes to /katy ?"):
-// a dot on the button, green listening, amber busy or starting, red stale or brij disconnected, grey with no katy
+// katy's status on the Katy button (goal brij-bridge-icon, "Header space": the session pill gave its room back
+// to the header, its status rolled into the button that goes to /katy): a dot on the button, green listening, amber busy or starting, red stale or brij disconnected, grey with no katy
 // session; the session in full is its tooltip and label, and /katy's top line.
 function katyLevel() {
 	if (!connected()) return "bad";
@@ -634,8 +631,7 @@ function renderConnStrip() {
 	text.title = head + "; " + more;
 	strip.hidden = false;
 }
-// The pilot's presence, held by katy (Dan Stace, 2026-12-09: "i want an afk toggle", "a tri-state thing, or we need a katy
-// kill-switch"): Here, Away or Stop, set by this switch through katy; hidden until katy reports one.
+// The pilot's presence, held by katy (an away toggle with a third state, a kill switch): Here, Away or Stop, set by this switch through katy; hidden until katy reports one.
 function presence() { return S.brij && S.brij.presence ? S.brij.presence.presence : null; }
 var PRESENCES = [["here", "Here", "You're at the keyboard: katy keeps working and serves Decides as they come"], ["away", "Away", "You're away from the keyboard: katy ships (finds work, builds it, lines up PRs for you to approve) and queues Decides; anything you do here brings you back"], ["stop", "Stop", "Kill switch: katy starts no subagents and makes no pushes, merges, lands or PRs; running ones stop at a safe point. Only you leave Stop"]];
 // Stop's wind-down (katy-rpc 1.26.37): while stopped, katy reports \`windDown\` on the presence: winding-down (subagents
@@ -729,8 +725,7 @@ function renderBanner() {
 	if (b && b.preview) box.appendChild(previewLine(b.preview));
 	if (b && b.update) box.appendChild(updateLine(b, b.update));
 }
-// A preview (Dan Stace, 2026-12-10: "is there a control i have in brij to do this? or have you do it?"; "also if i could
-// collapse that banner that would be nice"): brij run from a checkout says which branch and commit it runs, not the
+// A preview (a control in brij for the restart, and a banner that can be collapsed): brij run from a checkout says which branch and commit it runs, not the
 // hero's pin; it and the update line collapse to one line, kept collapsed (per update, per preview commit) until a newer
 // one comes; Ask Katy to restart sends Katy a message.
 var BANNER_KEY = "brij-banner-folded-" + location.port;
@@ -839,8 +834,8 @@ function katyEffort() { var e = effortsInfo(); return (e && e.current) || "hero"
 function katyAt() { var e = effortsInfo(); return e && e.mode === "none" ? null : katyEffort(); }
 // The filter: an effort's name, "hero" (Hero: no effort) or "*" (All).
 function filterEffort() { return S.effort || katyEffort(); }
-// katy's focus as an icon, not a "focused" pill (Dan Stace, 2026-12-10: "can we make the current pill an icon that shows
-// this is the one katy has in focus right now? and is this mechanical, based on the current git branch?"): a crosshair in
+// katy's focus as an icon, not a "focused" pill (it marks the effort katy has in focus, read mechanically from the git
+// branch): a crosshair in
 // currentColor, its name and tooltip saying where the main checkout is and which effort branch it records to. Mechanical:
 // katy:efforts reads it from the main checkout's git branch.
 function focusTip(info, name) {
@@ -911,8 +906,8 @@ function focusLabel(key) { return key === "hero" ? "the hero" : effortLabel(key)
 // the menu's search or takes the focus.
 var checkoutPanel = null;
 var viewPicker = null;
-// Focus vs view (goal brij-ux-polish, batch 2; Dan Stace, 2026-12-10: "should there be a distinction between switching
-// to focus on a different effort and switching the chat only?"): two controls, each with its own indicator. Focus is
+// Focus vs view (goal brij-ux-polish, batch 2: switching katy's focus to another effort is distinct from switching only
+// what the chat shows): two controls, each with its own indicator. Focus is
 // where katy has the checkout and what it ships, moved only by Check out… (its confirm); View only filters the chat.
 function renderEfforts() {
 	var box = $("efforts");
@@ -1104,7 +1099,7 @@ function renderView(box, info) {
 	if (!p) {
 		p = el("div", "viewpick");
 		p.setAttribute("data-testid", "effort-viewpick");
-		// "Threads", not "View" (Dan Stace, 2026-12-10: "the "view" picker feels ambiguous .. like, view of what?"): under
+		// "Threads", not "View" (a bare "View" didn't say what it views): under
 		// the Comms header, it says what it filters.
 		var lab = el("span", "lbl", "Threads");
 		lab.id = "effort-view-label";
@@ -1225,8 +1220,7 @@ if (typeof window !== "undefined" && window.addEventListener) window.addEventLis
 // katy opens a "Switching to <effort>" thread, says stand by, prepares the git environment and says ready, and brij
 // follows katy's effort-switch and effort events.
 function switching() { return (S.brij && S.brij.switching) || null; }
-// The branch chip: the real git branch first (Dan Stace, 2026-12-10: "does this mean i am on main? i'm confused because
-// git says my branch is brij"), then its effort and PR; and Check out…, apart from the filter.
+// The branch chip: the real git branch first (so it never disagrees with what git says), then its effort and PR; and Check out…, apart from the filter.
 function renderWhere(put, info) {
 	var cur = katyAt();
 	var e = info.efforts.filter(function (x) { return x.name === cur; })[0];
@@ -1727,8 +1721,7 @@ function messageCard(m) {
 	});
 	return card;
 }
-// New (Dan Stace, 2026-12-09: "when you have a question for me, put it in a thraed. either a new one, or the most relevant
-// one, and mark it new"): a thread the session asked in (options, or "ask": true) shows New in its place (by activity, like the rest), the
+// New (a question for the pilot goes in a thread, a new one or the most relevant one, marked new): a thread the session asked in (options, or "ask": true) shows New in its place (by activity, like the rest), the
 // tab counting them, until the pilot opens it here (expands it, or clicks in it: the page-only /api/seen) or answers it.
 // Screen readers (brij-ux-polish H8): the feed is no live region, or every redraw (each poll, fold and tab) would be read
 // again; katy's new words are read here instead, once each. The first list is only noted: nothing is new on load.
@@ -1758,8 +1751,7 @@ function seen(id) {
 	seeing[id] = true;
 	api("/api/seen", { thread: id, key: APPROVER }).then(function () { delete seeing[id]; }).catch(function () { delete seeing[id]; });
 }
-// A reply's options (Dan Stace, 2026-12-08: "when you have specific options for me, give me buttons i can click instead
-// of using the word"): a button each, the recommended one first and tagged; a click (page-only, the approver key) sends
+// A reply's options (clickable buttons rather than typing the word): a button each, the recommended one first and tagged; a click (page-only, the approver key) sends
 // its label into the thread as your message. Then the buttons stay, disabled, the picked one marked. Newer options in the
 // thread never spend older ones: each stays live until katy settles it or it expires (brij#101). The reply box still
 // works for anything else.
@@ -1799,8 +1791,7 @@ function optionsBox(o) {
 	else if (o.state === "expired") box.appendChild(el("span", "mute", "Expired: ask " + katyName() + " again"));
 	return box;
 }
-// An answer katy settled from the pilot's typed word (Dan Stace, 2026-12-10: "the original button should probably get
-// marked as though it was clicked if you functionally have a decision"): picked "by your message", linked, with Undo.
+// An answer katy settled from the pilot's typed word (a decision made in words marks its button as if clicked): picked "by your message", linked, with Undo.
 function settledNote(o) {
 	var n = el("span", "mute settled");
 	n.setAttribute("data-testid", "settled");
@@ -1825,8 +1816,7 @@ function settledNote(o) {
 	n.appendChild(u);
 	return n;
 }
-// Help (Dan Stace, 2026-12-10: "i think i need a help button on messages. that will have katy explain the thing and make
-// a recommendation for how to proceed safely"): "?" on katy's messages, questions and each thread's head asks katy, page-only,
+// Help (katy explains the thing and recommends a safe way on): "?" on katy's messages, questions and each thread's head asks katy, page-only,
 // to explain it in the thread; the thread says "katy is explaining…" until katy says something there.
 function helpButton(thread, id, about) {
 	var what = about === "thread" ? "this thread" : about === "question" ? "this question" : "this message";
@@ -1888,8 +1878,7 @@ function askHelp(thread, id) {
 		notify((r.body && r.body.error) || "not asked");
 	}).catch(function () { delete S.helping[k]; renderFeed(); notify("brij isn't answering"); });
 }
-// A find-work proposal (Dan Stace, 2026-12-07: "i want to be able to approve the chosen thing in all cases before they
-// begin"): Approve or Decline while pending (page-only, the approver key), the outcome after.
+// A find-work proposal (the pilot approves the chosen work before it begins, in every case): Approve or Decline while pending (page-only, the approver key), the outcome after.
 function proposalStatus(p) {
 	var box = el("div", "propstat " + p.state);
 	box.setAttribute("data-testid", "proposal");
@@ -1922,10 +1911,10 @@ function proposalStatus(p) {
 	else box.appendChild(el("span", "", "Replaced by a newer proposal."));
 	return box;
 }
-// Collapse (Dan Stace, 2026-12-07: "i need a way to collapse all open issues and just show their gist"): globally, with
+// Collapse (every open thread down to its gist): globally, with
 // per-thread overrides; both kept in this browser. A collapsed thread is one line; clicking it expands just that one.
-// The pilot's collapse always wins until they expand it (Dan Stace, 2026-12-08: "sometimes a thread gets stuck open and
-// even its own collapse button won't close it": an open reply box kept its thread open): nothing reopens a collapsed
+// The pilot's collapse always wins until they expand it (a thread could get stuck open, its own collapse button no help:
+// an open reply box kept its thread open): nothing reopens a collapsed
 // thread, an open reply box or menu included; a reply that comes in meanwhile marks its line "new" instead.
 var Fold = (function () {
 	var ALL = "brij-fold-all-" + location.port;
@@ -2078,8 +2067,8 @@ function renderViews(list) {
 		box.appendChild(b);
 	});
 	if (S.view !== "approvals") {
-		// Collapse all while any thread in this tab is expanded, Expand all only once every one is collapsed (Dan Stace,
-		// 2026-12-08: "switch to collapse all as soon as a single thread is open"). Redrawn on every expand, collapse,
+		// Collapse all while any thread in this tab is expanded, Expand all only once every one is collapsed (one open
+		// thread is enough to offer Collapse all). Redrawn on every expand, collapse,
 		// redraw and tab switch, as each goes through renderFeed.
 		var open = anyExpanded(list.filter(function (t) { return inView(t, S.view); }));
 		var f = el("button", "fold", open ? "Collapse all" : "Expand all");
@@ -2092,8 +2081,8 @@ function renderViews(list) {
 	renderHidden($("viewsnote"));
 	renderSweep();
 }
-// What the effort filter hides from this tab, said under the tabs with Show all (Dan Stace, 2026-12-10: "i just lost
-// all my threads. what happened?"): its own line, out of the tab row, which scrolls sideways on a phone.
+// What the effort filter hides from this tab, said under the tabs with Show all (so filtered threads never look
+// lost): its own line, out of the tab row, which scrolls sideways on a phone.
 function hiddenCount(view) { return threadList().filter(function (t) { return inView(t, view) && !inEffort(t); }).length; }
 function renderHidden(box) {
 	box.textContent = "";
@@ -2193,8 +2182,7 @@ function syncComposer() {
 	$("send").disabled = !ready;
 	$("text").placeholder = ready ? COMPOSER_HINT : "The conversation comes from katy";
 }
-// The feed's scroll (Dan Stace, 2026-12-09: "when i click on a new issue it then jumps to the bottom on read. its
-// confusing"): a redraw keeps the view (the thread on top of it stays put; the one the pilot just opened or closed,
+// The feed's scroll (opening a new thread must not jump the feed to the bottom): a redraw keeps the view (the thread on top of it stays put; the one the pilot just opened or closed,
 // with its top in view); only new words (a message, a reply, a queued send) move it, to the bottom, and only while the
 // pilot follows it: at the bottom when they last scrolled, or at the start. Scrolling up stops following; back down
 // follows again. A tab switch goes to the bottom.
@@ -2229,8 +2217,8 @@ function feedAnchor(feed) {
 	}
 	return null;
 }
-// An open thread's gist heads it: a second click on it (or Enter, Space) collapses it again (Dan Stace, 2026-12-09: "i want
-// to be able to click on a thread's gist (what's shown in the collapsed view) a second time to collapse it").
+// An open thread's gist heads it: a second click on it (or Enter, Space) collapses it again, as the collapsed
+// view's gist expanded it.
 function threadHead(t) {
 	var first = t.messages[0];
 	var h = el("button", "line head");
@@ -2273,8 +2261,8 @@ function renderFeed() {
 	feed.textContent = "";
 	var shown = list.filter(function (t) { return inView(t, S.view); });
 	if (S.view !== "approvals") shown.sort(byActivity);
-	// New threads keep their place by activity (newest last, like the rest), marked New (Dan Stace, 2026-12-09: "new
-	// issues start at the top, which is actually confusing ... let's put new ones at the bottom of the list").
+	// New threads keep their place by activity (newest last, like the rest), marked New (new ones pinned at the top
+	// were confusing; they go at the bottom, like the rest).
 	if (S.view === "approvals") shown.reverse();
 	if (!conversationReady()) {
 		words = -1;
@@ -2448,8 +2436,8 @@ function leftText(a) {
 	var left = Math.max(0, Math.ceil((Date.parse(a.expiresAt) - Date.now()) / 1000));
 	return left > 90 ? Math.ceil(left / 60) + " min left" : left + " s left";
 }
-// The card's one line, its dive (a land's or bail's) as a link to its doc showing its name (Dan Stace, 2026-12-08: "the
-// dive id in this request is not useful. it should be a link to the dive doc, showing its name"); unresolved, its short
+// The card's one line, its dive (a land's or bail's) as a link to its doc showing its name (a bare dive id says
+// nothing); unresolved, its short
 // id with the full one on hover.
 function diveEl(d) {
 	if (d.url && d.name) {
@@ -2545,7 +2533,7 @@ function approvalCard(a) {
 	where.title = cwd;
 	sub.appendChild(where);
 	if (a.feat && a.feat.url) {
-		// The feat in question (Dan Stace, 2026-12-08: "and also list the feat in question, if there is one"): the dive's, else the asker's worktree's.
+		// The feat in question, if there is one: the dive's, else the asker's worktree's.
 		var feat = el("a", "", "feat " + (a.feat.name || a.feat.id));
 		feat.href = a.feat.url;
 		feat.target = "_blank";
@@ -2619,8 +2607,7 @@ function renderApprovals() {
 	Object.keys(cards).forEach(function (id) { if (!ids[id]) { cards[id].card.remove(); delete cards[id]; } });
 	document.title = S.approvals.length ? "(" + S.approvals.length + ") approve? - Brij" : "Brij";
 }
-// The close countdown (Dan Stace, 2026-12-07: "a timer on each close click? so it counts down from 10 and the button
-// changes to keep so if you click it again or press esc it cancels the close"): like the send cooldown, nothing is sent
+// The close countdown (each close counts down from 10, its button turned to Keep, which or Esc cancels it): like the send cooldown, nothing is sent
 // until it ends. Close turns the button into "Keep (n)"; clicking it, or Esc (the most recent pending close), keeps the
 // thread open. Several can run at once. Approval records close by themselves, with no countdown.
 var CLOSE_MS = 10000;
@@ -2638,8 +2625,7 @@ function closeButton(b, id) {
 	}
 	b.setAttribute("data-close", id);
 }
-// Close (Dan Stace, 2026-12-07: "clicking close should just issue a request for you to close the thing, but in terms of
-// "close this if it's done""): a page-only request; the session answers in the thread and closes it only if it's done.
+// Close (a request to the session to close the thread if it's done, not a close outright): a page-only request; the session answers in the thread and closes it only if it's done.
 function requestClose(id) {
 	if (S.requesting[id]) return;
 	delete kept[id];
@@ -2655,7 +2641,7 @@ function requestClose(id) {
 	}).catch(function () { delete S.requesting[id]; renderFeed(); notify("brij isn't answering"); });
 }
 // A closed thread's "\u22ef" menu: Delete, after a confirm (brij-ux-polish L5: no longer a button beside Reopen). Close
-// anyway is gone (Dan Stace, 2026-12-10: "btw, i have literally never clicked close anyway. lets kill that").
+// anyway is gone (unused).
 function threadMenu(id) {
 	var wrap = el("span", "tmenuwrap");
 	var b = el("button", "small", "\u22ef");
@@ -2711,10 +2697,8 @@ document.addEventListener("keydown", function (ev) {
 	S.threadMenu = null;
 	renderFeed();
 });
-// The thread's quick actions, where Close was (Dan Stace, 2026-12-10: "i think we need a quick action picker where Close
-// currently sits on a thread. i am finding myself clicking it just to get you to remind me where the thread's at. consider a
-// popover or something that lets me pick, in two clicks, some way i want you to engage with this thread"). Close anyway and
-// its countdown are gone ("btw, i have literally never clicked close anyway. lets kill that"); Close is Wrap up. Each item
+// The thread's quick actions, where Close was (Close got clicked just to ask where a thread stood; a picker offers, in
+// two clicks, how katy should engage with the thread). Close anyway and its countdown are gone (unused); Close is Wrap up. Each item
 // says what it does on a line of its own, so it reads on keyboard focus and on a phone, not only on hover.
 // What the pilot asked katy in a thread that katy hasn't answered yet, said on its bar ("katy is explaining…").
 function askedNote(bar, id) {
@@ -2859,8 +2843,7 @@ function keepThread(id) {
 	}
 	return false;
 }
-// The session's close, counted down (Dan Stace, 2026-12-08: "when you decide to close a thread, can we make it so that it
-// closes after a countdown, so i can see your closing notes?"). Brij marks the thread closed at once (closedBy
+// The session's close, counted down (so the pilot can read the closing notes first). Brij marks the thread closed at once (closedBy
 // "session"), so a restart or a page loaded later just shows it closed; a page that sees the open-to-closed change live
 // keeps it in Open, expanded and scrolled to its latest reply, with the close countdown's Keep (n): a click on it, or Esc,
 // reopens it; at 0 it collapses into Closed. The pilot's own closes (closedBy "pilot") have had their countdown.
@@ -2886,8 +2869,7 @@ function showClosed() {
 		if (bar) bar.scrollIntoView({ block: "end", behavior: "smooth" });
 	});
 }
-// Katy's finding (Dan Stace, 2026-12-09: "the timer should only start after you render your finding so i have time to
-// read it"): the thread's last word, when it is katy's (katy says it before it closes a thread the pilot asked it to).
+// Katy's finding (the countdown starts only once it shows, so there is time to read it): the thread's last word, when it is katy's (katy says it before it closes a thread the pilot asked it to).
 function katyFinding(t) {
 	var last = null;
 	t.messages.forEach(function (m) {
@@ -2967,8 +2949,7 @@ document.addEventListener("keydown", function (ev) {
 	ev.preventDefault();
 	keepThread(closeOrder[closeOrder.length - 1]);
 });
-// The left frame (Dan Stace, 2026-12-07: "the left will be a view of all of the open work by default, and we can switch
-// it out. it should be an iframe that points to a url"): /katy by default (was /agents); a URL typed in its bar replaces it, kept in
+// The left frame (an iframe at a URL, showing the open work by default, switchable): /katy by default (was /agents); a URL typed in its bar replaces it, kept in
 // this browser. Relative URLs stay on this origin, so they work through a port forward.
 var LEFT_KEY = "brij-left-" + location.port;
 var WIDTH_KEY = "brij-panel-w-" + location.port;
@@ -3036,7 +3017,7 @@ function loadMountContext(href) {
 		renderMountContext(mount, j && j.context);
 	}).catch(function () { if (request === contextRequest) renderMountContext(null, null); });
 }
-// Back (Dan Stace, 2026-12-08: "can we add a back button to the iframe browser?"): a stack the page keeps of what the
+// Back (the frame's own back button): a stack the page keeps of what the
 // frame showed, not the iframe's history (shared with the page's own, and unreadable once the frame leaves this origin).
 // Each new URL (the bar, a reader link, Agents) pushes the one before; a doc the frame lands on right after (a redirect)
 // replaces it instead. Disabled with nothing to go back to; not kept across reloads.
@@ -3057,7 +3038,7 @@ function setLeft(u) {
 	if (leftCur !== null && leftCur !== u) leftBack.push(leftCur);
 	showLeft(u);
 }
-// The reader (Dan Stace, 2026-12-08): a hero .md link in the chat or a framed view opens in this frame, and the reader
+// The reader: a hero .md link in the chat or a framed view opens in this frame, and the reader
 // reports the doc it moved to (a link followed inside it), so the bar and the kept URL follow.
 window.brijOpenRead = function (u) { setLeft(u); if (narrow()) sheet(true); };
 window.brijLeftAt = function (u) {
@@ -3223,10 +3204,10 @@ function flush() {
 		}
 	}).catch(function () { S.flushing = false; });
 }
-// The send cooldown (Dan Stace, 2026-12-07): sending locks the box (read-only, the text kept, a countdown) and nothing
+// The send cooldown: sending locks the box (read-only, the text kept, a countdown) and nothing
 // posts until the countdown ends. A second, separate Enter while locked sends it at once; a held Enter (key repeat) never
 // counts, nor does one within AGAIN_MS of the first, so a double tap can't skip the undo window. Esc cancels and unlocks it to edit.
-// Clicking Send skips it (Dan Stace, 2026-12-07: "clicking send should send it now (skip the cooldown)"): it sends at
+// Clicking Send skips it (a click means send now): it sends at
 // once, a countdown already running included. A box's cooldown lives in S.cool[key] (key "main" or a thread id), so the reply box can move between threads.
 var COOL_MS = 10000;
 var AGAIN_MS = 500;
@@ -3310,8 +3291,7 @@ function deliver(text, pics, thread) {
 	p.then(function () { if (S.inflight[key] === p) delete S.inflight[key]; });
 }
 $("composer").addEventListener("submit", function (ev) { ev.preventDefault(); sendText($("text"), null, true); });
-// Commands (Dan Stace, 2026-12-09: "my quick actions should by exposed in the chat box via /katy:sleep"; "lets call it
-// katy.commands"): the pilot doc's meta.katy.commands, from brij's state. Typing "/" (up to "/katy:<name>") in the
+// Commands (the pilot's quick actions, typed in the chat box as /katy:<name>, kept as katy.commands): the pilot doc's meta.katy.commands, from brij's state. Typing "/" (up to "/katy:<name>") in the
 // composer lists the matching /katy:<name>, each with its instruction; arrows move, Tab or Enter (or a click) picks it, and
 // Enter on a whole one sends it (brij attaches the instruction). An unknown /katy: name is refused inline.
 var CMD = { at: 0, err: "", shut: null };
@@ -3652,9 +3632,8 @@ export function ago(iso: string | null, now: number): string {
 export type KatySession = { state: string; session?: string; harness?: string; host?: string; since?: string; mode?: string };
 const SESSION_STATE: Record<string, string> = { listening: "listening", busy: "busy", stale: "stale", disconnected: "no session" };
 /**
- * A feat or dive on an agent's card (Dan Stace, 2026-12-10: "what i want is the feat title (fall back to name) as a link to
- * open the doc"): its title, else its name, linked to brij's reader when brij can serve it; the quid only behind a copy
- * button ("maybe put it behind a copy to clipboard button").
+ * A feat or dive on an agent's card: its title, else its name, linked to brij's reader when brij can serve it; the quid
+ * only behind a copy-to-clipboard button.
  */
 function poolDoc(d: PoolDoc, kind: "feat" | "dive"): string {
 	const label = d.title || d.name;
@@ -3666,8 +3645,7 @@ function poolDoc(d: PoolDoc, kind: "feat" | "dive"): string {
 	return `<span class="doc">${shown}<button type="button" class="copy" data-copy="${esc(d.id)}" data-kind="${kind}" data-testid="katy-copy" title="Copy the quid ${esc(d.id)}" aria-label="Copy ${kind} quid"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M10.5 3.5v-.5a1.5 1.5 0 0 0-1.5-1.5H4A1.5 1.5 0 0 0 2.5 3v5A1.5 1.5 0 0 0 4 9.5h.5" fill="none" stroke="currentColor" stroke-width="1.4"/></svg><span class="ok" aria-hidden="true">✓</span></button></span>`;
 }
 /**
- * What a busy agent is on (goal brij-pool-task; Dan Stace, 2026-12-10: "show what you think they are doing (or what you
- * told them) and make it clear that more info will trickle in when they report"): the task Katy gave it, its brief's
+ * What a busy agent is on (goal brij-pool-task: what katy told it, and that more arrives as it reports): the task Katy gave it, its brief's
  * line clipped under it, the row expanding for the whole line, its type and start; and, until a worktree or PR lands,
  * a quiet note that details arrive as it reports back.
  */
@@ -3698,8 +3676,7 @@ function poolAgent(a: PoolAgent, now: number, canFire = false): string {
  * each roster name busy (the task Katy gave it, its worktree, repo when outside the hero, branch, PR, feat and dive by
  * title with a copy button for the quid, since when, last activity) or idle, busy first. Framable by brij's own page only, standalone too.
  *
- * Hire and Fire (goal brij-hire-fire; Dan Stace, 2026-12-10: "i dont see a hire button to get a new agent any more. nor
- * can i fire idle ones"): a Hire form with a suggested first-last name, and Fire on each idle card while more than one
+ * Hire and Fire (goal brij-hire-fire: hire a new agent, fire an idle one): a Hire form with a suggested first-last name, and Fire on each idle card while more than one
  * agent is left. They call brij's page (`brijHire`, `brijFire`), which holds the approver key, so they work in brij's
  * left frame (and its phone sheet), not standalone. The roster's length is how many subagents katy runs at once. It
  * reloads itself every 10 s, except while the pilot types a name or a request runs. With every name busy it says
