@@ -182,7 +182,10 @@ should have <hero name katy is shipping from> in the header, after Brij, and cli
   **diffs to review**, every difit running for one of the hero's worktrees (each opening in the left frame); and the
   **brij PRs to preview**, those katy's agents are on in brij's own repo (and, when this brij runs from a checkout of a
   branch, which one). Then their presence and since when, the focused effort with its PR, the agents busy and idle with
-  each busy one's feat, and the open PRs (`katy:pr --list`), the hero's first. It reloads its content in place every 10 s
+  each busy one's feat, and the open PRs (`katy:pr --list`), grouped under the hero's heading first, then each repo's by
+  name: one line per PR on one grid, its conventional-commit prefix as a muted tag (`fix · upload`), its title cut off
+  with an ellipsis (the full title as a tooltip only when cut off), a trailing work item (`#4211`) as muted text (linked
+  on Azure DevOps), its number as the link and its state. It reloads its content in place every 10 s
   while visible. With no katy it says katy is not here and shows only what brij reads itself: the diffs, the checkout's
   branch and its worktrees. Nothing in katy names a worktree's difit yet, so brij finds them itself: each difit process
   this user runs, its working directory and the loopback port it listens on, from `/proc` (Linux only; elsewhere `/brij`

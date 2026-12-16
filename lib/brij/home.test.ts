@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { configRoots, heroFacts, heroName, heroPage, type HomeView, homePage, linkFields, prRows, prUrl, VIEW_JS } from "./home.ts";
+import { configRoots, heroFacts, heroName, heroPage, type HomeView, homePage, linkFields, prGroups, prNumber, type PrRow, prRows, prTitle, prUrl, VIEW_JS, workItemUrl } from "./home.ts";
 import { makeHero, ROOT } from "./test-hero.ts";
 
 // goal brij-bridge-icon (nosedive-dev 01a260c3): /home, the pilot's view of what waits on them, and /hero, the team's view
@@ -146,6 +146,7 @@ test("/home with katy: presence and since when, the effort and its PR, the open 
 	assert.ok(html.includes('data-testid="home-busy">1</span><span>busy, 1 idle</span>') && html.includes('<a href="/katy" data-left="1">All agents</a>') && html.includes(">login.web</a>"), "busy and idle, each busy agent's feat");
 	const prs = [...html.matchAll(/data-testid="home-pr" data-kind="(\w+)"/g)].map((m) => m[1]);
 	assert.deepEqual(prs, ["hero", "feat"], "the hero PR first");
+	assert.ok(html.includes('<section data-testid="home-prs"><h2>Open PRs</h2><div class="prs"><h3>hero <span class="mute">alpha</span></h3>'), "the hero's group first, with its effort");
 	assert.ok(html.includes('id="content" data-live="1"'), "reloaded in place");
 	assert.ok(!/http-equiv="refresh"/.test(html), "never a meta refresh (ux-polish M17)");
 	assert.ok(!html.includes('data-testid="home-checkout"'));
@@ -165,10 +166,60 @@ test("prRows: katy's pr --list, the hero PR first (whatever its state), then the
 	assert.deepEqual(prRows(null), []);
 });
 
+test("prTitle takes a conventional-commit prefix (with a scope or without) and a trailing work item out of a PR's title", () => {
+	assert.deepEqual(prTitle("feat(login): sign in with a passkey"), { type: "feat", scope: "login", text: "sign in with a passkey", workItem: null });
+	assert.deepEqual(prTitle("fix: keep the session on reload"), { type: "fix", scope: null, text: "keep the session on reload", workItem: null });
+	assert.deepEqual(prTitle("feat(api)!: drop v1"), { type: "feat", scope: "api", text: "drop v1", workItem: null }, "a breaking change's !");
+	assert.deepEqual(prTitle("Sign in with a passkey"), { type: null, scope: null, text: "Sign in with a passkey", workItem: null }, "no prefix");
+	assert.deepEqual(prTitle("Note: this is prose"), { type: null, scope: null, text: "Note: this is prose", workItem: null }, "a type is lowercase: a capitalised word and a colon is prose");
+	assert.deepEqual(prTitle("fix(upload): warn before a standalone upload replaces it #4211"), { type: "fix", scope: "upload", text: "warn before a standalone upload replaces it", workItem: "4211" });
+	assert.deepEqual(prTitle("Fix #12 in the middle"), { type: null, scope: null, text: "Fix #12 in the middle", workItem: null }, "only a trailing reference");
+	assert.deepEqual(prTitle("#4211"), { type: null, scope: null, text: "#4211", workItem: null }, "a reference alone stays the title");
+});
+
+test("prNumber and workItemUrl: the PR's number from its id or URL; a work item link only on Azure DevOps", () => {
+	assert.equal(prNumber({ id: "57", url: null }), "57");
+	assert.equal(prNumber({ id: null, url: "https://github.com/example/web-app/pull/3" }), "3");
+	assert.equal(prNumber({ id: null, url: "https://dev.azure.com/example/Proj/_git/api/pullrequest/57?_a=files" }), "57");
+	assert.equal(prNumber({ id: null, url: null }), null);
+	assert.equal(workItemUrl("https://dev.azure.com/example/Proj/_git/api/pullrequest/57", "4211"), "https://dev.azure.com/example/Proj/_workitems/edit/4211");
+	assert.equal(workItemUrl("https://example.visualstudio.com/Proj/_git/api/pullrequest/57", "4211"), "https://example.visualstudio.com/Proj/_workitems/edit/4211");
+	assert.equal(workItemUrl("https://github.com/example/web-app/pull/3", "4211"), null);
+	assert.equal(workItemUrl(null, "4211"), null);
+});
+
+const pr = (over: Partial<PrRow>): PrRow => ({ kind: "feat", url: null, id: null, title: null, draft: false, status: "open", repo: null, effort: null, branch: null, hint: null, ...over });
+
+test("prGroups: the hero's group first, then each repo's by name, each keeping katy's order", () => {
+	const groups = prGroups([pr({ repo: "web-app", id: "9" }), pr({ repo: "api", id: "8" }), pr({ kind: "hero", id: "1" }), pr({ repo: "web-app", id: "7" }), pr({ repo: "Billing", id: "6" })]);
+	assert.deepEqual(groups.map((g) => [g.name, g.rows.map((r) => r.id)]), [["hero", ["1"]], ["api", ["8"]], ["Billing", ["6"]], ["web-app", ["9", "7"]]]);
+	assert.deepEqual(prGroups([pr({ repo: "a" })]).map((g) => g.name), ["a"], "no hero group without a hero row");
+});
+
+test("/home's Open PRs: one grid, a heading per repo, each row a tag, its title, its number as the link and its state", () => {
+	const prs = [
+		pr({ repo: "api", url: "https://dev.azure.com/example/Proj/_git/api/pullrequest/57", id: "57", title: "fix(upload): warn before it replaces the template #4211" }),
+		pr({ repo: "web-app", url: "https://github.com/example/web-app/pull/3", title: "Login <b>now</b>", draft: true }),
+		pr({ kind: "hero", status: "none", effort: "alpha", hint: "no PR from nosedive/effort/alpha yet" }),
+	];
+	const html = homePage({ ...KATY_HOME, prs }, Date.now(), "n");
+	const card = html.slice(html.indexOf('data-testid="home-prs"'), html.indexOf("</section>", html.indexOf('data-testid="home-prs"')));
+	assert.deepEqual([...card.matchAll(/<h3>(.*?)<\/h3>/g)].map((m) => m[1]), ['hero <span class="mute">alpha</span>', "api", "web-app"]);
+	assert.ok(card.includes('<span class="pr-tag">fix(upload)</span><span class="pr-what"><span class="pr-title" title="fix(upload): warn before it replaces the template #4211">warn before it replaces the template</span>'), "the prefix as a tag; the full title as its tooltip");
+	assert.ok(card.includes('<span class="pr-wi mute"><a href="https://dev.azure.com/example/Proj/_workitems/edit/4211" target="_blank" rel="noopener noreferrer" title="Work item 4211">#4211</a></span>'), "the work item, linked in the PR's org and project");
+	assert.ok(card.includes('<span class="pr-id"><a href="https://dev.azure.com/example/Proj/_git/api/pullrequest/57" target="_blank" rel="noopener noreferrer" title="https://dev.azure.com/example/Proj/_git/api/pullrequest/57">57</a></span><span class="pr-st"><span class="chip accent">open</span></span>'), "the number is the link");
+	assert.ok(card.includes('>3</a></span><span class="pr-st"><span class="chip">draft</span>'), "the number read from the URL; a draft's chip");
+	assert.ok(card.includes('title="Login &lt;b&gt;now&lt;/b&gt;">Login &lt;b&gt;now&lt;/b&gt;</span>') && !card.includes("<b>now"), "escaped");
+	assert.ok(card.includes('<span class="pr-title mute" title="no PR from nosedive/effort/alpha yet">no PR from nosedive/effort/alpha yet</span></span><span class="pr-id"></span><span class="pr-st"><span class="chip">none yet</span>'), "no title: the hint, muted");
+	const esc = homePage({ ...KATY_HOME, prs: [pr({ repo: "<r>", id: '1"2', title: "feat(<s>): <x> & y" })] }, Date.now(), "n");
+	assert.ok(esc.includes("<h3>&lt;r&gt;</h3>") && esc.includes('<span class="pr-tag">feat(&lt;s&gt;)</span>') && esc.includes('title="feat(&lt;s&gt;): &lt;x&gt; &amp; y">&lt;x&gt; &amp; y</span>') && esc.includes('<span class="pr-id">1&quot;2</span>'), "every value escaped");
+});
+
 test("the views' script routes left-frame links and Decides through brij's page, and /home reloads its content by fetch while visible", () => {
 	assert.doesNotThrow(() => new Function(VIEW_JS));
 	assert.ok(VIEW_JS.includes("host.brijOpenThread(thread)") && VIEW_JS.includes('host.brijOpenRead(a.getAttribute("href"))') && VIEW_JS.includes("host.brijLeftAt(location.pathname + location.hash)"));
 	assert.ok(VIEW_JS.includes('fetch(location.pathname, { cache: "no-store", credentials: "same-origin" })') && VIEW_JS.includes("document.hidden") && VIEW_JS.includes("10000"));
+	assert.ok(VIEW_JS.includes('closest(".pr-title")') && VIEW_JS.includes("t.scrollWidth > t.clientWidth"), "a PR title's tooltip only while it is cut off, delegated so a reload keeps it");
 });
 
 test("/home's focus: the hero (katy's hero, or an older main) says no effort and no PR; a branch no effort records to says so, with the branch", () => {

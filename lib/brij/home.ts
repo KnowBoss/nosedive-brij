@@ -274,8 +274,19 @@ ul.rows{list-style:none;margin:0;padding:0;display:grid;gap:6px}ul.rows li{overf
 code{font:12.5px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow-wrap:anywhere}
 dl.facts{display:grid;grid-template-columns:max-content 1fr;gap:2px 12px;margin:0}dl.facts dt{color:var(--mute)}dl.facts dd{margin:0;overflow-wrap:anywhere}
 #rules{overflow-wrap:break-word}#rules h1{font-size:1.2em}#rules h2{font-size:1.08em;margin:1em 0 .4em;border-bottom:1px solid var(--line)}#rules h3{font-size:1em}#rules code{background:var(--chip);padding:1px 4px;border-radius:4px}#rules pre{white-space:pre-wrap}
+.prs{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;column-gap:10px;align-items:center}
+.prs>h3{grid-column:1/-1;font-size:12px;font-weight:600;color:var(--mute);margin:10px 0 2px}.prs>h3:first-child{margin-top:0}.prs>h3 .mute{font-weight:400}
+.prs>ul{display:contents}
+.prs li{grid-column:1/-1;display:grid;grid-template-columns:subgrid;align-items:center;min-height:26px}
+.pr-tag{grid-column:1;justify-self:start;font-size:11px;line-height:18px;border-radius:999px;padding:0 7px;background:var(--chip);color:var(--mute);white-space:nowrap}
+.pr-what{grid-column:2;display:flex;gap:6px;align-items:baseline;min-width:0}
+.pr-title{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pr-wi{flex:none;font-size:12px}.pr-wi a{color:inherit}
+.pr-id{grid-column:3;justify-self:end;font:12.5px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-variant-numeric:tabular-nums}
+.pr-st{grid-column:4}.pr-st .chip{display:block;text-align:center}
 @media (pointer:coarse){main a,#top a{display:inline-block;min-height:32px;line-height:32px;min-width:32px}}
 @media (max-width:600px){main{padding:8px 8px 24px}section{padding:8px 10px}}
+@media (max-width:480px){.prs{grid-template-columns:minmax(0,1fr) auto auto;column-gap:8px}.pr-tag{display:none}.pr-what{grid-column:1}.pr-id{grid-column:2}.pr-st{grid-column:3}}
 `;
 
 /**
@@ -294,6 +305,22 @@ export const VIEW_JS = String.raw`
 		var thread = a.getAttribute("data-thread");
 		if (thread && typeof host.brijOpenThread === "function") { ev.preventDefault(); host.brijOpenThread(thread); return; }
 		if (a.getAttribute("data-left")) { ev.preventDefault(); host.brijOpenRead(a.getAttribute("href")); }
+	});
+	// An Open PRs title keeps its tooltip (the full title) only while it is cut off. Delegated, so it survives the reload
+	// below; on leaving, the title is put back as served (its last attribute), so the reload sees no change.
+	document.addEventListener("mouseover", function (ev) {
+		var t = ev.target && ev.target.closest ? ev.target.closest(".pr-title") : null;
+		var full = t ? t.getAttribute("title") || t.getAttribute("data-title") : null;
+		if (!full || t.scrollWidth > t.clientWidth) return;
+		t.setAttribute("data-title", full);
+		t.removeAttribute("title");
+	});
+	document.addEventListener("mouseout", function (ev) {
+		var t = ev.target && ev.target.closest ? ev.target.closest(".pr-title") : null;
+		var full = t ? t.getAttribute("data-title") : null;
+		if (!full || t.contains(ev.relatedTarget)) return;
+		t.removeAttribute("data-title");
+		t.setAttribute("title", full);
 	});
 	var box = document.getElementById("content");
 	if (!box || !box.hasAttribute("data-live")) return;
@@ -370,12 +397,62 @@ const PRESENCE: Record<string, [string, string, string]> = {
 };
 const KATY_STATE: Record<string, [string, string]> = { listening: ["listening", "ok"], busy: ["busy", "warn"], stale: ["stale", "bad"], disconnected: ["no session", ""] };
 
+/**
+ * A PR title split for scanning: a conventional-commit prefix (`type(scope): ` or `type: `, the type lowercase) and a
+ * trailing work item reference (` #123`) come out of the text.
+ */
+export function prTitle(title: string): { type: string | null; scope: string | null; text: string; workItem: string | null } {
+	let text = title.trim();
+	let workItem: string | null = null;
+	const wi = /^(.*\S)\s+#(\d+)$/.exec(text);
+	if (wi) [text, workItem] = [wi[1]!, wi[2]!];
+	const cc = /^([a-z]+)(?:\(([^()]+)\))?!?:\s+(\S.*)$/.exec(text);
+	return cc ? { type: cc[1]!, scope: cc[2]?.trim() || null, text: cc[3]!, workItem } : { type: null, scope: null, text, workItem };
+}
+
+/** A PR's number: its `id`, else read from its URL (`/pull/<n>`, `/pullrequest/<n>`); null when neither says. */
+export function prNumber(p: Pick<PrRow, "id" | "url">): string | null {
+	return p.id ?? (p.url ? /\/pull(?:request)?\/(\d+)(?:[/?#].*)?$/.exec(p.url)?.[1] ?? null : null);
+}
+
+/** A work item's link in the Azure DevOps org and project of the PR at `prUrl`; null for any other host. */
+export function workItemUrl(prUrl: string | null, n: string): string | null {
+	const ado = prUrl ? /^https:\/\/dev\.azure\.com\/([^/?#]+)\/([^/_?#][^/?#]*)\//.exec(prUrl) : null;
+	if (ado) return `https://dev.azure.com/${ado[1]}/${ado[2]}/_workitems/edit/${n}`;
+	const vs = prUrl ? /^https:\/\/([\w-]+)\.visualstudio\.com\/(?:DefaultCollection\/)?([^/_?#][^/?#]*)\//.exec(prUrl) : null;
+	return vs ? `https://${vs[1]}.visualstudio.com/${vs[2]}/_workitems/edit/${n}` : null;
+}
+
+/** The Open PRs card's groups: the hero's first, then each repo's by name, every group's rows in the order katy gave them. */
+export function prGroups(rows: PrRow[]): { name: string; hero: boolean; rows: PrRow[] }[] {
+	const hero = rows.filter((r) => r.kind === "hero");
+	const byRepo = new Map<string, PrRow[]>();
+	for (const r of rows) if (r.kind !== "hero") byRepo.set(r.repo ?? "no repo", [...(byRepo.get(r.repo ?? "no repo") ?? []), r]);
+	const repos = [...byRepo].sort(([a], [b]) => a.localeCompare(b)).map(([name, rows]) => ({ name, hero: false, rows }));
+	return [...(hero.length ? [{ name: "hero", hero: true, rows: hero }] : []), ...repos];
+}
+
+/** One Open PRs row on the card's grid: tag | title (and work item) | number | state, one line. */
 function prLine(p: PrRow): string {
-	const label = p.url ? prLabel(p.url) : p.id ? `#${p.id}` : "no PR";
-	const what = p.kind === "hero" ? `hero${p.effort ? ` (${esc(p.effort)})` : ""}` : esc(p.repo ?? "repo");
-	const link = p.url ? ext(p.url, esc(label)) : `<span>${esc(label)}</span>`;
-	const chips = `${p.status === "open" ? (p.draft ? `<span class="chip">draft</span>` : `<span class="chip accent">open</span>`) : `<span class="chip">${esc(p.status === "none" ? "none yet" : p.status)}</span>`}`;
-	return `<li class="row" data-testid="home-pr" data-kind="${esc(p.kind)}"><span>${what}</span>${link}${chips}<span class="grow mute">${esc(p.title ?? p.hint ?? p.branch ?? "")}</span></li>`;
+	const t = p.title ? prTitle(p.title) : null;
+	const tag = t?.type ? `<span class="pr-tag">${esc(t.scope ? `${t.type}(${t.scope})` : t.type)}</span>` : "";
+	const wiHref = t?.workItem ? workItemUrl(p.url, t.workItem) : null;
+	const wi = t?.workItem ? `<span class="pr-wi mute">${wiHref ? ext(wiHref, `#${esc(t.workItem)}`, `Work item ${t.workItem}`) : `#${esc(t.workItem)}`}</span>` : "";
+	// `title` last: the views' script takes it off while the title fits, and puts it back as it was.
+	const what = t ? `<span class="pr-title" title="${esc(p.title!)}">${esc(t.text)}</span>${wi}` : `<span class="pr-title mute" title="${esc(p.hint ?? p.branch ?? "")}">${esc(p.hint ?? p.branch ?? "")}</span>`;
+	const n = prNumber(p);
+	const num = n ? (p.url ? ext(p.url, esc(n)) : esc(n)) : "";
+	const chip = p.status === "open" ? (p.draft ? `<span class="chip">draft</span>` : `<span class="chip accent">open</span>`) : `<span class="chip">${esc(p.status === "none" ? "none yet" : p.status)}</span>`;
+	return `<li data-testid="home-pr" data-kind="${esc(p.kind)}">${tag}<span class="pr-what">${what}</span><span class="pr-id">${num}</span><span class="pr-st">${chip}</span></li>`;
+}
+
+/** The Open PRs card: one grid for every group, so the columns line up across them, a small heading per group. */
+function prCard(rows: PrRow[]): string {
+	return `<div class="prs">${prGroups(rows).map((g) => {
+		const efforts = [...new Set(g.rows.map((r) => r.effort).filter(Boolean))];
+		const head = g.hero ? `hero${efforts.length ? ` <span class="mute">${esc(efforts.join(", "))}</span>` : ""}` : esc(g.name);
+		return `<h3>${head}</h3><ul>${g.rows.map(prLine).join("")}</ul>`;
+	}).join("")}</div>`;
 }
 
 /** `/brij`: the pilot's view of what waits on them, each line linking to where it is acted on. */
@@ -412,7 +489,7 @@ export function homePage(v: HomeView, now = Date.now(), nonce = ""): string {
 		}
 		parts.push(`<section data-testid="home-agents"><h2>Agents</h2>${ag}</section>`);
 		// Open PRs.
-		const prs = v.prs ? (v.prs.length ? `<ul class="rows">${v.prs.map(prLine).join("")}</ul>` : `<p class="mute">No open PRs.</p>`) : `<p class="mute">${esc(v.prsWhy ?? "katy is reading the open PRs")}</p>`;
+		const prs = v.prs ? (v.prs.length ? prCard(v.prs) : `<p class="mute">No open PRs.</p>`) : `<p class="mute">${esc(v.prsWhy ?? "katy is reading the open PRs")}</p>`;
 		parts.push(`<section data-testid="home-prs"><h2>Open PRs</h2>${prs}</section>`);
 	} else {
 		// No katy: only what brij reads itself.
