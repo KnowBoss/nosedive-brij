@@ -267,7 +267,7 @@ export function chatView(result: KatyThreadResult): ChatView {
 			...(t.title ? { title: t.title } : {}),
 			effort: isHero(t.effort) ? null : t.effort ?? null,
 			...(feat ? { feat } : {}),
-			...(t.parked === true && t.state === "open" ? { parked: { at: typeof t.parkedAt === "string" && t.parkedAt ? t.parkedAt : null, by: t.parkedBy === "pilot" || t.parkedBy === "katy" ? t.parkedBy : null } } : {}),
+			...(t.parked === true && t.state === "open" ? { parked: { at: typeof t.parkedAt === "string" && !Number.isNaN(Date.parse(t.parkedAt)) ? t.parkedAt.slice(0, 40) : null, by: t.parkedBy === "pilot" || t.parkedBy === "katy" ? t.parkedBy : null } } : {}),
 		};
 	}
 	const decisions = decides.filter((d) => {

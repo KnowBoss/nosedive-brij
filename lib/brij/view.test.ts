@@ -89,6 +89,7 @@ test("a parked thread reaches the page as parked { at, by }; not parked, an olde
 	assert.deepEqual(one({ parked: true, parkedAt: at, parkedBy: "katy" }).parked, { at, by: "katy" });
 	assert.deepEqual(one({ parked: true }).parked, { at: null, by: null }, "parked with no when or who");
 	assert.deepEqual(one({ parked: true, parkedAt: 5, parkedBy: "someone" }).parked, { at: null, by: null }, "a malformed when or who reads as unknown");
+	for (const bad of ["", "not a date", "2026-13-45T99:00:00Z"]) assert.deepEqual(one({ parked: true, parkedAt: bad, parkedBy: "pilot" }).parked, { at: null, by: "pilot" }, `parkedAt ${JSON.stringify(bad)}: no time, never Invalid Date`);
 	for (const older of [{}, { parked: false }, { parked: "yes" }, { parked: 1 }]) assert.equal("parked" in one(older), false, JSON.stringify(older));
 	assert.equal("parked" in one({ parked: true, parkedAt: at, parkedBy: "pilot" }, "resolved"), false, "a closed thread is never listed as parked");
 });

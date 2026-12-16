@@ -335,7 +335,8 @@ export async function chatRoute(deps: ChatDeps & { feed: ChatFeed; json: Json; p
 		// snooze (no wake time); katy isn't asked anything, and unparks it on the pilot's next word there.
 		if (!supports(katy.link().version, ...PARKING)) return (json(res, 409, { error: "this katy predates parked threads (katy-rpc 1.26.68): update the katy cape", code: "unsupported" }), true);
 		if (!known(thread)) return (json(res, 404, { error: `no thread ${thread}` }), true);
-		const park = b.parked !== false;
+		if (typeof b.parked !== "boolean") return (json(res, 400, { error: "parked is true (park) or false (unpark)", code: "invalid" }), true);
+		const park = b.parked;
 		if (park && view.threads[thread]?.state !== "open") return (json(res, 409, { error: "only an open thread can be parked", state: view.threads[thread]?.state ?? null }), true);
 		return run(park ? "park" : "unpark", { thread, ...who }, (r) => ({ thread, parked: Boolean(r.parked), ...(typeof r.at === "string" ? { at: r.at } : {}), changed: Boolean(r.changed) }));
 	}
@@ -506,7 +507,10 @@ export function sweepRequest(all: { id: string; title: string; state?: string; p
 	const threads = parkedOnly ? all : inPlay;
 	const parked = parkedOnly ? [] : all.filter((t) => t.parked);
 	const first = total > n ? `first ${n} of ${total}` : "";
-	const text = `Sweep: review ${first ? `the ${first} threads` : n === 1 ? "this thread" : `these ${n} threads`} (${oneLine(scope, 80)}) and propose keep or close for each`;
+	// The count is the numbered rows'; parked ones are named apart.
+	const rows = threads.length;
+	const apart = parked.length ? `; ${parked.length} parked listed apart` : "";
+	const text = `Sweep: review ${first ? `the ${first} threads` : rows === 1 ? "this thread" : `these ${rows} threads`} (${oneLine(scope, 80)}${apart}) and propose keep or close for each`;
 	const instruction = [
 		"Sweep, from the pilot's Sweep button in brij. Nothing closes until the pilot agrees.",
 		"1. In this thread, post one message proposing close or keep for each thread below, laid out so it reads at a glance:",

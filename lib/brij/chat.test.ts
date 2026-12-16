@@ -232,9 +232,12 @@ test("sweepRequest: parked threads leave the rows for one compact Parked line; o
 	assert.ok(r.instruction.endsWith(`\n\nThreads (open threads in launchpad):\n1. t1: is the deploy done?\n2. t2: review the PR\nParked (2): an idea: ${"y".repeat(30)}…, a spec`), "the rows are the threads in play, numbered as before; the titles cut short");
 	assert.ok(r.instruction.includes("carry that line into your proposal as it is, and review them row by row only in a sweep of parked threads"));
 	assert.ok(!r.instruction.includes("This is a sweep of parked threads"));
+	assert.equal(r.text, "Sweep: review these 2 threads (open threads in launchpad; 2 parked listed apart) and propose keep or close for each", "the count is the numbered rows'; the parked named apart");
+	assert.equal(sweepRequest([{ id: "t1", title: "a" }, { id: "p1", title: "b", parked: true }], "s").text, "Sweep: review this thread (s; 1 parked listed apart) and propose keep or close for each");
 	const only = sweepRequest([{ id: "p1", title: "an idea", parked: true }, { id: "p2", title: "a spec", parked: true }], "open threads in launchpad");
 	assert.ok(only.instruction.includes("This is a sweep of parked threads (ideas or specs kept for later): review each row as above."));
 	assert.ok(only.instruction.endsWith("\n1. p1: an idea\n2. p2: a spec"), "rows, and no Parked line");
+	assert.equal(only.text, "Sweep: review these 2 threads (open threads in launchpad) and propose keep or close for each");
 	const none = sweepRequest([{ id: "t1", title: "a" }], "s");
 	assert.ok(!/parked threads|Parked \(/.test(none.instruction), "no parked threads (or an older katy): the instruction as before");
 });
@@ -272,7 +275,13 @@ test("/api/park parks or unparks a thread through katy's park and unpark (katy-r
 	assert.deepEqual([old.out.status, old.out.body.code, old.calls], [409, "unsupported", []]);
 	assert.deepEqual((await parkRoute("1.26.68", "/api/park", { thread: "nope", parked: true })).out.status, 404);
 	const closed = await parkRoute("1.26.68", "/api/park", { thread: "C", parked: true });
-	assert.deepEqual([closed.out.status, closed.calls], [409, []], "only an open thread is parked");
+	assert.deepEqual([closed.out.status, closed.out.body.error, closed.calls], [409, "only an open thread can be parked", []], "only an open thread is parked");
+	const unparkClosed = await parkRoute("1.26.68", "/api/park", { thread: "C", parked: false });
+	assert.deepEqual([unparkClosed.out.status, unparkClosed.calls.map(([m]) => m)], [200, ["unpark"]], "unparking a closed thread is katy's call (idempotent)");
+	for (const bad of [undefined, "true", "false", 1, 0, null]) {
+		const r = await parkRoute("1.26.68", "/api/park", { thread: "T", ...(bad === undefined ? {} : { parked: bad }) });
+		assert.deepEqual([r.out.status, r.out.body.code, r.calls], [400, "invalid", []], `parked: ${JSON.stringify(bad)} is neither true nor false`);
+	}
 	const token = await parkRoute("1.26.68", "/api/park", { thread: "T", parked: true }, false);
 	assert.deepEqual([token.out.status, token.out.body.reload, token.calls], [403, true, []], "page-only: the pilot's own click");
 });
