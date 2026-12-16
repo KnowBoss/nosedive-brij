@@ -69,8 +69,12 @@ test("chatView carries each thread's effort (null: the hero) and katy's newByEff
 		current: "brij-ui",
 		mode: "effort",
 		branch: "brij-ui",
-		efforts: [{ name: "brij-ui", stage: "implement", branch: "effort/brij-ui", heroPr: 12 }],
+		efforts: [{ name: "brij-ui", stage: "implement", branch: "effort/brij-ui", heroPr: 12, pilot: "test-pilot" }],
 	});
+	// katy's pilot and mine: mine: false marks an effort the pilot helps on (katy-rpc 1.26.65); only a boolean mine and a
+	// non-empty pilot are carried, so an older katy's row reads as the pilot's own.
+	const whose = effortsView({ efforts: [{ name: "a", pilot: "pilot-b", mine: false }, { name: "b", pilot: "pilot-a", mine: true }, { name: "c" }, { name: "d", pilot: "", mine: "false" }] }).efforts;
+	assert.deepEqual(whose.map((e) => [e.name, e.pilot, e.mine]), [["a", "pilot-b", false], ["b", "pilot-a", true], ["c", undefined, undefined], ["d", undefined, undefined]]);
 	assert.deepEqual(effortsView({ mode: "effort", effort: "a", efforts: [{ name: "a", stage: null, branch: "effort/a", heroPr: 12, heroPrUrl: "https://github.com/example/team/pull/12" }, { name: "b", heroPr: 3, heroPrUrl: null }, { name: "c", heroPr: 4, heroPrUrl: "javascript:alert(1)" }] }).efforts, [
 		{ name: "a", stage: null, branch: "effort/a", heroPr: 12, heroPrUrl: "https://github.com/example/team/pull/12" },
 		{ name: "b", stage: null, branch: null, heroPr: 3 },
