@@ -81,6 +81,18 @@ test("a thread's feat reaches the page as { id, name } when katy sends one; none
 	assert.deepEqual(threadFeat({ id: FEAT, name: `  <img src=x onerror=alert(1)>  ` }), { id: FEAT.toLowerCase(), name: "<img src=x onerror=alert(1)>" }, "the name as text; the page puts it in a text node");
 });
 
+// katy-rpc 1.26.68: a thread carries parked: true, parkedAt and parkedBy only while parked.
+test("a parked thread reaches the page as parked { at, by }; not parked, an older katy, a closed thread or a malformed flag: no parked", () => {
+	const at = "2026-12-16T10:00:00.000Z";
+	const one = (extra: Record<string, unknown>, state: "open" | "resolved" = "open") => chatView({ threads: [{ id: T, state, checking: false, new: false, at, updatedAt: at, ...extra }], items: [] }).threads[T]!;
+	assert.deepEqual(one({ parked: true, parkedAt: at, parkedBy: "pilot" }).parked, { at, by: "pilot" });
+	assert.deepEqual(one({ parked: true, parkedAt: at, parkedBy: "katy" }).parked, { at, by: "katy" });
+	assert.deepEqual(one({ parked: true }).parked, { at: null, by: null }, "parked with no when or who");
+	assert.deepEqual(one({ parked: true, parkedAt: 5, parkedBy: "someone" }).parked, { at: null, by: null }, "a malformed when or who reads as unknown");
+	for (const older of [{}, { parked: false }, { parked: "yes" }, { parked: 1 }]) assert.equal("parked" in one(older), false, JSON.stringify(older));
+	assert.equal("parked" in one({ parked: true, parkedAt: at, parkedBy: "pilot" }, "resolved"), false, "a closed thread is never listed as parked");
+});
+
 // brij#101: a second open Decide in a thread spent the first one's buttons, though katy still held it open.
 const QA = "f1f1f1f1-0000-4000-8000-000000000001";
 const QB = "f2f2f2f2-0000-4000-8000-000000000002";

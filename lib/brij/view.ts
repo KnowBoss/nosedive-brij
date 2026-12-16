@@ -7,7 +7,7 @@ import { heroKey, HERO, isHero, OLD_HERO } from "./hero-mode.ts";
 
 /** katy's item shapes, as `katy:thread` returns them (katy-rpc 1.0.0). */
 export type KatyItem = { kind: string; id?: string; at: string; [key: string]: any };
-export type KatyThread = { id: string; title?: string; state: "open" | "resolved" | "deleted"; checking: boolean; asked?: string | null; snoozed?: string | null; new: boolean; at: string; updatedAt: string; effort?: string | null; feat?: unknown };
+export type KatyThread = { id: string; title?: string; state: "open" | "resolved" | "deleted"; checking: boolean; asked?: string | null; snoozed?: string | null; new: boolean; at: string; updatedAt: string; effort?: string | null; feat?: unknown; parked?: unknown; parkedAt?: unknown; parkedBy?: unknown };
 /** A thread's feat as the page shows it: the doc's id and name (its id when katy knows no name). */
 export type ThreadFeat = { id: string; name: string };
 const QUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -95,6 +95,12 @@ export type ThreadView = {
 	effort: string | null;
 	/** The feat the thread is about (katy-rpc 1.26.15), shown under an expanded thread's title; absent when it has none. */
 	feat?: ThreadFeat;
+	/**
+	 * Parked (katy-rpc 1.26.68 `parked: true`, `parkedAt`, `parkedBy`): an idea or spec kept for later, out of the sweep's
+	 * way, listed in its own group under the open threads; when and by whom, as far as katy says. Absent when not parked,
+	 * and always from an older katy, which sends no `parked`.
+	 */
+	parked?: { at: string | null; by: "pilot" | "katy" | null };
 };
 export type ChatView = { messages: Message[]; threads: Record<string, ThreadView>; lastAck: null; decisions: Decision[]; newByEffort: Record<string, number> };
 
@@ -261,6 +267,7 @@ export function chatView(result: KatyThreadResult): ChatView {
 			...(t.title ? { title: t.title } : {}),
 			effort: isHero(t.effort) ? null : t.effort ?? null,
 			...(feat ? { feat } : {}),
+			...(t.parked === true && t.state === "open" ? { parked: { at: typeof t.parkedAt === "string" && t.parkedAt ? t.parkedAt : null, by: t.parkedBy === "pilot" || t.parkedBy === "katy" ? t.parkedBy : null } } : {}),
 		};
 	}
 	const decisions = decides.filter((d) => {

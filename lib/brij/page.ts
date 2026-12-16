@@ -2,7 +2,7 @@
 // CSS and JS, no build step and no dependencies: a header, a left frame and the chat in a right-hand panel. The client builds its DOM with createElement (text, never HTML).
 // Kept as String.raw so the client's regexes stay as written; the client avoids backticks and "${".
 
-import { SWEEP_MAX } from "./chat.ts";
+import { PARKED_SWEEP_WEIGHT, SWEEP_MAX } from "./chat.ts";
 import { AGENT_NAME, findWorkWhy, prLabel, repoName, rosterFull, suggestName, type Pool, type PoolAgent, type PoolDoc } from "./agents.ts";
 import { brainHref, brainLabel, type BrainRow, type Brains, LEFTOVER_TITLE, ORPHANED_TITLE, size } from "./brains.ts";
 
@@ -73,7 +73,7 @@ textarea.locked{border-style:dashed;border-color:var(--warn);background:var(--ch
 .state.draft{color:var(--warn)}.state.active{color:var(--ok)}.state.queued{color:var(--warn)}
 .msg.queued{border-style:dotted;border-color:var(--warn)}
 #efforts{display:flex;gap:6px;padding:10px 12px 0;flex-wrap:wrap}#efforts[hidden]{display:none}#efforts button{display:inline-flex;gap:6px;align-items:center}#efforts button.on{background:var(--accent);color:#fff;border-color:var(--accent)}#efforts .cur{font-size:9px;color:var(--accent)}#efforts button.on .cur{color:#fff}#efforts .badge{background:#d9480f;color:#fff;border-radius:9px;padding:0 6px;font-size:11px}#efforts button.switch{border-style:dashed}#efforts button.switch:disabled{opacity:.7;cursor:progress}#efforts .where{flex-basis:100%;font-size:12px;color:var(--muted,#666)}
-#efforts .cur{display:inline-flex;align-items:center;flex:none;color:var(--accent);line-height:0}#efforts .cur svg{display:block}#efforts button.here{box-shadow:inset 0 0 0 1px var(--accent)}:is(#efforts,#focuspop) .where{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12px;color:var(--mute)}:is(#efforts,#focuspop) .where .branch{display:inline-flex;gap:4px;align-items:center;padding:1px 8px;border-radius:999px;background:var(--chip);color:var(--ink);font-size:12px}:is(#efforts,#focuspop) .where .branch code{font-weight:600}:is(#efforts,#focuspop) button.checkout{margin-left:auto}:is(#efforts,#focuspop) .checkoutbox{flex-basis:100%;display:flex;flex-direction:column;gap:6px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}:is(#efforts,#focuspop) .checkoutbox .say{margin:0;font-size:12.5px}:is(#efforts,#focuspop) .checkoutbox .acts{display:flex;gap:6px}:is(#efforts,#focuspop) .checkoutbox select{font:inherit;padding:3px 6px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink);max-width:100%}#viewsnote{padding:6px 12px 0}#viewsnote:empty{display:none}.hidden-note{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px;color:var(--mute)}button.linkish{border:0;background:none;padding:0;white-space:nowrap;color:var(--accent);text-decoration:underline;cursor:pointer;font-size:inherit}.state.failed{color:var(--bad)}
+#efforts .cur{display:inline-flex;align-items:center;flex:none;color:var(--accent);line-height:0}#efforts .cur svg{display:block}#efforts button.here{box-shadow:inset 0 0 0 1px var(--accent)}:is(#efforts,#focuspop) .where{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12px;color:var(--mute)}:is(#efforts,#focuspop) .where .branch{display:inline-flex;gap:4px;align-items:center;padding:1px 8px;border-radius:999px;background:var(--chip);color:var(--ink);font-size:12px}:is(#efforts,#focuspop) .where .branch code{font-weight:600}:is(#efforts,#focuspop) button.checkout{margin-left:auto}:is(#efforts,#focuspop) .checkoutbox{flex-basis:100%;display:flex;flex-direction:column;gap:6px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}:is(#efforts,#focuspop) .checkoutbox .say{margin:0;font-size:12.5px}:is(#efforts,#focuspop) .checkoutbox .acts{display:flex;gap:6px}:is(#efforts,#focuspop) .checkoutbox select{font:inherit;padding:3px 6px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink);max-width:100%}#viewsnote{padding:6px 12px 0}#viewsnote:empty{display:none}.hidden-note{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px;color:var(--mute)}button.linkish{border:0;background:none;padding:0;white-space:nowrap;color:var(--accent);text-decoration:underline;cursor:pointer;font-size:inherit}.state.failed{color:var(--bad)}button.parkedhead{display:flex;gap:6px;align-items:center;width:100%;margin:8px 0 4px;padding:6px 12px;border:1px dashed var(--line);border-radius:10px;background:none;color:var(--mute);font-size:12.5px;text-align:left;cursor:pointer}button.parkedhead:focus-visible{outline:2px solid var(--accent);outline-offset:2px}@media (pointer:coarse){button.parkedhead{min-height:44px}}
 #commshead{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;padding:8px 12px 6px;border-bottom:1px solid var(--line);background:var(--panel)}#commshead h2{margin:0;font-size:14px;font-weight:700;color:var(--ink)}#commshead .with{font-weight:400;color:var(--mute)}#commshead .hint{font-size:12px;color:var(--mute);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#commshead{align-items:center}#commshead .sweep{margin-left:auto;display:inline-flex;gap:6px;align-items:center;padding:3px 10px;font-size:12.5px}#commshead .sweep svg{flex:none}#commshead .sweep.near{border-color:var(--warn);color:var(--warn);font-weight:700}#commshead .sweep.over{border-color:var(--bad);color:var(--bad);font-weight:700}#commshead .sweep.near::after{content:"\2022"}#commshead .sweep.over::after{content:"!"}#commshead .sweep:focus-visible{outline:2px solid var(--accent);outline-offset:2px}@media (pointer:coarse){#commshead .sweep{min-height:44px;min-width:44px}}@media (max-width:600px){#commshead{padding:6px 10px 4px}#commshead .hint{display:none}}
 #efforts{align-items:center}#efforts .lbl{font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--mute)}#efforts .viewpick{position:relative;display:flex;gap:6px;align-items:center;flex:none}#efforts .viewbtn{max-width:min(46vw,280px)}#efforts .viewbtn .name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}#efforts .viewbtn .caret{font-size:10px;color:var(--mute)}#efforts .viewmenu{position:absolute;left:0;top:100%;margin-top:4px;z-index:20;width:min(340px,calc(100vw - 24px));display:flex;flex-direction:column;gap:4px;padding:6px;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,.18)}#efforts .viewmenu[hidden]{display:none}#efforts .viewmenu input{font:inherit;font-size:16px;padding:6px 8px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}#efforts .opts{max-height:min(55vh,360px);overflow:auto;overscroll-behavior:contain}#efforts .opts .grp{padding:6px 8px 2px;font-size:11px;font-weight:600;color:var(--mute);text-transform:uppercase;letter-spacing:.04em}#efforts .opt{display:flex;gap:6px;align-items:center;min-height:34px;padding:4px 8px;border-radius:6px;cursor:pointer;font-size:13px}#efforts .opt .name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#efforts .opt:hover,#efforts .opt.active{background:var(--chip)}#efforts .opt.active{outline:2px solid var(--accent);outline-offset:-2px}#efforts .opt.on .name{font-weight:700}#efforts .opt .tag.branch-only{padding:0 6px;border:1px dashed var(--line);border-radius:999px;color:var(--mute);font-size:11px;white-space:nowrap}#efforts .opt.on .name::before{content:"\2713  "}#efforts .opts .none{padding:8px;font-size:12.5px;color:var(--mute)}#efforts .badge{white-space:nowrap}#efforts .where{flex:1 1 100%;min-width:0;flex-wrap:nowrap;white-space:nowrap}#efforts .where .branch{flex-shrink:0;max-width:55%;overflow:hidden}#efforts .where .branch code{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#efforts .where .about{min-width:0;overflow:hidden;text-overflow:ellipsis}#efforts .where button.checkout{flex:none}.newin{font-size:12px;color:var(--mute);padding:0 2px 4px}.newin[hidden]{display:none}.newin strong{color:var(--ink)}@media (max-width:600px){#efforts .viewbtn{max-width:calc(100vw - 80px)}}
 #views{display:flex;gap:6px;padding:10px 12px 0;flex-wrap:wrap}#views button.on{background:var(--accent);color:var(--on);border-color:var(--accent)}
@@ -499,7 +499,7 @@ const JS = String.raw`
 // Connection: "connecting", "connected", or "disconnected" (retrying with backoff). Messages typed while disconnected
 // wait in this browser's outbox (localStorage) and send, in order, once brij is back.
 var KEY = "brij-outbox-" + location.port;
-var S = { cool: {}, closed: {}, requesting: {}, helping: {}, asking: {}, threadMountActions: {}, threadMountActionsLoading: {}, actions: null, threadMenu: null, approvals: [], deciding: {}, brij: null, messages: [], threads: {}, newByEffort: {}, effort: null, effortFollow: undefined, switchSeen: undefined, switchAsking: false, view: "open", replyTo: null, lastSent: {}, inflight: {}, attach: {}, lastAck: null, decisions: [], conn: "connecting", attempt: 0, nextAt: 0, lastPing: 0, why: "", authLost: false, outbox: loadOutbox(), flushing: false };
+var S = { cool: {}, closed: {}, requesting: {}, helping: {}, asking: {}, threadMountActions: {}, threadMountActionsLoading: {}, actions: null, threadMenu: null, approvals: [], deciding: {}, brij: null, messages: [], threads: {}, newByEffort: {}, effort: null, effortFollow: undefined, switchSeen: undefined, switchAsking: false, view: "open", replyTo: null, lastSent: {}, inflight: {}, attach: {}, lastAck: null, decisions: [], conn: "connecting", attempt: 0, nextAt: 0, lastPing: 0, why: "", authLost: false, outbox: loadOutbox(), flushing: false, parkedOpen: false, parking: {} };
 var es = null;
 var retryTimer = null;
 var $ = function (id) { return document.getElementById(id); };
@@ -2093,6 +2093,18 @@ function foldedLine(t) {
 	line.onclick = function () { var f = document.activeElement === line; Fold.set(t.id, false); seen(t.id); holdOn(t.id); renderFeed(); refocus(t.id, f); };
 	return line;
 }
+// The Parked group's head under the open threads: "Parked (N)", a button that shows or hides them (collapsed on each load).
+function parkedHead(n) {
+	var h = el("button", "parkedhead");
+	h.type = "button";
+	h.setAttribute("data-testid", "parked-group");
+	h.setAttribute("aria-expanded", S.parkedOpen ? "true" : "false");
+	h.title = (S.parkedOpen ? "Hide" : "Show") + " the parked threads: ideas or specs kept for later, out of the sweep's way; a word from you in one unparks it";
+	h.appendChild(el("span", "n", S.parkedOpen ? "▾" : "▸"));
+	h.appendChild(el("span", "", "Parked (" + n + ")"));
+	h.onclick = function () { S.parkedOpen = !S.parkedOpen; renderFeed(); };
+	return h;
+}
 // An approval note's live line: what to do while it's pending, the outcome after.
 function approvalStatus(ap) {
 	var st = ap.state || "expired";
@@ -2224,8 +2236,14 @@ function sweepScope() {
 	var at = sweptAt();
 	var ts = threadList().filter(inEffort).filter(function (t) { return inView(t, S.view); }).sort(byActivity);
 	var swept = ts.filter(function (t) { return at[t.id]; }).sort(function (a, b) { return at[a.id] - at[b.id]; });
-	return ts.filter(function (t) { return !at[t.id]; }).concat(swept);
+	var order = ts.filter(function (t) { return !at[t.id]; }).concat(swept);
+	// Parked threads go last (brij leaves them out of the rows, in one Parked line), so a full Sweep's rows are the ones in play.
+	return order.filter(function (t) { return !isParked(t); }).concat(order.filter(isParked));
 }
+// Parked (katy-rpc 1.26.68): an open thread kept for later, out of the sweep's way. An older katy sends no parked: none is.
+function isParked(t) { return t.state !== "resolved" && Boolean(S.threads && S.threads[t.id] && S.threads[t.id].parked); }
+// What the threads weigh toward Sweep's marks: 1 each, a parked one PARKED_SWEEP_WEIGHT (katy's weight).
+function sweepWeight(ts) { return ts.reduce(function (w, t) { return w + (isParked(t) ? PARKED_SWEEP_WEIGHT : 1); }, 0); }
 function sweepLabel() { return (S.view === "resolved" ? "closed" : S.view === "decisions" ? "Decide" : "open") + " threads in " + effortLabel(filterEffort()); }
 // How full a Sweep would be (it sends at most SWEEP_MAX): "" below 75% of the cap, "near" from there up to the cap, "over"
 // past it. The button shows it in colour (amber, red), bold with a mark (a dot, "!"), and says it in its tooltip and label;
@@ -2234,10 +2252,12 @@ function sweepLoad(n) { return n > SWEEP_MAX ? "over" : n >= Math.ceil(SWEEP_MAX
 function renderSweep() {
 	var b = $("sweep");
 	if (!b) return;
-	var n = sweepScope().length;
+	var scope = sweepScope();
+	var n = scope.length;
 	var why = !conversationReady() ? "Katy isn't serving the chat yet" : S.view === "approvals" ? "approvals aren't swept" : !n ? "no threads in view" : S.sweeping ? "asking Katy\u2026" : "";
 	var off = Boolean(why) || stale();
-	var load = off ? "" : sweepLoad(n);
+	// A parked thread weighs little: the marks say when a Sweep has real work, not ideas kept for later.
+	var load = off ? "" : sweepLoad(sweepWeight(scope));
 	b.disabled = off;
 	b.className = "sweep" + (load ? " " + load : "");
 	b.setAttribute("data-load", load || "normal");
@@ -2408,6 +2428,9 @@ function renderFeed() {
 	// New threads keep their place by activity (newest last, like the rest), marked New (new ones pinned at the top
 	// were confusing; they go at the bottom, like the rest).
 	if (S.view === "approvals") shown.reverse();
+	// Parked threads (katy-rpc 1.26.68) leave the Open list for their own group at its bottom, collapsed until clicked.
+	var parked = S.view === "open" ? shown.filter(isParked) : [];
+	if (parked.length) shown = shown.filter(function (t) { return !isParked(t); });
 	if (!conversationReady()) {
 		words = -1;
 		var w = el("div", "mute", conversationWhy());
@@ -2418,12 +2441,17 @@ function renderFeed() {
 		return;
 	}
 	syncComposer();
-	if (!shown.length && !(S.view === "open" && S.outbox.length)) {
+	if (!shown.length && !parked.length && !(S.view === "open" && S.outbox.length)) {
 		var e = el("div", "mute", S.view === "resolved" ? "No closed threads." : S.view === "approvals" ? "No approvals." : "No open threads. Say something to " + katyName() + ".");
 		e.id = "empty";
 		feed.appendChild(e);
 	}
-	shown.forEach(function (t) {
+	shown.forEach(drawThread);
+	if (parked.length) {
+		feed.appendChild(parkedHead(parked.length));
+		if (S.parkedOpen) parked.forEach(drawThread);
+	}
+	function drawThread(t) {
 		if (S.view !== "approvals" && Fold.folded(t.id)) {
 			var fb = el("div", "thread folded " + t.state);
 			fb.setAttribute("data-thread", t.id);
@@ -2512,6 +2540,13 @@ function renderFeed() {
 				zz.setAttribute("data-testid", "snoozed");
 				bar.appendChild(zz);
 			}
+			if (isParked(t)) {
+				var pk = S.threads[t.id].parked;
+				var pz = el("span", "state", "parked" + (pk.by === "katy" ? " by " + katyName() : "") + (pk.at ? " " + snoozeWhen(pk.at) : ""));
+				pz.setAttribute("data-testid", "parked");
+				pz.title = "Kept for later, out of the sweep's way; your next word here unparks it";
+				bar.appendChild(pz);
+			}
 			bar.appendChild(actionsMenu(t, checking));
 		}
 		if (S.view !== "approvals") {
@@ -2524,7 +2559,7 @@ function renderFeed() {
 		box.appendChild(bar);
 		if (S.replyTo === t.id && t.state !== "resolved") box.appendChild(replyForm);
 		feed.appendChild(box);
-	});
+	}
 	if (S.view === "open") {
 		S.outbox.filter(function (q) { return !q.thread; }).forEach(function (q) {
 			var box = el("div", "thread open");
@@ -2933,6 +2968,11 @@ function actionsMenu(t, checking) {
 	add("snooze-hour", "Snooze 1 hour", k + " raises nothing here until " + clock(hour.toISOString()) + "; your next word here wakes it", function () { threadAct(id, "snooze", { until: hour.toISOString() }); Fold.set(id, true); });
 	var morning = tomorrowAt9();
 	add("snooze-tomorrow", "Snooze until tomorrow", k + " raises nothing here until tomorrow " + clock(morning.toISOString()) + "; your next word here wakes it", function () { threadAct(id, "snooze", { until: morning.toISOString() }); Fold.set(id, true); });
+	// Park (katy-rpc 1.26.68): kept for later, out of the sweep's way; offered only by a katy that parks threads.
+	if (S.brij && S.brij.parking) {
+		if (isParked(t)) add("unpark", "Unpark", "Back among the open threads, and in every Sweep again", function () { parkThread(id, false); }, S.parking[id]);
+		else add("park", "Park", "Keep it for later: it moves to Parked, out of the sweep's way, until you unpark it or say something here", function () { parkThread(id, true); }, S.parking[id]);
+	}
 	add("wrap", "Wrap up", k + " gives its finding, then closes the thread; work it started carries on", function () { requestClose(id); }, checking);
 	add("drop", "Drop it", k + " stops the work this thread started (nothing is deleted), gives its finding, then closes the thread", function () { threadAct(id, "drop"); }, false, "danger");
 	m.onkeydown = function (ev) {
@@ -2976,6 +3016,24 @@ function threadAct(id, kind, extra) {
 		if (r.body && r.body.reload) { notify("this page is older than brij: reloading", "info"); setTimeout(function () { location.reload(); }, 800); return; }
 		notify((r.body && r.body.error) || "not asked");
 	}).catch(function () { delete S.asking[id]; renderFeed(); notify("brij isn't answering"); });
+}
+// Park or Unpark a thread (page-only): katy marks it, and the next changed event moves it; marked here at once meanwhile.
+function parkThread(id, on) {
+	if (S.parking[id]) return;
+	S.parking[id] = true;
+	if (on) Fold.set(id, true);
+	api("/api/park", { thread: id, parked: on, key: APPROVER }).then(function (r) {
+		delete S.parking[id];
+		if (r.ok) {
+			if (S.threads[id]) { if (r.body.parked) S.threads[id].parked = S.threads[id].parked || { at: r.body.at || null, by: "pilot" }; else delete S.threads[id].parked; }
+			renderFeed();
+			toast(r.body.parked ? "Parked: it waits under Parked (" + threadList().filter(inEffort).filter(isParked).length + "), out of the sweep's way" : "Unparked: it's back among the open threads", "info");
+			return;
+		}
+		renderFeed();
+		if (r.body && r.body.reload) { notify("this page is older than brij: reloading", "info"); setTimeout(function () { location.reload(); }, 800); return; }
+		notify((r.body && r.body.error) || (on ? "not parked" : "not unparked"));
+	}).catch(function () { delete S.parking[id]; renderFeed(); notify("brij isn't answering"); });
 }
 document.addEventListener("click", function (ev) {
 	if (S.actions === null || (ev.target.closest && ev.target.closest(".tmenuwrap"))) return;
@@ -3637,7 +3695,7 @@ export function page(nonce: string, approverKey = "", meta: { boot?: string; ver
 </aside>
 </div>
 <div id="toasts" data-testid="toasts"></div>
-<script nonce="${nonce}">var APPROVER = ${JSON.stringify(approverKey)};var BOOT = ${JSON.stringify(meta.boot ?? "")};var VERSION = ${JSON.stringify(meta.version ?? "")};var HERO = ${JSON.stringify(meta.hero ?? "").replace(/</g, "\\u003c")};var SWEEP_MAX = ${SWEEP_MAX};${RICH}${FEAT_LINE}${TOAST}${JS}</script>
+<script nonce="${nonce}">var APPROVER = ${JSON.stringify(approverKey)};var BOOT = ${JSON.stringify(meta.boot ?? "")};var VERSION = ${JSON.stringify(meta.version ?? "")};var HERO = ${JSON.stringify(meta.hero ?? "").replace(/</g, "\\u003c")};var SWEEP_MAX = ${SWEEP_MAX};var PARKED_SWEEP_WEIGHT = ${PARKED_SWEEP_WEIGHT};${RICH}${FEAT_LINE}${TOAST}${JS}</script>
 </body>
 </html>
 `;

@@ -225,6 +225,58 @@ test("sweepRequest: the pilot's line and Katy's instruction: numbered keep-or-cl
 	assert.ok(many.instruction.endsWith("\n60. t59: n59"));
 });
 
+// Parked threads (katy-rpc 1.26.68): ideas or specs kept for later stay out of a Sweep's rows.
+test("sweepRequest: parked threads leave the rows for one compact Parked line; only parked ones in view make a sweep of parked threads", async () => {
+	const { sweepRequest } = await import("./chat.ts");
+	const r = sweepRequest([{ id: "t1", title: "is the deploy done?" }, { id: "p1", title: "an idea: " + "y".repeat(60), parked: true }, { id: "t2", title: "review the PR" }, { id: "p2", title: "a spec", parked: true }], "open threads in launchpad");
+	assert.ok(r.instruction.endsWith(`\n\nThreads (open threads in launchpad):\n1. t1: is the deploy done?\n2. t2: review the PR\nParked (2): an idea: ${"y".repeat(30)}…, a spec`), "the rows are the threads in play, numbered as before; the titles cut short");
+	assert.ok(r.instruction.includes("carry that line into your proposal as it is, and review them row by row only in a sweep of parked threads"));
+	assert.ok(!r.instruction.includes("This is a sweep of parked threads"));
+	const only = sweepRequest([{ id: "p1", title: "an idea", parked: true }, { id: "p2", title: "a spec", parked: true }], "open threads in launchpad");
+	assert.ok(only.instruction.includes("This is a sweep of parked threads (ideas or specs kept for later): review each row as above."));
+	assert.ok(only.instruction.endsWith("\n1. p1: an idea\n2. p2: a spec"), "rows, and no Parked line");
+	const none = sweepRequest([{ id: "t1", title: "a" }], "s");
+	assert.ok(!/parked threads|Parked \(/.test(none.instruction), "no parked threads (or an older katy): the instruction as before");
+});
+
+test("katyView says parking only for a ready katy-rpc 1.26.68 or later: an older katy's page offers no Park", async () => {
+	const { katyView } = await import("./chat.ts");
+	const view = (version: string | null, state = "ready") => katyView({ state, version, presence: null } as any);
+	assert.equal(view("1.26.68").parking, true);
+	assert.equal(view("1.27.0").parking, true);
+	for (const v of [view("1.26.67"), view(null), view("1.26.68", "starting")]) assert.equal("parking" in v, false);
+});
+
+/** chatRoute against a fake katy at `version`, with one open thread `T` and one closed `C`; `calls` records what katy was asked. */
+async function parkRoute(version: string, path: string, b: Record<string, unknown>, pageOnly = true) {
+	const { chatRoute } = await import("./chat.ts");
+	const { chatView } = await import("./view.ts");
+	const at = "2026-12-16T10:00:00.000Z";
+	const view = chatView({ threads: [{ id: "T", state: "open", checking: false, new: false, at, updatedAt: at }, { id: "C", state: "resolved", checking: false, new: false, at, updatedAt: at }], items: [] });
+	const calls: [string, Record<string, unknown>][] = [];
+	const out: { status: number; body: any }[] = [];
+	const katy = { link: () => ({ state: "ready", version }), call: async (method: string, params: Record<string, unknown>) => { calls.push([method, params]); return method === "park" ? { thread: params.thread, parked: true, at, changed: true } : method === "unpark" ? { thread: params.thread, parked: false, changed: false } : {}; } };
+	const feed = { view: () => view, fresh: async () => view, refresh() {} };
+	await chatRoute({ katy, pilot: { user: "test-pilot", device: "d1" }, feed, json: (_res: unknown, status: number, body: unknown) => out.push({ status, body }), pageOnly, err() {} } as any, path, b, {} as any);
+	return { calls: calls.filter(([m]) => m !== "presence"), out: out[0]! };
+}
+
+test("/api/park parks or unparks a thread through katy's park and unpark (katy-rpc 1.26.68), page-only; an older katy refuses it", async () => {
+	const parked = await parkRoute("1.26.68", "/api/park", { thread: "T", parked: true });
+	assert.deepEqual(parked.calls, [["park", { thread: "T", pilot: "test-pilot", device: "d1", via: "brij" }]]);
+	assert.deepEqual(parked.out, { status: 200, body: { thread: "T", parked: true, at: "2026-12-16T10:00:00.000Z", changed: true } });
+	const unparked = await parkRoute("1.26.68", "/api/park", { thread: "T", parked: false });
+	assert.deepEqual(unparked.calls.map(([m]) => m), ["unpark"]);
+	assert.deepEqual(unparked.out.body, { thread: "T", parked: false, changed: false });
+	const old = await parkRoute("1.26.67", "/api/park", { thread: "T", parked: true });
+	assert.deepEqual([old.out.status, old.out.body.code, old.calls], [409, "unsupported", []]);
+	assert.deepEqual((await parkRoute("1.26.68", "/api/park", { thread: "nope", parked: true })).out.status, 404);
+	const closed = await parkRoute("1.26.68", "/api/park", { thread: "C", parked: true });
+	assert.deepEqual([closed.out.status, closed.calls], [409, []], "only an open thread is parked");
+	const token = await parkRoute("1.26.68", "/api/park", { thread: "T", parked: true }, false);
+	assert.deepEqual([token.out.status, token.out.body.reload, token.calls], [403, true, []], "page-only: the pilot's own click");
+});
+
 test("newEffortRequest: the pilot's words, and Katy's steps: propose, ask, katy:effort --new with the pilot as lead, ask again before focusing", async () => {
 	const { newEffortRequest } = await import("./chat.ts");
 	const r = newEffortRequest("  the telemetry\n dashboards ", "test-pilot");

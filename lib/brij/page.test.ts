@@ -2313,10 +2313,10 @@ function sweepPage(opts: { stale?: () => boolean } = {}) {
 		st.sent.push(body.threads);
 		return Promise.resolve({ ok: true, body: { thread: "sw", threads: Math.min(body.threads.length, 60) } });
 	};
-	const f = new Function("S", "$", "threadList", "inEffort", "inView", "effortLabel", "filterEffort", "conversationReady", "stale", "SWEEP_MAX", "byActivity", "localStorage", "location", "api", "askEffort", "APPROVER", "renderFeed", "toast", "notify", "document", "setTimeout",
+	const f = new Function("S", "$", "threadList", "inEffort", "inView", "effortLabel", "filterEffort", "conversationReady", "stale", "SWEEP_MAX", "byActivity", "localStorage", "location", "api", "askEffort", "APPROVER", "renderFeed", "toast", "notify", "document", "setTimeout", "PARKED_SWEEP_WEIGHT",
 		`${html.slice(start, end)}; return { renderSweep: renderSweep, sweepLoad: sweepLoad, sweepScope: sweepScope, sweep: sweep };`)(
 		S, (id: string) => (id === "sweep" ? b : null), () => st.all, () => true, (t: { state: string }) => t.state !== "resolved", (k: string) => k, () => "x", () => st.ready, opts.stale ?? (() => false), 60,
-		(x: { at: number }, y: { at: number }) => x.at - y.at, st.storage, { port: "1" }, api, () => "x", "k", () => {}, () => {}, () => {}, { querySelector: () => ({ scrollIntoView() {} }) }, () => 0,
+		(x: { at: number }, y: { at: number }) => x.at - y.at, st.storage, { port: "1" }, api, () => "x", "k", () => {}, () => {}, () => {}, { querySelector: () => ({ scrollIntoView() {} }) }, () => 0, 0.1,
 	) as { renderSweep: () => void; sweepLoad: (n: number) => string; sweepScope: () => { id: string }[]; sweep: () => void };
 	return { html, b, S, st, f };
 }
@@ -2862,4 +2862,120 @@ test("/katy shows a blocked agent (its card waiting over 2 minutes); a roster wi
 	const html = katyPage({ why: null, agents });
 	assert.equal(html.split('data-testid="katy-blocked"').length, 2, "one blocked chip");
 	assert.match(html, /data-agent="ada-voss"[^]*?<span class="st blocked" data-testid="katy-blocked" title="Its approval card has waited since 3 min ago: it waits for you; in Tidy katy fills a free slot meanwhile">blocked<\/span>/);
+});
+
+// Parked threads (katy-rpc 1.26.68): ideas or specs kept for later, out of the sweep's way.
+test("page: the Open list puts parked threads in a Parked (N) group at its bottom, collapsed until clicked; an older katy's threads list as before", () => {
+	const html = page("n");
+	const feed = html.slice(html.indexOf("function renderFeed() {"), html.indexOf("function queuedCard(q) {"));
+	assert.ok(feed.includes('var parked = S.view === "open" ? shown.filter(isParked) : [];'), "only the Open list groups them");
+	assert.ok(feed.includes("shown.forEach(drawThread);\n\tif (parked.length) {\n\t\tfeed.appendChild(parkedHead(parked.length));\n\t\tif (S.parkedOpen) parked.forEach(drawThread);\n\t}"), "after the other open threads, drawn alike once expanded");
+	assert.ok(feed.includes("if (!shown.length && !parked.length && "), "only parked threads: no 'No open threads'");
+	assert.ok(html.includes("parkedOpen: false"), "collapsed on each load");
+	assert.ok(html.includes('function isParked(t) { return t.state !== "resolved" && Boolean(S.threads && S.threads[t.id] && S.threads[t.id].parked); }'), "no parked from an older katy: none is parked");
+	const css = html.match(/<style>([\s\S]*?)<\/style>/)![1]!;
+	assert.ok(css.includes("button.parkedhead:focus-visible{outline:2px solid var(--accent)") && css.includes("@media (pointer:coarse){button.parkedhead{min-height:44px}}"));
+	// The group's head against the fake DOM: a click shows the threads, another hides them.
+	const dom = fakeDom();
+	const S: Record<string, unknown> = { parkedOpen: false };
+	let redraws = 0;
+	const head = new Function("S", "el", "renderFeed", `${html.slice(html.indexOf("function parkedHead(n)"), html.indexOf("// An approval note's live line"))}; return parkedHead;`)(S, dom.el, () => redraws++) as (n: number) => FakeEl;
+	const h = head(3);
+	assert.deepEqual([h.tagName, h.attrs["data-testid"], h.attrs["aria-expanded"], h.textContent], ["BUTTON", "parked-group", "false", "▸Parked (3)"]);
+	assert.match(h.title, /^Show the parked threads: ideas or specs kept for later, out of the sweep's way/);
+	h.onclick!();
+	assert.deepEqual([S.parkedOpen, redraws], [true, 1]);
+	const open = head(3);
+	assert.deepEqual([open.attrs["aria-expanded"], open.textContent], ["true", "▾Parked (3)"]);
+	assert.match(open.title, /^Hide/);
+});
+
+/** The thread's Actions menu, open, against the fake DOM: its items' keys and labels, and what each asks. */
+function actionsMenuOf(S: Record<string, unknown>, t: { id: string; state: string }) {
+	const html = page("n", "KEY");
+	const dom = fakeDom();
+	const parked: [string, boolean][] = [];
+	const deps: Record<string, unknown> = {
+		S, el: dom.el, katyName: () => "Katy", openRecommendation: () => null, clock: () => "9:00", tomorrowAt9: () => new Date(), stale: () => false, threadAct() {}, askHelp() {}, requestClose() {},
+		Fold: { set() {} }, parkThread: (id: string, on: boolean) => parked.push([id, on]), isParked: (x: { id: string }) => Boolean((S.threads as Record<string, { parked?: unknown }>)[x.id]?.parked),
+		requestAnimationFrame() {}, setTimeout() {}, renderFeed() {}, refocusActions() {}, placeMenu() {}, actionsShown: null, actionsFocus: -1, document: dom.document,
+	};
+	const menu = new Function(...Object.keys(deps), `${html.slice(html.indexOf("function actionsMenu(t, checking)"), html.indexOf("var actionsFocus = -1;"))}; return actionsMenu;`)(...Object.values(deps)) as (t: unknown, checking: boolean) => FakeEl;
+	const items = menu({ ...t, messages: [] }, false).childNodes[1]!.childNodes;
+	return { items, keys: items.map((x) => x.attrs["data-action"]), parked };
+}
+
+test("page: each open thread's Actions offers Park, or Unpark once parked, with a katy that parks threads; an older katy's menu is as before", () => {
+	const t = { id: "t1", state: "open" };
+	const S = (brij: Record<string, unknown> | null, parked?: unknown) => ({ actions: "t1", brij, parking: {}, threads: { t1: { state: "open", ...(parked ? { parked } : {}) } } });
+	const older = actionsMenuOf(S({}), t);
+	assert.deepEqual(older.keys, ["status", "help", "snooze-hour", "snooze-tomorrow", "wrap", "drop"], "no parking from katy: no Park");
+	const park = actionsMenuOf(S({ parking: true }), t);
+	assert.deepEqual(park.keys, ["status", "help", "snooze-hour", "snooze-tomorrow", "park", "wrap", "drop"]);
+	const item = park.items[4]!;
+	assert.match(item.textContent, /^Park/);
+	assert.match(item.title, /out of the sweep's way, until you unpark it or say something here/);
+	item.onclick!({ stopPropagation() {} });
+	assert.deepEqual(park.parked, [["t1", true]]);
+	const unpark = actionsMenuOf(S({ parking: true }, { at: null, by: "pilot" }), t);
+	assert.deepEqual(unpark.keys, ["status", "help", "snooze-hour", "snooze-tomorrow", "unpark", "wrap", "drop"]);
+	unpark.items[4]!.onclick!({ stopPropagation() {} });
+	assert.deepEqual(unpark.parked, [["t1", false]]);
+	const busy = actionsMenuOf({ ...S({ parking: true }), parking: { t1: true } }, t);
+	assert.equal(busy.items[4]!.disabled, true, "one ask at a time");
+});
+
+test("page: Park asks brij's page-only /api/park with the key, collapses the thread, marks it parked at once and says where it went; a refusal says katy's reason", async () => {
+	const html = page("n", "KEY");
+	const said: string[] = [];
+	const asked: unknown[] = [];
+	const folded: unknown[] = [];
+	let answer: { ok: boolean; body: Record<string, unknown> } = { ok: true, body: { thread: "t1", parked: true, at: "2026-12-16T10:00:00.000Z", changed: true } };
+	const S: Record<string, any> = { parking: {}, threads: { t1: { state: "open" }, t2: { state: "open", parked: { at: null, by: "katy" } } } };
+	const list = [{ id: "t1", state: "open" }, { id: "t2", state: "open" }];
+	const deps: Record<string, unknown> = {
+		S, Fold: { set: (...a: unknown[]) => folded.push(a) }, api: (path: string, body: unknown) => { asked.push([path, body]); return Promise.resolve(answer); }, APPROVER: "KEY", renderFeed() {},
+		toast: (t: string) => said.push(`toast:${t}`), notify: (t: string) => said.push(`notify:${t}`), threadList: () => list, inEffort: () => true, isParked: (t: { id: string }) => Boolean(S.threads[t.id].parked), setTimeout() {}, location: {},
+	};
+	const start = html.indexOf("function parkThread(id, on)");
+	const parkThread = new Function(...Object.keys(deps), `${html.slice(start, html.indexOf('document.addEventListener("click"', start))}; return parkThread;`)(...Object.values(deps)) as (id: string, on: boolean) => void;
+	parkThread("t1", true);
+	parkThread("t1", true);
+	await new Promise((r) => setImmediate(r));
+	assert.deepEqual(asked, [["/api/park", { thread: "t1", parked: true, key: "KEY" }]], "one ask while one is in flight");
+	assert.deepEqual(folded, [["t1", true]]);
+	assert.deepEqual(S.threads.t1.parked, { at: "2026-12-16T10:00:00.000Z", by: "pilot" });
+	assert.deepEqual(said, ["toast:Parked: it waits under Parked (2), out of the sweep's way"]);
+	answer = { ok: true, body: { thread: "t2", parked: false, changed: true } };
+	parkThread("t2", false);
+	await new Promise((r) => setImmediate(r));
+	assert.equal("parked" in S.threads.t2, false);
+	assert.equal(said.at(-1), "toast:Unparked: it's back among the open threads");
+	answer = { ok: false, body: { error: "this katy predates parked threads (katy-rpc 1.26.68): update the katy cape", code: "unsupported" } };
+	parkThread("t2", true);
+	await new Promise((r) => setImmediate(r));
+	assert.equal(said.at(-1), "notify:this katy predates parked threads (katy-rpc 1.26.68): update the katy cape");
+	assert.equal("parked" in S.threads.t2, false, "refused: not marked");
+});
+
+test("page: Sweep weighs a parked thread at PARKED_SWEEP_WEIGHT toward its near and over marks, and sends parked threads last", () => {
+	const { html, b, S, st, f } = sweepPage();
+	assert.ok(html.includes("var PARKED_SWEEP_WEIGHT = 0.1;"), "katy's weight, from chat.ts");
+	const parked = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `p${i}`, state: "open", at: 1000 + i }));
+	const open = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `t${i}`, state: "open", at: i }));
+	const threads = (ids: { id: string }[]) => Object.fromEntries(ids.map((t) => [t.id, t.id.startsWith("p") ? { parked: { at: null, by: "pilot" } } : {}]));
+	st.all = [...open(40), ...parked(30)];
+	S.threads = threads(st.all);
+	f.renderSweep();
+	assert.deepEqual([b.className, b.attrs["data-load"]], ["sweep", "normal"], "40 open and 30 parked weigh 43: under 45");
+	assert.match(b.title, /^70 open threads in x\./, "the tooltip still counts every thread in view");
+	st.all = [...parked(30), ...open(45)];
+	S.threads = threads(st.all);
+	f.renderSweep();
+	assert.equal(b.attrs["data-load"], "near", "45 open: near, as before");
+	assert.deepEqual(f.sweepScope().slice(44, 47).map((t) => t.id), ["t44", "p0", "p1"], "parked threads after the open ones, though newer");
+	st.all = open(45);
+	S.threads = {};
+	f.renderSweep();
+	assert.equal(b.attrs["data-load"], "near", "an older katy (no parked): unchanged");
 });
