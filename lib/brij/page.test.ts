@@ -1275,7 +1275,7 @@ test("page's approval card shows katy's recommendation under the call: a chip (g
 // Threads by effort: the effort picker filters the chat's threads by the effort katy tagged each with.
 /** A tiny fake DOM for the effort picker's code: elements with children, attributes, text and handlers. */
 type FakeEl = {
-	tagName: string; className: string; hidden: boolean; disabled: boolean; title: string; type: string; value: string; selected: boolean; id: string;
+	tagName: string; className: string; hidden: boolean; disabled: boolean; title: string; type: string; value: string; selected: boolean; id: string; checked?: boolean;
 	attrs: Record<string, string>; childNodes: FakeEl[]; parentNode: FakeEl | null; own: string;
 	onclick?: (ev?: unknown) => void; onchange?: () => void; oninput?: () => void; onkeydown?: (ev: { key: string; repeat?: boolean; stopPropagation: () => void; preventDefault?: () => void }) => void;
 	listeners: Record<string, (ev: unknown) => void>; addEventListener(type: string, f: (ev: unknown) => void): void;
