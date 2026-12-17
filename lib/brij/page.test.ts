@@ -975,7 +975,7 @@ test("page lists Open and Closed threads by their last word, the newest last, as
 	assert.ok(html.includes("var plan = scrollPlan(grew, follow, toBottom, below(feed), feed.clientHeight, Date.now() - scrolledAt < SCROLL_QUIET_MS);"));
 	assert.ok(html.includes('if (plan === "bottom") { setScroll(feed, feed.scrollHeight); follow = true; newBelow(false); }'));
 	assert.ok(html.includes("if (back) setScroll(feed, feed.scrollTop + back.getBoundingClientRect().top - feed.getBoundingClientRect().top - off);"), "else the card on top of the view stays put");
-	assert.ok(html.includes("if (mine) anchor = { key: '[data-thread=\"' + heldId + '\"]', off: Math.max(0, mine.getBoundingClientRect().top - feed.getBoundingClientRect().top) };"), "the thread the pilot clicked, its top in view");
+	assert.ok(html.includes("var anchor = heldAnchor(feed) || feedAnchor(feed);") && html.includes("function holdOn(id) { holdAt('[data-thread=\"' + id + '\"]'); }"), "the thread the pilot clicked, its top in view");
 	assert.ok(html.includes('$("feed").addEventListener("scroll", feedScrolled, { passive: true });') && html.includes("if (Math.abs(feed.scrollTop - ourTop) < 1) return;"), "following is the pilot's scroll, not brij's");
 	assert.ok(!html.includes("heldAt < 3000;\n\tholdScroll"), "no time window suppressing the follow");
 	const plan = scrollFns(html).scrollPlan;
@@ -987,7 +987,7 @@ test("page lists Open and Closed threads by their last word, the newest last, as
 
 /** A feed of threads and cards laid out top to bottom (px), scrolled by scrollTop, with the page's real scroll code on it. */
 type Card = { id: string; h: number; word?: boolean };
-type Thread = { id: string; cards: Card[] };
+type Thread = { id: string; cards: Card[]; parkedHead?: boolean };
 type Box = { key: string; attrs: Record<string, string>; id: string; y: number; h: number; parent: Box | null; getAttribute(k: string): string | null; contains(o: Box): boolean; getBoundingClientRect(): { top: number; bottom: number } };
 function scrollFns(html: string) {
 	const cut = (from: string, to: string) => { const a = html.indexOf(from); assert.ok(a >= 0, from); return html.slice(a, html.indexOf(to, a)); };
@@ -1001,7 +1001,7 @@ function scrollFns(html: string) {
 		get scrollTop() { return this.top; },
 		set scrollTop(v: number) { this.top = Math.max(0, Math.min(v, this.scrollHeight - this.clientHeight)); },
 		getBoundingClientRect: () => ({ top: VIEW_TOP, bottom: VIEW_TOP + 500 }),
-		querySelectorAll: () => boxes,
+		querySelectorAll: () => boxes.filter((b) => !b.attrs["data-testid"]),
 		querySelector: (k: string) => boxes.find((b) => b.key === k) ?? null,
 	};
 	const chip = { hidden: true };
@@ -1009,13 +1009,13 @@ function scrollFns(html: string) {
 	const text = { focused: null as unknown, focus(o: unknown) { this.focused = o; doc.activeElement = this; } };
 	const $ = (id: string) => (id === "feed" ? feed : id === "newbelow" ? chip : id === "text" ? text : null);
 	const S = { messages: [] as { replies?: unknown[] }[], outbox: [] as unknown[] };
-	const fns = new Function("$", "S", "document", "searching", `${src}; return { scrollPlan, feedScrolled, feedAnchor, placeFeed, holdOn, toNewest, below, wordCount, state: function () { return { follow: follow, heldId: heldId, words: words }; }, setWords: function (n) { words = n; }, setScrolledAt: function (t) { scrolledAt = t; } };`)($, S, doc, () => false) as {
+	const fns = new Function("$", "S", "document", "searching", `${src}; return { scrollPlan, feedScrolled, feedAnchor, heldAnchor, placeFeed, holdOn, holdAt, toNewest, below, wordCount, state: function () { return { follow: follow, heldKey: heldKey, words: words }; }, setWords: function (n) { words = n; }, setScrolledAt: function (t) { scrolledAt = t; } };`)($, S, doc, () => false) as {
 		scrollPlan: (g: boolean, f: boolean, b: boolean, below: number, view: number, scrolling: boolean) => string;
-		feedScrolled: () => void; feedAnchor: (f: unknown) => { key: string; off: number } | null; placeFeed: (f: unknown, plan: string, a: unknown, grew: boolean) => void;
-		holdOn: (id: string) => void; toNewest: () => void; below: (f: unknown) => number; wordCount: () => number;
-		state: () => { follow: boolean; heldId: string; words: number }; setWords: (n: number) => void; setScrolledAt: (t: number) => void;
+		feedScrolled: () => void; feedAnchor: (f: unknown) => { key: string; off: number } | null; heldAnchor: (f: unknown) => { key: string; off: number } | null; placeFeed: (f: unknown, plan: string, a: unknown, grew: boolean) => void;
+		holdOn: (id: string) => void; holdAt: (key: string) => void; toNewest: () => void; below: (f: unknown) => number; wordCount: () => number;
+		state: () => { follow: boolean; heldKey: string; words: number }; setWords: (n: number) => void; setScrolledAt: (t: number) => void;
 	};
-	/** Lays the threads out: each thread a 30 px head, its cards, 10 px gaps. */
+	/** Lays the threads out: each thread a 30 px head, its cards, 10 px gaps; a Parked line 36 px. */
 	const layout = (threads: Thread[]) => {
 		const out: Box[] = [];
 		const box = (key: string, attrs: Record<string, string>, id: string, y: number, h: number, parent: Box | null): Box => ({
@@ -1026,6 +1026,7 @@ function scrollFns(html: string) {
 		});
 		let y = 12;
 		for (const t of threads) {
+			if (t.parkedHead) { out.push(box('[data-testid="parked-group"]', { "data-testid": "parked-group" }, "", y, 36, null)); y += 46; continue; }
 			const h = 30 + t.cards.reduce((n, c) => n + c.h + 10, 0);
 			const tb = box(`[data-thread="${t.id}"]`, { "data-thread": t.id }, "", y, h, null);
 			out.push(tb);
@@ -1045,7 +1046,7 @@ function scrollFns(html: string) {
 		const grew = n > fns.state().words;
 		fns.setWords(n);
 		const plan = fns.scrollPlan(grew, fns.state().follow, toBottom, fns.below(feed), feed.clientHeight, Date.now() - scrolledAt() < 1000);
-		const anchor = fns.feedAnchor(feed);
+		const anchor = fns.heldAnchor(feed) ?? fns.feedAnchor(feed);
 		layout(threads);
 		fns.placeFeed(feed, plan, anchor, grew);
 	};
@@ -1093,7 +1094,7 @@ test("page: the thread just opened pins the view only until the pilot scrolls, a
 	f.redraw([longThread(40)]);
 	f.holdOn("long");
 	f.wheel(1500);
-	assert.equal(f.state().heldId, "", "the pilot's scroll ends the opened thread's hold");
+	assert.equal(f.state().heldKey, "", "the pilot's scroll ends the opened thread's hold");
 	const before = f.seen();
 	f.redraw([longThread(40)]);
 	assert.deepEqual([f.seen(), f.feed.scrollTop], [before, 1500], "a redraw right after: no jump back to the thread's top");
@@ -1117,6 +1118,49 @@ test("page: the thread just opened pins the view only until the pilot scrolls, a
 	const top = k.feed.scrollTop;
 	k.redraw([longThread(41)]);
 	assert.deepEqual([k.feed.scrollTop, k.chip.hidden], [top, false], "the pilot mid-scroll: held, New below");
+});
+
+test("page: expanding the Parked (N) line keeps it and its first parked thread in view, and collapsing puts the view back", () => {
+	const html = page("n");
+	assert.ok(html.includes(`h.onclick = function () { S.parkedOpen = !S.parkedOpen; holdAt('[data-testid="parked-group"]'); renderFeed(); };`), "its click holds the line, as a thread's toggle does");
+	assert.ok(html.includes('h.setAttribute("data-focus", "parked-group");'), "and keeps the keyboard focus on it");
+	const f = scrollFns(html);
+	const head: Thread = { id: "", cards: [], parkedHead: true };
+	const open = Array.from({ length: 8 }, (_, i): Thread => ({ id: `t${i}`, cards: [{ id: `t${i}c`, h: 120 }] }));
+	const parked = Array.from({ length: 4 }, (_, i): Thread => ({ id: `p${i}`, cards: [{ id: `p${i}c`, h: 120 }] }));
+	const collapsed = [head, ...open];
+	f.redraw(collapsed);
+	assert.ok(f.below(f.feed) === 0 && f.feed.scrollTop > 0, "a long list opens at the bottom, the Parked line above the fold");
+	f.wheel(0, true);
+	const viewTop = f.feed.getBoundingClientRect().top;
+	const line = () => f.feed.querySelector('[data-testid="parked-group"]')!.getBoundingClientRect().top - viewTop;
+	const before = [f.feed.scrollTop, line()];
+	// Expand: the parked threads go in between the line and the first open thread.
+	f.holdAt('[data-testid="parked-group"]');
+	f.redraw([head, ...parked, ...open]);
+	assert.equal(line(), before[1], "the line stays where it was clicked");
+	const p0 = f.feed.querySelector('[data-thread="p0"]')!.getBoundingClientRect();
+	assert.ok(p0.top >= viewTop && p0.bottom <= viewTop + f.feed.clientHeight, "its first parked thread is in view, under it");
+	// Without the hold (the old behaviour) the first open thread was the anchor and pushed them up out of view.
+	const g = scrollFns(html);
+	g.redraw(collapsed);
+	g.wheel(0, true);
+	g.redraw([head, ...parked, ...open]);
+	assert.ok(g.feed.querySelector('[data-thread="p0"]')!.getBoundingClientRect().bottom <= viewTop, "unheld, the parked threads went above the view");
+	// Collapse: the open threads come back up under the line, the scroll where it was before the expand.
+	f.holdAt('[data-testid="parked-group"]');
+	f.redraw(collapsed);
+	assert.deepEqual([f.feed.scrollTop, line()], before, "collapsed, the view is back where it was");
+	// Scrolled partway down, expanding holds the line at its spot too; collapsing restores that scroll.
+	const k = scrollFns(html);
+	k.redraw(collapsed);
+	k.wheel(10, true);
+	const at = [k.feed.scrollTop, k.feed.querySelector('[data-testid="parked-group"]')!.getBoundingClientRect().top];
+	k.holdAt('[data-testid="parked-group"]');
+	k.redraw([head, ...parked, ...open]);
+	k.holdAt('[data-testid="parked-group"]');
+	k.redraw(collapsed);
+	assert.deepEqual([k.feed.scrollTop, k.feed.querySelector('[data-testid="parked-group"]')!.getBoundingClientRect().top], at);
 });
 
 test("page: New below is a button over the composer; a session's close scrolls to its thread only for a pilot at the bottom (#68)", () => {
@@ -3291,13 +3335,14 @@ test("page: the Open list puts parked threads in a Parked (N) group at its top, 
 	let redraws = 0;
 	const fresh = new Set<string>();
 	const kindChip = (k: string, n: number) => { const c = dom.el("span", `kind ${k}`, n > 1 ? `${n} decisions` : "Decide"); c.setAttribute("data-testid", `kind-${k}`); return c; };
-	const head = new Function("S", "el", "renderFeed", "isNew", "kindChip", "katyName", `${html.slice(html.indexOf("function parkedHead(ts)"), html.indexOf("// An approval note's live line"))}; return parkedHead;`)(S, dom.el, () => redraws++, (t: { id: string }) => fresh.has(t.id), kindChip, () => "Katy") as (ts: { id: string }[]) => FakeEl;
+	const held: string[] = [];
+	const head = new Function("S", "el", "renderFeed", "isNew", "kindChip", "katyName", "holdAt", `${html.slice(html.indexOf("function parkedHead(ts)"), html.indexOf("// An approval note's live line"))}; return parkedHead;`)(S, dom.el, () => redraws++, (t: { id: string }) => fresh.has(t.id), kindChip, () => "Katy", (k: string) => held.push(k)) as (ts: { id: string }[]) => FakeEl;
 	const three = [{ id: "p1" }, { id: "p2" }, { id: "p3" }];
 	const h = head(three);
 	assert.deepEqual([h.tagName, h.attrs["data-testid"], h.attrs["aria-expanded"], h.textContent, h.attrs["aria-label"]], ["BUTTON", "parked-group", "false", "▸Parked (3)", "Parked (3)"]);
 	assert.match(h.title, /^Show the parked threads: ideas or specs kept for later, out of the sweep's way/);
 	h.onclick!();
-	assert.deepEqual([S.parkedOpen, redraws], [true, 1]);
+	assert.deepEqual([S.parkedOpen, redraws, held], [true, 1, ['[data-testid="parked-group"]']], "the click holds the line in view through the redraw");
 	const open = head(three);
 	assert.deepEqual([open.attrs["aria-expanded"], open.textContent], ["true", "▾Parked (3)"]);
 	assert.match(open.title, /^Hide/);
@@ -3338,7 +3383,7 @@ test("page: the Parked (N) line comes before the first open thread, collapsed or
 		S, feed, el: dom.el, drawThread, isParked, inSearch, shownInSearch: inSearch, threadList: () => threads, inEffort: () => true, inView: () => true,
 		byActivity: (a: { at: number }, b: { at: number }) => a.at - b.at, renderViews() {}, renderSearchCount() {}, conversationReady: () => true, conversationWhy: () => "",
 		syncComposer() {}, searching: () => S.search !== "", katyName: () => "Katy", effortLabel: (x: string) => x, filtering: () => false, filterEffort: () => "*",
-		isNew: () => false, kindChip: () => dom.el("span"), renderFeed: () => {},
+		isNew: () => false, kindChip: () => dom.el("span"), renderFeed: () => {}, holdAt: () => {},
 	};
 	const draw = () => {
 		feed.textContent = "";
