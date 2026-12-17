@@ -20,7 +20,7 @@ katy, and a katy in hook mode talks to the pilot through it.
   back from Tidy to Ship.
 - **Your agents and their PRs at a glance.** `/katy` shows who is busy, in which worktree, with which PR, and the PR
   comment threads Katy watches for replies (with a katy at katy-rpc 1.27.0); `/brij` shows the open PRs by repo and the diffs waiting for review.
-- **A browser tab, not a terminal.** The page lays itself out for a phone-sized window too, and a message you send
+- **A browser tab, not a terminal.** It works in a narrow window too, and a message you send
   while no katy runs waits for the next one.
 
 ## Quick start
