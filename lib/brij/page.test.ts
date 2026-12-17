@@ -3714,8 +3714,14 @@ test("page: each open thread's Actions offers Rename with a katy that retitles t
 		S: S({ parking: true, retitling: true }), el: dom.el, katyName: () => "Katy", openRecommendation: () => null, clock: () => "9:00", tomorrowAt9: () => new Date(), stale: () => false, threadAct() {}, askHelp() {}, requestClose() {},
 		Fold: { set() {} }, parkThread() {}, isParked: () => false, startRename: (x: { id: string }) => started.push(x.id),
 		requestAnimationFrame() {}, setTimeout() {}, renderFeed() {}, refocusActions() {}, placeMenu() {}, actionsShown: null, actionsFocus: -1, document: dom.document,
+		UNSORTED_THREAD: "00000000-0000-4000-8000-000000000c4a",
 	};
 	const menu = new Function(...Object.keys(deps), `${html.slice(html.indexOf("function actionsMenu(t, checking)"), html.indexOf("var actionsFocus = -1;"))}; return actionsMenu;`)(...Object.values(deps)) as (t: unknown, checking: boolean) => FakeEl;
+	assert.ok(html.includes('var UNSORTED_THREAD = "00000000-0000-4000-8000-000000000c4a";') && html.includes("var TITLE_MAX = 120;"), "katy's Chat (unsorted) id, and the longest title from chat.ts");
+	(deps.S as { actions: string }).actions = "00000000-0000-4000-8000-000000000c4a";
+	const unsorted = menu({ id: "00000000-0000-4000-8000-000000000c4a", state: "open", messages: [] }, false).childNodes[1]!.childNodes;
+	assert.ok(!unsorted.some((x) => x.attrs["data-action"] === "rename"), "no Rename on katy's Chat (unsorted) thread, which keeps its title");
+	(deps.S as { actions: string }).actions = "t1";
 	const items = menu({ ...t, messages: [] }, false).childNodes[1]!.childNodes;
 	assert.deepEqual(items.map((x) => x.attrs["data-action"]), ["status", "help", "snooze-hour", "snooze-tomorrow", "park", "rename", "wrap", "drop"]);
 	const rename = items[5]!;
@@ -3736,7 +3742,7 @@ function renamePage(S: Record<string, any>, answer: () => Promise<{ ok: boolean;
 	const drawn: number[] = [];
 	const list = Object.keys(S.threads).map((id) => ({ id, state: "open", messages: [{ text: `${id}'s first line\nmore` }] }));
 	const deps: Record<string, unknown> = {
-		S, el: dom.el, document: dom.document, stale: () => false, firstLine: (s: string) => s.split("\n")[0], threadList: () => list,
+		S, el: dom.el, document: dom.document, stale: () => false, firstLine: (s: string) => s.split("\n")[0], threadList: () => list, TITLE_MAX: 120,
 		renderFeed: () => drawn.push(1), refocusActions() {}, setTimeout() {}, location: {}, APPROVER: "KEY",
 		api: (path: string, body: unknown) => { asked.push([path, body]); return answer(); },
 		toast: (x: string) => said.push(`toast:${x}`), notify: (x: string) => said.push(`notify:${x}`),
@@ -3805,6 +3811,26 @@ test("page: Rename turns the head into the title, typed into; Enter saves throug
 	await new Promise((r) => setImmediate(r));
 	assert.deepEqual([S.editTitle, S.editTitleText, S.threads.t2.title, S.renaming.t2], ["t2", "New one", "Katy's title", undefined]);
 	assert.equal(said.at(-1), "notify:this katy predates renaming threads (katy-rpc 1.27.6): update the katy cape");
+});
+
+test("page: a rename in flight locks its box (no edit, Esc or Cancel), and its answer closes only its own box: a rename started meanwhile keeps its text", async () => {
+	let settle: (v: { ok: boolean; body: Record<string, unknown> }) => void = () => {};
+	const S: Record<string, any> = { editTitle: null, editTitleText: "", renaming: {}, threads: { t1: { state: "open" }, t2: { state: "open" } } };
+	const { f, list, asked, said } = renamePage(S, () => new Promise((r) => { settle = r; }));
+	f.startRename(list[0]);
+	f.renameThread("t1", "First");
+	const locked = f.renameForm(list[0]);
+	const [input, save, cancel] = locked.childNodes as [FakeEl & { readOnly?: boolean }, FakeEl, FakeEl];
+	assert.deepEqual([input.readOnly, save.disabled, cancel.disabled, save.textContent], [true, true, true, "Saving…"]);
+	input.onkeydown!({ key: "Escape", preventDefault() {}, stopPropagation() {} });
+	cancel.onclick!({ stopPropagation() {} });
+	assert.equal(S.editTitle, "t1", "Esc and Cancel can't outrun the write");
+	// The pilot moves on to rename t2 while t1's save is in flight; t1's answer leaves t2's box as it is.
+	f.startRename(list[1]);
+	S.editTitleText = "Half typed";
+	settle({ ok: true, body: { thread: "t1", title: "First", changed: true } });
+	await new Promise((r) => setImmediate(r));
+	assert.deepEqual([S.threads.t1.title, S.editTitle, S.editTitleText, asked.length, said.at(-1)], ["First", "t2", "Half typed", 1, "toast:Renamed: First"]);
 });
 
 test("page: Park asks brij's page-only /api/park with the key, collapses the thread, marks it parked at once and says where it went; a refusal says katy's reason", async () => {
