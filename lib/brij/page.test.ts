@@ -1122,7 +1122,7 @@ test("page: the thread just opened pins the view only until the pilot scrolls, a
 test("page: ticking Include parked, or unticking it, keeps the thread at the view's top where it was", () => {
 	const html = page("n");
 	assert.ok(html.includes('cb.setAttribute("data-focus", "include-parked");'), "the box keeps the keyboard focus through the redraw");
-	assert.ok(html.includes("cb.onchange = function () { S.includeParked = cb.checked; saveIncludeParked(); renderFeed(); };"), "no hold of its own: the feed's anchor keeps the view");
+	assert.ok(html.includes("cb.onchange = function () { S.includeParked = cb.checked; S.parkedByLink = false; saveIncludeParked(); renderFeed(); };"), "no hold of its own: the feed's anchor keeps the view");
 	const f = scrollFns(html);
 	const t = (id: string): Thread => ({ id, cards: [{ id: `${id}c`, h: 120 }] });
 	const open = Array.from({ length: 8 }, (_, i) => t(`t${i}`));
@@ -1744,7 +1744,7 @@ test("page says how many threads the effort filter hides, with Show all, and kee
 	const deps: Record<string, unknown> = {
 		S, $: (id: string) => (id === "viewsnote" ? note : views), el: dom.el, isNew: () => false, threadList: () => all, inEffort, filterEffort: () => S.effort ?? "audit-log",
 		effortLabel: (k: string) => (k === "hero" ? "Hero (no effort)" : k === "*" ? "All" : k), anyExpanded: () => false, Fold: { setAll() {} }, stowThread() {}, renderFeed: () => redraws++, toBottomNext: false, renderSweep() {},
-		inSearch, searching: () => Boolean(String(S.search ?? "").trim()), isParked: () => false, inFeed: (x: { state: string }, v: string) => (v === "resolved" ? x.state === "resolved" : x.state !== "resolved"),
+		inSearch, searching: () => Boolean(String(S.search ?? "").trim()), isParked: () => false, parkedInEffort: () => [], inFeed: (x: { state: string }, v: string) => (v === "resolved" ? x.state === "resolved" : x.state !== "resolved"),
 	};
 	const renderViews = new Function(...Object.keys(deps), `${src}; return renderViews;`)(...Object.values(deps)) as (list: unknown[]) => void;
 	// The note is its own line under the tabs (#viewsnote), so the phone's one scrolling tab row can't hide it.
@@ -2707,7 +2707,7 @@ test("page: a view in the frame opens a thread in the chat (brijOpenThread): eve
 	window.brijOpenThread!('x"]{}');
 	assert.equal(rendered, 1, "only a thread id");
 	window.brijOpenThread!("p-1");
-	assert.deepEqual([S.includeParked, saved, rendered], [true, [true], 2], "a parked one ticks Include parked, so it shows");
+	assert.deepEqual([S.includeParked, S.parkedByLink, saved, rendered], [true, true, [true], 2], "a parked one ticks Include parked, so it shows, and the box will say a link ticked it");
 });
 
 test("page: the sheet gives focus back to what opened it: the Home button, or Katy", () => {
@@ -3391,6 +3391,8 @@ test("/katy shows a blocked agent (its card waiting over 2 minutes); a roster wi
 });
 
 // Parked threads (katy-rpc 1.26.68): ideas or specs kept for later, out of the sweep's way.
+/** The page's own parkedInEffort: the one filter for the open parked threads in this effort. */
+const parkedInEffortSrc = (html: string) => /function parkedInEffort\(list\) \{[^\n]*\}/.exec(html)![0];
 /** The Open tab's views row and Include parked box, against the fake DOM. */
 function parkedViews(S: Record<string, any>, threads: { id: string; state: string }[], fresh: Set<string> = new Set()) {
 	const html = page("n");
@@ -3455,6 +3457,49 @@ test("page: Include parked (N) is a checkbox on the Open tab's row, off by defau
 	assert.deepEqual([v.inFeed({ id: "p1", state: "open" }, "open"), v.inFeed({ id: "t1", state: "open" }, "open")], [false, true]);
 	S.includeParked = true;
 	assert.equal(v.inFeed({ id: "p1", state: "open" }, "open"), true);
+	assert.ok(!css.includes(".inclparked .asked"), "no dead rule: the label's New count sits in its text span");
+});
+
+test("page: ticked by a link (a parked thread opened from elsewhere), the box says why parked threads show, till the pilot unticks it", () => {
+	const threads = [{ id: "t1", state: "open" }, { id: "p1", state: "open" }];
+	const S = parkedState(threads.map((t) => t.id), { includeParked: true, parkedByLink: true });
+	const v = parkedViews(S, threads);
+	const lb = v.box()!;
+	const cb = lb.childNodes[0]! as FakeEl & { checked: boolean };
+	assert.match(lb.title, /^Ticked when you opened a parked thread; untick to hide them again\. Hide the parked threads/);
+	assert.equal(lb.attrs["data-by-link"], "1");
+	assert.equal(cb.attrs["aria-label"], "Include parked (1), ticked when you opened a parked thread; untick to hide them again");
+	assert.equal(lb.textContent, "Include parked (1)", "the row stays as short as before: the why is on its tooltip and its label");
+	// The pilot's own untick, or tick, is theirs: the why goes.
+	cb.checked = false;
+	cb.onchange!();
+	assert.deepEqual([S.includeParked, S.parkedByLink], [false, false]);
+	cb.checked = true;
+	cb.onchange!();
+	const mine = v.box()!;
+	assert.match(mine.title, /^Hide the parked threads/);
+	assert.equal(mine.attrs["data-by-link"], undefined);
+	// Off, a stale parkedByLink says nothing.
+	assert.match(parkedViews(parkedState(["t1", "p1"], { parkedByLink: true }), threads).box()!.title, /^Show the parked threads/);
+});
+
+test("page: one filter, parkedInEffort, counts the open parked threads in this effort for the box, the hidden ones' notes and Park's toast", () => {
+	const html = page("n");
+	const S: Record<string, any> = { closed: {}, threads: { p1: { parked: {} }, p2: { parked: {} }, p3: { parked: {} }, t1: {} } };
+	const threads = [
+		{ id: "p1", state: "open", effort: "a", messages: [{}] },
+		{ id: "p2", state: "open", effort: "b", messages: [{}] },
+		{ id: "p3", state: "open", effort: "a", messages: [{ approval: {} }] },
+		{ id: "t1", state: "open", effort: "a", messages: [{}] },
+	];
+	const src = html.slice(html.indexOf("function isApproval(t)"), html.indexOf("function renderViews(list)")) + parkedInEffortSrc(html) + html.slice(html.indexOf("function isParked(t)"), html.indexOf("// What the threads weigh toward Sweep's marks"));
+	const parkedInEffort = new Function("S", "threadList", "inEffort", `${src}; return parkedInEffort;`)(S, () => threads, (t: { effort: string }) => t.effort === "a") as (list?: unknown[]) => { id: string }[];
+	assert.deepEqual(parkedInEffort().map((t) => t.id), ["p1"], "this effort's, open, not an approval card");
+	assert.deepEqual(parkedInEffort(threads).map((t) => t.id), ["p1", "p2"], "of a given list (renderFeed's, searched)");
+	assert.ok(html.includes("\t\tvar parked = parkedInEffort();"), "the box");
+	assert.ok(html.includes('var hiddenParked = S.view === "open" && !S.includeParked ? parkedInEffort(list) : [];'), "the hidden ones' notes");
+	assert.ok(html.includes('Include parked (" + parkedInEffort().length + ")'), "Park's toast");
+	assert.ok(!html.includes("filter(inEffort).filter(isParked)") && html.split('inView(t, "open") && isParked(t)').length === 2, "no filter of its own anywhere else");
 });
 
 test("page: Include parked is remembered in this browser, per brij; a broken storage reads as off", () => {
@@ -3463,18 +3508,24 @@ test("page: Include parked is remembered in this browser, per brij; a broken sto
 	const store = new Map<string, string>();
 	const localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) };
 	const S: Record<string, unknown> = {};
-	const make = (ls: unknown) => new Function("S", "localStorage", "location", `${src}; return { loadIncludeParked, saveIncludeParked };`)(S, ls, { port: "4100" }) as { loadIncludeParked: () => boolean; saveIncludeParked: () => void };
+	const make = (ls: unknown) => new Function("S", "localStorage", "location", `${src}; return { loadIncludeParked, loadParkedByLink, saveIncludeParked };`)(S, ls, { port: "4100" }) as { loadIncludeParked: () => boolean; loadParkedByLink: () => boolean; saveIncludeParked: () => void };
 	const f = make(localStorage);
-	assert.equal(f.loadIncludeParked(), false, "off by default");
+	assert.deepEqual([f.loadIncludeParked(), f.loadParkedByLink()], [false, false], "off by default");
 	S.includeParked = true;
 	f.saveIncludeParked();
 	assert.deepEqual([...store], [["brij-include-parked-4100", "1"]]);
-	assert.equal(f.loadIncludeParked(), true);
+	assert.deepEqual([f.loadIncludeParked(), f.loadParkedByLink()], [true, false]);
+	// Ticked by a link: on, and a reload still says why.
+	S.parkedByLink = true;
+	f.saveIncludeParked();
+	assert.deepEqual([...store], [["brij-include-parked-4100", "link"]]);
+	assert.deepEqual([f.loadIncludeParked(), f.loadParkedByLink()], [true, true]);
 	S.includeParked = false;
 	f.saveIncludeParked();
-	assert.deepEqual([store.size, f.loadIncludeParked()], [0, false]);
+	assert.deepEqual([store.size, f.loadIncludeParked(), f.loadParkedByLink()], [0, false, false]);
+	assert.ok(page("n").includes("includeParked: loadIncludeParked(), parkedByLink: loadParkedByLink()"));
 	const broken = make({ getItem() { throw new Error("denied"); }, setItem() { throw new Error("denied"); }, removeItem() { throw new Error("denied"); } });
-	assert.equal(broken.loadIncludeParked(), false);
+	assert.deepEqual([broken.loadIncludeParked(), broken.loadParkedByLink()], [false, false]);
 	assert.doesNotThrow(() => broken.saveIncludeParked());
 });
 
@@ -3503,7 +3554,7 @@ test("page: off, the Open list hides parked threads; on, they keep their place b
 	const draw = () => {
 		feed.textContent = "";
 		counts.length = 0;
-		new Function(...Object.keys(deps), `${inFeedSrc}\n${body}`)(...Object.values(deps));
+		new Function(...Object.keys(deps), `${inFeedSrc}\n${parkedInEffortSrc(html)}\n${body}`)(...Object.values(deps));
 		return feed.childNodes.map((c) => c.attrs["data-thread"] ?? c.textContent);
 	};
 	assert.deepEqual(draw(), ["t1", "t2"], "off: no parked thread, and no line for them");
@@ -3585,9 +3636,10 @@ test("page: Park asks brij's page-only /api/park with the key, collapses the thr
 	const deps: Record<string, unknown> = {
 		S, Fold: { set: (...a: unknown[]) => folded.push(a) }, api: (path: string, body: unknown) => { asked.push([path, body]); return Promise.resolve(answer); }, APPROVER: "KEY", renderFeed() {},
 		toast: (t: string) => said.push(`toast:${t}`), notify: (t: string) => said.push(`notify:${t}`), threadList: () => list, inEffort: () => true, isParked: (t: { id: string }) => Boolean(S.threads[t.id].parked), setTimeout() {}, location: {},
+		inView: () => true,
 	};
 	const start = html.indexOf("function parkThread(id, on)");
-	const parkThread = new Function(...Object.keys(deps), `${html.slice(start, html.indexOf('document.addEventListener("click"', start))}; return parkThread;`)(...Object.values(deps)) as (id: string, on: boolean) => void;
+	const parkThread = new Function(...Object.keys(deps), `${parkedInEffortSrc(html)}\n${html.slice(start, html.indexOf('document.addEventListener("click"', start))}; return parkThread;`)(...Object.values(deps)) as (id: string, on: boolean) => void;
 	parkThread("t1", true);
 	parkThread("t1", true);
 	await new Promise((r) => setImmediate(r));

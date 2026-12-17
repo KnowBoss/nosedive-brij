@@ -147,7 +147,8 @@ unparks it. katy marks a parked thread `parked: true` (with `parkedAt` and `park
 **Include parked (N)** checkbox, off by default and remembered in this browser: off, parked threads leave the Open list
 (and its count), and a search's count says how many parked threads also match; on, they show in time order among the
 open threads, not in a block, each marked with a **Parked** chip on its row and its head and drawn muted (a dotted
-border, its gist in the muted colour); a view that opens a parked thread in the chat ticks it. katy's word leaves a thread parked, so the checkbox's label carries a New count
+border, its gist in the muted colour); a view that opens a parked thread in the chat ticks it, and the box's tooltip then says so ("Ticked when you opened a
+parked thread") until the pilot unticks or ticks it. katy's word leaves a thread parked, so the checkbox's label carries a New count
 and a Decide mark when a parked thread has one, hidden or not. Sweep sends parked threads whether the box is ticked or
 not, after the open ones; it weighs a parked thread at
 `PARKED_SWEEP_WEIGHT` (0.1, not 1) toward its near and over marks (its 60-thread cap still counts every thread), and its instruction leaves parked threads out of the
