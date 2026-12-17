@@ -647,7 +647,9 @@ test("page's thread Actions popover: two clicks to Where's this at?, Explain / h
 	assert.ok(html.includes("if (rec) add(\"proceed\""), "only when katy's open question has a recommendation");
 	assert.ok(html.includes('api("/api/thread-request", body)') && html.includes("var body = { thread: id, kind: kind, key: APPROVER };"), "page-only, with the approver key");
 	assert.ok(html.includes('b.setAttribute("aria-haspopup", "menu");') && html.includes('m.setAttribute("role", "menu");') && html.includes('x.setAttribute("role", "menuitem");'));
-	assert.ok(html.includes('x.setAttribute("aria-describedby", h.id);') && html.includes('var h = el("span", "hint", hint);'), "each item's hint is a line of its own: on focus and on a phone, not hover only");
+	assert.ok(html.includes("x.title = hint;"), "each item's hint is its tooltip");
+	assert.ok(html.includes('var h = el("span", "", hint);') && html.includes("h.hidden = true;") && html.includes('x.setAttribute("aria-describedby", h.id);'), "and its accessible description, from a hidden span: no line under the label, so the menu stays short");
+	assert.ok(!html.includes('var h = el("span", "hint", hint);'), "no visible hint line under each item");
 	assert.ok(html.includes('ev.key === "ArrowDown" || ev.key === "ArrowUp"') && html.includes('ev.key !== "Escape" || ev.defaultPrevented || S.actions === null'), "arrows move, Esc closes and refocuses");
 	assert.ok(html.includes("@media (pointer:coarse){.tmenuwrap .menu button{min-height:44px}}"), "44 px items on touch");
 	assert.ok(html.includes("var first = actionsShown !== id;") && html.includes("placeMenu(m, first);\n"), "placed as the thread menu is: upward when there's no room below");
