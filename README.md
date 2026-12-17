@@ -60,6 +60,7 @@ Every command prints one line of JSON: `{"ok":true,...}`, or `{"ok":false,"error
 | `brij:stop` | Stops the hero's brij |
 | `brij:restart [--checkout <dir>] [--port <n>] [--timeout <seconds>] [--dry-run]` | Stops brij and the `katy:rpc` it started, then starts it again on the same port and token (on `--checkout`, another checkout of this repo, else the one it ran on), and prints `url`, `port`, `pid`, `previous`, `stopped`, `checkout`, `branch`, `sha` once its rpc serves; `--dry-run` signals nothing |
 | `brij:status` | Whether brij runs, and its link |
+| `brij:fixture [--threads <n>] [--messages <n>] [...] [--seed <n>] [--into <dir>]` | Makes a scratch hero full of invented threads, for testing brij by hand, and prints the command that serves it ([Develop](#test-by-hand-a-scratch-hero-with-fixture-threads)) |
 
 The reader (`/read/<path>`) renders a hero `.md` with marked, DOMPurify and mermaid, the cape's own pinned npm
 packages (marked 18.4.0, MIT; DOMPurify 3.5.1, used under Apache-2.0; mermaid 12.4.1, MIT), installed when the cape is
@@ -391,3 +392,33 @@ npm run core-types  # a plain clone only: clones KnowBoss/nosedive-core into ../
 npm run typecheck   # needs a built nosedive-core beside this checkout (../nosedive-core or ../core)
 node lib/brij/serve-main.ts --port 0   # brij:serve --foreground from this checkout, run in a hero
 ```
+
+### Test by hand: a scratch hero with fixture threads
+
+To try a change against many threads (search, Sweep, scrolling, rendering), make a scratch hero instead of
+hand-rolling one, and serve this checkout's brij on it:
+
+```sh
+npm run fixture -- --threads 300 --messages 10 --efforts 4 --questions 20 --seed 7
+```
+
+It prints one line of JSON: `hero` (the scratch hero), `serve` (the command that runs brij on it, on a free `port`, with
+the scratch's own `NOSEDIVE_USER_DIR` and katy), `clean` (the command that removes it all) and `digest` (what the seed
+and flags made). Copy `serve` into a terminal and open the `url` it prints; stop it with Ctrl+C, then run `clean`.
+
+| Flag | Default | What it adds |
+| --- | --- | --- |
+| `--threads <n>` | 20 | Threads, the pilot's and katy's messages in turn |
+| `--messages <n>` | 4 | Messages per thread |
+| `--long <n>` | 0 | One more thread, "A very long thread", of `n` messages |
+| `--titled <n>` | 0 | Threads katy starts with a title |
+| `--questions <n>` | 0 | Threads ending with katy's question: three options with hints, one recommended |
+| `--parked <n>` | 0 | Threads the pilot parked (needs katy-rpc 1.26.68; see `--katy`) |
+| `--special <n>` | 0 | Threads of markdown, HTML, code fences, emoji, other scripts, long words, quotes and paths |
+| `--efforts <n>` | 1 | Spreads the threads over the hero and `n - 1` efforts |
+| `--seed <n>` | 1 | The same seed and flags make the same conversation, times included |
+| `--into <dir>` | a new temp dir | A missing or empty dir outside any git checkout |
+| `--katy <dir>` | brij's pinned katy | A checkout of nosedive-katy to write and serve with |
+
+It never writes into a real hero: only into a new temp dir, or `--into` a missing or empty dir that no git checkout
+holds. 3,000 messages take about a minute. In a hero that wears brij, `nosedive brij:fixture` takes the same flags.

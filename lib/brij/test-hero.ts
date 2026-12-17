@@ -14,9 +14,9 @@ import { serve, type ServeOpts } from "./server.ts";
 export const ROOT = "01a25ba0-0000-7000-8000-000000000001";
 export const SHAPED = "01a25ba0-0000-7000-8000-000000000002";
 
-/** A throwaway hero: a git checkout with a root and one goal, `.nosedive/local` ignored. */
-export function makeHero(): string {
-	const dir = mkdtempSync(join(tmpdir(), "brij-hero-"));
+/** A throwaway hero: a git checkout with a root and one goal, `.nosedive/local` ignored; in a new temp dir, else in `into` (an empty one). */
+export function makeHero(into?: string): string {
+	const dir = into ?? mkdtempSync(join(tmpdir(), "brij-hero-"));
 	spawnSync("git", ["init", "-q", "-b", "main", dir]);
 	mkdirSync(join(dir, "kb"));
 	mkdirSync(join(dir, ".nosedive", "local"), { recursive: true });
