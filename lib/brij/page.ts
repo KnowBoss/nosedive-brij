@@ -3081,16 +3081,27 @@ function threadMenu(id) {
 	}
 	return wrap;
 }
-// The menu opens below its \u22ef, or above it when the feed has more room there (the last thread's menu fell behind the
-// composer); when it opens, the feed scrolls just enough to show all of it, and not on each redraw
+// The menu opens below its button, or above it when it doesn't fit below (the last thread's menu fell behind the
+// composer) but does above; when it opens, the feed scrolls just enough to show all of it, and not on each redraw
 // after, so the pilot can scroll away. Runs before the menu is painted.
 var menuShown = null;
 function placeMenu(m, scroll) {
 	if (!m.isConnected) return;
-	var feed = $("feed").getBoundingClientRect();
-	var at = m.parentNode.getBoundingClientRect();
-	if (m.getBoundingClientRect().bottom > feed.bottom && at.top - feed.top > feed.bottom - at.bottom) m.className += " up";
+	var f = $("feed");
+	var box = m.getBoundingClientRect();
+	if (menuUp(f.getBoundingClientRect(), m.parentNode.getBoundingClientRect(), box.bottom - box.top, f.scrollTop || 0)) m.className += " up";
 	if (scroll && m.scrollIntoView) m.scrollIntoView({ block: "nearest" });
+}
+// Upward only where all of it can be seen: the feed scrolls to show what hangs below its content, never what is cut
+// off above its top, so a menu taller than the room above the top thread's button was clipped by the feed. Down when
+// it fits below; up when it fits above, in view or by scrolling the feed up, with more room there; else down.
+function menuUp(feed, at, height, scrollTop) {
+	var need = height + 4;
+	var below = feed.bottom - at.bottom;
+	var above = at.top - feed.top;
+	if (need <= below) return false;
+	if (need <= above) return true;
+	return need <= above + scrollTop && above > below;
 }
 document.addEventListener("click", function (ev) {
 	if (S.threadMenu === null || (ev.target.closest && ev.target.closest(".tmenuwrap"))) return;
