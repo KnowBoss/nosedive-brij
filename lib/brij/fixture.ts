@@ -158,10 +158,10 @@ export function fixtureOpts(args: Args): FixtureOpts {
 
 /**
  * The env variables that point git somewhere other than its `-C` dir (`git rev-parse --local-env-vars`, and those that
- * stop or widen its search for a repo): a fixture run from a git hook, or under a caller's GIT_DIR, must not write into
- * the caller's repo, nor miss the checkout `--into` is in.
+ * stop or widen its search for a repo, or swap in a caller's config or hooks): a fixture run from a git hook, or under a
+ * caller's GIT_DIR, must not write into the caller's repo, nor miss the checkout `--into` is in.
  */
-export const GIT_ENV = ["GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_CONFIG", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT", "GIT_OBJECT_DIRECTORY", "GIT_DIR", "GIT_WORK_TREE", "GIT_IMPLICIT_WORK_TREE", "GIT_GRAFT_FILE", "GIT_INDEX_FILE", "GIT_NO_REPLACE_OBJECTS", "GIT_REPLACE_REF_BASE", "GIT_PREFIX", "GIT_SHALLOW_FILE", "GIT_COMMON_DIR", "GIT_NAMESPACE", "GIT_CEILING_DIRECTORIES", "GIT_DISCOVERY_ACROSS_FILESYSTEM"];
+export const GIT_ENV = ["GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_CONFIG", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT", "GIT_CONFIG_GLOBAL", "GIT_TEMPLATE_DIR", "GIT_OBJECT_DIRECTORY", "GIT_DIR", "GIT_WORK_TREE", "GIT_IMPLICIT_WORK_TREE", "GIT_GRAFT_FILE", "GIT_INDEX_FILE", "GIT_NO_REPLACE_OBJECTS", "GIT_REPLACE_REF_BASE", "GIT_PREFIX", "GIT_SHALLOW_FILE", "GIT_COMMON_DIR", "GIT_NAMESPACE", "GIT_CEILING_DIRECTORIES", "GIT_DISCOVERY_ACROSS_FILESYSTEM"];
 
 /** `env` without GIT_ENV: what every git the fixture spawns runs with. */
 export function gitEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
@@ -170,9 +170,9 @@ export function gitEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv 
 	return out;
 }
 
-/** git in `cwd`, with gitEnv(). */
+/** git in `cwd`, with gitEnv() and its messages in English (scratchRoot reads one). */
 function gitIn(cwd: string, ...args: string[]): { ok: boolean; out: string; err: string } {
-	const res = spawnSync("git", ["-C", cwd, ...args], { encoding: "utf8", windowsHide: true, env: gitEnv() });
+	const res = spawnSync("git", ["-C", cwd, ...args], { encoding: "utf8", windowsHide: true, env: { ...gitEnv(), LC_ALL: "C" } });
 	return { ok: res.status === 0, out: (res.stdout ?? "").trim(), err: (res.stderr ?? "").trim() };
 }
 
@@ -185,10 +185,12 @@ function gitOk(cwd: string, ...args: string[]): void {
 /**
  * Where the scratch goes: a new temp dir, else `into` when it is missing (made) or an empty directory, and in no git
  * repo (a hero's checkout or its .git included), so nothing is ever written into a real hero. Every check comes before
- * the dir is made, so a refused `--into` leaves nothing behind.
+ * the dir is made, so a refused `--into` leaves nothing behind. It fails closed: `--into` counts as outside a repo only
+ * when git says "not a git repository"; any other git error (dubious ownership, permissions, a broken config) refuses it.
+ * `made`: the dir is the fixture's own (a temp dir, or an `--into` it made), so a failure removes it whole.
  */
-export function scratchRoot(into?: string): string {
-	if (into === undefined) return realpathSync(mkdtempSync(join(tmpdir(), "brij-fixture-")));
+export function scratchRoot(into?: string): { root: string; made: boolean } {
+	if (into === undefined) return { root: realpathSync(mkdtempSync(join(tmpdir(), "brij-fixture-"))), made: true };
 	const dir = resolve(into);
 	const exists = existsSync(dir);
 	if (exists) {
@@ -198,12 +200,14 @@ export function scratchRoot(into?: string): string {
 	// A missing dir is checked by its parent, the dir it would be made in.
 	const probe = realpathSync(exists ? dir : dirname(dir));
 	const shown = exists ? probe : join(probe, basename(dir));
-	if (gitIn(probe, "rev-parse", "--git-dir").ok) {
+	const repo = gitIn(probe, "rev-parse", "--git-dir");
+	if (repo.ok) {
 		const top = gitIn(probe, "rev-parse", "--show-toplevel");
 		throw new BrijError(`brij: --into ${shown} is inside the git repo ${top.ok ? top.out : probe}: name a dir outside any repo, or leave --into out for a temp dir`, "in-repo");
 	}
+	if (!/not a git repository/i.test(repo.err)) throw new BrijError(`brij: --into ${shown}: git can't tell whether it is in a repo, so it is refused: ${repo.err || "git didn't run"}`, "in-repo");
 	if (!exists) mkdirSync(dir);
-	return realpathSync(dir);
+	return { root: realpathSync(dir), made: !exists };
 }
 
 /** Whether `dir` holds katy's source: `lib/katy/commands.ts` and `rpc-main.ts`. */
@@ -308,11 +312,14 @@ export async function makeFixture(opts: FixtureOpts, where: { cwd: string; into?
 	const brij = where.brij ?? CHECKOUT;
 	const serveMain = join(brij, "lib", "brij", "serve-main.ts");
 	if (!existsSync(serveMain)) throw new BrijError(`brij: ${brij} has no lib/brij/serve-main.ts to serve the fixture with: run it from a checkout of brij`, "no-checkout");
-	const root = scratchRoot(where.into);
+	const { root, made } = scratchRoot(where.into);
 	const hero = join(root, "hero");
 	const user = join(root, "user");
 	const katy = join(root, "katy");
+	const origin = join(root, "origin.git");
 	let items: number;
+	let version: string | null;
+	let port: number;
 	try {
 		mkdirSync(hero);
 		mkdirSync(user);
@@ -325,7 +332,6 @@ export async function makeFixture(opts: FixtureOpts, where: { cwd: string; into?
 		g("add", "-A");
 		g("commit", "-q", "-m", "fixture: a scratch hero");
 		// Its origin: a bare repo in the scratch dir, so katy's efforts (branches it fetches and pushes) stay in it.
-		const origin = join(root, "origin.git");
 		// A bare clone of the hero (brij itself never pushes), then fetched back as the hero's origin.
 		const bare = spawnSync("git", ["clone", "-q", "--bare", hero, origin], { encoding: "utf8", env: gitEnv() });
 		if (bare.status !== 0) throw new BrijError(`brij: git clone --bare failed in the scratch dir: ${bare.stderr.trim()}`, "failed", 500);
@@ -335,15 +341,16 @@ export async function makeFixture(opts: FixtureOpts, where: { cwd: string; into?
 		cpSync(join(katySource, "lib"), join(katy, "lib"), { recursive: true });
 		if (existsSync(join(katySource, "package.json"))) cpSync(join(katySource, "package.json"), join(katy, "package.json"));
 		({ items } = await write(p, hero, user, katy));
+		version = /RPC_VERSION = "([^"]+)"/.exec(readFileSync(join(katy, "lib", "katy", "rpc.ts"), "utf8"))?.[1] ?? null;
+		port = await freePort();
 	} catch (error) {
-		// A fixture that failed leaves nothing behind: its temp dir goes, and an --into dir is empty again.
-		if (where.into === undefined) rmSync(root, { recursive: true, force: true });
-		else for (const name of readdirSync(root)) rmSync(join(root, name), { recursive: true, force: true });
+		// A fixture that failed removes only what it made: its own dir (a temp dir, or an --into it made) whole, else
+		// the four things it puts in an --into dir, and nothing else in it.
+		if (made) rmSync(root, { recursive: true, force: true });
+		else for (const dir of [hero, user, katy, origin]) rmSync(dir, { recursive: true, force: true });
 		throw error;
 	}
 	const rpc = join(katy, "lib", "katy", "rpc-main.ts");
-	const version = /RPC_VERSION = "([^"]+)"/.exec(readFileSync(join(katy, "lib", "katy", "rpc.ts"), "utf8"))?.[1] ?? null;
-	const port = await freePort();
 	const env = { NOSEDIVE_HERO: hero, NOSEDIVE_USER_DIR: user, BRIJ_KATY_RPC: JSON.stringify([process.execPath, rpc]) };
 	// `env` first, so it runs as one command in any shell (and with `exec` in front).
 	const serve = ["env", ...Object.entries(env).map(([k, v]) => `${k}=${quote(v)}`), quote(process.execPath), quote(serveMain), "--port", String(port)].join(" ");
