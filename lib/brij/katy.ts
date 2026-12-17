@@ -158,7 +158,7 @@ export function isBusy(e: unknown): boolean {
 }
 
 /** The katy commands that write the conversation: each gets a `key` (katy's idempotency key) when the caller gave none. */
-export const WRITES = new Set(["tell", "answer", "withdraw", "close", "reopen", "delete", "seen", "close-request", "help-request", "thread-request", "unsettle", "find-work", "proposal-approve", "proposal-decline", "push-request", "effort-switch", "hire", "fire", "approval", "approval-decide", "import", "presence", "park", "unpark"]);
+export const WRITES = new Set(["tell", "answer", "withdraw", "close", "reopen", "delete", "seen", "close-request", "help-request", "thread-request", "unsettle", "find-work", "proposal-approve", "proposal-decline", "push-request", "close-iteration-request", "effort-switch", "hire", "fire", "approval", "approval-decide", "import", "presence", "park", "unpark"]);
 
 /** This checkout (lib/brij/katy.ts is two folders down). */
 const CAPE_DIR = dirname(dirname(dirname(fileURLToPath(import.meta.url))));

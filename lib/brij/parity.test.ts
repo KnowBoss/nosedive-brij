@@ -470,6 +470,25 @@ test("Find work for idle agents: page-only; katy's find-work for every idle name
 	});
 });
 
+test("Close iteration: page-only, next is iteration or done; an older katy reads as an update hint; off an iteration there is nothing to close", async () => {
+	await withServer(async (s) => {
+		await ready(s);
+		const page = await pageOf(s);
+		assert.equal((await post(s, "/api/close-iteration", { next: "done" })).status, 403, "the token alone can't ask");
+		for (const next of [undefined, "", "later", 1]) {
+			const bad = await page("/api/close-iteration", { next });
+			assert.deepEqual([bad.status, bad.body.code], [400, "invalid"], JSON.stringify(next));
+		}
+		const asked = await page("/api/close-iteration", { next: "iteration", effort: "ui-polish" });
+		// katy-rpc 1.26.83 hears close-iteration-request; this checkout is in the hero mode, on no iteration.
+		if (katyRpcAtLeast(1, 26, 83)) assert.deepEqual([asked.status, asked.body.code], [409, "no-iteration"], JSON.stringify(asked.body));
+		else {
+			assert.deepEqual([asked.status, asked.body.code], [409, "katy-version"], JSON.stringify(asked.body));
+			assert.match(asked.body.error, /predates Close iteration \(1\.26\.83\): update the katy cape/);
+		}
+	});
+});
+
 test("Find work for idle agents: a bad effort name is refused with why, as Switch refuses one, never swapped for the hero", async () => {
 	await withServer(async (s) => {
 		await ready(s);
