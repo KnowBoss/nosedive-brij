@@ -738,7 +738,7 @@ test("page marks a thread the session asked in New, in its place by activity wit
 	assert.ok(!html.includes("shown.filter(isNew).concat("), "not pinned first: new ones sit at the bottom of the list");
 	assert.ok(html.includes('(fresh ? ", " + fresh + " new" : "")'), "the tab counts them");
 	assert.ok(html.includes("if (isNew(t)) line.insertBefore(askedBadge(), line.firstChild);") && html.includes('box.appendChild(askedBadge());'), "the badge, collapsed or expanded");
-	assert.ok(html.includes("line.onclick = function () { var f = document.activeElement === line; Fold.set(t.id, false); seen(t.id); holdOn(t.id); renderFeed(); refocus(t.id, f); };"), "expanding it marks it seen");
+	assert.ok(html.includes("line.onclick = function () { var f = document.activeElement === line; Fold.set(t.id, false); seen(t.id); holdOn(t.id); renderFeed(); refocus(t.id, f); showMatch(t.id); };"), "expanding it marks it seen");
 	assert.ok(html.includes('box.addEventListener("click", function () { seen(t.id); });'), "so does a click in it");
 	assert.ok(html.includes('api("/api/seen", { thread: id, key: APPROVER })'), "page-only, with the key");
 });
@@ -1908,16 +1908,18 @@ test("page's recommended option is outlined and tagged, not filled", () => {
 });
 
 /** The page's option buttons and folded thread line, run against the fake DOM. */
-function decides(S: Record<string, unknown>) {
+function decides(S: Record<string, unknown>, over: { document?: Record<string, unknown>; [dep: string]: unknown } = {}) {
+	const { document: doc, ...rest } = over;
 	const html = page("n", "KEY");
 	const cut = (from: string, to: string) => html.slice(html.indexOf(from), html.indexOf(to, html.indexOf(from)));
 	const src = [THREAD_SEARCH, cut("function kindChip(k, n) {", "function messageCard(m) {"), cut("function optionsBox(o) {", "// An answer katy settled"), cut("function firstLine(text) {", "// An approval note's live line")].join("\n");
 	const dom = fakeDom();
 	const asked: unknown[] = [];
 	const deps: Record<string, unknown> = {
-		S, el: dom.el, document: { ...dom.document, createElement: (tag: string) => dom.el(tag), createTextNode: (text: string) => dom.el("#text", "", text) }, stale: () => false, APPROVER: "KEY", notify: () => {}, clock: (t: string) => t, katyName: () => "katy", settledNote: () => dom.el("span"),
+		S, el: dom.el, document: { ...dom.document, createElement: (tag: string) => dom.el(tag), createTextNode: (text: string) => dom.el("#text", "", text), ...doc }, stale: () => false, APPROVER: "KEY", notify: () => {}, clock: (t: string) => t, katyName: () => "katy", settledNote: () => dom.el("span"),
 		api: (path: string, body: unknown) => { asked.push([path, body]); return new Promise(() => {}); },
 		activeAt: () => "2026-12-10T16:41:00.000Z", Fold: { since: () => null, set: () => {} }, stateChip: () => dom.el("span"), isNew: () => false, askedBadge: () => dom.el("span"), seen: () => {}, holdOn: () => {}, renderFeed: () => {}, refocus: () => {},
+		...rest,
 	};
 	const fns = new Function(...Object.keys(deps), `${src}; return { optionsBox, foldedLine };`)(...Object.values(deps)) as { optionsBox: (o: unknown) => FakeEl; foldedLine: (t: unknown) => FakeEl };
 	return { ...fns, asked };
@@ -1999,6 +2001,45 @@ test("page: a folded thread under a search marks the match in its gist, or shows
 	const md = { id: "M", messages: [{ id: "m", from: "session", text: "1 Decide waiting on you in **health-page** and `x`", replies: [] }] };
 	assert.equal(search.matchSnippet(md, undefined, [], "health", "Morning"), "…iting on you in health-page and x", "markdown's marks out; little before the match, so the row shows it");
 	assert.equal(search.matchSnippet(md, undefined, [], "**health", "Morning"), "…iting on you in **health-page** and `x`", "a query with the marks still finds it");
+});
+
+// A query with doubled whitespace, a tab or an nbsp threw in matchSnippet (the excerpt's whitespace collapsed, the
+// query's not, so no range) and blanked the feed.
+test("page: a search with doubled whitespace, a tab or an nbsp finds its snippet and marks it, never throws", () => {
+	const fold = (t: unknown, q: string) => decides({ decisions: [], closed: {}, threads: {}, search: q }).foldedLine(t).childNodes.find((n) => n.className === "gist")!;
+	const marks = (n: FakeEl): string[] => [...(n.tagName === "MARK" ? [n.textContent] : []), ...n.childNodes.flatMap(marks)];
+	// Each its own thread id: the search cache keys a thread's folded text by its id and shape, not its words.
+	const t = (text: string) => ({ id: "W-" + JSON.stringify(text), messages: [{ id: "w1", from: "pilot", text: "Merge it", replies: [{ id: "w2", text }] }] });
+	for (const [q, text, why] of [
+		["PR  215", "The merge of PR  215 needs your approval.", "two spaces"],
+		["PR\t215", "The merge of PR\t215 needs your approval.", "a tab"],
+		["PR\u00a0215", "The merge of PR\u00a0215 needs your approval.", "an nbsp"],
+	]) {
+		assert.equal(search.threadMatches(t(text!), undefined, [], q!), true, `${why}: it matches`);
+		assert.equal(search.matchSnippet(t(text!), undefined, [], q!, "Merge it"), "The merge of PR 215 needs your approval.", `${why}: the snippet, its whitespace collapsed`);
+		const gist = fold(t(text!), q!);
+		const snip = gist.childNodes.find((n) => n.attrs["data-testid"] === "search-snippet")!;
+		assert.ok(snip, `${why}: a snippet follows the gist`);
+		assert.deepEqual(marks(snip), ["PR 215"], `${why}: the match in it is marked`);
+	}
+});
+
+test("page: under a search, opening a folded thread scrolls its first marked match into view, after the redraw", () => {
+	const steps: unknown[] = [];
+	const open = (search: string, mark: boolean) => {
+		steps.length = 0;
+		const document = {
+			querySelector: (sel: string) => { steps.push(["find", sel]); return mark ? { scrollIntoView: (o: unknown) => steps.push(["scroll", o]) } : null; },
+		};
+		const d = decides({ decisions: [], closed: {}, threads: {}, search }, { renderFeed: () => steps.push("redraw"), refocus: () => {}, document });
+		d.foldedLine({ id: "L", messages: [{ id: "l1", from: "pilot", text: "Merge it", replies: [{ id: "l2", text: "PR 215 is ready" }] }] }).onclick!();
+	};
+	open("215", true);
+	assert.deepEqual(steps, ["redraw", ["find", '[data-thread="L"] .msg .text mark'], ["scroll", { block: "center" }]], "the redraw first, then the first match in that thread, centred");
+	open("215", false);
+	assert.deepEqual(steps, ["redraw", ["find", '[data-thread="L"] .msg .text mark']], "no mark in its cards (a title's match): it stays where it opened");
+	open("", true);
+	assert.deepEqual(steps, ["redraw"], "no search: no scroll, as before");
 });
 
 test("page: the search box replaces the Comms subheader, counts its matches, says when none match, Esc clears it and / focuses it", () => {
