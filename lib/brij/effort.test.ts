@@ -96,7 +96,7 @@ test("chatView carries each thread's effort (null: the hero) and katy's newByEff
 	assert.deepEqual(chatView({ threads: [], items: [], newByEffort: { hero: 3 } }).newByEffort, { hero: 3 });
 });
 
-test("Close iteration's request (katy-rpc 1.26.83) shows as the pilot's message starting its thread: katy's title, else what follows the merge", () => {
+test("Close iteration's request (katy-rpc 1.27.1) shows as the pilot's message starting its thread: katy's title, else what follows the merge", () => {
 	const at = "2026-12-10T10:00:00.000Z";
 	const v = chatView({ threads: [], items: [
 		{ kind: "request", id: "c1", at, thread: "c1", title: "Close ui-polish's iteration: the effort is done", data: { action: "close-iteration", next: "done", effort: "ui-polish" }, status: "queued" },

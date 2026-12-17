@@ -225,7 +225,7 @@ export function chatView(result: KatyThreadResult): ChatView {
 			} else if (data.action === "push") {
 				add(pilotMessage(item, { text: item.title ?? `Push ${data.branch ?? data.effort ?? "the effort's branch"}`, request: "push" }));
 			} else if (data.action === "close-iteration") {
-				// katy-rpc 1.26.83: the Focus popover's Close iteration, then the next iteration or, done, the effort retired.
+				// katy-rpc 1.27.1: the Focus popover's Close iteration, then the next iteration or, done, the effort retired.
 				const what = `${data.effort ?? "the effort"}'s iteration`;
 				add(pilotMessage(item, { text: item.title ?? (data.next === "done" ? `Close ${what}: the effort is done` : `Close ${what}: start the next`), request: "close-iteration" }));
 			} else if (item.thread || item.title) {

@@ -480,11 +480,11 @@ test("Close iteration: page-only, next is iteration or done; an older katy reads
 			assert.deepEqual([bad.status, bad.body.code], [400, "invalid"], JSON.stringify(next));
 		}
 		const asked = await page("/api/close-iteration", { next: "iteration", effort: "ui-polish" });
-		// katy-rpc 1.26.83 hears close-iteration-request; this checkout is in the hero mode, on no iteration.
-		if (katyRpcAtLeast(1, 26, 83)) assert.deepEqual([asked.status, asked.body.code], [409, "no-iteration"], JSON.stringify(asked.body));
+		// katy-rpc 1.27.1 hears close-iteration-request; this checkout is in the hero mode, on no iteration.
+		if (katyRpcAtLeast(1, 27, 1)) assert.deepEqual([asked.status, asked.body.code], [409, "no-iteration"], JSON.stringify(asked.body));
 		else {
 			assert.deepEqual([asked.status, asked.body.code], [409, "katy-version"], JSON.stringify(asked.body));
-			assert.match(asked.body.error, /predates Close iteration \(1\.26\.83\): update the katy cape/);
+			assert.match(asked.body.error, /predates Close iteration \(1\.27\.1\): update the katy cape/);
 		}
 	});
 });

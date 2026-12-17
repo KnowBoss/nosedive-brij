@@ -3097,7 +3097,7 @@ test("page: Esc anywhere in the focus chip or its popover closes it, focus back 
 	assert.deepEqual([S.focusOpen, p.dom.find("checkout"), p.asked.length], [false, undefined, 0]);
 });
 
-// Close iteration (katy-rpc 1.26.83): on an iteration of the focused effort, an in-page choice of what follows the merge,
+// Close iteration (katy-rpc 1.27.1): on an iteration of the focused effort, an in-page choice of what follows the merge,
 // then one page-only request; nothing on the hero, off an iteration, or before a choice.
 test("page: Close iteration offers Start iteration N+1 or The effort is done in the popover, asks Katy page-only, and Esc cancels it", () => {
 	const html = page("n");
