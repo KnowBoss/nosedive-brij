@@ -22,6 +22,7 @@ import { describeTaken, freePortNear, windowsReserved } from "./port.ts";
 import { deviceUi, patchUi } from "./ui.ts";
 import { type EffortsView, effortsView } from "./view.ts";
 import { ageEfforts } from "./effort-age.ts";
+import { newestBuilds, type PinNotice, type PinWatchOpts, watchPins } from "./pin-notice.ts";
 import { type ActionThread, type DiscoverOpts, type Found, type HeaderCentre, OWNED, dayIn, discoverMounts, nosediveCommand, guard as mountGuard, pilotZone, readHeader, readMountContext, readThreadActions, serveMount, under } from "./mount.ts";
 
 // brij:serve's server, ported from the earlier bridge cape (`bridge --serve`) with its behaviour
@@ -78,6 +79,11 @@ export type ServeOpts = {
 	mount?: DiscoverOpts & { off?: boolean; /** The clock the date change is read from (tests). */ now?: () => Date };
 	/** Override of `~/.nosedive` used to discover registered thread trees (tests). */
 	threadTreeHome?: string;
+	/**
+	 * The restart notice (pin-notice.ts): how often the trunk is fetched and its katy and brij pins compared with what runs
+	 * (default every 10 minutes, the first 30 s after start); `brij` stands for the commit this brij runs (tests).
+	 */
+	pins?: PinWatchOpts & { brij?: string | null };
 };
 export type Served = {
 	url: string;
@@ -341,6 +347,16 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 		err(`brij: update ${version.hash} to ${cur.hash}: restart brij to get it`);
 		refresh();
 	};
+	// The katy and brij commits running, against the hero trunk's pins (pin-notice.ts): brij's is its build's at start (a
+	// preview runs a checkout, not a pin, so it has none); katy's is its newest build's when brij's katy:rpc said ready.
+	const brijRunning: string | null = opts.pins?.brij !== undefined ? opts.pins.brij : preview ? null : (newestBuilds(main).get("brij")?.commit ?? (git(capeDir, "rev-parse", "HEAD").out || null));
+	let katyRunning: string | null = null;
+	let pinNotice: PinNotice | null = null;
+	const pins = watchPins(main, () => ({ brij: brijRunning, katy: katyRunning }), (n) => {
+		pinNotice = n;
+		if (n) err(`brij: ${n.trunk} pins ${n.capes.map((c) => `${c.cape} ${c.trunk.slice(0, 7)}`).join(", ")}, not what runs: ${n.steps.join(", then ")}`);
+		refresh();
+	}, opts.pins);
 	const since = now();
 	const clients = new Set<ServerResponse>();
 	let stateJson = "";
@@ -562,6 +578,11 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 			refresh();
 			const back = link.state === "ready" && linkState !== "ready";
 			linkState = link.state;
+			if (back) {
+				// The katy this katy:rpc runs: the hero's newest katy build as it starts.
+				katyRunning = newestBuilds(main).get("katy")?.commit ?? null;
+				void pins.recheck();
+			}
 			if (link.state === "ready" && !started) {
 				started = true;
 				void onReady();
@@ -577,7 +598,7 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 		const h = katy.link().hero;
 		return { name: (h?.name || ownHero).slice(0, 200), title: h?.title ? h.title.slice(0, 400) : null };
 	};
-	const build = () => ({ brij: { pid: process.pid, port, since, boot, version, update, ...katyView(katy.link()), pilot: pilot.user, commands: pilotCommands(pilot), efforts, switching: shownSwitching(), hero: shownHero(), header: headerCentre, preview: preview ? { branch: preview.branch, sha: version?.hash ?? preview.sha, dir: CAPE_DIR, pinned: pinned?.hash ?? null } : null } });
+	const build = () => ({ brij: { pid: process.pid, port, since, boot, version, update, ...katyView(katy.link()), pilot: pilot.user, commands: pilotCommands(pilot), efforts, switching: shownSwitching(), hero: shownHero(), header: headerCentre, pins: pinNotice, preview: preview ? { branch: preview.branch, sha: version?.hash ?? preview.sha, dir: CAPE_DIR, pinned: pinned?.hash ?? null } : null } });
 	const refresh = () => {
 		const j = JSON.stringify(build());
 		if (j === stateJson) return;
@@ -1130,6 +1151,7 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 		stopped = true;
 		err(`brij: stopping (${why})`);
 		for (const t of timers) clearInterval(t);
+		pins.stop();
 		clearInterval(katyPoll);
 		if (effortsTimer) clearTimeout(effortsTimer);
 		if (switchTimer) clearTimeout(switchTimer);
@@ -1162,6 +1184,7 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 	}, opts.pollMs ?? 5000));
 	timers.push(setInterval(() => send("ping", { at: now() }), 5000));
 	timers.push(setInterval(checkUpdate, opts.version?.checkMs ?? 60_000));
+	pins.start();
 	// Unsent attachments go after a day: images no message names.
 	const prune = () => {
 		if (katy.link().state !== "ready" || !feed.json()) return;

@@ -2819,7 +2819,7 @@ test("page: Sweep sends the threads in the feed's order, and a second Sweep send
 // and can collapse that banner.
 test("page: a preview says its branch and commit; the preview and update lines collapse, kept per commit until a newer one; Ask Katy to restart sends a message", () => {
 	const html = page("n");
-	assert.ok(html.includes('if (b && b.preview) box.appendChild(previewLine(b.preview));') && html.includes('if (b && b.update) box.appendChild(updateLine(b, b.update));'));
+	assert.ok(html.includes('if (b && b.preview) box.appendChild(previewLine(b.preview));') && html.includes('if (b && b.update && !(pl && b.pins.capes.some(function (c) { return c.cape === "brij"; }))) box.appendChild(updateLine(b, b.update));'), "the update line, unless the pins line says brij's restart already");
 	assert.ok(html.includes('t.appendChild(el("b", "", "Preview"));') && html.includes("not the hero's pinned brij"), "preview <branch> <sha>, not the pin");
 	assert.ok(html.includes('up.preview ? "Preview update" : "Brij update"'), "a preview's update is its checkout's, never the pin's");
 	assert.ok(html.includes('api("/api/message", { text: text, effort: askEffort(), key: APPROVER })') && html.includes('"Ask Katy to restart"'));

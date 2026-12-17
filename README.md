@@ -235,6 +235,18 @@ pin. The preview and update lines each collapse to one line, kept collapsed in t
 comes; the update line's **Ask Katy to restart** sends Katy a message asking Katy to restart brij on the same port (the
 one brij listens on, even when the page comes through a forwarded port) and token, so the open page just reloads.
 
+**Restart notices** (a teammate learns when the hero's trunk moves katy or brij): brij compares the katy and brij
+commits the hero's trunk pins (the root's `.cape` links on `origin/<trunk>`, origin/HEAD's branch, else `main`) with the
+ones running: brij's own build as it started, and the newest katy build when its katy:rpc said ready. It fetches the
+trunk in the background 30 s after it starts and then every 10 minutes (no prompt for credentials; offline, it compares
+what it has), never on a request. When a pin differs and the running commit doesn't already contain it, a banner says
+which cape moved (`katy 0977b80..edec71c (12 commits)`, the count when the cape's clone has both), that the other is
+current, and the steps that get it, only those still needed: `git pull` (while the checkout's own pin is behind; it
+names the branch when the checkout isn't on the trunk), `npx -y nosedive@dev seed` (while the newest build is behind),
+then `npx -y nosedive@dev brij:restart`, which starts its katy:rpc again; **Ask Katy to restart** asks Katy to do them.
+**Dismiss** hides it in this browser until a pin moves again. A preview brij is not compared (it runs a checkout, not a
+pin); its katy still is.
+
 The header (the word "bridge" became an icon reminiscent of a spaceship's bridge that opens its
 own view in the left frame, and the name of the hero katy ships from follows Brij and opens `/hero`) reads
 `[bridge icon] Brij · <hero name> … [Ship/Tidy/Rest] [katy●]`:

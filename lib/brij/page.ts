@@ -41,7 +41,7 @@ header .sep{color:var(--mute);margin:0 -6px}#heroname{min-width:0;max-width:28ch
 .conn:empty{display:none}
 #banner:empty{display:none}#banner{display:flex;flex-direction:column;gap:4px;padding:8px 16px;background:var(--panel);border-bottom:1px solid var(--line)}
 .bannerline{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.bannerline.new{color:var(--accent)}.bannerline.update{color:var(--warn)}.bannerline.preview{color:var(--ink)}.bannerline.preview b{color:var(--warn)}.bannerline button.fold{margin-left:auto}@media (pointer:coarse){.bannerline button{min-height:44px}}
-.bannerline ul{margin:0;padding-left:20px;color:var(--mute);font-size:12px;flex-basis:100%}
+.bannerline ul,.bannerline ol{margin:0;padding-left:20px;color:var(--mute);font-size:12px;flex-basis:100%}.bannerline ol{color:var(--ink);font-size:13px}
 button.keep{border-color:var(--warn);color:var(--warn);font-variant-numeric:tabular-nums}
 .thread.closing{border-style:dashed}
 .checking{color:var(--warn);font-style:italic}
@@ -878,7 +878,10 @@ function renderBanner() {
 		box.appendChild(line);
 	}
 	if (b && b.preview) box.appendChild(previewLine(b.preview));
-	if (b && b.update) box.appendChild(updateLine(b, b.update));
+	var pl = b && b.pins && !pinsDismissed(b.pins) ? pinsLine(b, b.pins) : null;
+	if (pl) box.appendChild(pl);
+	// The pins line says brij's restart already: the update line would say it twice.
+	if (b && b.update && !(pl && b.pins.capes.some(function (c) { return c.cape === "brij"; }))) box.appendChild(updateLine(b, b.update));
 }
 // A preview (a control in brij for the restart, and a banner that can be collapsed): brij run from a checkout says
 // which branch and commit it runs, not the hero's pin; it and the update line collapse to one line, kept collapsed
@@ -945,6 +948,71 @@ function updateLine(b, up) {
 		u.appendChild(ul);
 	}
 	return u;
+}
+// The hero's trunk pins a katy or brij other than the one running (pin-notice.ts): which moved (running..pinned, and
+// how many commits when brij can count them), what gets it (git pull, seed, restart brij), dismissed per set of new
+// pins and remembered in this browser, so the next move shows it again.
+var PINS_KEY = "brij-pins-dismissed-" + location.port;
+function pinsKey(p) { return p.capes.map(function (c) { return c.cape + "@" + c.trunk; }).join(","); }
+function pinsDismissed(p) { try { return localStorage.getItem(PINS_KEY) === pinsKey(p); } catch (e) { return false; } }
+function dismissPins(p) { try { localStorage.setItem(PINS_KEY, pinsKey(p)); } catch (e) {} renderBanner(); }
+function capeName(c) { return c === "katy" ? "Katy" : c === "brij" ? "Brij" : c; }
+function pinsSteps(b, p) {
+	var steps = [];
+	if (p.steps.indexOf("pull") >= 0) {
+		var on = p.trunk.replace(/^origin\//, "");
+		steps.push({ cmd: "git pull", note: p.branch && p.branch !== on ? " (this checkout is on " + p.branch + ": bring " + p.trunk + " in, or pull on " + on + ")" : "" });
+	}
+	if (p.steps.indexOf("seed") >= 0) steps.push({ cmd: "npx -y nosedive@dev seed", note: "" });
+	steps.push({ cmd: "npx -y nosedive@dev brij:restart", note: " (or Ask Katy to restart; brij starts its katy:rpc again)" });
+	return steps;
+}
+function pinsAskText(b, p) {
+	var port = b.port || location.port;
+	var pre = p.steps.indexOf("pull") >= 0 || p.steps.indexOf("seed") >= 0 ? "bring this checkout to " + p.trunk + "'s pins (" + pinsSteps(b, p).slice(0, -1).map(function (s) { return s.cmd; }).join(", then ") + "), then " : "";
+	return "The hero's " + p.trunk + " pins " + p.capes.map(function (c) { return c.cape + " " + c.trunk.slice(0, 7) + " (running " + c.running.slice(0, 7) + ")"; }).join(" and ") + ": " + pre + "restart brij on port " + port + ", the same token, so my open page reloads.";
+}
+function pinsLine(b, p) {
+	if (!p || !p.capes || !p.capes.length) return null;
+	var l = el("div", "bannerline update pins");
+	l.setAttribute("data-testid", "pins-banner");
+	l.setAttribute("role", "status");
+	var t = el("span", "");
+	var names = p.capes.map(function (c) { return capeName(c.cape); });
+	t.appendChild(el("b", "", names.join(" and ") + " updated on " + p.trunk));
+	var said = p.capes.map(function (c) { return c.cape + " " + c.running.slice(0, 7) + ".." + c.trunk.slice(0, 7) + (typeof c.commits === "number" ? " (" + c.commits + (c.commits === 1 ? " commit" : " commits") + ")" : ""); }).join(", ");
+	var cur = p.current && p.current.length ? "; " + p.current.join(" and ") + (p.current.length === 1 ? " is" : " are") + " current" : "";
+	t.appendChild(el("span", "", ": " + said + cur + ". To run " + (names.length > 1 ? "them" : "it") + ":"));
+	l.appendChild(t);
+	var ask = el("button", "small", "Ask Katy to restart");
+	ask.type = "button";
+	ask.setAttribute("data-testid", "pins-ask");
+	ask.title = "Sends Katy a message asking Katy to get the new pins and restart brij, at the same port and token, so this page just reloads";
+	ask.disabled = stale() || !conversationReady();
+	ask.onclick = function () {
+		ask.disabled = true;
+		api("/api/message", { text: pinsAskText(b, p), effort: askEffort(), key: APPROVER }).then(function (r) {
+			if (!r.ok) { ask.disabled = false; notify((r.body && r.body.error) || "Katy didn't get it"); return; }
+			toast("Asked Katy to restart brij: this page reloads once it is back", "info");
+		}, function () { ask.disabled = false; notify("brij isn't answering: the message wasn't sent"); });
+	};
+	l.appendChild(ask);
+	var d = el("button", "small linkish fold", "Dismiss");
+	d.type = "button";
+	d.setAttribute("data-testid", "pins-dismiss");
+	d.setAttribute("aria-label", "Dismiss the update notice until the pins move again");
+	d.onclick = function () { dismissPins(p); };
+	l.appendChild(d);
+	var ol = el("ol", "");
+	ol.setAttribute("data-testid", "pins-steps");
+	pinsSteps(b, p).forEach(function (s) {
+		var li = el("li", "");
+		li.appendChild(el("code", "", s.cmd));
+		if (s.note) li.appendChild(el("span", "mute", s.note));
+		ol.appendChild(li);
+	});
+	l.appendChild(ol);
+	return l;
 }
 // A pilot message's state, from katy's queue: queued (no katy has it yet: "waiting for katy" while none is connected),
 // sent (a katy wait has it), heard, answered, retracted; flagged once a connected katy hasn't heard it for 60 s.
