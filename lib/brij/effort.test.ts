@@ -8,6 +8,7 @@ import { call, until, withServer } from "./test-hero.ts";
 import { toKaty } from "./chat.ts";
 import { heroKey, isHero } from "./hero-mode.ts";
 import { chatView, effortsView } from "./view.ts";
+import { closeIterationAsk } from "./server.ts";
 
 // Threads by effort (katy-rpc 1.3.0): katy tags each thread with an effort (null: main)
 // and counts New threads per effort; brij shows them, offers the efforts (katy:efforts) and sends the selected one.
@@ -104,6 +105,19 @@ test("Close iteration's request (katy-rpc 1.26.83) shows as the pilot's message 
 	const by = (id: string) => v.messages.find((m) => m.id === id)!;
 	assert.deepEqual([by("c1").request, by("c1").text], ["close-iteration", "Close ui-polish's iteration: the effort is done"]);
 	assert.deepEqual([by("c2").request, by("c2").text], ["close-iteration", "Close ui-polish's iteration: start the next"]);
+});
+
+test("Close iteration closes only the iteration the page showed: another effort, or the next iteration of this one, is 409 moved", () => {
+	const view = (n: number, current = "ui-polish") => ({ current, mode: "effort", branch: "ui-polish", iteration: { n, branch: `nosedive/effort/ui-polish.${n}` }, efforts: [] });
+	const shown = { effort: "ui-polish", branch: "nosedive/effort/ui-polish.2", iteration: 2 };
+	assert.deepEqual(closeIterationAsk(shown, view(2)), { effort: "ui-polish", iteration: { n: 2, branch: "nosedive/effort/ui-polish.2" } });
+	const code = (b: Record<string, unknown>, v: Parameters<typeof closeIterationAsk>[1]) => { const r = closeIterationAsk(b, v); return "refused" in r ? [r.refused.status, r.refused.body.code] : "ok"; };
+	assert.deepEqual(code(shown, view(3)), [409, "moved"], "the same effort, its iteration advanced since the page drew");
+	assert.deepEqual(code({ ...shown, iteration: 3 }, view(2)), [409, "moved"]);
+	assert.deepEqual(code(shown, view(2, "other")), [409, "moved"], "another effort");
+	assert.deepEqual(code({ effort: "ui-polish" }, view(2)), [400, "invalid"], "no branch: an older page reloads");
+	assert.deepEqual(code(shown, { current: null, mode: "hero", branch: "main", efforts: [] }), [409, "no-iteration"]);
+	assert.deepEqual(code(shown, null), [409, "no-iteration"]);
 });
 
 test("brij offers katy's efforts, sends a new thread under the selected one (the hero: untagged), keeps a reply in its thread's", async () => {

@@ -3101,7 +3101,7 @@ test("page: Esc anywhere in the focus chip or its popover closes it, focus back 
 // then one page-only request; nothing on the hero, off an iteration, or before a choice.
 test("page: Close iteration offers Start iteration N+1 or The effort is done in the popover, asks Katy page-only, and Esc cancels it", () => {
 	const html = page("n");
-	assert.ok(html.includes('api("/api/close-iteration", { effort: effort, next: next, idem: idem, key: APPROVER })'), "page-only, idempotent");
+	assert.ok(html.includes('api("/api/close-iteration", { effort: it.effort, branch: it.branch, iteration: it.n, next: next, idem: idem, key: APPROVER })'), "page-only, idempotent, naming the iteration it showed");
 	const on = { current: "audit-log", mode: "effort", branch: "audit-log", iteration: { n: 2, branch: "nosedive/effort/audit-log.2" }, efforts: EFFORTS };
 	const S: Record<string, unknown> = { brij: { efforts: on }, threads: {}, newByEffort: {}, effort: null, focusOpen: true };
 	const p = picker(S);
@@ -3113,7 +3113,7 @@ test("page: Close iteration offers Start iteration N+1 or The effort is done in 
 	const panel = p.dom.find("close-iteration")!;
 	assert.ok(panel, "the choice, in the page");
 	assert.equal(p.dom.focused(), p.dom.find("close-iteration-next-iteration"), "the focus on the first choice");
-	assert.match(panel.textContent, /Start iteration 3.*Katy cuts nosedive\/effort\/audit-log\.3 from the trunk.*The effort is done.*Katy retires audit-log/);
+	assert.match(panel.textContent, /pushes it.*force-push and the merge wait for your word.*Start iteration 3.*Katy cuts iteration 3 from the trunk.*The effort is done.*Katy retires audit-log/);
 	assert.equal(p.dom.find("close-iteration-go")!.disabled, true, "nothing to ask before a choice");
 	const done = p.dom.find("close-iteration-next-done")!;
 	done.checked = true;
@@ -3131,11 +3131,12 @@ test("page: Close iteration offers Start iteration N+1 or The effort is done in 
 	it.checked = true;
 	it.onchange!();
 	p.dom.find("close-iteration-go")!.onclick!();
-	assert.deepEqual(p.asked, [["/api/close-iteration", { effort: "audit-log", next: "iteration", idem: (p.asked[0] as [string, { idem: string }])[1].idem, key: "key" }]]);
+	assert.deepEqual(p.asked, [["/api/close-iteration", { effort: "audit-log", branch: "nosedive/effort/audit-log.2", iteration: 2, next: "iteration", idem: (p.asked[0] as [string, { idem: string }])[1].idem, key: "key" }]]);
 	assert.equal(p.dom.find("close-iteration"), undefined);
 	assert.equal(p.dom.find("close-iteration-open")!.disabled, true, "one request at a time");
 	// Off an iteration, or on the hero: no Close iteration.
-	for (const efforts of [{ ...on, iteration: undefined }, { ...on, current: null, mode: "hero" }]) {
+	// Off an iteration, on the hero, or helping on another pilot's effort (katy:push refuses a helper): no Close iteration.
+	for (const efforts of [{ ...on, iteration: undefined }, { ...on, current: null, mode: "hero" }, { ...on, efforts: [{ ...EFFORTS[0]!, mine: false, lead: "sam" }, EFFORTS[1]!] }]) {
 		const q = picker({ brij: { efforts }, threads: {}, newByEffort: {}, effort: null, focusOpen: true });
 		q.renderEfforts();
 		assert.equal(q.dom.find("close-iteration-open"), undefined, JSON.stringify(efforts.mode));

@@ -106,6 +106,20 @@ export const APPROVALS = [1, 26, 34] as const;
 /** The katy-rpc version that hears the pilot's Close iteration (`close-iteration-request`). */
 export const CLOSE_ITERATION = [1, 26, 83] as const;
 
+/**
+ * Which iteration a Close iteration asks katy to close: the focused effort's, and only the one the page showed (its
+ * effort, branch and number). If the checkout moved on since (another effort, or the next iteration of this one), it is
+ * refused (409 moved): never a close of an iteration the pilot didn't see.
+ */
+export function closeIterationAsk(b: Record<string, unknown>, efforts: EffortsView | null): { effort: string; iteration: { n: number; branch: string } } | { refused: { status: number; body: Record<string, unknown> } } {
+	const effort = efforts?.mode === "effort" ? efforts.current : null;
+	const iteration = effort ? efforts?.iteration ?? null : null;
+	if (!effort || !iteration) return { refused: { status: 409, body: { error: "Katy's focus isn't on an iteration of an effort: there is nothing to close", code: "no-iteration" } } };
+	if (typeof b.branch !== "string" || !b.branch) return { refused: { status: 400, body: { error: "say which iteration to close (its branch): reload the page", code: "invalid", reload: true } } };
+	if ((b.effort !== undefined && b.effort !== effort) || b.branch !== iteration.branch || (b.iteration !== undefined && b.iteration !== iteration.n)) return { refused: { status: 409, body: { error: `Katy's focus moved to ${effort}, iteration ${iteration.n} (${iteration.branch}): look again before closing`, code: "moved" } } };
+	return { effort, iteration };
+}
+
 /** The katy-rpc version whose `effort-switch` events say how a switchover goes. */
 export const SWITCH_EVENTS = "1.11.0";
 /** Whether katy-rpc `version` sends `effort-switch` events (1.11.0 or later, within brij's protocol major). */
@@ -1061,18 +1075,16 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 		if (url.pathname === "/api/close-iteration") {
 			// The Focus popover's Close iteration: katy's close-iteration-request for the iteration the checkout records to,
 			// with what follows the merge (`next`: the next iteration, or done). Katy runs the close in the request's thread,
-			// each push and the merge still the pilot's word there. The pilot's own word, so page-only, as switching is.
+			// its force-push and the merge still the pilot's word there. The pilot's own word, so page-only, as switching is.
 			if (!pageOnly) return json(res, 403, { error: "only brij's page can ask Katy to close an iteration: reload it", reload: true });
 			const next = b.next === "iteration" || b.next === "done" ? b.next : null;
 			if (!next) return json(res, 400, { error: 'say what follows the close: "iteration" (start the next) or "done" (the effort is done)', code: "invalid" });
 			const link = katy.link();
 			if (link.state !== "ready") return json(res, 503, { error: `katy isn't serving brij (${link.why ?? link.state})`, code: "no-katy" });
 			if (!supports(link.version, ...CLOSE_ITERATION)) return json(res, 409, { error: `this katy (katy-rpc ${link.version ?? "?"}) predates Close iteration (${CLOSE_ITERATION.join(".")}): update the katy cape, or ask katy in a thread`, code: "katy-version" });
-			const effort = efforts?.mode === "effort" ? efforts.current : null;
-			const iteration = effort ? efforts?.iteration ?? null : null;
-			if (!effort || !iteration) return json(res, 409, { error: "Katy's focus isn't on an iteration of an effort: there is nothing to close", code: "no-iteration" });
-			// The page asked about the effort it showed: a switch since then closes nothing.
-			if (b.effort !== undefined && b.effort !== effort) return json(res, 409, { error: `Katy's focus moved to ${effort}: look again before closing`, code: "moved" });
+			const asked = closeIterationAsk(b, efforts);
+			if ("refused" in asked) return json(res, asked.refused.status, asked.refused.body);
+			const { effort, iteration } = asked;
 			try {
 				const key = typeof b.idem === "string" && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$/.test(b.idem) ? `brij-${b.idem}` : undefined;
 				const r = await katy.call("close-iteration-request", { next, effort, branch: iteration.branch, pilot: pilot.user, ...(pilot.device ? { device: pilot.device } : {}), via: "brij", ...(key ? { key } : {}) });
