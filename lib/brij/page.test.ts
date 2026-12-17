@@ -3275,11 +3275,11 @@ test("/katy shows a blocked agent (its card waiting over 2 minutes); a roster wi
 });
 
 // Parked threads (katy-rpc 1.26.68): ideas or specs kept for later, out of the sweep's way.
-test("page: the Open list puts parked threads in a Parked (N) group at its bottom, collapsed until clicked; an older katy's threads list as before", () => {
+test("page: the Open list puts parked threads in a Parked (N) group at its top, collapsed until clicked; an older katy's threads list as before", () => {
 	const html = page("n");
 	const feed = html.slice(html.indexOf("function renderFeed() {"), html.indexOf("function queuedCard(q) {"));
 	assert.ok(feed.includes('var parked = S.view === "open" ? shown.filter(isParked) : [];'), "only the Open list groups them");
-	assert.ok(feed.includes("shown.forEach(drawThread);\n\tif (parked.length) {\n\t\tfeed.appendChild(parkedHead(parked));\n\t\tif (S.parkedOpen) parked.forEach(drawThread);\n\t}"), "after the other open threads, drawn alike once expanded");
+	assert.ok(feed.includes("\tif (parked.length) {\n\t\tfeed.appendChild(parkedHead(parked));\n\t\tif (S.parkedOpen) parked.forEach(drawThread);\n\t}\n\tshown.forEach(drawThread);"), "before the other open threads, drawn alike once expanded");
 	assert.ok(feed.includes("if (!shown.length && !parked.length && "), "only parked threads: no 'No open threads'");
 	assert.ok(html.includes("parkedOpen: false"), "collapsed on each load");
 	assert.ok(html.includes('function isParked(t) { return t.state !== "resolved" && Boolean(S.threads && S.threads[t.id] && S.threads[t.id].parked); }'), "no parked from an older katy: none is parked");
@@ -3316,6 +3316,43 @@ test("page: the Open list puts parked threads in a Parked (N) group at its botto
 	const one = head(three);
 	assert.deepEqual([one.childNodes.some((c) => c.attrs["data-testid"] === "parked-new"), one.attrs["aria-label"]], [false, "Parked (3), 1 decision"]);
 	assert.ok(html.includes("feed.appendChild(parkedHead(parked));"), "the head gets the parked threads, not a count");
+});
+
+test("page: the Parked (N) line comes before the first open thread, collapsed or open, and under a search it counts the parked threads that match", () => {
+	const html = page("n");
+	const body = html.slice(html.indexOf("\tvar list = threadList().filter(inEffort).filter(shownInSearch);"), html.indexOf("\tfunction drawThread(t) {"));
+	const headSrc = html.slice(html.indexOf("function parkedHead(ts)"), html.indexOf("// An approval note's live line"));
+	const dom = fakeDom();
+	const feed = dom.el("div");
+	const threads = [
+		{ id: "t1", state: "open", at: 1, title: "alpha open" },
+		{ id: "p1", state: "open", at: 2, title: "alpha parked" },
+		{ id: "t2", state: "open", at: 3, title: "beta open" },
+		{ id: "p2", state: "open", at: 4, title: "beta parked" },
+	];
+	const S: Record<string, any> = { view: "open", search: "", outbox: [], parkedOpen: false, decisions: [], threads: { t1: {}, t2: {}, p1: { parked: { at: null, by: "pilot" } }, p2: { parked: { at: null, by: "pilot" } } } };
+	const isParked = (t: { id: string }) => Boolean(S.threads[t.id].parked);
+	const inSearch = (t: { title: string }) => S.search === "" || t.title.includes(S.search);
+	const drawThread = (t: { id: string }) => { const d = dom.el("div", "thread"); d.setAttribute("data-thread", t.id); feed.appendChild(d); };
+	const deps: Record<string, unknown> = {
+		S, feed, el: dom.el, drawThread, isParked, inSearch, shownInSearch: inSearch, threadList: () => threads, inEffort: () => true, inView: () => true,
+		byActivity: (a: { at: number }, b: { at: number }) => a.at - b.at, renderViews() {}, renderSearchCount() {}, conversationReady: () => true, conversationWhy: () => "",
+		syncComposer() {}, searching: () => S.search !== "", katyName: () => "Katy", effortLabel: (x: string) => x, filtering: () => false, filterEffort: () => "*",
+		isNew: () => false, kindChip: () => dom.el("span"), renderFeed: () => {},
+	};
+	const draw = () => {
+		feed.textContent = "";
+		new Function(...Object.keys(deps), `${headSrc}\n${body}`)(...Object.values(deps));
+		return feed.childNodes.map((c) => c.attrs["data-testid"] === "parked-group" ? c.textContent : c.attrs["data-thread"]);
+	};
+	assert.deepEqual(draw(), ["▸Parked (2)", "t1", "t2"], "collapsed, the group's line is first");
+	S.parkedOpen = true;
+	assert.deepEqual(draw(), ["▾Parked (2)", "p1", "p2", "t1", "t2"], "expanded, its threads sit under its line, above the open ones");
+	S.parkedOpen = false;
+	S.search = "beta";
+	assert.deepEqual(draw(), ["▸Parked (1)", "t2"], "under a search: still first, counting only the parked threads that match");
+	S.search = "alpha open";
+	assert.deepEqual(draw(), ["t1"], "no parked thread matches: no group");
 });
 
 test("page: a parked thread's time reads as a snooze's within the week and as a full date past it; a malformed one says no time", () => {
