@@ -390,4 +390,8 @@ and flags made). Copy `serve` into a terminal and open the `url` it prints; stop
 | `--katy <dir>` | brij's pinned katy | A checkout of nosedive-katy to write and serve with |
 
 It never writes into a real hero: only into a new temp dir, or `--into` a missing or empty dir that no git checkout
-holds. 3,000 messages take about a minute. In a hero that wears brij, `nosedive brij:fixture` takes the same flags.
+holds. 3,000 messages take about 45 s; past 5,000 it warns on stderr before it writes. It refuses a flag it doesn't
+take. In a hero that wears brij, `nosedive brij:fixture` takes the same flags.
+
+`--parked` needs a newer katy than the one brij pins: the pinned `nosedive-katy` speaks katy-rpc 1.26.35, and parking
+came in 1.26.68, so with it `--parked` is refused (`unsupported`). Give `--katy <a checkout of nosedive-katy main>`.
