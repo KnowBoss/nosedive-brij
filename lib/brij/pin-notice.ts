@@ -54,11 +54,17 @@ export function gitAsync(cwd: string, args: string[], timeoutMs = 60_000): Promi
 	});
 }
 
-/** The `.cape` links of a root doc that pin a commit, keyed by the linked repo doc's id (its file name without `.md`). */
+/** A commit name a pin may carry: a short or full lowercase hex sha (so git never reads a pin as an option or a range). */
+const SHA = /^[0-9a-f]{7,40}$/;
+
+/**
+ * The `.cape` links of a root doc that pin a commit, keyed by the linked repo doc's id (its file name without `.md`).
+ * A pin whose `commit` is not a hex sha is ignored: it reaches git's argv, where a `-`-led value would be an option.
+ */
 export function rootPins(rootText: string | null): Map<string, { ref: string | null; commit: string }> {
 	const pins = new Map<string, { ref: string | null; commit: string }>();
 	for (const l of linkFields(frontOf(rootText))) {
-		if (!/(^|\.)cape$/.test(l.fields.rel ?? "") || !l.fields.commit) continue;
+		if (!/(^|\.)cape$/.test(l.fields.rel ?? "") || !l.fields.commit || !SHA.test(l.fields.commit)) continue;
 		pins.set(basename(l.key).replace(/\.md$/, ""), { ref: l.fields.ref ?? null, commit: l.fields.commit });
 	}
 	return pins;
@@ -66,17 +72,28 @@ export function rootPins(rootText: string | null): Map<string, { ref: string | n
 
 /** A cape's newest build in `.nosedive/capes/manifest.json`: its commit and the clone (or local source) it was built from. */
 export type Build = { cape: string; repo: string | null; commit: string | null; dir: string | null };
+/** One build `.nosedive/capes/manifest.json` records, as brij reads it. */
+export type ManifestBuild = { shortName?: string; repo?: string; commit?: string; source?: string; builtAt?: string };
+
+/** The builds `.nosedive/capes/manifest.json` records, oldest first; none when it is missing or not a list. */
+export function manifestBuilds(main: string): ManifestBuild[] {
+	try {
+		const builds = JSON.parse(readFileSync(join(main, ".nosedive", "capes", "manifest.json"), "utf8"));
+		if (!Array.isArray(builds)) return [];
+		return builds.filter((b): b is ManifestBuild => Boolean(b) && typeof b === "object").sort((a, b) => String(a.builtAt).localeCompare(String(b.builtAt)));
+	} catch {
+		return [];
+	}
+}
+
+/** Where a build was built from: a local cape's `source`, else its clone under `.nosedive/capes/src/<repo>`. */
+export const buildDir = (main: string, b: ManifestBuild): string | null => b.source ?? (b.repo ? join(main, ".nosedive", "capes", "src", b.repo) : null);
+
 export function newestBuilds(main: string): Map<string, Build> {
 	const out = new Map<string, Build>();
-	let builds: { shortName?: string; repo?: string; commit?: string; source?: string; builtAt?: string }[] = [];
-	try {
-		builds = JSON.parse(readFileSync(join(main, ".nosedive", "capes", "manifest.json"), "utf8"));
-	} catch {}
-	if (!Array.isArray(builds)) return out;
-	for (const b of [...builds].sort((a, b) => String(a.builtAt).localeCompare(String(b.builtAt)))) {
-		if (typeof b?.shortName !== "string") continue;
-		const dir = b.source ?? (b.repo ? join(main, ".nosedive", "capes", "src", b.repo) : null);
-		out.set(b.shortName, { cape: b.shortName, repo: b.repo ?? null, commit: b.commit ?? null, dir });
+	for (const b of manifestBuilds(main)) {
+		if (typeof b.shortName !== "string") continue;
+		out.set(b.shortName, { cape: b.shortName, repo: b.repo ?? null, commit: b.commit ?? null, dir: buildDir(main, b) });
 	}
 	return out;
 }

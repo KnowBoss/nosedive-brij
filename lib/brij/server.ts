@@ -22,7 +22,7 @@ import { describeTaken, freePortNear, windowsReserved } from "./port.ts";
 import { deviceUi, patchUi } from "./ui.ts";
 import { type EffortsView, effortsView } from "./view.ts";
 import { ageEfforts } from "./effort-age.ts";
-import { newestBuilds, type PinNotice, type PinWatchOpts, watchPins } from "./pin-notice.ts";
+import { buildDir, manifestBuilds, newestBuilds, type PinWatchOpts, watchPins } from "./pin-notice.ts";
 import { type ActionThread, type DiscoverOpts, type Found, type HeaderCentre, OWNED, dayIn, discoverMounts, nosediveCommand, guard as mountGuard, pilotZone, readHeader, readMountContext, readThreadActions, serveMount, under } from "./mount.ts";
 
 // brij:serve's server, ported from the earlier bridge cape (`bridge --serve`) with its behaviour
@@ -140,13 +140,10 @@ export function capeCommitsSince(dir: string, from: string): { hash: string; sub
  */
 export function capeSources(main: string): string[] {
 	const dirs: string[] = [];
-	try {
-		const builds = JSON.parse(readFileSync(join(main, ".nosedive", "capes", "manifest.json"), "utf8")) as { shortName?: string; source?: string; repo?: string; builtAt?: string }[];
-		for (const b of [...builds].filter((b) => b.shortName === "brij").sort((a, b) => String(b.builtAt).localeCompare(String(a.builtAt)))) {
-			const d = b.source ?? (b.repo ? join(main, ".nosedive", "capes", "src", b.repo) : null);
-			if (d && !dirs.includes(d)) dirs.push(d);
-		}
-	} catch {}
+	for (const b of manifestBuilds(main).filter((b) => b.shortName === "brij").reverse()) {
+		const d = buildDir(main, b);
+		if (d && !dirs.includes(d)) dirs.push(d);
+	}
 	return dirs;
 }
 
@@ -351,9 +348,7 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 	// preview runs a checkout, not a pin, so it has none); katy's is its newest build's when brij's katy:rpc said ready.
 	const brijRunning: string | null = opts.pins?.brij !== undefined ? opts.pins.brij : preview ? null : (newestBuilds(main).get("brij")?.commit ?? (git(capeDir, "rev-parse", "HEAD").out || null));
 	let katyRunning: string | null = null;
-	let pinNotice: PinNotice | null = null;
 	const pins = watchPins(main, () => ({ brij: brijRunning, katy: katyRunning }), (n) => {
-		pinNotice = n;
 		if (n) err(`brij: ${n.trunk} pins ${n.capes.map((c) => `${c.cape} ${c.trunk.slice(0, 7)}`).join(", ")}, not what runs: ${n.steps.join(", then ")}`);
 		refresh();
 	}, opts.pins);
@@ -598,7 +593,7 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 		const h = katy.link().hero;
 		return { name: (h?.name || ownHero).slice(0, 200), title: h?.title ? h.title.slice(0, 400) : null };
 	};
-	const build = () => ({ brij: { pid: process.pid, port, since, boot, version, update, ...katyView(katy.link()), pilot: pilot.user, commands: pilotCommands(pilot), efforts, switching: shownSwitching(), hero: shownHero(), header: headerCentre, pins: pinNotice, preview: preview ? { branch: preview.branch, sha: version?.hash ?? preview.sha, dir: CAPE_DIR, pinned: pinned?.hash ?? null } : null } });
+	const build = () => ({ brij: { pid: process.pid, port, since, boot, version, update, ...katyView(katy.link()), pilot: pilot.user, commands: pilotCommands(pilot), efforts, switching: shownSwitching(), hero: shownHero(), header: headerCentre, pins: pins.notice(), preview: preview ? { branch: preview.branch, sha: version?.hash ?? preview.sha, dir: CAPE_DIR, pinned: pinned?.hash ?? null } : null } });
 	const refresh = () => {
 		const j = JSON.stringify(build());
 		if (j === stateJson) return;
