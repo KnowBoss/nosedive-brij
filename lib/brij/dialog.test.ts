@@ -135,15 +135,17 @@ test("askPilot: one at a time (a second ask cancels the first); with no showModa
 	assert.deepEqual([parentAsks, framed.dialog()], [[{ title: "Fire ada-ash?" }], null]);
 });
 
-test("/katy's Fire: while the pilot reads the question the frame never reloads under it; once answered it does again", async () => {
+test("/katy's Fire and a PR watch's Drop ask in the page: while the pilot reads the question the frame never reloads under it; once answered it does again", async () => {
 	type El = { hidden?: boolean; value?: string; defaultValue?: string; textContent?: string; attrs: Record<string, string>; on: Record<string, (ev?: unknown) => void>; addEventListener: (e: string, f: (ev?: unknown) => void) => void; getAttribute: (k: string) => string | null };
 	const mk = (attrs: Record<string, string> = {}): El => ({ attrs, on: {}, addEventListener(e, f) { this.on[e] = f; }, getAttribute(k) { return this.attrs[k] ?? null; } });
 	const els: Record<string, El> = { hire: mk(), hirename: { ...mk(), value: "ada-voss", defaultValue: "ada-voss" }, hiresay: { ...mk(), textContent: "" }, standalone: { ...mk(), hidden: true } };
 	const fire = mk({ "data-fire": "ada-voss" });
+	const drop = mk({ "data-drop": "w1" });
+	const dropped: string[] = [];
 	let reloads = 0;
 	const location = { origin: "http://localhost:1", reload: () => reloads++ };
-	const host = { brijHire: () => Promise.resolve({ ok: true }), brijFire: () => Promise.resolve({ ok: false, error: "no" }), location };
-	const document = { getElementById: (id: string) => els[id] ?? null, querySelectorAll: () => [fire], activeElement: null as unknown };
+	const host = { brijHire: () => Promise.resolve({ ok: true }), brijFire: () => Promise.resolve({ ok: false, error: "no" }), brijWatchPr: () => Promise.resolve({ ok: false, error: "no" }), brijUnwatchPr: (id: string) => (dropped.push(id), Promise.resolve({ ok: false, error: "no" })), location };
+	const document = { getElementById: (id: string) => els[id] ?? null, querySelectorAll: (sel: string) => (sel === "[data-drop]" ? [drop] : sel === "[data-fire]" ? [fire] : sel === "button" ? [fire, drop] : []), activeElement: null as unknown };
 	let tick = () => {};
 	let answer: (yes: boolean) => void = () => {};
 	new Function("window", "document", "location", "setInterval", "askPilot", KATY_JS)({ parent: host }, document, location, (f: () => void) => (tick = f), () => new Promise<boolean>((r) => (answer = r)));
@@ -154,4 +156,15 @@ test("/katy's Fire: while the pilot reads the question the frame never reloads u
 	await new Promise((r) => setTimeout(r, 0));
 	tick();
 	assert.equal(reloads, 1, "answered (Cancel): the reload runs again");
+	// A PR watch's Drop asks the same way (katy-rpc 1.27.0): Cancel drops nothing, the confirm drops it.
+	drop.on.click!();
+	answer(false);
+	await new Promise((r) => setTimeout(r, 0));
+	assert.deepEqual(dropped, []);
+	drop.on.click!();
+	tick();
+	assert.equal(reloads, 1, "no reload under Drop's question either");
+	answer(true);
+	await new Promise((r) => setTimeout(r, 0));
+	assert.deepEqual(dropped, ["w1"]);
 });
