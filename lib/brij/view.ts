@@ -224,6 +224,10 @@ export function chatView(result: KatyThreadResult): ChatView {
 				add(pilotMessage(item, { text: `Undo: \u201c${data.label ?? "that pick"}\u201d wasn't my answer`, request: "unsettle" }));
 			} else if (data.action === "push") {
 				add(pilotMessage(item, { text: item.title ?? `Push ${data.branch ?? data.effort ?? "the effort's branch"}`, request: "push" }));
+			} else if (data.action === "close-iteration") {
+				// katy-rpc 1.26.83: the Focus popover's Close iteration, then the next iteration or, done, the effort retired.
+				const what = `${data.effort ?? "the effort"}'s iteration`;
+				add(pilotMessage(item, { text: item.title ?? (data.next === "done" ? `Close ${what}: the effort is done` : `Close ${what}: start the next`), request: "close-iteration" }));
 			} else if (item.thread || item.title) {
 				add(pilotMessage(item, { text: item.title ?? String(data.action ?? "a request"), request: String(data.action ?? "") }));
 			}
@@ -284,7 +288,7 @@ export function chatView(result: KatyThreadResult): ChatView {
  * The efforts as the picker shows them: main and each effort root with its stage and PR, katy's current one (null:
  * main), and the branch the main checkout is on (the bar under the picker: effort, branch, PR).
  */
-export type EffortsView = { current: string | null; mode: string; branch: string | null; trunk?: string | null; efforts: EffortRow[] };
+export type EffortsView = { current: string | null; mode: string; branch: string | null; trunk?: string | null; iteration?: { n: number; branch: string } | null; efforts: EffortRow[] };
 /**
  * One effort as brij shows it; `path` is its root (as katy read it), `retired` and `quietDays` are brij's own read of git
  * (lib/brij/effort-age.ts): retired, its branch merged into the trunk and its root gone from it (or the branch deleted);
@@ -315,6 +319,13 @@ export function heroPrRef(v: unknown): { heroPr: number | null; url: string | nu
 /** An effort row's lead: katy's `lead` (katy-rpc 1.26.81), else `pilot`, what an older katy calls it; "" for neither. */
 export const leadOf = (e: any): string => (typeof e?.lead === "string" && e.lead ? e.lead : typeof e?.pilot === "string" && e.pilot ? e.pilot : "");
 
+/** `katy:efforts`'s `iteration` (`{n, branch}`) while an effort is current, else null. */
+function iterationOf(result: Record<string, any>): { n: number; branch: string } | null {
+	const i = result?.iteration;
+	if (result?.mode !== "effort" || !i || !Number.isSafeInteger(i.n) || i.n < 1 || typeof i.branch !== "string" || !i.branch) return null;
+	return { n: i.n, branch: i.branch };
+}
+
 /** `katy:efforts`'s answer as the picker reads it. */
 export function effortsView(result: Record<string, any>): EffortsView {
 	const list = Array.isArray(result?.efforts) ? result.efforts : [];
@@ -324,6 +335,9 @@ export function effortsView(result: Record<string, any>): EffortsView {
 		mode: heroKey(String(result?.mode ?? HERO)),
 		branch: typeof result?.branch === "string" && result.branch ? result.branch : null,
 		...(typeof result?.trunk === "string" && result.trunk ? { trunk: result.trunk } : {}),
+		// The iteration of the current effort the checkout records to (`<effort branch>.<n>`, katy-rpc 1.26.61's `iteration`):
+		// the Focus popover offers Close iteration on it. Anything malformed reads as none.
+		...(iterationOf(result) ? { iteration: iterationOf(result) } : {}),
 		efforts: list.filter((e: any) => e && typeof e.name === "string").map((e: any) => ({ name: e.name, stage: typeof e.stage === "string" ? e.stage : null, branch: typeof e.branch === "string" ? e.branch : null, heroPr: Number.isInteger(e.heroPr) && e.heroPr > 0 ? e.heroPr : null, ...(heroPrRef(e.heroPrUrl).url ? { heroPrUrl: e.heroPrUrl.trim() } : {}), ...(typeof e.path === "string" ? { path: e.path } : {}), ...(typeof e.established === "boolean" ? { established: e.established } : {}), ...(leadOf(e) ? { lead: leadOf(e) } : {}), ...(typeof e.mine === "boolean" ? { mine: e.mine } : {}) })),
 	};
 }

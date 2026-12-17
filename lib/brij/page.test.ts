@@ -3094,6 +3094,51 @@ test("page: Esc anywhere in the focus chip or its popover closes it, focus back 
 	assert.deepEqual([S.focusOpen, p.dom.find("checkout"), p.asked.length], [false, undefined, 0]);
 });
 
+// Close iteration (katy-rpc 1.26.83): on an iteration of the focused effort, an in-page choice of what follows the merge,
+// then one page-only request; nothing on the hero, off an iteration, or before a choice.
+test("page: Close iteration offers Start iteration N+1 or The effort is done in the popover, asks Katy page-only, and Esc cancels it", () => {
+	const html = page("n");
+	assert.ok(html.includes('api("/api/close-iteration", { effort: effort, next: next, idem: idem, key: APPROVER })'), "page-only, idempotent");
+	const on = { current: "audit-log", mode: "effort", branch: "audit-log", iteration: { n: 2, branch: "nosedive/effort/audit-log.2" }, efforts: EFFORTS };
+	const S: Record<string, unknown> = { brij: { efforts: on }, threads: {}, newByEffort: {}, effort: null, focusOpen: true };
+	const p = picker(S);
+	p.renderEfforts();
+	const open = p.dom.find("close-iteration-open")!;
+	assert.equal(open.textContent, "Close iteration 2…");
+	assert.equal(open.attrs["aria-expanded"], "false");
+	open.onclick!();
+	const panel = p.dom.find("close-iteration")!;
+	assert.ok(panel, "the choice, in the page");
+	assert.equal(p.dom.focused(), p.dom.find("close-iteration-next-iteration"), "the focus on the first choice");
+	assert.match(panel.textContent, /Start iteration 3.*Katy cuts nosedive\/effort\/audit-log\.3 from the trunk.*The effort is done.*Katy retires audit-log/);
+	assert.equal(p.dom.find("close-iteration-go")!.disabled, true, "nothing to ask before a choice");
+	const done = p.dom.find("close-iteration-next-done")!;
+	done.checked = true;
+	done.onchange!();
+	assert.equal(p.dom.find("close-iteration"), panel, "the same node across a redraw");
+	assert.equal(p.dom.find("close-iteration-go")!.disabled, false);
+	// Esc cancels the choice, not the popover; nothing asked.
+	let stopped = false;
+	p.dom.find("close-iteration")!.onkeydown!({ key: "Escape", stopPropagation: () => { stopped = true; }, preventDefault: () => {} });
+	assert.deepEqual([stopped, p.dom.find("close-iteration"), S.focusOpen, p.asked.length], [true, undefined, true, 0]);
+	assert.equal(p.dom.focused(), p.dom.find("close-iteration-open"));
+	// Chosen and asked: one request, the panel gone.
+	p.dom.find("close-iteration-open")!.onclick!();
+	const it = p.dom.find("close-iteration-next-iteration")!;
+	it.checked = true;
+	it.onchange!();
+	p.dom.find("close-iteration-go")!.onclick!();
+	assert.deepEqual(p.asked, [["/api/close-iteration", { effort: "audit-log", next: "iteration", idem: (p.asked[0] as [string, { idem: string }])[1].idem, key: "key" }]]);
+	assert.equal(p.dom.find("close-iteration"), undefined);
+	assert.equal(p.dom.find("close-iteration-open")!.disabled, true, "one request at a time");
+	// Off an iteration, or on the hero: no Close iteration.
+	for (const efforts of [{ ...on, iteration: undefined }, { ...on, current: null, mode: "hero" }]) {
+		const q = picker({ brij: { efforts }, threads: {}, newByEffort: {}, effort: null, focusOpen: true });
+		q.renderEfforts();
+		assert.equal(q.dom.find("close-iteration-open"), undefined, JSON.stringify(efforts.mode));
+	}
+});
+
 // "Focus on <effort>", never "switch to"; and the popover lets the pilot say in words what Katy should focus on, so Katy
 // starts a new effort with the pilot as lead.
 test("page: the focus popover offers Focus on something new…, page-only to Katy (new-effort); its words survive a redraw", () => {

@@ -86,8 +86,24 @@ test("chatView carries each thread's effort (null: the hero) and katy's newByEff
 	const est = effortsView({ efforts: [{ name: "a", established: true }, { name: "b", established: false }, { name: "c" }, { name: "d", established: "false" }, { name: "e", established: 0 }, { name: "f", established: null }] }).efforts;
 	assert.deepEqual(est.map((e) => [e.name, "established" in e, e.established]), [["a", true, true], ["b", true, false], ["c", false, undefined], ["d", false, undefined], ["e", false, undefined], ["f", false, undefined]]);	// The hero by either name: katy says hero from katy-rpc 1.26.22, main before; brij keys it hero.
 	for (const mode of ["hero", "main"]) assert.deepEqual(effortsView({ mode, effort: null }), { current: null, mode: "hero", branch: null, efforts: [] }, mode);
+	// katy-rpc 1.26.61's iteration of the current effort: carried only while an effort is current and well formed.
+	assert.deepEqual(effortsView({ mode: "effort", effort: "a", iteration: { n: 2, branch: "effort/a.2" }, efforts: [] }).iteration, { n: 2, branch: "effort/a.2" });
+	for (const bad of [{ mode: "hero", iteration: { n: 2, branch: "x.2" } }, { mode: "effort", iteration: null }, { mode: "effort", iteration: { n: 0, branch: "x.0" } }, { mode: "effort", iteration: { n: "2", branch: "x.2" } }, { mode: "effort", iteration: { n: 2, branch: "" } }]) {
+		assert.equal("iteration" in effortsView({ ...bad, effort: "a", efforts: [] }), false, JSON.stringify(bad));
+	}
 	assert.deepEqual(chatView({ threads: [], items: [], newByEffort: { main: 2, "brij-ui": 1 } }).newByEffort, { hero: 2, "brij-ui": 1 }, "an older katy's main count");
 	assert.deepEqual(chatView({ threads: [], items: [], newByEffort: { hero: 3 } }).newByEffort, { hero: 3 });
+});
+
+test("Close iteration's request (katy-rpc 1.26.83) shows as the pilot's message starting its thread: katy's title, else what follows the merge", () => {
+	const at = "2026-12-10T10:00:00.000Z";
+	const v = chatView({ threads: [], items: [
+		{ kind: "request", id: "c1", at, thread: "c1", title: "Close ui-polish's iteration: the effort is done", data: { action: "close-iteration", next: "done", effort: "ui-polish" }, status: "queued" },
+		{ kind: "request", id: "c2", at, thread: "c2", data: { action: "close-iteration", next: "iteration", effort: "ui-polish" }, status: "queued" },
+	] });
+	const by = (id: string) => v.messages.find((m) => m.id === id)!;
+	assert.deepEqual([by("c1").request, by("c1").text], ["close-iteration", "Close ui-polish's iteration: the effort is done"]);
+	assert.deepEqual([by("c2").request, by("c2").text], ["close-iteration", "Close ui-polish's iteration: start the next"]);
 });
 
 test("brij offers katy's efforts, sends a new thread under the selected one (the hero: untagged), keeps a reply in its thread's", async () => {

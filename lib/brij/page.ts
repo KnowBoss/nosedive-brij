@@ -25,6 +25,7 @@ header .sep{color:var(--mute);margin:0 -6px}#heroname{min-width:0;max-width:28ch
 #leftdash{display:none}#leftdash:empty{display:none!important}@media (pointer:coarse){#dashtitle:not(:empty){display:inline-flex;align-items:center;min-height:44px}}
 .focuswrap{position:relative;flex:none;display:inline-flex}.focuswrap[hidden]{display:none}#focus{display:inline-flex;gap:5px;align-items:center;max-width:24ch;padding:3px 10px;border-radius:999px;font-size:12.5px;color:var(--ink)}#focus svg{flex:none;color:var(--accent)}#focus.none svg{color:var(--mute)}#focus .helper{flex:none;font-size:13px;line-height:1}#focus .helper[hidden]{display:none}#focus .fname{font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#focus:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 #focuspop .checkoutbox .acts{justify-content:flex-end}#focuspop .checkoutbox .acts.armed{padding-top:8px;border-top:1px dashed var(--warn)}#focuspop .checkoutbox .confirm{text-align:right;color:var(--warn)}
+#focuspop button.closeiter{flex:none}#focuspop .closeiterbox fieldset{border:0;margin:0;padding:0;display:flex;flex-direction:column;gap:2px;min-width:0}#focuspop .closeiterbox legend{padding:0 0 2px;font-size:12px;font-weight:600;color:var(--mute)}#focuspop .closeiterbox label.opt{display:flex;gap:8px;align-items:flex-start;padding:4px 6px;border-radius:6px;font-size:13px;cursor:pointer}#focuspop .closeiterbox label.opt:hover{background:var(--chip)}#focuspop .closeiterbox label.opt input{margin:3px 0 0;accent-color:var(--accent)}#focuspop .closeiterbox label.opt:focus-within{outline:2px solid var(--accent);outline-offset:-2px}@media (pointer:coarse){#focuspop .closeiterbox label.opt{min-height:44px;align-items:center}#focuspop .closeiterbox label.opt input{margin:0}}
 .focusnew{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding-top:8px;border-top:1px solid var(--line)}.focusnew input{flex:1 1 14em;min-width:0;font:inherit;font-size:13px;padding:5px 8px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}.focusnew .mute{flex-basis:100%;font-size:12px}@media (max-width:900px){.focusnew input{font-size:16px}}
 .focuspop{position:absolute;right:0;top:calc(100% + 6px);z-index:30;width:min(440px,calc(100vw - 16px));display:flex;flex-direction:column;gap:8px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel);box-shadow:0 6px 24px rgba(0,0,0,.18)}.focuspop[hidden]{display:none}#focuspop .where{white-space:normal}#focuspop .where .branch{max-width:100%}
 @media (pointer:coarse){#focus{min-height:44px;min-width:44px;justify-content:center}}
@@ -1205,11 +1206,13 @@ function renderFocus(info) {
 	b.className = here === null ? "none" : "";
 	var pop = $("focuspop");
 	pop.hidden = !S.focusOpen;
-	if (!S.focusOpen) { closeCheckout(); pop.textContent = ""; return; }
-	Array.prototype.slice.call(pop.childNodes).forEach(function (n) { if (n !== checkoutPanel && n !== focusNew) pop.removeChild(n); });
-	renderWhere(function (n) { var before = (checkoutPanel && checkoutPanel.parentNode === pop) ? checkoutPanel : (focusNew && focusNew.parentNode === pop ? focusNew : null); if (before) pop.insertBefore(n, before); else pop.appendChild(n); }, info);
+	if (!S.focusOpen) { closeCheckout(); closeCloseIter(); pop.textContent = ""; return; }
+	Array.prototype.slice.call(pop.childNodes).forEach(function (n) { if (n !== checkoutPanel && n !== closeIterPanel && n !== focusNew) pop.removeChild(n); });
+	renderWhere(function (n) { var before = [checkoutPanel, closeIterPanel, focusNew].filter(function (k) { return k && k.parentNode === pop; })[0] || null; if (before) pop.insertBefore(n, before); else pop.appendChild(n); }, info);
 	renderCheckout(pop, info);
-	if (checkoutPanel && focusNew && focusNew.parentNode === pop) pop.appendChild(focusNew);
+	renderCloseIter(pop, info);
+	if (closeIterPanel && closeIterPanel.parentNode === pop) pop.appendChild(closeIterPanel);
+	if ((checkoutPanel || closeIterPanel) && focusNew && focusNew.parentNode === pop) pop.appendChild(focusNew);
 	renderFocusNew(pop);
 }
 // Focus on something new: the pilot says in words what Katy should focus on, and Katy starts a new effort with the pilot
@@ -1259,7 +1262,7 @@ function renderFocusNew(pop) {
 }
 function openFocus(on) {
 	S.focusOpen = on;
-	if (!on) closeCheckout();
+	if (!on) { closeCheckout(); closeCloseIter(); }
 	renderEfforts();
 	if (on) { var c = document.querySelector('[data-testid="checkout-open"]'); if (c) c.focus(); }
 	else if ($("focus")) $("focus").focus();
@@ -1277,7 +1280,7 @@ if ($("focuswrap") && $("focuswrap").addEventListener) $("focuswrap").addEventLi
 if (document.addEventListener) document.addEventListener("mousedown", function (ev) {
 	if (!S.focusOpen || !$("focuswrap") || $("focuswrap").contains(ev.target)) return;
 	S.focusOpen = false;
-	closeCheckout();
+	closeCheckout(); closeCloseIter();
 	renderEfforts();
 });
 // The composer says where a new thread goes: the effort in view; under Hero (no effort), no effort; under All, the
@@ -1515,9 +1518,116 @@ function renderWhere(put, info) {
 	b.setAttribute("aria-expanded", S.checkout ? "true" : "false");
 	b.disabled = !!busy || !!S.switchAsking;
 	b.title = busy ? "katy is preparing your environment for " + focusLabel(sw.to) + ": see its thread" : "Focus Katy on another effort, or on the hero (work on the hero's trunk, outside any effort): Katy moves your main checkout to its branch, after you confirm";
-	b.onclick = function () { if (S.checkout) closeCheckout(); else openCheckout(); renderEfforts(); };
+	b.onclick = function () { if (S.checkout) closeCheckout(); else { closeCloseIter(); openCheckout(); } renderEfforts(); };
 	row.appendChild(b);
+	// Close iteration: on an iteration of the focused effort (katy's \`iteration\`), the close and what follows its merge.
+	var it = closeIterTarget(info);
+	if (it) {
+		var ci = el("button", "closeiter", S.closeIterAsking ? "Asking Katy…" : "Close iteration " + it.n + "…");
+		ci.type = "button";
+		ci.setAttribute("data-testid", "close-iteration-open");
+		ci.setAttribute("aria-expanded", S.closeIter ? "true" : "false");
+		ci.disabled = !!busy || !!S.closeIterAsking;
+		ci.title = "Close iteration " + it.n + " of " + it.effort + " (" + it.branch + "): Katy merges the trunk in and opens its PR; then start iteration " + (it.n + 1) + ", or say the effort is done";
+		ci.onclick = function () { if (S.closeIter) closeCloseIter(); else { closeCheckout(); S.closeIter = { effort: it.effort, n: it.n, next: null }; } renderEfforts(); if (S.closeIter) { var r = document.querySelector('[data-testid="close-iteration-next-iteration"]'); if (r) r.focus(); } };
+		row.appendChild(ci);
+	}
 	put(row);
+}
+// The iteration Close iteration closes: the focused effort's, while its checkout records to \`<effort branch>.<n>\`.
+function closeIterTarget(info) {
+	var cur = katyAt();
+	var it = info && info.iteration;
+	if (!it || cur === null || cur === "hero" || !(it.n >= 1) || !it.branch) return null;
+	return { effort: cur, n: it.n, branch: it.branch };
+}
+var closeIterPanel = null;
+function closeCloseIter() {
+	S.closeIter = null;
+	if (closeIterPanel && closeIterPanel.parentNode) closeIterPanel.parentNode.removeChild(closeIterPanel);
+	closeIterPanel = null;
+}
+// The choice Close iteration asks for, in the page (never a browser dialog): what follows the merge, the next iteration
+// or done. Katy runs the close in a thread of its own; each push and the merge still wait for the pilot's word there.
+function renderCloseIter(pop, info) {
+	var it = closeIterTarget(info);
+	if (!S.closeIter || !it || it.effort !== S.closeIter.effort || it.n !== S.closeIter.n) { closeCloseIter(); return; }
+	var ready = conversationReady() && !stale();
+	var sig = JSON.stringify([it, S.closeIter.next, ready, !!S.closeIterAsking]);
+	if (closeIterPanel && closeIterPanel.getAttribute("data-sig") === sig) { if (closeIterPanel.parentNode !== pop) pop.appendChild(closeIterPanel); return; }
+	var p = closeIterPanel || el("div", "checkoutbox closeiterbox");
+	p.textContent = "";
+	p.setAttribute("data-sig", sig);
+	p.setAttribute("role", "group");
+	p.setAttribute("aria-labelledby", "closeiter-say");
+	p.setAttribute("data-testid", "close-iteration");
+	var say = el("p", "say");
+	say.id = "closeiter-say";
+	say.appendChild(el("b", "", "Close iteration " + it.n + " of " + it.effort + ". "));
+	say.appendChild(el("span", "", "Katy merges the trunk into "));
+	say.appendChild(el("code", "", it.branch));
+	say.appendChild(el("span", "", ", compacts the effort's branch and opens its PR. Each push and the merge wait for your word in Katy's thread."));
+	p.appendChild(say);
+	var set = el("fieldset", "closeiternext");
+	set.appendChild(el("legend", "", "Once the PR merges"));
+	var nextBranch = it.branch.replace(/\.\d+$/, "") + "." + (it.n + 1);
+	[["iteration", "Start iteration " + (it.n + 1), "Katy cuts " + nextBranch + " from the trunk"], ["done", "The effort is done", "No next iteration: Katy retires " + it.effort]].forEach(function (o) {
+		var lab = el("label", "opt");
+		var r = el("input", "");
+		r.type = "radio";
+		r.name = "closeiter-next";
+		r.value = o[0];
+		r.checked = S.closeIter.next === o[0];
+		r.setAttribute("data-testid", "close-iteration-next-" + o[0]);
+		r.onchange = function () { if (r.checked && S.closeIter) { S.closeIter.next = o[0]; renderEfforts(); var n = document.querySelector('[data-testid="close-iteration-next-' + o[0] + '"]'); if (n) n.focus(); } };
+		lab.appendChild(r);
+		var words = el("span", "");
+		words.appendChild(el("b", "", o[1]));
+		words.appendChild(el("span", "mute small", " · " + o[2]));
+		lab.appendChild(words);
+		set.appendChild(lab);
+	});
+	p.appendChild(set);
+	var no = el("button", "", "Cancel");
+	no.type = "button";
+	no.setAttribute("data-testid", "close-iteration-cancel");
+	no.onclick = function () { closeCloseIter(); renderEfforts(); var n = document.querySelector('[data-testid="close-iteration-open"]'); if (n) n.focus(); };
+	var go = el("button", "primary", "Ask Katy to close it");
+	go.type = "button";
+	go.setAttribute("data-testid", "close-iteration-go");
+	go.disabled = !ready || !S.closeIter.next || !!S.closeIterAsking;
+	go.title = !ready ? "katy isn't serving brij: ask katy in a thread" : !S.closeIter.next ? "Choose what follows the merge first" : "Starts a thread where Katy runs the close";
+	go.onclick = function () { if (!go.disabled) closeIteration(it.effort, S.closeIter.next); };
+	// Esc cancels here first (the popover's own Esc closes it next); Enter on a choice asks, as the button does.
+	p.onkeydown = function (ev) {
+		if (ev.key === "Escape") { ev.stopPropagation(); if (ev.preventDefault) ev.preventDefault(); no.onclick(); return; }
+		if (ev.key === "Enter" && !ev.repeat && ev.target && ev.target.type === "radio") { if (ev.preventDefault) ev.preventDefault(); go.onclick(); }
+	};
+	var row = el("div", "acts");
+	row.appendChild(no);
+	row.appendChild(go);
+	p.appendChild(row);
+	closeIterPanel = p;
+	if (p.parentNode !== pop) pop.appendChild(p);
+}
+function closeIteration(effort, next) {
+	if (S.closeIterAsking || (next !== "iteration" && next !== "done")) return;
+	S.closeIterAsking = true;
+	closeCloseIter();
+	renderEfforts();
+	var idem = "ci" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+	api("/api/close-iteration", { effort: effort, next: next, idem: idem, key: APPROVER }).then(function (r) {
+		S.closeIterAsking = false;
+		renderEfforts();
+		if (!r.ok) {
+			notify((r.body && r.body.error) || "Katy didn't get it");
+			if (r.body && r.body.reload) { notify("this page is older than brij: reloading", "info"); setTimeout(function () { location.reload(); }, 800); }
+			return;
+		}
+		openFocus(false);
+		toast(next === "done" ? "Asked Katy to close the iteration; the effort is done once its PR merges. Katy works in the new thread" : "Asked Katy to close the iteration and start the next. Katy works in the new thread", "info");
+		if (r.body.thread && typeof window.brijOpenThread === "function") window.brijOpenThread(r.body.thread);
+	}, function () { S.closeIterAsking = false; renderEfforts(); notify("brij isn't answering: nothing was sent"); });
 }
 // Where Check out… can go: every effort but the current one, and the hero (the trunk, no effort) unless katy is on it.
 var STALE_DAYS = 14;
