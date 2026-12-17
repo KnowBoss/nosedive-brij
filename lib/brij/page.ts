@@ -3,7 +3,6 @@
 // Kept as String.raw so the client's regexes stay as written; the client avoids backticks and "${".
 
 import { SWEEP_MAX } from "./chat.ts";
-import { BUSY_NOTE } from "./katy.ts";
 import { AGENT_NAME, findWorkWhy, prLabel, repoName, rosterFull, suggestName, type Pool, type PoolAgent, type PoolDoc } from "./agents.ts";
 import { brainHref, brainLabel, type BrainRow, type Brains, LEFTOVER_TITLE, ORPHANED_TITLE, size } from "./brains.ts";
 
@@ -431,8 +430,8 @@ export const TOAST_CSS = String.raw`
 export const TOAST = String.raw`
 var TOAST_MS = ${TOAST_MS};
 function brijToast(text, kind) {
-	kind = kind === "error" ? "error" : "info";
 	text = String(text || "");
+	kind = kind === "error" && !SOFT[text] ? "error" : "info";
 	if (!text) return null;
 	var box = document.getElementById("toasts");
 	if (!box) { box = document.createElement("div"); box.id = "toasts"; document.body.appendChild(box); }
@@ -486,10 +485,14 @@ function brijToast(text, kind) {
 	return t;
 }
 window.brijToast = brijToast;
-// Katy busy through brij's quiet retries (its log lock held): a soft note that fades, not an error to dismiss.
-var BUSY_NOTE = ${JSON.stringify(BUSY_NOTE)};
+// Refusals brij answers softly, by their text, as the page's fetch boundary (api) marked them from the structured refusal:
+// katy busy through brij's retries (code busy, status 503) is a note that fades, not an error to dismiss.
+var SOFT = Object.create(null);
+function softRefusal(status, body) {
+	if (status === 503 && body && body.code === "busy" && typeof body.error === "string") SOFT[body.error] = true;
+	return body;
+}
 function toast(text, kind) {
-	if (text === BUSY_NOTE) kind = "info";
 	try {
 		if (window.parent !== window && typeof window.parent.brijToast === "function") return window.parent.brijToast(text, kind);
 	} catch (e) {}
@@ -529,7 +532,7 @@ function api(path, body) {
 	var b = body || {};
 	if (b.key === undefined) b.key = APPROVER;
 	return fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b) }).then(function (r) {
-		return r.json().then(function (j) { return { ok: r.ok, status: r.status, body: j }; });
+		return r.json().then(function (j) { return { ok: r.ok, status: r.status, body: softRefusal(r.status, j) }; });
 	});
 }
 // A time as the feed shows it: "15:40" today, "Mon 7 Dec 15:40" before; full date and time on hover (when).

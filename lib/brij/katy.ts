@@ -121,12 +121,36 @@ export function refusedWait(code: string | null, attempt: number): number | null
 
 /**
  * How long brij waits before each retry of a call katy refused as busy (its log lock held by another process: `busy`, 503):
- * 100 ms, then 250, 500, 1000 and 2000, about 4 s in all. The retry is the same call with the same params, a write's key
- * with them, so katy stores it once however many tries it took.
+ * 100 ms, then 250, 500, 1000 and 2000, each ±25% (`busyWait`), within `BUSY_BUDGET_MS`. The retry is the same call with
+ * the same params, a write's key with them, so katy stores it once however many tries it took.
  */
 export const BUSY_RETRY_MS = [100, 250, 500, 1000, 2000];
-/** What brij says when katy stayed busy through every retry: nothing was written, and trying again soon works. */
-export const BUSY_NOTE = "Katy is busy for a moment (its log is in use): nothing was sent; try again shortly";
+/**
+ * How long a busy call is tried for, from its first try, each try's own time counted: katy may wait up to 10 s before it
+ * refuses a writer, so a refusal that slow gets no retry. A retry whose wait would end past it isn't made.
+ */
+export const BUSY_BUDGET_MS = 4500;
+/** One retry's wait: `ms` ±25%, so brijs (and pages) refused together don't all come back at once. */
+export function busyWait(ms: number, random: () => number = Math.random): number {
+	return Math.round(ms * (0.75 + random() * 0.5));
+}
+/** What brij says when katy stayed busy through its retries: nothing was written, and trying again soon works. */
+export const BUSY_NOTE = "Katy is busy for a moment; nothing was sent, try again shortly.";
+/** How many busy polls in a row brij takes quietly before it says so once: a lock held that long may be wedged. */
+export const BUSY_TICKS_NOTED = 10;
+/**
+ * A poll's busy ticks: each skipped quietly (`busy()`), but the `BUSY_TICKS_NOTED`th in a row logs one line, once until a
+ * tick goes through (`ok()`), so a wedged lock isn't silent forever.
+ */
+export function busyTicks(log: (line: string) => void, what: string) {
+	let run = 0;
+	return {
+		busy: () => {
+			if (++run === BUSY_TICKS_NOTED) log(`brij: katy has been busy for ${BUSY_TICKS_NOTED} ${what} in a row (its log lock held); brij keeps skipping them until it frees`);
+		},
+		ok: () => void (run = 0),
+	};
+}
 /** Whether katy refused a call only because its log lock was held (`busy`, 503): worth a quiet retry. A 409 `busy` (an agent at work) is not. */
 export function isBusy(e: unknown): boolean {
 	const b = e as BrijError | undefined;
@@ -173,7 +197,7 @@ type Pending = { method: string; params: Record<string, unknown>; resolve: (v: R
 /** katy-rpc 1.11.0's `effort-switch` event: how a switchover `effort-switch` started is going. */
 export type SwitchEvent = { thread: string; to: string; from: string | null; state: "preparing" | "ready" | "failed"; branch?: string; error?: string; code?: string };
 
-export function startKaty(main: string, opts: { launch?: KatyLaunch; onChange?: () => void; onApprovals?: (cards: Record<string, unknown>[], note?: string) => void; closeGraceMs?: number; onLink?: (link: KatyLink) => void; onEffort?: (e: { effort: string | null; branch: string | null; via?: string }) => void; onSwitch?: (e: SwitchEvent) => void; err?: (line: string) => void; waitMs?: number; refusedRetryMs?: number; busyRetryMs?: number[] } = {}) {
+export function startKaty(main: string, opts: { launch?: KatyLaunch; onChange?: () => void; onApprovals?: (cards: Record<string, unknown>[], note?: string) => void; closeGraceMs?: number; onLink?: (link: KatyLink) => void; onEffort?: (e: { effort: string | null; branch: string | null; via?: string }) => void; onSwitch?: (e: SwitchEvent) => void; err?: (line: string) => void; waitMs?: number; refusedRetryMs?: number; busyRetryMs?: number[]; busyBudgetMs?: number; random?: () => number; now?: () => number } = {}) {
 	const launch = opts.launch ?? defaultLaunch();
 	const err = opts.err ?? (() => {});
 	const link: KatyLink = { state: "starting", why: null, presence: null, version: null, hero: null, pilot: null };
@@ -335,19 +359,26 @@ export function startKaty(main: string, opts: { launch?: KatyLaunch; onChange?: 
 
 	/**
 	 * Calls one katy command; a write gets a key of its own unless `params.key` names one. Refused busy (katy's log lock
-	 * held), it is tried again quietly after each of `BUSY_RETRY_MS`, with the same params and key; still busy after the
-	 * last, it fails `busy` with `BUSY_NOTE`.
+	 * held), it is tried again quietly after each of `BUSY_RETRY_MS` (jittered), with the same params and key, while
+	 * `BUSY_BUDGET_MS` from the first try allows; then it fails `busy` (503) with `BUSY_NOTE`. With `retry: false` (a poll,
+	 * which skips its tick instead) it fails so at once.
 	 */
-	const call = async (method: string, params: Record<string, unknown> = {}): Promise<Record<string, any>> => {
+	const call = async (method: string, params: Record<string, unknown> = {}, how: { retry?: boolean } = {}): Promise<Record<string, any>> => {
 		const p = WRITES.has(method) && params.key === undefined ? { ...params, key: `brij-${randomUUID()}` } : params;
-		const waits = opts.busyRetryMs ?? BUSY_RETRY_MS;
+		const waits = how.retry === false ? [] : (opts.busyRetryMs ?? BUSY_RETRY_MS);
+		const budget = opts.busyBudgetMs ?? BUSY_BUDGET_MS;
+		const now = opts.now ?? Date.now;
+		// The budget runs from the first try, not from brij waiting for katy:rpc to serve.
+		await whenReady(opts.waitMs ?? 10_000);
+		const start = now();
 		for (let i = 0; ; i++) {
 			try {
 				return await once(method, p);
 			} catch (e) {
 				if (!isBusy(e)) throw e;
-				if (i >= waits.length) throw new BrijError(BUSY_NOTE, "busy", 503);
-				await new Promise((ok) => setTimeout(ok, waits[i]));
+				const wait = i < waits.length ? busyWait(waits[i]!, opts.random) : null;
+				if (wait === null || now() - start + wait > budget) throw new BrijError(BUSY_NOTE, "busy", 503);
+				await new Promise((ok) => setTimeout(ok, wait));
 				if (stopped) throw new BrijError("brij is stopping", "stopping", 503);
 			}
 		}

@@ -802,9 +802,15 @@ function toasts(parentToast?: (text: string, kind?: string) => unknown) {
 	const document = { body, createElement: make, getElementById: (id: string) => body.children.find((c) => c.id === id) ?? null };
 	const win: Record<string, unknown> = {};
 	win.parent = parentToast ? { brijToast: parentToast } : win;
-	const api = new Function("document", "window", `${TOAST}; return { toast: toast, brijToast: brijToast };`)(document, win) as { toast: (t: string, k?: string) => El | null };
+	// The page's fetch boundary (api) with it, over a fetch that answers `answer` (status and JSON body).
+	const html = page("n");
+	const apiSrc = html.slice(html.indexOf("function api(path, body) {"), html.indexOf("// A time as the feed shows it"));
+	let answer = { status: 200, body: {} as unknown };
+	const fetch = () => Promise.resolve({ ok: answer.status < 400, status: answer.status, json: () => Promise.resolve(answer.body) });
+	const api = new Function("document", "window", "fetch", `${TOAST}; var APPROVER = "k"; ${apiSrc}; return { toast: toast, brijToast: brijToast, api: api };`)(document, win, fetch) as { toast: (t: string, k?: string) => El | null; api: (path: string, body?: unknown) => Promise<{ ok: boolean; status: number; body: Record<string, unknown> }> };
 	const box = () => body.children.find((c) => c.id === "toasts")!;
-	return { toast: api.toast, live: () => (box()?.children ?? []).filter((c) => !c.classList.contains("out")), box, win };
+	const answers = (status: number, b: unknown) => void (answer = { status, body: b });
+	return { toast: api.toast, api: api.api, answers, live: () => (box()?.children ?? []).filter((c) => !c.classList.contains("out")), box, win };
 }
 
 test("toasts: bottom-left, stacking upward; info fades after about 5 s or on a click, polite; errors stay until dismissed, assertive", (t) => {
@@ -859,20 +865,54 @@ test("toasts: a view in the brij page's frame shows its toasts on the brij page'
 	assert.equal(box(), undefined, "none of its own");
 });
 
-test("toasts: katy busy through brij's retries is one soft note that fades, though a caller asked for an error", (t) => {
+test("toasts: a busy refusal (code busy, status 503) at the page's fetch boundary is one soft note that fades, whatever its words", async (t) => {
 	t.mock.timers.enable({ apis: ["setTimeout"] });
-	const { toast, live } = toasts();
-	const a = toast(BUSY_NOTE, "error")!;
-	assert.equal(a.attrs["data-kind"], "info", "soft: polite, no dismiss button");
-	assert.ok(!a.children.some((c) => c.attrs["data-testid"] === "toast-dismiss"));
-	assert.equal(toast(BUSY_NOTE, "error"), a, "a second busy refusal is the same one note");
-	assert.equal(live().length, 1);
-	t.mock.timers.tick(TOAST_MS);
-	assert.deepEqual(live(), [], "and it fades");
-	assert.equal(toast("Katy's log is locked by another process; try again.", "error")!.attrs["data-kind"], "error", "only brij's own busy note is softened");
-	const seen: [string, string | undefined][] = [];
-	toasts((text, kind) => { seen.push([text, kind]); return null; }).toast(BUSY_NOTE, "error");
-	assert.deepEqual(seen, [[BUSY_NOTE, "info"]], "soft on the brij page's stack too");
+	for (const words of [BUSY_NOTE, "Katy is swamped; try again in a bit", "constructor"]) {
+		const { toast, api, answers, live } = toasts();
+		assert.equal(toast(words, "error")!.attrs["data-kind"], "error", `before any refusal, ${words} is an error like any`);
+		live()[0]!.on.click!();
+		answers(503, { error: words, code: "busy" });
+		const r = await api("/api/message", { text: "hi" });
+		assert.deepEqual([r.ok, r.status, r.body.error], [false, 503, words], "the caller gets the refusal as it was");
+		const a = toast(r.body.error as string, "error")!;
+		assert.equal(a.attrs["data-kind"], "info", `soft (${words}): polite, no dismiss button`);
+		assert.ok(!a.children.some((c) => c.attrs["data-testid"] === "toast-dismiss"));
+		assert.equal(toast(words, "error"), a, "a second busy refusal is the same one note");
+		t.mock.timers.tick(TOAST_MS);
+		assert.deepEqual(live(), [], "and it fades");
+	}
+	// Not the lock: a 409 busy (an agent at work) and any other 503 stay errors.
+	const { toast, api, answers } = toasts();
+	answers(409, { error: "ada-voss is busy until its subagent stops.", code: "busy" });
+	await api("/api/fire", { name: "ada-voss" });
+	assert.equal(toast("ada-voss is busy until its subagent stops.", "error")!.attrs["data-kind"], "error");
+	answers(503, { error: "katy isn't serving brij", code: "no-katy" });
+	await api("/api/message", { text: "hi" });
+	assert.equal(toast("katy isn't serving brij", "error")!.attrs["data-kind"], "error");
+});
+
+test("a send katy stayed busy for: the soft note shows, and the composer keeps the pilot's unsent draft", async () => {
+	const html = page("n");
+	const src = html.slice(html.indexOf("function putBack("), html.indexOf("// Undo a pending send")) + html.slice(html.indexOf("function deliver("), html.indexOf('$("composer").addEventListener'));
+	const box = { value: "", focus: () => {}, setSelectionRange: () => {} };
+	const drafts: Record<string, string> = {};
+	const notes: string[] = [];
+	const S = { outbox: [] as unknown[], lastSent: {} as Record<string, string>, inflight: {} as Record<string, Promise<unknown>> };
+	const deps: Record<string, unknown> = {
+		S, $: () => box, boxKey: (t: string | null) => t || "main", connected: () => true, selectedEffort: () => "hero",
+		api: () => Promise.resolve({ ok: false, status: 503, body: { error: "Katy is busy for a moment; nothing was sent, try again shortly.", code: "busy" } }),
+		notify: (t: string) => notes.push(t), queue: () => assert.fail("not queued: brij answered"), flush: () => {}, lost: () => assert.fail("not lost"),
+		Fold: { folded: () => false, set: () => {} }, renderFeed: () => {}, replyText: box, setAttached: () => {}, imagesOf: () => [], attached: () => [],
+		saveDraft: (k: string, v: string) => void (drafts[k] = v), grow: () => {},
+	};
+	const deliver = new Function(...Object.keys(deps), `${src}; return deliver;`)(...Object.values(deps)) as (text: string, pics: unknown[], thread: string | null) => void;
+	// The countdown emptied the box as it sent; the pilot started typing the next one.
+	box.value = "and another";
+	deliver("ship the fix", [], null);
+	await S.inflight.main;
+	assert.equal(box.value, "ship the fix\nand another", "the unsent draft is back in the composer, ahead of what came after");
+	assert.equal(drafts.main, "ship the fix\nand another", "and kept as the box's draft");
+	assert.deepEqual(notes, ["Katy is busy for a moment; nothing was sent, try again shortly."], "one note");
 });
 
 test("the page carries the toast corner and routes every transient note through it; banners stay", () => {

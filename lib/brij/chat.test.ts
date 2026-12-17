@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { BrijError, pidAlive } from "./hero.ts";
-import { BUSY_NOTE, defaultLaunch, type Katy, whyNoReady } from "./katy.ts";
+import { defaultLaunch, type Katy, whyNoReady } from "./katy.ts";
 import { call, gone, katyClient, until, withServer } from "./test-hero.ts";
 
 // brij's chat over katy:rpc (katy owns the conversation): the earlier bridge's chat tests, carried over to a
@@ -252,25 +252,36 @@ test("newEffortRequest checks the efforts that exist first: katy:efforts --match
 	for (const [v, want] of [["1.26.22", false], ["1.26.23", true], ["1.27.0", true], [null, false]] as const) assert.equal(supports(v, ...EFFORT_MATCH), want, String(v));
 });
 
-test("the chat's feed skips a read katy stayed busy for (its log lock held), quietly; the next read goes on", async () => {
+test("the chat's feed: a busy katy (its log lock held) skips the read at once, no retry; ten in a row log once; the next read goes on", async () => {
 	const { chatFeed } = await import("./chat.ts");
 	const errs: string[] = [];
 	const sent: unknown[] = [];
+	const hows: unknown[] = [];
 	let busy = true;
 	const katy = {
 		link: () => ({ state: "ready" }),
-		call: async () => {
-			if (busy) throw new BrijError(BUSY_NOTE, "busy", 503);
+		call: async (_m: string, _p: unknown, how: unknown) => {
+			hows.push(how);
+			if (busy) throw new BrijError("Katy's log is locked by another process; try again.", "busy", 503);
 			return { threads: [], items: [{ kind: "message", id: "m-1", at: "2026-12-17T00:00:00Z", from: "pilot", text: "hi", thread: "m-1" }] };
 		},
 	} as unknown as Katy;
 	const feed = chatFeed({ katy, pilot: { user: "test-pilot", doc: null, device: "d" }, send: (_e, d) => sent.push(d), err: (l) => errs.push(l) });
 	await feed.read();
+	assert.deepEqual(hows, [{ retry: false }], "a poll asks for no retry: one call, the tick skipped");
 	assert.equal(errs.length, 0, "a busy tick says nothing");
 	assert.equal(sent.length, 0, "and pushes nothing");
+	for (let i = 0; i < 8; i++) await feed.read();
+	assert.equal(errs.length, 0, "nine busy ticks in a row: still quiet");
+	await feed.read();
+	assert.equal(errs.length, 1, "the tenth logs once");
+	assert.match(errs[0]!, /busy for 10 conversation reads in a row/);
+	for (let i = 0; i < 15; i++) await feed.read();
+	assert.equal(errs.length, 1, "and only once");
 	busy = false;
 	await feed.read();
 	assert.equal(sent.length, 1, "the next read goes on");
+	errs.length = 0;
 	const other = chatFeed({ katy: { link: () => ({ state: "ready" }), call: async () => { throw new BrijError("katy:rpc stopped during thread", "katy-gone", 503); } } as unknown as Katy, pilot: { user: "test-pilot", doc: null, device: "d" }, send: () => {}, err: (l) => errs.push(l) });
 	await other.read();
 	assert.equal(errs.length, 1, "any other failure is still logged");
