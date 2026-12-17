@@ -260,22 +260,24 @@ const SCRUB = ["NOSEDIVE_HERO", "NOSEDIVE_USER_DIR", "KATY_SESSION", "KATY_TOKEN
 
 /** Writes the plan's conversation into the scratch hero through katy's commands, on a clock from START. */
 async function write(p: Plan, hero: string, user: string, katy: string): Promise<{ items: number; supportsPark: boolean }> {
-	const mod = (await import(pathToFileURL(join(katy, "lib", "katy", "commands.ts")).href)) as { runCommand: RunCommand; BY_NAME: Map<string, unknown> };
-	const supportsPark = mod.BY_NAME.has("park");
-	if (p.opts.parked && !supportsPark) throw new BrijError("brij: this katy predates parked threads (katy-rpc 1.26.68): give --katy <a newer checkout of nosedive-katy>, or leave --parked out", "unsupported");
+	// Scrubbed before katy is imported, so nothing katy reads as it loads sees the caller's session, tokens or hero.
 	const saved = Object.fromEntries(SCRUB.map((k) => [k, process.env[k]]));
 	for (const k of SCRUB) delete process.env[k];
 	process.env.NOSEDIVE_HERO = hero;
 	process.env.NOSEDIVE_USER_DIR = user;
-	let t = START;
-	const env = { cwd: hero, now: () => (t += 250), env: process.env };
-	const run = async (name: string, params: Record<string, unknown>) => {
-		const res = await mod.runCommand(name, params, env);
-		if (!res.ok) throw new BrijError(`brij: katy:${name} failed: ${String(res.error)}`, "failed", 500);
-		return res;
-	};
 	let items = 0;
+	let supportsPark = false;
 	try {
+		const mod = (await import(pathToFileURL(join(katy, "lib", "katy", "commands.ts")).href)) as { runCommand: RunCommand; BY_NAME: Map<string, unknown> };
+		supportsPark = mod.BY_NAME.has("park");
+		if (p.opts.parked && !supportsPark) throw new BrijError("brij: this katy predates parked threads (katy-rpc 1.26.68): give --katy <a newer checkout of nosedive-katy>, or leave --parked out", "unsupported");
+		let t = START;
+		const env = { cwd: hero, now: () => (t += 250), env: process.env };
+		const run = async (name: string, params: Record<string, unknown>) => {
+			const res = await mod.runCommand(name, params, env);
+			if (!res.ok) throw new BrijError(`brij: katy:${name} failed: ${String(res.error)}`, "failed", 500);
+			return res;
+		};
 		// The efforts, katy's own (each a branch with its root on the scratch origin), then back to the hero itself.
 		for (const name of p.efforts.slice(1)) await run("effort", { new: name, pilot: PILOT });
 		if (p.efforts.length > 1) gitOk(hero, "switch", "-q", "main");
