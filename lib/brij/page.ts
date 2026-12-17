@@ -73,7 +73,7 @@ textarea.locked{border-style:dashed;border-color:var(--warn);background:var(--ch
 .state.draft{color:var(--warn)}.state.active{color:var(--ok)}.state.queued{color:var(--warn)}
 .msg.queued{border-style:dotted;border-color:var(--warn)}
 #efforts{display:flex;gap:6px;padding:10px 12px 0;flex-wrap:wrap}#efforts[hidden]{display:none}#efforts button{display:inline-flex;gap:6px;align-items:center}#efforts button.on{background:var(--accent);color:#fff;border-color:var(--accent)}#efforts .cur{font-size:9px;color:var(--accent)}#efforts button.on .cur{color:#fff}#efforts .badge{background:#d9480f;color:#fff;border-radius:9px;padding:0 6px;font-size:11px}#efforts button.switch{border-style:dashed}#efforts button.switch:disabled{opacity:.7;cursor:progress}#efforts .where{flex-basis:100%;font-size:12px;color:var(--muted,#666)}
-#efforts .cur{display:inline-flex;align-items:center;flex:none;color:var(--accent);line-height:0}#efforts .cur svg{display:block}#efforts button.here{box-shadow:inset 0 0 0 1px var(--accent)}:is(#efforts,#focuspop) .where{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12px;color:var(--mute)}:is(#efforts,#focuspop) .where .branch{display:inline-flex;gap:4px;align-items:center;padding:1px 8px;border-radius:999px;background:var(--chip);color:var(--ink);font-size:12px}:is(#efforts,#focuspop) .where .branch code{font-weight:600}:is(#efforts,#focuspop) button.checkout{margin-left:auto}:is(#efforts,#focuspop) .checkoutbox{flex-basis:100%;display:flex;flex-direction:column;gap:6px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}:is(#efforts,#focuspop) .checkoutbox .say{margin:0;font-size:12.5px}:is(#efforts,#focuspop) .checkoutbox .acts{display:flex;gap:6px}:is(#efforts,#focuspop) .checkoutbox select{font:inherit;padding:3px 6px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink);max-width:100%}#viewsnote{padding:6px 12px 0}#viewsnote:empty{display:none}.hidden-note{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px;color:var(--mute)}button.linkish{border:0;background:none;padding:0;white-space:nowrap;color:var(--accent);text-decoration:underline;cursor:pointer;font-size:inherit}.state.failed{color:var(--bad)}#views label.inclparked{display:inline-flex;gap:6px;align-items:center;padding:0 4px;font-size:12.5px;color:var(--mute);white-space:nowrap;cursor:pointer}#views label.inclparked input{margin:0;accent-color:var(--accent)}#views label.inclparked:focus-within{outline:2px solid var(--accent);outline-offset:2px;border-radius:6px}#views label.inclparked .asked{margin:0}.parkchip{display:inline-block;flex:none;font-size:11px;font-weight:600;color:var(--mute);border:1px dashed var(--mute);border-radius:999px;padding:0 6px;white-space:nowrap}.thread.parked{border-style:dotted}.thread.parked button.line{background:none}.thread.parked .line .gist{color:var(--mute)}@media (pointer:coarse){#views label.inclparked{min-height:44px}}
+#efforts .cur{display:inline-flex;align-items:center;flex:none;color:var(--accent);line-height:0}#efforts .cur svg{display:block}#efforts button.here{box-shadow:inset 0 0 0 1px var(--accent)}:is(#efforts,#focuspop) .where{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12px;color:var(--mute)}:is(#efforts,#focuspop) .where .branch{display:inline-flex;gap:4px;align-items:center;padding:1px 8px;border-radius:999px;background:var(--chip);color:var(--ink);font-size:12px}:is(#efforts,#focuspop) .where .branch code{font-weight:600}:is(#efforts,#focuspop) button.checkout{margin-left:auto}:is(#efforts,#focuspop) .checkoutbox{flex-basis:100%;display:flex;flex-direction:column;gap:6px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}:is(#efforts,#focuspop) .checkoutbox .say{margin:0;font-size:12.5px}:is(#efforts,#focuspop) .checkoutbox .acts{display:flex;gap:6px}:is(#efforts,#focuspop) .checkoutbox select{font:inherit;padding:3px 6px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink);max-width:100%}#viewsnote{padding:6px 12px 0}#viewsnote:empty{display:none}.hidden-note{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px;color:var(--mute)}button.linkish{border:0;background:none;padding:0;white-space:nowrap;color:var(--accent);text-decoration:underline;cursor:pointer;font-size:inherit}.state.failed{color:var(--bad)}#views label.inclparked{display:inline-flex;gap:6px;align-items:center;padding:0 4px;font-size:12.5px;color:var(--mute);white-space:nowrap;cursor:pointer}#views label.inclparked input{margin:0;accent-color:var(--accent)}#views label.inclparked:focus-within{outline:2px solid var(--accent);outline-offset:2px;border-radius:6px}.parkchip{display:inline-block;flex:none;font-size:11px;font-weight:600;color:var(--mute);border:1px dashed var(--mute);border-radius:999px;padding:0 6px;white-space:nowrap}.thread.parked{border-style:dotted}.thread.parked button.line{background:none}.thread.parked .line .gist{color:var(--mute)}@media (pointer:coarse){#views label.inclparked{min-height:44px}}
 #commshead{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;padding:8px 12px 6px;border-bottom:1px solid var(--line);background:var(--panel)}#commshead h2{margin:0;font-size:14px;font-weight:700;color:var(--ink)}#commshead .with{font-weight:400;color:var(--mute)}#commshead .tsearch{display:inline-flex;gap:6px;align-items:center;flex:1 1 160px;min-width:0;max-width:340px}#commshead .tsearch input{flex:1 1 auto;min-width:0;font:inherit;font-size:12.5px;padding:3px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)}#commshead .tsearch input:focus-visible{outline:2px solid var(--accent);outline-offset:1px}#tsearchn{flex:none;font-size:12px;color:var(--mute);white-space:nowrap}mark{background:var(--warn);color:var(--on);border-radius:2px;padding:0 1px}button.line .snip{color:var(--mute);font-weight:400}#commshead{align-items:center}#commshead .sweep{margin-left:auto;display:inline-flex;gap:6px;align-items:center;padding:3px 10px;font-size:12.5px}#commshead .sweep svg{flex:none}#commshead .sweep.near{border-color:var(--warn);color:var(--warn);font-weight:700}#commshead .sweep.over{border-color:var(--bad);color:var(--bad);font-weight:700}#commshead .sweep.near::after{content:"\2022"}#commshead .sweep.over::after{content:"!"}#commshead .sweep:focus-visible{outline:2px solid var(--accent);outline-offset:2px}@media (pointer:coarse){#commshead .sweep{min-height:44px;min-width:44px}}@media (pointer:coarse){#commshead .tsearch input{min-height:40px}}@media (max-width:600px){#commshead{padding:6px 10px 4px}#commshead .tsearch{max-width:none}}
 #efforts{align-items:center}#efforts .lbl{font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--mute)}#efforts .viewpick{position:relative;display:flex;gap:6px;align-items:center;flex:none}#efforts .viewbtn{max-width:min(46vw,280px)}#efforts .viewbtn .name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}#efforts .viewbtn .caret{font-size:10px;color:var(--mute)}#efforts .viewmenu{position:absolute;left:0;top:100%;margin-top:4px;z-index:20;width:min(340px,calc(100vw - 24px));display:flex;flex-direction:column;gap:4px;padding:6px;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,.18)}#efforts .viewmenu[hidden]{display:none}#efforts .viewmenu input{font:inherit;font-size:16px;padding:6px 8px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}#efforts .opts{max-height:min(55vh,360px);overflow:auto;overscroll-behavior:contain}#efforts .opts .grp{padding:6px 8px 2px;font-size:11px;font-weight:600;color:var(--mute);text-transform:uppercase;letter-spacing:.04em}#efforts .opt{display:flex;gap:6px;align-items:center;min-height:34px;padding:4px 8px;border-radius:6px;cursor:pointer;font-size:13px}#efforts .opt .name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#efforts .opt:hover,#efforts .opt.active{background:var(--chip)}#efforts .opt.active{outline:2px solid var(--accent);outline-offset:-2px}#efforts .opt.on .name{font-weight:700}#efforts .opt .tag.branch-only{padding:0 6px;border:1px dashed var(--line);border-radius:999px;color:var(--mute);font-size:11px;white-space:nowrap}#efforts .opt.on .name::before{content:"\2713  "}#efforts .opts .none{padding:8px;font-size:12.5px;color:var(--mute)}#efforts .badge{white-space:nowrap}#efforts .where{flex:1 1 100%;min-width:0;flex-wrap:nowrap;white-space:nowrap}#efforts .where .branch{flex-shrink:0;max-width:55%;overflow:hidden}#efforts .where .branch code{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#efforts .where .about{min-width:0;overflow:hidden;text-overflow:ellipsis}#efforts .where button.checkout{flex:none}.newin{font-size:12px;color:var(--mute);padding:0 2px 4px}.newin[hidden]{display:none}.newin strong{color:var(--ink)}@media (max-width:600px){#efforts .viewbtn{max-width:calc(100vw - 80px)}}
 #views{display:flex;gap:6px;padding:10px 12px 0;flex-wrap:wrap}#views button.on{background:var(--accent);color:var(--on);border-color:var(--accent)}
@@ -601,7 +601,7 @@ const JS = String.raw`
 // Connection: "connecting", "connected", or "disconnected" (retrying with backoff). Messages typed while disconnected
 // wait in this browser's outbox (localStorage) and send, in order, once brij is back.
 var KEY = "brij-outbox-" + location.port;
-var S = { search: "", cool: {}, closed: {}, requesting: {}, helping: {}, asking: {}, threadMountActions: {}, threadMountActionsLoading: {}, actions: null, threadMenu: null, approvals: [], deciding: {}, brij: null, messages: [], threads: {}, newByEffort: {}, effort: null, effortFollow: undefined, switchSeen: undefined, switchAsking: false, view: "open", replyTo: null, lastSent: {}, inflight: {}, attach: {}, lastAck: null, decisions: [], conn: "connecting", attempt: 0, nextAt: 0, lastPing: 0, why: "", authLost: false, outbox: loadOutbox(), flushing: false, includeParked: loadIncludeParked(), parking: {} };
+var S = { search: "", cool: {}, closed: {}, requesting: {}, helping: {}, asking: {}, threadMountActions: {}, threadMountActionsLoading: {}, actions: null, threadMenu: null, approvals: [], deciding: {}, brij: null, messages: [], threads: {}, newByEffort: {}, effort: null, effortFollow: undefined, switchSeen: undefined, switchAsking: false, view: "open", replyTo: null, lastSent: {}, inflight: {}, attach: {}, lastAck: null, decisions: [], conn: "connecting", attempt: 0, nextAt: 0, lastPing: 0, why: "", authLost: false, outbox: loadOutbox(), flushing: false, includeParked: loadIncludeParked(), parkedByLink: loadParkedByLink(), parking: {} };
 var es = null;
 var retryTimer = null;
 var $ = function (id) { return document.getElementById(id); };
@@ -620,10 +620,13 @@ function loadOutbox() {
 function saveOutbox() {
 	try { localStorage.setItem(KEY, JSON.stringify(S.outbox)); } catch (e) {}
 }
-// Include parked (the Open tab's checkbox): off by default, this browser remembers it (localStorage).
+// Include parked (the Open tab's checkbox): off by default, this browser remembers it (localStorage), and whether a link
+// ticked it (opening a parked thread: "link") rather than the pilot ("1"), so the box can say why parked threads show.
 function includeParkedKey() { return "brij-include-parked-" + location.port; }
-function loadIncludeParked() { try { return localStorage.getItem(includeParkedKey()) === "1"; } catch (e) { return false; } }
-function saveIncludeParked() { try { if (S.includeParked) localStorage.setItem(includeParkedKey(), "1"); else localStorage.removeItem(includeParkedKey()); } catch (e) {} }
+function includeParkedSaved() { try { return localStorage.getItem(includeParkedKey()); } catch (e) { return null; } }
+function loadIncludeParked() { var v = includeParkedSaved(); return v === "1" || v === "link"; }
+function loadParkedByLink() { return includeParkedSaved() === "link"; }
+function saveIncludeParked() { try { if (S.includeParked) localStorage.setItem(includeParkedKey(), S.parkedByLink ? "link" : "1"); else localStorage.removeItem(includeParkedKey()); } catch (e) {} }
 // Every write from this page carries its approver key: it proves the pilot acted here, which also brings them back from
 // away (auto-return: a click or typing in the chat means the pilot is back, with no toggle needed). Scrolling and
 // reading send nothing.
@@ -2365,14 +2368,19 @@ function includeParkedBox(ts) {
 	var decides = (S.decisions || []).filter(function (d) { return ids[d.thread]; }).length;
 	var lb = el("label", "inclparked");
 	lb.setAttribute("data-testid", "include-parked");
-	lb.title = (S.includeParked ? "Hide" : "Show") + " the parked threads, in time order among the open ones: ideas or specs kept for later, out of the sweep's way; a word from you in one unparks it";
+	// Ticked by a link (a parked thread opened from elsewhere), it says so, till the pilot unticks it: parked threads
+	// showing never look like a setting they forgot.
+	var byLink = Boolean(S.includeParked && S.parkedByLink);
+	var why = byLink ? "Ticked when you opened a parked thread; untick to hide them again" : "";
+	lb.title = (why ? why + ". " : "") + (S.includeParked ? "Hide" : "Show") + " the parked threads, in time order among the open ones: ideas or specs kept for later, out of the sweep's way; a word from you in one unparks it";
+	if (byLink) lb.setAttribute("data-by-link", "1");
 	var cb = el("input");
 	cb.type = "checkbox";
 	cb.checked = Boolean(S.includeParked);
 	cb.setAttribute("data-testid", "include-parked-box");
 	cb.setAttribute("data-focus", "include-parked");
-	cb.setAttribute("aria-label", "Include parked (" + n + ")" + (decides ? ", " + decides + (decides === 1 ? " decision" : " decisions") : "") + (fresh ? ", " + fresh + " new" : ""));
-	cb.onchange = function () { S.includeParked = cb.checked; saveIncludeParked(); renderFeed(); };
+	cb.setAttribute("aria-label", "Include parked (" + n + ")" + (decides ? ", " + decides + (decides === 1 ? " decision" : " decisions") : "") + (fresh ? ", " + fresh + " new" : "") + (why ? ", " + why.toLowerCase() : ""));
+	cb.onchange = function () { S.includeParked = cb.checked; S.parkedByLink = false; saveIncludeParked(); renderFeed(); };
 	lb.appendChild(cb);
 	lb.appendChild(el("span", "", "Include parked (" + n + (fresh ? ", " + fresh + " new" : "") + ")"));
 	if (decides) { var dc = kindChip("decide", decides); dc.setAttribute("data-testid", "parked-decide"); lb.appendChild(dc); }
@@ -2380,6 +2388,9 @@ function includeParkedBox(ts) {
 }
 // Whether a thread shows in this tab: Include parked off, the Open tab leaves out the parked ones (Sweep still sends them).
 function inFeed(t, view) { return inView(t, view) && (view !== "open" || S.includeParked || !isParked(t)); }
+// The open parked threads in this effort: of list (renderFeed's, already searched), or of every thread in it. The one
+// filter the Include parked box, the hidden ones' notes and Park's toast all count by, so they can't drift apart.
+function parkedInEffort(list) { return (list || threadList().filter(inEffort)).filter(function (t) { return inView(t, "open") && isParked(t); }); }
 // An approval note's live line: what to do while it's pending, the outcome after.
 function approvalStatus(ap) {
 	var st = ap.state || "expired";
@@ -2451,7 +2462,7 @@ function renderViews(list) {
 		box.appendChild(b);
 	});
 	if (S.view === "open") {
-		var parked = threadList().filter(inEffort).filter(function (t) { return inView(t, "open") && isParked(t); });
+		var parked = parkedInEffort();
 		if (parked.length) box.appendChild(includeParkedBox(parked));
 	}
 	if (S.view !== "approvals") {
@@ -2721,7 +2732,7 @@ function renderFeed() {
 	// activity among the open ones, each marked Parked (not a block of their own). Hidden, the ones that match a search
 	// are counted on the search count.
 	var shown = list.filter(function (t) { return inFeed(t, S.view); });
-	var hiddenParked = list.filter(function (t) { return inView(t, S.view) && !inFeed(t, S.view); });
+	var hiddenParked = S.view === "open" && !S.includeParked ? parkedInEffort(list) : [];
 	if (S.view !== "approvals") shown.sort(byActivity);
 	// New threads keep their place by activity (newest last, like the rest), marked New (new ones pinned at the top
 	// were confusing; they go at the bottom, like the rest).
@@ -3366,7 +3377,7 @@ function parkThread(id, on) {
 		if (r.ok) {
 			if (S.threads[id]) { if (r.body.parked) S.threads[id].parked = S.threads[id].parked || { at: r.body.at || null, by: "pilot" }; else delete S.threads[id].parked; }
 			renderFeed();
-			toast(r.body.parked ? (S.includeParked ? "Parked: marked Parked in the list, out of the sweep's way" : "Parked: out of the sweep's way, hidden until you tick Include parked (" + threadList().filter(inEffort).filter(isParked).length + ")") : "Unparked: it's back among the open threads", "info");
+			toast(r.body.parked ? (S.includeParked ? "Parked: marked Parked in the list, out of the sweep's way" : "Parked: out of the sweep's way, hidden until you tick Include parked (" + parkedInEffort().length + ")") : "Unparked: it's back among the open threads", "info");
 			return;
 		}
 		renderFeed();
@@ -3648,7 +3659,8 @@ window.brijOpenThread = function (id) {
 	S.replyTo = null;
 	clearSearch();
 	// A parked thread opened from elsewhere ticks Include parked, so it shows (and stays ticked till the pilot unticks it).
-	if (!S.includeParked && threadList().some(function (t) { return t.id === id && isParked(t); })) { S.includeParked = true; saveIncludeParked(); }
+	// The box then says a link ticked it (S.parkedByLink), so parked threads showing are explained.
+	if (!S.includeParked && threadList().some(function (t) { return t.id === id && isParked(t); })) { S.includeParked = true; S.parkedByLink = true; saveIncludeParked(); }
 	if (typeof Fold !== "undefined" && Fold.folded(id)) Fold.set(id, false);
 	renderFeed();
 	setTimeout(function () { var n = document.querySelector('[data-thread="' + id + '"]'); if (n) n.scrollIntoView({ block: "start", behavior: "smooth" }); }, 50);
