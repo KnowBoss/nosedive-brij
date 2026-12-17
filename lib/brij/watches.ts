@@ -1,0 +1,91 @@
+// `/katy`'s PR watches (nosedive-katy#247): the comment threads katy watches on GitHub and Azure DevOps PRs, each
+// turning a new reply into an item in a katy thread. katy keeps and polls them (katy:watch-pr, katy-rpc 1.27.0); brij
+// only lists them and lets the pilot add or drop one, over its rpc, shown only when katy's rpc has it.
+
+/** The katy-rpc version that has `watch-pr` (its list, add and drop). */
+export const PR_WATCHES = [1, 27, 0] as const;
+
+/** One watch as `/katy` shows it. */
+export type WatchRow = {
+	id: string;
+	pr: string;
+	host: "github" | "ado";
+	number: number | null;
+	thread: string | null;
+	threadUrl: string;
+	katyThread: string;
+	katyThreadTitle: string | null;
+	asked: string | null;
+	lastCheckedAt: string | null;
+	expiresAt: string | null;
+	replies: number;
+	lastError: string | null;
+};
+/** The watches, or why brij can't show them. */
+export type Watches = { rows: WatchRow[]; why: null } | { rows: null; why: string };
+/** An open katy thread the add form offers: its id and title. */
+export type ThreadChoice = { id: string; title: string };
+
+const QUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const httpsUrl = (v: unknown): string | null => {
+	if (typeof v !== "string" || v.length > 2000) return null;
+	try {
+		return new URL(v).protocol === "https:" ? v : null;
+	} catch {
+		return null;
+	}
+};
+const text = (v: unknown, max: number): string | null => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null);
+const iso = (v: unknown): string | null => (typeof v === "string" && !Number.isNaN(Date.parse(v)) ? v.slice(0, 40) : null);
+
+/** `katy:watch-pr --list`'s answer as `/katy` shows it: each watch whose id, PR and katy thread are well formed. */
+export function watchesView(raw: Record<string, unknown>): WatchRow[] {
+	const list = Array.isArray(raw?.watches) ? raw.watches : [];
+	return list.flatMap((w: any): WatchRow[] => {
+		const pr = httpsUrl(w?.pr);
+		if (!w || typeof w.id !== "string" || !QUID.test(w.id) || !pr || typeof w.katyThread !== "string" || !QUID.test(w.katyThread)) return [];
+		return [{
+			id: w.id.toLowerCase(), pr, host: w.host === "ado" ? "ado" : "github", number: Number.isSafeInteger(w.number) && w.number > 0 ? w.number : null,
+			thread: text(w.thread, 80), threadUrl: httpsUrl(w.threadUrl) ?? pr, katyThread: w.katyThread.toLowerCase(), katyThreadTitle: text(w.katyThreadTitle, 200),
+			asked: text(w.asked, 120), lastCheckedAt: iso(w.lastCheckedAt), expiresAt: iso(w.expiresAt), replies: Number.isSafeInteger(w.replies) && w.replies >= 0 ? w.replies : 0,
+			lastError: text(w.lastError, 300),
+		}];
+	});
+}
+
+/** A PR's short label: `owner/repo#42` on GitHub, `project/repo!7` on Azure DevOps, else the URL. */
+export function watchLabel(pr: string): string {
+	const gh = /^https:\/\/[^/]+\/([^/]+\/[^/]+)\/pull\/(\d+)$/.exec(pr);
+	if (gh) return `${gh[1]}#${gh[2]}`;
+	const ado = /\/([^/]+)\/_git\/([^/]+)\/pullrequest\/(\d+)$/i.exec(pr);
+	if (ado) {
+		const dec = (s: string) => {
+			try {
+				return decodeURIComponent(s);
+			} catch {
+				return s;
+			}
+		};
+		return `${dec(ado[1]!)}/${dec(ado[2]!)}!${ado[3]}`;
+	}
+	return pr;
+}
+
+/** The comment thread as a row names it: GitHub's `discussion_r<id>` and `issuecomment-<id>` shortened, else as katy says. */
+export function threadLabel(thread: string | null): string {
+	if (!thread) return "whole PR";
+	const review = /^discussion_r(\d+)$/.exec(thread);
+	if (review) return `review r${review[1]}`;
+	const issue = /^issuecomment-(\d+)$/.exec(thread);
+	if (issue) return `comment ${issue[1]}`;
+	return `thread ${thread}`;
+}
+
+/** The open katy threads the add form offers, newest activity first (at most 200), each with its title or its short id. */
+export function threadChoices(threads: Record<string, { state: string; title?: string; updatedAt?: string }>): ThreadChoice[] {
+	return Object.entries(threads)
+		.filter(([id, t]) => t.state === "open" && QUID.test(id) && id !== "00000000-0000-4000-8000-000000000c4a")
+		.sort(([, a], [, b]) => String(b.updatedAt ?? "").localeCompare(String(a.updatedAt ?? "")))
+		.slice(0, 200)
+		.map(([id, t]) => ({ id, title: (t.title ?? "").trim().slice(0, 120) || `Thread ${id.slice(0, 8)}` }));
+}

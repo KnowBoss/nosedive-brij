@@ -16,6 +16,7 @@ import { heroDifits } from "./difit.ts";
 import { docRegistry, findVendor, resolveRead, VENDOR } from "./read.ts";
 import { brainMissing, readMissing, readPage, type ReadVendor } from "./reader.ts";
 import { type Brains, brainsView } from "./brains.ts";
+import { PR_WATCHES, threadChoices, type Watches, watchesView } from "./watches.ts";
 import { migrateBridgeChat } from "./migrate.ts";
 import { pilotCommands, resolvePilot } from "./pilot.ts";
 import { describeTaken, freePortNear, windowsReserved } from "./port.ts";
@@ -722,6 +723,18 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 			return { rows: null, why: `brij couldn't read them from katy (${(e as Error).message})` };
 		}
 	};
+	// katy's PR watches for `/katy` (nosedive-katy#247): `katy:watch-pr --list`, read with the pool. Only from a katy that
+	// has it (katy-rpc 1.27.0): no katy, or an older one, no section.
+	const readWatches = async (): Promise<Watches | null> => {
+		const link = katy.link();
+		if (link.state !== "ready" || !supports(link.version, ...PR_WATCHES)) return null;
+		try {
+			const raw = await Promise.race([katy.call("watch-pr", { list: true }), katyTimeout("katy:watch-pr")]);
+			return { rows: watchesView(raw), why: null };
+		} catch (e) {
+			return { rows: null, why: `brij couldn't read them from katy (${(e as Error).message})` };
+		}
+	};
 	/** `/katy/brain/<key>`: one brain, read-only, from `katy:brain <brain>`, rendered as the reader renders a doc. */
 	const brainRoute = async (res: ServerResponse, url: URL, nonce: string) => {
 		let key = "";
@@ -852,9 +865,9 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 				const kn = randomBytes(16).toString("base64");
 				res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-frame-options": "SAMEORIGIN", "referrer-policy": "no-referrer", "content-security-policy": `default-src 'none'; script-src 'nonce-${kn}'; style-src 'unsafe-inline'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'` });
 				// The pool (katy:agents) and the brains (katy:status, timed out) in one parallel load; the link read once after.
-				const [pool, brains] = await Promise.all([readPool(), readBrains()]);
+				const [pool, brains, watches] = await Promise.all([readPool(), readBrains(), readWatches()]);
 				const link = katy.link();
-				return res.end(katyPage(pool, Date.now(), kn, katyView(link).katy, link.state === "ready", brains));
+				return res.end(katyPage(pool, Date.now(), kn, katyView(link).katy, link.state === "ready", brains, watches, watches ? threadChoices(feed.view().threads) : []));
 			}
 			if (url.pathname === "/brij" || url.pathname === "/hero") {
 				// The header's two views, framable by brij's page only, standalone too. /home reloads its
@@ -1058,6 +1071,40 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 				const x = e as BrijError;
 				// A katy from before hire and fire over the rpc: say so, not its whole command list.
 				if (x.code === "unknown-command") return json(res, 409, { error: `this katy can't ${hiring ? "hire" : "fire"} over brij's rpc: update nosedive-katy, or run nosedive katy:${hiring ? "hire" : "fire"} --pilot ${pilot.user}`, code: "katy-version" });
+				return json(res, typeof x.status === "number" && x.status >= 400 && x.status < 600 ? x.status : 500, { error: x.message ?? String(e), code: x.code ?? "failed" });
+			}
+		}
+		if (url.pathname === "/api/pr-watch" || url.pathname === "/api/pr-unwatch") {
+			// /katy's PR watches (nosedive-katy#247): add one (a PR or comment thread's URL, and the open katy thread its
+			// replies go to) or drop one, over katy:watch-pr. The pilot's own word, so page-only, as Hire is. katy reads the
+			// PR once to add it, and says why it can't (gh or az logged out, a closed PR, no such thread).
+			const adding = url.pathname === "/api/pr-watch";
+			if (!pageOnly) return json(res, 403, { error: `only brij's page can ${adding ? "add" : "drop"} a PR watch: reload it`, reload: true });
+			const link = katy.link();
+			if (link.state !== "ready") return json(res, 503, { error: `katy isn't serving brij (${link.why ?? link.state})`, code: "no-katy" });
+			if (!supports(link.version, ...PR_WATCHES)) return json(res, 409, { error: `this katy (katy-rpc ${link.version ?? "?"}) has no PR watches (${PR_WATCHES.join(".")}): update the katy cape`, code: "katy-version" });
+			const QUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+			let params: Record<string, unknown>;
+			if (adding) {
+				const given = typeof b.url === "string" ? b.url.trim() : "";
+				let ok = false;
+				try {
+					ok = given.length <= 2000 && new URL(given).protocol === "https:";
+				} catch {}
+				if (!ok) return json(res, 400, { error: "paste a PR's or comment thread's https URL (GitHub or Azure DevOps)", code: "invalid" });
+				const thread = typeof b.katyThread === "string" && QUID.test(b.katyThread) ? b.katyThread.toLowerCase() : null;
+				if (!thread || feed.view().threads[thread]?.state !== "open") return json(res, 400, { error: "pick the open katy thread the replies go to", code: "invalid" });
+				params = { url: given, katyThread: thread };
+			} else {
+				const id = typeof b.watch === "string" && QUID.test(b.watch) ? b.watch.toLowerCase() : null;
+				if (!id) return json(res, 400, { error: "say which watch to drop", code: "invalid" });
+				params = { drop: id };
+			}
+			try {
+				const r = await katy.call("watch-pr", params);
+				return json(res, 200, adding ? { watch: r.watch ?? null, existing: r.existing === true } : { dropped: r.dropped ?? null });
+			} catch (e) {
+				const x = e as BrijError;
 				return json(res, typeof x.status === "number" && x.status >= 400 && x.status < 600 ? x.status : 500, { error: x.message ?? String(e), code: x.code ?? "failed" });
 			}
 		}

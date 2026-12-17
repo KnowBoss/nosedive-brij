@@ -1,0 +1,118 @@
+import assert from "node:assert/strict";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+import { katyPage, page, untilWhen } from "./page.ts";
+import { call, katyClient, katyRpcAtLeast, until, withServer } from "./test-hero.ts";
+import { threadChoices, threadLabel, watchesView, watchLabel, type WatchRow } from "./watches.ts";
+
+// /katy's PR watches (nosedive-katy#247): katy keeps and polls them (katy:watch-pr, katy-rpc 1.27.0); brij lists them and
+// lets the pilot add or drop one. No test reaches GitHub or Azure DevOps: katy's gh and az are off (KATY_PR_WATCH_RUN).
+process.env.KATY_PR_WATCH_RUN = "off";
+
+const A = "01a2861c-0000-7000-8000-00000000000a";
+const T = "01a2861c-0000-7000-8000-0000000000b1";
+const row = (over: Partial<WatchRow> = {}): WatchRow => ({
+	id: A, pr: "https://github.com/acme/widgets/pull/42", host: "github", number: 42, thread: "discussion_r1001", threadUrl: "https://github.com/acme/widgets/pull/42#discussion_r1001",
+	katyThread: T, katyThreadTitle: "Review on widgets#42", asked: "octocat", lastCheckedAt: "2026-12-17T10:00:00Z", expiresAt: "2026-12-19T10:00:00Z", replies: 1, lastError: null, ...over,
+});
+
+test("watchesView keeps the well-formed watches; labels for a PR and its comment thread", () => {
+	const raw = { watches: [
+		{ id: A, pr: "https://github.com/acme/widgets/pull/42", host: "github", number: 42, thread: "discussion_r1001", threadUrl: "https://github.com/acme/widgets/pull/42#discussion_r1001", katyThread: T, katyThreadTitle: "Review", asked: "octocat", lastCheckedAt: "2026-12-17T10:00:00Z", expiresAt: "2026-12-19T10:00:00Z", replies: 2, lastError: "gh isn't logged in" },
+		{ id: "nope", pr: "https://github.com/acme/widgets/pull/1", katyThread: T },
+		{ id: A, pr: "javascript:alert(1)", katyThread: T },
+		{ id: A, pr: "https://github.com/acme/widgets/pull/1", katyThread: "x" },
+	] };
+	const rows = watchesView(raw);
+	assert.equal(rows.length, 1);
+	assert.deepEqual([rows[0]!.replies, rows[0]!.lastError, rows[0]!.asked], [2, "gh isn't logged in", "octocat"]);
+	assert.deepEqual(watchesView({}), []);
+	assert.equal(watchLabel("https://github.com/acme/widgets/pull/42"), "acme/widgets#42");
+	assert.equal(watchLabel("https://dev.azure.com/acme/web/_git/widgets/pullrequest/7"), "web/widgets!7");
+	assert.deepEqual([threadLabel("discussion_r1001"), threadLabel("issuecomment-77"), threadLabel("31"), threadLabel(null)], ["review r1001", "comment 77", "thread 31", "whole PR"]);
+	assert.deepEqual(threadChoices({ [T]: { state: "open", title: "Older", updatedAt: "2026-01-01" }, [A]: { state: "open", updatedAt: "2026-02-01" }, "00000000-0000-4000-8000-000000000c4a": { state: "open", title: "Chat (unsorted)" }, "01a2861c-0000-7000-8000-0000000000c1": { state: "resolved", title: "Closed" } }), [
+		{ id: A, title: `Thread ${A.slice(0, 8)}` },
+		{ id: T, title: "Older" },
+	]);
+	const now = Date.parse("2026-12-17T10:00:00Z");
+	assert.deepEqual([untilWhen("2026-12-19T10:00:00Z", now), untilWhen("2026-12-17T13:00:00Z", now), untilWhen("2026-12-17T10:20:00Z", now), untilWhen("2026-12-17T09:00:00Z", now)], ["in 2 d", "in 3 h", "in 20 min", "now"]);
+});
+
+test("/katy's PR watches: left out with no katy that has them; a list with Drop, an add form picking an open thread, a note when there is none", () => {
+	const pool: Parameters<typeof katyPage>[0] = { agents: [], why: null };
+	const now = Date.parse("2026-12-17T10:30:00Z");
+	assert.doesNotMatch(katyPage(pool, now, "n"), /katy-watches/, "no watches (an older katy): no section");
+	const html = katyPage(pool, now, "n", null, true, null, { rows: [row({ lastError: "gh isn't logged in: run gh auth login", katyThreadTitle: "<b>Review</b>" })], why: null }, [{ id: T, title: "Review on widgets#42" }]);
+	assert.match(html, /<h2>PR watches<\/h2>/);
+	assert.match(html, /<a class="name" href="https:\/\/github.com\/acme\/widgets\/pull\/42#discussion_r1001" target="_blank" rel="noopener noreferrer"[^>]*>acme\/widgets#42<\/a><span class="tag">review r1001<\/span><button type="button" class="fire" data-testid="katy-watch-drop" data-drop="01a2861c-0000-7000-8000-00000000000a"/);
+	assert.match(html, /<dt>thread<\/dt><dd>&lt;b&gt;Review&lt;\/b&gt;<\/dd><dt>asked<\/dt><dd>octocat<\/dd><dt>checked<\/dt><dd>30 min ago · 1 reply<\/dd><dt>expires<\/dt><dd>in 48 h<\/dd><dt>error<\/dt><dd class="err">gh isn&#39;t logged in: run gh auth login<\/dd>/);
+	assert.match(html, /<select id="watchthread"[^>]*><option value="">Replies go to…<\/option><option value="01a2861c-0000-7000-8000-0000000000b1">Review on widgets#42<\/option><\/select><button type="submit">Watch<\/button>/);
+	const empty = katyPage(pool, now, "n", null, true, null, { rows: [], why: null }, []);
+	assert.match(empty, /Katy watches no PR threads\./);
+	assert.match(empty, /data-testid="katy-watch-nothread">No open katy thread/);
+	assert.match(empty, /<button type="submit" disabled data-off>Watch<\/button>/);
+	assert.match(katyPage(pool, now, "n", null, true, null, { rows: null, why: "katy didn't answer katy:watch-pr in 5 s" }, []), /Katy's PR watches: katy didn&#39;t answer katy:watch-pr in 5 s\./);
+	// The frame adds and drops through brij's page, which carries the approver key.
+	assert.match(html, /host\.brijWatchPr\(url, thread\)/);
+	assert.match(html, /host\.brijUnwatchPr\(b\.getAttribute\("data-drop"\)\)/);
+	const p = page("n", "k");
+	assert.ok(p.includes('window.brijWatchPr = function (url, thread) { return prWatch("/api/pr-watch", { url: String(url || ""), katyThread: String(thread || "") }') && p.includes("body.key = APPROVER;"));
+});
+
+type Served = { port: number; token: string };
+const auth = (s: Served) => ({ "x-brij-token": s.token });
+const post = async (s: Served, path: string, body: unknown, headers: Record<string, string> = {}) => {
+	const r = await call(s.port, "POST", path, { ...auth(s), ...headers }, body);
+	return { status: r.status, body: JSON.parse(r.body || "{}") };
+};
+async function pageOf(s: Served) {
+	const html = (await call(s.port, "GET", "/", auth(s))).body;
+	const key = JSON.parse(html.match(/var APPROVER = ("[^"]*");/)![1]!) as string;
+	const headers = { origin: `http://localhost:${s.port}`, "sec-fetch-site": "same-origin", "sec-fetch-mode": "cors" };
+	return (path: string, body: Record<string, unknown>) => post(s, path, { ...body, key }, headers);
+}
+const ready = (s: Served) => until(async () => JSON.parse((await call(s.port, "GET", "/api/state", auth(s))).body), (v) => v.brij.conversation.ready, 8000, "katy:rpc's ready");
+
+test("PR watches over brij: page-only; a katy before katy-rpc 1.27.0 is said so and /katy shows none", { skip: katyRpcAtLeast(1, 27, 0) && "this katy has PR watches" }, async () => {
+	await withServer(async (s) => {
+		await ready(s);
+		const page = await pageOf(s);
+		assert.equal((await post(s, "/api/pr-watch", { url: "https://github.com/acme/widgets/pull/42", katyThread: T })).status, 403, "the token alone can't");
+		const old = await page("/api/pr-watch", { url: "https://github.com/acme/widgets/pull/42", katyThread: T });
+		assert.deepEqual([old.status, old.body.code], [409, "katy-version"]);
+		assert.doesNotMatch((await call(s.port, "GET", "/katy", auth(s))).body, /katy-watches/);
+	});
+});
+
+test("PR watches over brij: page-only; /katy lists katy's watches and open threads; add is checked, then katy's refusal comes back; Drop drops", { skip: !katyRpcAtLeast(1, 27, 0) && "needs katy-rpc 1.27.0 (nosedive-katy#247)" }, async () => {
+	await withServer(async (s, _t, dir) => {
+		await ready(s);
+		const page = await pageOf(s);
+		// An open thread of katy's for the replies, and a watch katy already keeps (as katy:watch-pr leaves one).
+		const k = katyClient(dir);
+		await k.call("connect", { session: "s1", harness: "test", mode: "hook" });
+		const said = await k.call("say", { session: "s1", text: "Asked the reviewer.", title: "Review on widgets#42" });
+		const thread = String(said.thread ?? said.id);
+		const store = join(dir, ".nosedive", "local", "katy", "pr-watches.json");
+		mkdirSync(join(dir, ".nosedive", "local", "katy"), { recursive: true });
+		const now = Date.now();
+		writeFileSync(store, JSON.stringify({ watches: [{ id: A, pr: "https://github.com/acme/widgets/pull/42", ref: { host: "github", hostname: "github.com", owner: "acme", repo: "widgets", number: 42 }, thread: { kind: "review", id: "1001" }, katyThread: thread, asked: "octocat", opener: "someone", createdAt: new Date(now).toISOString(), expiresAt: new Date(now + 3 * 86_400_000).toISOString(), lastCheckedAt: null, nextCheckAt: new Date(now + 300_000).toISOString(), quiet: 0, lastSeen: "1001", replies: 0 }] }));
+		const shown = await until(async () => (await call(s.port, "GET", "/katy", auth(s))).body, (html) => html.includes(`<option value="${thread}">Review on widgets#42</option>`), 5000, "the thread in the picker");
+		assert.match(shown, /data-testid="katy-watch" data-watch="01a2861c-0000-7000-8000-00000000000a"/);
+		assert.match(shown, /acme\/widgets#42/);
+		assert.equal((await post(s, "/api/pr-watch", { url: "https://github.com/acme/widgets/pull/43", katyThread: thread })).status, 403, "the token alone can't add");
+		assert.equal((await post(s, "/api/pr-unwatch", { watch: A })).status, 403, "nor drop");
+		assert.equal((await page("/api/pr-watch", { url: "not a url", katyThread: thread })).status, 400);
+		assert.equal((await page("/api/pr-watch", { url: "https://github.com/acme/widgets/pull/43", katyThread: "01a2861c-0000-7000-8000-0000000000ff" })).status, 400, "an open thread only");
+		// katy reads the PR to add it: gh is off here, so katy says it couldn't, and brij passes that on.
+		const off = await page("/api/pr-watch", { url: "https://github.com/acme/widgets/pull/43", katyThread: thread });
+		assert.deepEqual([off.status, off.body.code], [502, "unreachable"]);
+		assert.match(off.body.error, /couldn't read/);
+		const dropped = await page("/api/pr-unwatch", { watch: A });
+		assert.deepEqual([dropped.status, dropped.body.dropped.id], [200, A]);
+		assert.deepEqual(JSON.parse(readFileSync(store, "utf8")).watches, []);
+		assert.match((await call(s.port, "GET", "/katy", auth(s))).body, /Katy watches no PR threads\./);
+		await k.close();
+	});
+});

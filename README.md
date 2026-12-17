@@ -289,6 +289,17 @@ own view in the left frame, and the name of the hero katy ships from follows Bri
   grey with no katy session. The session in full (harness, session, since when) is the button's tooltip and label, and
   `/katy`'s top line; there is no session pill.
 
+**PR watches** on `/katy`, under the agent pool (nosedive-katy#247, from a katy with katy-rpc 1.27.0; with an older katy,
+or none, the section is left out): the PR comment threads katy watches on GitHub and Azure DevOps, each of whose new
+replies katy turns into an item in one of its threads. Each row shows the PR (`owner/repo#42`, or `project/repo!7` on
+Azure DevOps) linked to its comment thread, the comment thread (`review r<id>`, `comment <id>`, `thread <id>` or `whole
+PR`), the katy thread its replies go to, who was asked, when katy last checked and how many replies it found, when it
+expires, the last check's error (gh or az logged out), and Drop. Above them, an add form: paste a PR's or comment
+thread's URL and pick the open katy thread its replies go to. Both go through brij's page (`/api/pr-watch`,
+`/api/pr-unwatch`, page-only, as Hire is) to `katy:watch-pr` over brij's rpc; katy reads the PR once to add it and says
+why it can't (gh or az logged out, a closed PR, no such thread), which shows under the form. katy keeps and polls the
+watches in its rpc; brij keeps nothing of them.
+
 **Brains** on `/katy`, under the agent pool: katy's local brains as `katy:status` lists them (its `brains`, brains keyed
 by effort id), the current one first, then each parked effort's by last change. Each row shows the effort's name (or
 "main"), a **current**, **leftover** or **orphaned** tag (a leftover is a copy under its effort's old name, kept beside
