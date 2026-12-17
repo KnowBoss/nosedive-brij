@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { FIND_WORK_AGENTS, findWorkIdle, findWorkWho, findWorkWhy, rosterFull, suggestName } from "./agents.ts";
 import { supports } from "./chat.ts";
 import { BUSY_NOTE } from "./katy.ts";
-import { FEAT_LINE, KATY_JS, katyPage, page, RICH, THREAD_SEARCH, TOAST, TOAST_MS } from "./page.ts";
+import { FEAT_LINE, KATY_JS, KATY_RELOAD_MS, katyPage, page, RICH, THREAD_SEARCH, TOAST, TOAST_MS } from "./page.ts";
 
 // Ported from the earlier bridge cape's page tests with brij's names.
 
@@ -942,7 +942,8 @@ test("/katy, the left frame's default, shows katy's agent pool: busy first with 
 	}, now, "N0NCE");
 	assert.ok(html.includes('data-testid="katy-pool"') && html.includes("<title>katy - Brij</title>"));
 	assert.deepEqual([...html.matchAll(/<script([^>]*)>/g)].map((m) => m[1]), [' nonce="N0NCE"'], "one script, with the response's nonce");
-	assert.ok(html.includes('<noscript><meta http-equiv="refresh" content="10"></noscript>') && html.includes("setInterval(function () { if (!busy && !(input && (document.activeElement === input || input.value !== input.defaultValue)) && !(say && say.textContent) && !(findSay && findSay.textContent)) location.reload(); }, 10000);"), "it reloads itself, not while the pilot types a name, a request runs or a word shows");
+	assert.equal(KATY_RELOAD_MS, 60_000);
+	assert.ok(html.includes('<noscript><meta http-equiv="refresh" content="60"></noscript>') && html.includes("function idle() { return !busy && !(input && (document.activeElement === input || input.value !== input.defaultValue)) && !(say && say.textContent) && !(findSay && findSay.textContent); }") && html.includes("if (idle()) location.reload(); }, 60000);"), "it reloads itself every 60 s, not while the pilot types a name, a request runs or a word shows");
 	assert.ok(html.includes("2 agents, 1 busy: katy runs up to 2 at once"));
 	assert.ok(html.indexOf('data-agent="milo-hart" data-busy="true"') < html.indexOf('data-agent="ada-voss" data-busy="false"'), "katy's order kept");
 	assert.ok(html.includes("<code>/w/feat-a</code>") && html.includes("<code>work/&lt;a&gt;</code>"), "worktree and branch, escaped");
@@ -2302,6 +2303,50 @@ test("/katy's script: standalone it hides Hire and Fire; in brij's frame Hire ca
 	assert.equal(framed.reloads(), 2, "and kept: no reload while it shows");
 	const old = run({});
 	assert.match(old.els.standalone!.textContent ?? "", /Reload brij/, "framed by a brij page from before Hire: reload it");
+});
+
+// Each /katy load asks katy:status, which is costly: a /katy no one can see never reloads.
+test("/katy's script doesn't reload while hidden (its tab, or brij's frame), every 60 s while shown, and at once when its tab shows after a skipped tick", () => {
+	const run = (opts: { visibility: string; rects: number }) => {
+		let tick = () => {};
+		let every = 0;
+		let reloads = 0;
+		const on: Record<string, () => void> = {};
+		const location = { origin: "http://localhost:1", reload: () => reloads++ };
+		const frameElement = { getClientRects: () => ({ length: opts.rects }) };
+		const win = { parent: { location, brijHire() {}, brijFire() {} }, frameElement };
+		const document = {
+			getElementById: () => null,
+			querySelectorAll: () => [],
+			activeElement: null,
+			get visibilityState() { return opts.visibility; },
+			addEventListener: (e: string, f: () => void) => { on[e] = f; },
+		};
+		new Function("window", "document", "location", "setInterval", "confirm", KATY_JS)(win, document, location, (f: () => void, ms: number) => { tick = f; every = ms; }, () => true);
+		return { tick: () => tick(), every: () => every, reloads: () => reloads, show: () => on.visibilitychange?.() };
+	};
+	const shown = { visibility: "visible", rects: 1 };
+	const frame = run(shown);
+	assert.equal(frame.every(), 60_000, "every 60 s");
+	frame.tick();
+	assert.equal(frame.reloads(), 1, "shown and idle: it reloads");
+	frame.show();
+	assert.equal(frame.reloads(), 1, "no tick skipped: showing again is no reload");
+	const tab = { visibility: "hidden", rects: 1 };
+	const hiddenTab = run(tab);
+	hiddenTab.tick();
+	hiddenTab.tick();
+	assert.equal(hiddenTab.reloads(), 0, "its tab hidden: no reload, so no katy:status");
+	tab.visibility = "visible";
+	hiddenTab.show();
+	assert.equal(hiddenTab.reloads(), 1, "its tab shows again after a skipped tick: it reloads then");
+	const sheet = { visibility: "visible", rects: 0 };
+	const hiddenFrame = run(sheet);
+	hiddenFrame.tick();
+	assert.equal(hiddenFrame.reloads(), 0, "brij's page hides the frame (no box): no reload");
+	sheet.rects = 1;
+	hiddenFrame.tick();
+	assert.equal(hiddenFrame.reloads(), 1, "shown again: the next tick reloads");
 });
 
 // brij#58: one click asks katy to find work for the idle agents, in the effort the pilot is focused on.

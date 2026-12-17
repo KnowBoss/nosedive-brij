@@ -69,6 +69,11 @@ export type ServeOpts = {
 	 * katy's ready or failed event, if it comes later, still wins.
 	 */
 	switchTimeoutMs?: number;
+	/**
+	 * How long `/katy` reuses katy:status's answer (its brains), in ms (default 60 s): a status read is costly (seconds,
+	 * and git work in katy), and brains change rarely. One read runs at a time; loads meanwhile share it.
+	 */
+	statusCacheMs?: number;
 	/** How brij finds the hero's mounted pages (`<cape>:brij-mount`; default: runs the action); `off` mounts none. */
 	mount?: DiscoverOpts & { off?: boolean; /** The clock the date change is read from (tests). */ now?: () => Date };
 	/** Override of `~/.nosedive` used to discover registered thread trees (tests). */
@@ -398,6 +403,7 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 		}, opts.syncMs ?? 10_000);
 	};
 	let started = false;
+	let linkState: string | null = null;
 	const onReady = async () => {
 		if (opts.syncMs !== false) await katy.call("restore-state", {}).catch(() => undefined);
 		// The team bridge's chat, moved into katy's once (migrate.ts).
@@ -429,8 +435,41 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 	}, 5_000);
 	katyPoll.unref();
 	const effortsBusy = busyTicks(err, "efforts polls");
-	/** Reads katy's efforts; as the poll (`poll`), a busy katy (its log lock held) skips the tick at once, no retry. */
-	const loadEfforts = async (poll = false) => {
+	// katy:efforts is costly (seconds of git work in katy on a big hero), so one read runs at a time: an ask while one
+	// runs is one more read once it ends, however many asked meanwhile (their answer may have moved since the running
+	// read began); a poll tick while one runs is served by it.
+	let effortsRun: Promise<void> | null = null;
+	let effortsNext: Promise<void> | null = null;
+	/** Reads katy's efforts, one read at a time (asks meanwhile coalesce into one more); as the poll (`poll`), a busy katy skips the tick. */
+	const loadEfforts = (poll = false): Promise<void> => {
+		if (!effortsRun) {
+			effortsRun = readEfforts(poll).finally(() => {
+				effortsRun = null;
+			});
+			return effortsRun;
+		}
+		if (poll) return effortsRun;
+		effortsNext ??= effortsRun.then(() => {
+			effortsNext = null;
+			return loadEfforts();
+		});
+		return effortsNext;
+	};
+	// A switch katy's own session starts (katy:effort outside brij) says nothing to brij until it ends; it takes katy's
+	// switch record first, so a conversation change with a record brij hasn't seen yet reads the efforts (and shows it
+	// as Switching). Every other change reads none: the efforts move only on katy's `effort` and `effort-switch` events.
+	const switchRecord = join(main, ".nosedive", "local", "katy", "switching.json");
+	let recordSeen: number | null = null;
+	const effortsOnChange = () => {
+		let at: number | null = null;
+		try {
+			at = statSync(switchRecord).mtimeMs;
+		} catch {}
+		if (at === recordSeen) return;
+		recordSeen = at;
+		if (at !== null) effortsSoon();
+	};
+	const readEfforts = async (poll: boolean) => {
 		try {
 			const r = await katy.call("efforts", {}, { retry: !poll });
 			if (poll) effortsBusy.ok();
@@ -509,9 +548,8 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 			send("approvals", { ...approvalsView(), ...(note ? { note: note.slice(0, 300) } : {}) });
 		},
 		onChange: () => {
-			// A switch katy runs without brij (katy's session's katy:effort) opens its thread and ends with katy's notes
-			// there: every change in the conversation reads the efforts again (at most once a second), so it shows.
-			effortsSoon();
+			// A change in the conversation reads the efforts only when katy's session has started a switch of its own.
+			effortsOnChange();
 			feed.refresh();
 		},
 		onEffort: () => {
@@ -522,10 +560,12 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 		onLink: (link) => {
 			if (link.state !== "ready") endSwitch(`katy:rpc stopped mid-switch (${link.why ?? link.state}): see katy's thread for how far it got, then ask again`, "katy-gone");
 			refresh();
+			const back = link.state === "ready" && linkState !== "ready";
+			linkState = link.state;
 			if (link.state === "ready" && !started) {
 				started = true;
 				void onReady();
-			}
+			} else if (back) void loadEfforts(); // katy:rpc back (restarted): the efforts may have moved meanwhile.
 		},
 	});
 	const feed = chatFeed({ katy, pilot, send: (event, data) => send(event, data), err });
@@ -625,7 +665,7 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 		return res.end(readPage(nonce, rel, text, vendor, hit.source));
 	};
 
-	// Katy's agent pool for `/katy`: katy:agents over the rpc, read each time the frame loads (it reloads itself every 10 s).
+	// Katy's agent pool for `/katy`: katy:agents over the rpc, read each time the frame loads (it reloads itself every 60 s while shown).
 	const readPool = async (): Promise<Pool> => {
 		const link = katy.link();
 		if (link.state === "missing" || link.state === "refused") return { agents: null, why: link.why ?? "brij can't reach katy" };
@@ -639,11 +679,29 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 	// katy's brains for `/katy` (nosedive-brij#65): katy:status's `brains`, read with the pool; brij never reads a brain
 	// file. No katy: no section; an older katy (no `brains`): a note.
 	const katyTimeout = (what: string) => new Promise<never>((_, no) => setTimeout(() => no(new Error(`katy didn't answer ${what} in 5 s`)), 5000).unref());
+	// katy:status is costly (seconds of git work in katy on a big hero), so its answer is kept for statusCacheMs and one
+	// read runs at a time: a load while one runs waits on it (up to the 5 s timeout), and a read that outlasts a load's
+	// timeout still fills the cache for the next load. A failed read isn't kept.
+	const statusCacheMs = opts.statusCacheMs ?? 60_000;
+	let brainsKept: { at: number; brains: Brains } | null = null;
+	let brainsRead: Promise<Brains> | null = null;
+	const readStatus = (): Promise<Brains> =>
+		(brainsRead ??= katy
+			.call("status", {})
+			.then((raw) => {
+				const brains = brainsView(raw);
+				brainsKept = { at: Date.now(), brains };
+				return brains;
+			})
+			.finally(() => {
+				brainsRead = null;
+			}));
 	const readBrains = async (): Promise<Brains | null> => {
 		const link = katy.link();
 		if (link.state === "missing" || link.state === "refused") return null;
+		if (brainsKept && Date.now() - brainsKept.at < statusCacheMs) return brainsKept.brains;
 		try {
-			return brainsView(await Promise.race([katy.call("status", {}), katyTimeout("katy:status")]));
+			return await Promise.race([readStatus(), katyTimeout("katy:status")]);
 		} catch (e) {
 			return { rows: null, why: `brij couldn't read them from katy (${(e as Error).message})` };
 		}

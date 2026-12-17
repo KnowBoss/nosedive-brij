@@ -208,13 +208,17 @@ function standIn(version: string, after: "silent" | "exit" | "ready", opts: { lo
 	const file = join(dir, "katy-standin.mjs");
 	writeFileSync(file, `
 import { createInterface } from "node:readline";
-import { appendFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 const out = (m) => process.stdout.write(JSON.stringify(m) + "\\n");
 out({ event: "ready", protocol: "1", version: ${JSON.stringify(version)}, katy: null, hero: null });
 let n = 0;
+// katy's session takes its switch record (in the hero, katy:rpc's cwd) before it opens the switch's thread.
+const record = ".nosedive/local/katy/switching.json";
+const take = () => { mkdirSync(".nosedive/local/katy", { recursive: true }); writeFileSync(record, JSON.stringify({ pid: process.pid, ...${JSON.stringify(opts.switching ?? {})} })); };
+const release = () => rmSync(record, { force: true });
 // The switch katy's session starts later on (switchingLater): then a change in the conversation, as its thread opens.
 let later = !${JSON.stringify(!!opts.switchingLater)};
-if (!later) setTimeout(() => { later = true; out({ event: "changed", katy: null }); }, 700);
+if (!later) setTimeout(() => { later = true; take(); out({ event: "changed", katy: null }); }, 700);
 // katy's own switch ends after switchingFor ms: the efforts say none again, and the conversation changes.
 let ended = false;
 const endAfter = ${JSON.stringify(opts.switchingFor ?? 0)};
@@ -231,7 +235,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
 	if (${JSON.stringify(after)} === "ready") setTimeout(() => {
 		out({ event: "effort-switch", thread, to: m.params.to, from: "brij-ui", state: "ready", branch: "effort/" + m.params.to });
 		// Then katy's session runs a switch of its own, which ends a little later.
-		setTimeout(() => { later = true; out({ event: "changed", katy: null }); if (endAfter) setTimeout(() => { ended = true; out({ event: "changed", katy: null }); }, endAfter); }, 300);
+		setTimeout(() => { later = true; take(); out({ event: "changed", katy: null }); if (endAfter) setTimeout(() => { ended = true; release(); out({ event: "changed", katy: null }); }, endAfter); }, 300);
 	}, 200);
 	if (${JSON.stringify(after)} === "exit") setTimeout(() => process.exit(3), 150);
 });

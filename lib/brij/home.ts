@@ -292,10 +292,12 @@ dl.facts{display:grid;grid-template-columns:max-content 1fr;gap:2px 12px;margin:
 @media (max-width:480px){.prs{grid-template-columns:minmax(0,1fr) auto auto;column-gap:8px}.pr-tag{display:none}.pr-what{grid-column:1}.pr-id{grid-column:2}.pr-st{grid-column:3}}
 `;
 
+/** How often `/brij` reads itself again while visible: each read asks katy:agents and runs brij's own git. */
+export const HOME_REFRESH_MS = 30_000;
 /**
  * The views' script: links marked `data-left` open through brij's page (its URL bar and Back follow; on a phone, in its
  * sheet), a Decide's link opens its thread in the chat, and, in brij's frame, the bar follows this page. `/brij` also
- * reloads its content in place every 10 s while visible (a fetch, not a meta refresh).
+ * reloads its content in place every 30 s (HOME_REFRESH_MS) while visible (a fetch, not a meta refresh).
  */
 export const VIEW_JS = String.raw`
 (function () {
@@ -335,7 +337,7 @@ export const VIEW_JS = String.raw`
 			// Never under the pilot's keyboard focus: the next reload brings it.
 			if (next && next.innerHTML !== served(box.innerHTML) && !box.contains(document.activeElement)) box.innerHTML = next.innerHTML;
 		}, function () { busy = false; });
-	}, 10000);
+	}, ${HOME_REFRESH_MS});
 })();
 `;
 

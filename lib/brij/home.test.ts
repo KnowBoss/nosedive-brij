@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { configRoots, heroFacts, heroName, heroPage, homeEffort, type HomeView, homePage, linkFields, prGroups, prNumber, type PrRow, prRows, prTitle, prUrl, VIEW_JS, workItemUrl } from "./home.ts";
+import { configRoots, HOME_REFRESH_MS, heroFacts, heroName, heroPage, homeEffort, type HomeView, homePage, linkFields, prGroups, prNumber, type PrRow, prRows, prTitle, prUrl, VIEW_JS, workItemUrl } from "./home.ts";
 import { makeHero, ROOT } from "./test-hero.ts";
 import { heroPrRef } from "./view.ts";
 
@@ -305,7 +305,9 @@ test("/home's Open PRs edge rows: a breaking change's tag, a URL with no number 
 test("the views' script routes left-frame links and Decides through brij's page, and /home reloads its content by fetch while visible", () => {
 	assert.doesNotThrow(() => new Function(VIEW_JS));
 	assert.ok(VIEW_JS.includes("host.brijOpenThread(thread)") && VIEW_JS.includes('host.brijOpenRead(a.getAttribute("href"))') && VIEW_JS.includes("host.brijLeftAt(location.pathname + location.hash)"));
-	assert.ok(VIEW_JS.includes('fetch(location.pathname, { cache: "no-store", credentials: "same-origin" })') && VIEW_JS.includes("document.hidden") && VIEW_JS.includes("10000"));
+	assert.ok(VIEW_JS.includes('fetch(location.pathname, { cache: "no-store", credentials: "same-origin" })') && VIEW_JS.includes("document.hidden"));
+	assert.equal(HOME_REFRESH_MS, 30_000, "every 30 s: each read asks katy:agents and runs brij's own git");
+	assert.ok(VIEW_JS.includes("}, 30000);") && !VIEW_JS.includes("10000"));
 	assert.ok(VIEW_JS.includes('closest(".pr-title")') && VIEW_JS.includes("t.scrollWidth > t.clientWidth"), "a PR title's tooltip only while it is cut off, delegated so a reload keeps it");
 });
 
