@@ -296,14 +296,15 @@ test("newEffortRequest: the pilot's words, and Katy's steps: propose, ask, katy:
 	assert.match(r.instruction, /Focus on <name> now\? Katy moves your main checkout to <branch>/);
 });
 
-test("newEffortRequest checks the efforts that exist first: katy:efforts --match with the pilot's words as one argument from katy-rpc 1.26.23, katy:efforts before; another pilot's effort means coordinate", async () => {
+test("newEffortRequest checks the efforts that exist first: katy:efforts --match with the pilot's words as one argument from katy-rpc 1.26.23, katy:efforts before; an effort another pilot leads means help on it", async () => {
 	const { EFFORT_MATCH, newEffortRequest, supports } = await import("./chat.ts");
 	const step = (instruction: string) => instruction.split("\n").find((line) => line.startsWith("0. "))!;
 	const now = newEffortRequest("the pilot's  billing\n dashboards", "test-pilot", true);
 	assert.match(step(now.instruction), /^0\. First check the efforts that exist, on every branch: katy:efforts --match <the pilot's words below, as one argument, quoted for your shell \(POSIX and PowerShell quote differently\)>/);
 	assert.match(step(now.instruction), /a match marked weak \(one word of its gist\) is only a mention, never the recommendation/);
 	assert.match(now.instruction, /\nThe pilot's words: the pilot's billing dashboards$/, "the words, spaces folded, as they are: brij quotes nothing");
-	assert.match(step(now.instruction), /One another pilot leads that fits: name it and its lead, and ask whether to start a new one anyway or coordinate with them/);
+	assert.match(step(now.instruction), /If an effort another pilot leads fits: name it and its lead, and ask whether to help on it or start a new one anyway; to help, switch with KATY_SESSION=<session> katy:effort <name>, which joins it as its helper \(it stays its lead's\), and stop here/);
+	assert.doesNotMatch(now.instruction, /refuses/, "katy:effort switches to an effort another pilot leads as its helper (katy-rpc 1.26.67)");
 	assert.match(step(now.instruction), /katy:ask "Focus on <name>\?" with the options "Focus on <name>" \(recommended[^)]*\) and "Start a new effort"/);
 	assert.match(step(now.instruction), /KATY_SESSION=<session> katy:effort <name> and stop here/);
 	assert.ok(now.instruction.indexOf("0. ") < now.instruction.indexOf("1. From the pilot's words"), "matching comes before proposing a new one");
