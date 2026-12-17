@@ -1,16 +1,18 @@
 // `npm run fixture -- [--threads <n>] [--messages <n>] ... [--into <dir>] [--katy <dir>]`: brij:fixture without the
-// nosedive command, from a checkout of this repo. Same flags, same JSON line.
-import { fixtureAction } from "./fixture.ts";
+// nosedive command, from a checkout of this repo. Same flags, same JSON line; any other flag is refused (`invalid`).
+import { FLAGS, fixtureAction } from "./fixture.ts";
 
+const refuse = (error: string) => {
+	console.log(JSON.stringify({ ok: false, error, code: "invalid", status: 400 }));
+	process.exit(1);
+};
 const args: Record<string, string | boolean> = {};
 const argv = process.argv.slice(2);
 for (let i = 0; i < argv.length; i++) {
 	const flag = /^--([a-z]+)$/.exec(argv[i]!)?.[1];
-	if (!flag) {
-		console.log(JSON.stringify({ ok: false, error: `brij: fixture takes --<flag> <value> pairs, not ${argv[i]}`, code: "invalid", status: 400 }));
-		process.exit(1);
-	}
-	args[flag] = argv[i + 1] ?? true;
+	if (!flag) refuse(`brij: fixture takes --<flag> <value> pairs, not ${argv[i]}`);
+	if (!FLAGS.includes(flag!)) refuse(`brij: fixture has no --${flag}: it takes ${FLAGS.map((f) => `--${f}`).join(", ")}`);
+	args[flag!] = argv[i + 1] ?? true;
 	i++;
 }
 try {

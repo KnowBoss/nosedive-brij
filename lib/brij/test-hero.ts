@@ -14,10 +14,10 @@ import { serve, type ServeOpts } from "./server.ts";
 export const ROOT = "01a25ba0-0000-7000-8000-000000000001";
 export const SHAPED = "01a25ba0-0000-7000-8000-000000000002";
 
-/** A throwaway hero: a git checkout with a root and one goal, `.nosedive/local` ignored; in a new temp dir, else in `into` (an empty one). */
-export function makeHero(into?: string): string {
+/** A throwaway hero: a git checkout with a root and one goal, `.nosedive/local` ignored; in a new temp dir, else in `into` (an empty one); its git runs with `env`. */
+export function makeHero(into?: string, env: NodeJS.ProcessEnv = process.env): string {
 	const dir = into ?? mkdtempSync(join(tmpdir(), "brij-hero-"));
-	spawnSync("git", ["init", "-q", "-b", "main", dir]);
+	spawnSync("git", ["init", "-q", "-b", "main", dir], { env });
 	mkdirSync(join(dir, "kb"));
 	mkdirSync(join(dir, ".nosedive", "local"), { recursive: true });
 	writeFileSync(join(dir, ".nosedive", "config.yaml"), `id: ${ROOT}\nroots:\n  - kb/${ROOT}.md\n`);

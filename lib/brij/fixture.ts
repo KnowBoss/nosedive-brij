@@ -13,11 +13,11 @@ import { createHash } from "node:crypto";
 import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { dirname, isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { Args, Ctx } from "nosedive-core";
 import { cli } from "./cli.ts";
-import { BrijError, git } from "./hero.ts";
+import { BrijError } from "./hero.ts";
 import { makeHero } from "./test-hero.ts";
 
 /** This checkout (lib/brij/fixture.ts is two folders down). */
@@ -157,23 +157,53 @@ export function fixtureOpts(args: Args): FixtureOpts {
 }
 
 /**
+ * The env variables that point git somewhere other than its `-C` dir (`git rev-parse --local-env-vars`, and those that
+ * stop or widen its search for a repo): a fixture run from a git hook, or under a caller's GIT_DIR, must not write into
+ * the caller's repo, nor miss the checkout `--into` is in.
+ */
+export const GIT_ENV = ["GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_CONFIG", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT", "GIT_OBJECT_DIRECTORY", "GIT_DIR", "GIT_WORK_TREE", "GIT_IMPLICIT_WORK_TREE", "GIT_GRAFT_FILE", "GIT_INDEX_FILE", "GIT_NO_REPLACE_OBJECTS", "GIT_REPLACE_REF_BASE", "GIT_PREFIX", "GIT_SHALLOW_FILE", "GIT_COMMON_DIR", "GIT_NAMESPACE", "GIT_CEILING_DIRECTORIES", "GIT_DISCOVERY_ACROSS_FILESYSTEM"];
+
+/** `env` without GIT_ENV: what every git the fixture spawns runs with. */
+export function gitEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+	const out = { ...env };
+	for (const k of GIT_ENV) delete out[k];
+	return out;
+}
+
+/** git in `cwd`, with gitEnv(). */
+function gitIn(cwd: string, ...args: string[]): { ok: boolean; out: string; err: string } {
+	const res = spawnSync("git", ["-C", cwd, ...args], { encoding: "utf8", windowsHide: true, env: gitEnv() });
+	return { ok: res.status === 0, out: (res.stdout ?? "").trim(), err: (res.stderr ?? "").trim() };
+}
+
+/** git in the scratch hero, or a `failed` error. */
+function gitOk(cwd: string, ...args: string[]): void {
+	const r = gitIn(cwd, ...args);
+	if (!r.ok) throw new BrijError(`brij: git ${args.join(" ")} failed in the scratch hero: ${r.err}`, "failed", 500);
+}
+
+/**
  * Where the scratch goes: a new temp dir, else `into` when it is missing (made) or an empty directory, and in no git
- * checkout (a hero's included), so nothing is ever written into a real hero.
+ * repo (a hero's checkout or its .git included), so nothing is ever written into a real hero. Every check comes before
+ * the dir is made, so a refused `--into` leaves nothing behind.
  */
 export function scratchRoot(into?: string): string {
 	if (into === undefined) return realpathSync(mkdtempSync(join(tmpdir(), "brij-fixture-")));
 	const dir = resolve(into);
-	if (existsSync(dir)) {
+	const exists = existsSync(dir);
+	if (exists) {
 		if (!lstatSync(dir).isDirectory()) throw new BrijError(`brij: --into ${dir} is not a directory: name a new or empty one`, "not-empty");
 		if (readdirSync(dir).length) throw new BrijError(`brij: --into ${dir} is not empty: name a new or empty one (a fixture never writes into a hero or anything else)`, "not-empty");
-	} else {
-		if (!existsSync(dirname(dir))) throw new BrijError(`brij: --into ${dir}: its parent doesn't exist`, "invalid");
-		mkdirSync(dir);
+	} else if (!existsSync(dirname(dir))) throw new BrijError(`brij: --into ${dir}: its parent doesn't exist`, "invalid");
+	// A missing dir is checked by its parent, the dir it would be made in.
+	const probe = realpathSync(exists ? dir : dirname(dir));
+	const shown = exists ? probe : join(probe, basename(dir));
+	if (gitIn(probe, "rev-parse", "--git-dir").ok) {
+		const top = gitIn(probe, "rev-parse", "--show-toplevel");
+		throw new BrijError(`brij: --into ${shown} is inside the git repo ${top.ok ? top.out : probe}: name a dir outside any repo, or leave --into out for a temp dir`, "in-repo");
 	}
-	const real = realpathSync(dir);
-	const inside = git(real, "rev-parse", "--show-toplevel");
-	if (inside.ok) throw new BrijError(`brij: --into ${real} is inside the git checkout ${inside.out}: name a dir outside any repo, or leave --into out for a temp dir`, "in-repo");
-	return real;
+	if (!exists) mkdirSync(dir);
+	return realpathSync(dir);
 }
 
 /** Whether `dir` holds katy's source: `lib/katy/commands.ts` and `rpc-main.ts`. */
@@ -190,7 +220,7 @@ export function findKaty(cwd: string, given?: string): string {
 		if (!isKaty(dir)) throw new BrijError(`brij: --katy ${dir} is not a checkout of katy (no lib/katy/commands.ts and rpc-main.ts)`, "no-katy");
 		return dir;
 	}
-	const top = git(cwd, "rev-parse", "--show-toplevel");
+	const top = gitIn(cwd, "rev-parse", "--show-toplevel");
 	if (top.ok) {
 		try {
 			const builds = JSON.parse(readFileSync(join(top.out, ".nosedive", "capes", "manifest.json"), "utf8")) as { shortName?: string; source?: string; repo?: string; builtAt?: string }[];
@@ -221,8 +251,8 @@ const quote = (s: string) => (/^[A-Za-z0-9_./:=@%+-]+$/.test(s) ? s : `'${s.repl
 
 type RunCommand = (name: string, params: Record<string, unknown>, env: { cwd: string; now?: () => number; env?: NodeJS.ProcessEnv }) => Promise<Record<string, any>>;
 
-/** The env katy's commands run in: the scratch hero's and user dir only, nothing of the caller's katy session or hero. */
-const SCRUB = ["NOSEDIVE_HERO", "NOSEDIVE_USER_DIR", "KATY_SESSION", "KATY_TOKEN", "KATY_STATE_PILOT", "KATY_APP_PID", "BRIJ_DETACHED", "BRIJ_KATY_RPC", "GH_TOKEN", "GITHUB_TOKEN"];
+/** The env katy's commands run in: the scratch hero's and user dir only, nothing of the caller's katy session, hero or git repo. */
+const SCRUB = ["NOSEDIVE_HERO", "NOSEDIVE_USER_DIR", "KATY_SESSION", "KATY_TOKEN", "KATY_STATE_PILOT", "KATY_APP_PID", "BRIJ_DETACHED", "BRIJ_KATY_RPC", "GH_TOKEN", "GITHUB_TOKEN", ...GIT_ENV];
 
 /** Writes the plan's conversation into the scratch hero through katy's commands, on a clock from START. */
 async function write(p: Plan, hero: string, user: string, katy: string): Promise<{ items: number; supportsPark: boolean }> {
@@ -244,7 +274,7 @@ async function write(p: Plan, hero: string, user: string, katy: string): Promise
 	try {
 		// The efforts, katy's own (each a branch with its root on the scratch origin), then back to the hero itself.
 		for (const name of p.efforts.slice(1)) await run("effort", { new: name, pilot: PILOT });
-		if (p.efforts.length > 1) spawnSync("git", ["-C", hero, "switch", "-q", "main"]);
+		if (p.efforts.length > 1) gitOk(hero, "switch", "-q", "main");
 		await run("connect", { session: SESSION, harness: "claude", mode: "chat" });
 		for (const th of p.threads) {
 			let thread = "";
@@ -286,11 +316,8 @@ export async function makeFixture(opts: FixtureOpts, where: { cwd: string; into?
 	try {
 		mkdirSync(hero);
 		mkdirSync(user);
-		makeHero(hero);
-		const g = (...args: string[]) => {
-			const r = spawnSync("git", ["-C", hero, ...args], { encoding: "utf8" });
-			if (r.status !== 0) throw new BrijError(`brij: git ${args.join(" ")} failed in the scratch hero: ${r.stderr.trim()}`, "failed", 500);
-		};
+		makeHero(hero, gitEnv());
+		const g = (...args: string[]) => gitOk(hero, ...args);
 		g("config", "user.name", "Alex Example");
 		g("config", "user.email", PILOT_EMAIL);
 		// The pilot's doc: katy names the pilot by it (its efforts, its state).
@@ -300,7 +327,7 @@ export async function makeFixture(opts: FixtureOpts, where: { cwd: string; into?
 		// Its origin: a bare repo in the scratch dir, so katy's efforts (branches it fetches and pushes) stay in it.
 		const origin = join(root, "origin.git");
 		// A bare clone of the hero (brij itself never pushes), then fetched back as the hero's origin.
-		const bare = spawnSync("git", ["clone", "-q", "--bare", hero, origin], { encoding: "utf8" });
+		const bare = spawnSync("git", ["clone", "-q", "--bare", hero, origin], { encoding: "utf8", env: gitEnv() });
 		if (bare.status !== 0) throw new BrijError(`brij: git clone --bare failed in the scratch dir: ${bare.stderr.trim()}`, "failed", 500);
 		g("remote", "add", "origin", origin);
 		g("fetch", "-q", "origin");
@@ -337,13 +364,27 @@ export async function makeFixture(opts: FixtureOpts, where: { cwd: string; into?
 	};
 }
 
-/** `brij:fixture`: one line of JSON, as every brij action prints. */
+/** The flags the fixture takes: one per option, `--into` and `--katy`. */
+export const FLAGS: readonly string[] = [...Object.keys(DEFAULTS), "into", "katy"];
+
+/** Past this many messages (questions included) a fixture takes over a minute to write, and brij is slow to load it: it warns. */
+export const WARN_MESSAGES = 5000;
+export const messageCount = (o: FixtureOpts) => o.threads * o.messages + o.long + o.questions;
+export function sizeWarning(o: FixtureOpts): string | null {
+	const n = messageCount(o);
+	return n > WARN_MESSAGES ? `brij: fixture: ${n} messages is over ${WARN_MESSAGES}: writing takes about 45 s per 3,000, and brij loads a conversation this size slowly` : null;
+}
+
+/** `brij:fixture`: one line of JSON, as every brij action prints; a warning on stderr (and in the JSON) when it is big. */
 export const fixtureAction = (args: Args, ctx: Ctx) =>
 	cli(async () => {
 		const opts = fixtureOpts(args);
 		for (const flag of ["into", "katy"] as const) {
 			if (args[flag] !== undefined && (typeof args[flag] !== "string" || !args[flag])) throw new BrijError(`brij: --${flag} takes a directory`, "invalid");
 		}
+		const warning = sizeWarning(opts);
+		if (warning) ctx.err(warning);
 		const into = args.into as string | undefined;
-		return makeFixture(opts, { cwd: ctx.cwd, into: into === undefined ? undefined : isAbsolute(into) ? into : resolve(ctx.cwd, into), katy: args.katy as string | undefined });
+		const made = await makeFixture(opts, { cwd: ctx.cwd, into: into === undefined ? undefined : isAbsolute(into) ? into : resolve(ctx.cwd, into), katy: args.katy as string | undefined });
+		return warning ? { ...made, warning } : made;
 	}, ctx);

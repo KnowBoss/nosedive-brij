@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { test } from "node:test";
-import { DEFAULTS, digest, fixtureOpts, plan, SPECIAL } from "../lib/brij/fixture.ts";
+import { fileURLToPath } from "node:url";
+import type { Ctx } from "nosedive-core";
+import { DEFAULTS, digest, fixtureOpts, GIT_ENV, gitEnv, plan, SPECIAL, sizeWarning } from "../lib/brij/fixture.ts";
 import { call, katyRpcAtLeast, makeHero, runImpl, until } from "../lib/brij/test-hero.ts";
 import { i92a1ead4aa815392802b2610833ed5b4 as fixture } from "./i92a1ead4aa815392802b2610833ed5b4.ts";
 
@@ -119,6 +121,12 @@ test("fixture: never writes into a real hero, a repo or a dir with anything in i
 		const inRepo = await runImpl(fixture, cwd, { threads: "1", into: join(hero, "scratch") });
 		assert.deepEqual([inRepo.failed, inRepo.json.code], [true, "in-repo"]);
 		assert.deepEqual(readdirSync(join(hero, "scratch")), []);
+		// A missing dir in a checkout, or in its .git: refused before it is made, so none is left behind.
+		for (const into of [join(hero, "new"), join(hero, ".git", "new")]) {
+			const r = await runImpl(fixture, cwd, { threads: "1", into });
+			assert.deepEqual([r.failed, r.json.code], [true, "in-repo"], into);
+			assert.equal(existsSync(into), false, `${into} not made`);
+		}
 		// The hero itself, a dir with something in it, or a file: refused.
 		for (const into of [hero, join(hero, "kb"), join(hero, ".nosedive", "config.yaml")]) {
 			const r = await runImpl(fixture, cwd, { threads: "1", into });
@@ -138,6 +146,73 @@ test("fixture: never writes into a real hero, a repo or a dir with anything in i
 		assert.deepEqual([bad.failed, bad.json.code], [true, "no-katy"]);
 	} finally {
 		rmSync(hero, { recursive: true, force: true });
+		rmSync(cwd, { recursive: true, force: true });
+	}
+});
+
+test("fixture: a caller's GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE or GIT_CEILING_DIRECTORIES reach none of its git", async () => {
+	const cwd = outside();
+	const caller = makeHero();
+	const saved = Object.fromEntries(GIT_ENV.map((k) => [k, process.env[k]]));
+	const restore = () => {
+		for (const [k, v] of Object.entries(saved)) {
+			if (v === undefined) delete process.env[k];
+			else process.env[k] = v;
+		}
+	};
+	let root: string | undefined;
+	try {
+		assert.deepEqual(gitEnv({ GIT_DIR: "x", GIT_WORK_TREE: "y", GIT_INDEX_FILE: "z", GIT_CEILING_DIRECTORIES: "c", HOME: "h" }), { HOME: "h" });
+		// As if run from a git hook in the caller's repo: every git it runs would otherwise write there.
+		process.env.GIT_DIR = join(caller, ".git");
+		process.env.GIT_WORK_TREE = caller;
+		process.env.GIT_INDEX_FILE = join(caller, ".git", "index");
+		const r = await runImpl(fixture, cwd, { threads: "2", messages: "2", efforts: "2" });
+		restore();
+		root = r.json.root;
+		assert.equal(r.failed, false, JSON.stringify(r.json));
+		assert.equal(spawnSync("git", ["-C", r.json.hero, "log", "-1", "--format=%s", "main"], { encoding: "utf8" }).stdout.trim(), "fixture: a scratch hero", "committed in the scratch hero");
+		assert.equal(spawnSync("git", ["-C", caller, "rev-parse", "-q", "--verify", "HEAD"]).status, 1, "the caller's repo has no commit");
+		assert.equal(existsSync(join(caller, ".git", "index")), false, "nor an index");
+		assert.equal(spawnSync("git", ["-C", caller, "config", "--local", "--get", "remote.origin.url"]).status, 1, "nor an origin");
+		// A ceiling that hides the checkout from git's search doesn't let --into in.
+		mkdirSync(join(caller, "scratch"));
+		process.env.GIT_CEILING_DIRECTORIES = caller;
+		const ceiling = await runImpl(fixture, cwd, { threads: "1", into: join(caller, "scratch") });
+		restore();
+		assert.deepEqual([ceiling.failed, ceiling.json.code], [true, "in-repo"]);
+	} finally {
+		restore();
+		if (root) rmSync(root, { recursive: true, force: true });
+		rmSync(caller, { recursive: true, force: true });
+		rmSync(cwd, { recursive: true, force: true });
+	}
+});
+
+test("fixture: npm run fixture refuses a flag it doesn't take", () => {
+	const main = fileURLToPath(new URL("../lib/brij/fixture-main.ts", import.meta.url));
+	for (const argv of [["--bogus", "1"], ["--threads", "1", "--port", "80"], ["threads"]]) {
+		const r = spawnSync(process.execPath, [main, ...argv], { encoding: "utf8", cwd: tmpdir() });
+		assert.equal(r.status, 1, argv.join(" "));
+		const j = JSON.parse(r.stdout.trim());
+		assert.deepEqual([j.ok, j.code], [false, "invalid"], argv.join(" "));
+	}
+	assert.match(JSON.parse(spawnSync(process.execPath, [main, "--bogus", "1"], { encoding: "utf8", cwd: tmpdir() }).stdout).error, /no --bogus: it takes --threads, .*--into, --katy/);
+});
+
+test("fixture: warns past 5,000 messages", async () => {
+	assert.equal(sizeWarning({ ...DEFAULTS, threads: 500, messages: 10 }), null, "5,000 exactly");
+	assert.match(sizeWarning({ ...DEFAULTS, threads: 500, messages: 10, long: 1 }) ?? "", /5001 messages is over 5000/);
+	assert.match(sizeWarning({ ...DEFAULTS, threads: 500, messages: 10, questions: 1 }) ?? "", /5001 messages/, "questions count");
+	// On stderr before it writes anything (here it then fails at once: no katy).
+	const cwd = outside();
+	const out: string[] = [];
+	const err: string[] = [];
+	try {
+		await assert.rejects(fixture({ threads: "600", messages: "10", katy: cwd }, { cwd, out: (l: string) => void out.push(l), err: (l: string) => void err.push(l), stdin: async () => "", capes: [] } as unknown as Ctx));
+		assert.equal(JSON.parse(out[0]!).code, "no-katy");
+		assert.match(err.join("\n"), /6000 messages is over 5000/);
+	} finally {
 		rmSync(cwd, { recursive: true, force: true });
 	}
 });
