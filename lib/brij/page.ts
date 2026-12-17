@@ -596,6 +596,103 @@ function toast(text, kind) {
 }
 `;
 
+export const DIALOG_CSS = String.raw`
+dialog.ask{box-sizing:border-box;width:min(440px,calc(100vw - 32px));max-height:calc(100vh - 32px);overflow:auto;padding:16px 18px;border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--ink);box-shadow:0 12px 40px rgba(0,0,0,.28);font:14px/1.45 system-ui,-apple-system,Segoe UI,sans-serif}
+dialog.ask::backdrop{background:rgba(0,0,0,.4)}
+dialog.ask h2{margin:0 0 6px;font-size:15px;line-height:1.3;overflow-wrap:anywhere}
+dialog.ask p{margin:0 0 16px;font-size:13.5px;color:var(--ink);overflow-wrap:anywhere}
+dialog.ask .acts{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
+dialog.ask button{font:inherit;font-size:13.5px;min-height:32px;padding:4px 14px;border-radius:8px;border:1px solid var(--line);background:var(--chip,var(--bg));color:var(--ink);cursor:pointer}
+dialog.ask button.yes{background:var(--accent);border-color:var(--accent);color:var(--on)}dialog.ask button.yes.danger{background:var(--bad);border-color:var(--bad)}
+dialog.ask button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media (pointer:coarse){dialog.ask button{min-height:44px;min-width:44px}}
+`;
+
+/**
+ * The client's own confirm: askPilot({ title, text, yes, no, danger }) resolves true for the confirm button, false for
+ * Cancel, Esc or a click outside, in a modal dialog in the page. The browser's own confirm, alert and prompt dialogs are never
+ * used: some embedded browsers (Claude Code's among them) block them. The dialog is modal (showModal: the rest of the
+ * page is inert), its Tab stays on its own buttons, the focus starts on the confirm button (Enter confirms, as a native
+ * confirm does) and goes back where it was once it closes. One at a time: a second ask first cancels the one open. In a
+ * frame (/katy), it opens on the brij page's own, as a toast does.
+ */
+export const DIALOG = String.raw`
+function brijAsk(o) {
+	o = o || {};
+	var old = document.getElementById("brijask");
+	if (old && typeof old.cancelAsk === "function") old.cancelAsk();
+	return new Promise(function (resolve) {
+		var back = document.activeElement;
+		var d = document.createElement("dialog");
+		d.id = "brijask";
+		d.className = "ask";
+		d.setAttribute("data-testid", "ask");
+		d.setAttribute("aria-labelledby", "brijask-title");
+		var h = document.createElement("h2");
+		h.id = "brijask-title";
+		h.textContent = String(o.title || "Are you sure?");
+		d.appendChild(h);
+		var p = document.createElement("p");
+		p.id = "brijask-text";
+		p.textContent = String(o.text || "");
+		if (o.text) { d.appendChild(p); d.setAttribute("aria-describedby", "brijask-text"); }
+		var acts = document.createElement("div");
+		acts.className = "acts";
+		var no = document.createElement("button");
+		no.type = "button";
+		no.textContent = String(o.no || "Cancel");
+		no.setAttribute("data-testid", "ask-no");
+		var yes = document.createElement("button");
+		yes.type = "button";
+		yes.className = "yes" + (o.danger ? " danger" : "");
+		yes.textContent = String(o.yes || "OK");
+		yes.setAttribute("data-testid", "ask-yes");
+		acts.appendChild(no);
+		acts.appendChild(yes);
+		d.appendChild(acts);
+		var settled = false;
+		var finish = function (answer) {
+			if (settled) return;
+			settled = true;
+			try { if (d.open && typeof d.close === "function") d.close(); } catch (e) {}
+			if (d.parentNode) d.parentNode.removeChild(d);
+			// The focus goes back where it was; to the same control (by its test id) when a redraw replaced it meanwhile.
+			var tid = back && typeof back.getAttribute === "function" ? back.getAttribute("data-testid") : null;
+			if (back && !document.body.contains(back) && tid && typeof document.querySelector === "function") back = document.querySelector('[data-testid="' + tid + '"]');
+			if (back && typeof back.focus === "function" && document.body.contains(back)) back.focus();
+			resolve(answer);
+		};
+		d.cancelAsk = function () { finish(false); };
+		no.addEventListener("click", function () { finish(false); });
+		yes.addEventListener("click", function () { finish(true); });
+		// Esc: the dialog's cancel (showModal), and the key itself where there is none.
+		d.addEventListener("cancel", function (ev) { ev.preventDefault(); finish(false); });
+		d.addEventListener("keydown", function (ev) {
+			if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); finish(false); return; }
+			// Tab and Shift+Tab cycle between the two buttons, never out to the page.
+			if (ev.key === "Tab") { ev.preventDefault(); (document.activeElement === yes ? no : yes).focus(); }
+		});
+		// A click on the backdrop (outside the dialog's box) cancels.
+		d.addEventListener("click", function (ev) {
+			if (ev.target !== d || typeof d.getBoundingClientRect !== "function") return;
+			var r = d.getBoundingClientRect();
+			if (ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom) finish(false);
+		});
+		document.body.appendChild(d);
+		if (typeof d.showModal === "function") d.showModal();
+		else d.setAttribute("open", "");
+		yes.focus();
+	});
+}
+window.brijAsk = brijAsk;
+function askPilot(o) {
+	try {
+		if (window.parent !== window && typeof window.parent.brijAsk === "function") return window.parent.brijAsk(o);
+	} catch (e) {}
+	return brijAsk(o);
+}
+`;
+
 
 const JS = String.raw`
 "use strict";
@@ -819,8 +916,10 @@ function renderPresence() {
 			// Resting and winding down: the button opens the Winding down thread.
 			if (stop && stop.thread && presence() === "stop") { if (typeof window.brijOpenThread === "function") window.brijOpenThread(stop.thread); return; }
 			if (presence() === p[0]) return;
-			if (p[0] === "stop" && !confirm(label.name + "? katy winds its team down: it starts nothing new, publishes nothing, and tells running subagents to stop at a safe point, until you choose " + presenceLabel(0).name + " or " + presenceLabel(1).name + ".")) return;
-			api("/api/presence", { presence: p[0], key: APPROVER }).then(function (r) { if (r && r.body && r.body.error && typeof toast === "function") toast(r.body.error, "error"); });
+			var set = function () { api("/api/presence", { presence: p[0], key: APPROVER }).then(function (r) { if (r && r.body && r.body.error && typeof toast === "function") toast(r.body.error, "error"); }); };
+			if (p[0] !== "stop") { set(); return; }
+			// Rest asks first, in the page (askPilot, never the browser's own confirm dialog).
+			askPilot({ title: label.name + "?", text: "katy winds its team down: it starts nothing new, publishes nothing, and tells running subagents to stop at a safe point, until you choose " + presenceLabel(0).name + " or " + presenceLabel(1).name + ".", yes: label.name, no: "Cancel" }).then(function (yes) { if (yes) set(); });
 		};
 		box.appendChild(b);
 	});
@@ -2827,7 +2926,7 @@ function renderFeed() {
 			// An approval's record: nothing to answer. Settled ones can be deleted.
 			if (t.state === "resolved") {
 				var dl = el("button", "danger", "Delete");
-				dl.onclick = function () { if (confirm("Delete this approval record? It goes from the chat and the saved state for good.")) act("/api/delete", { thread: t.id }); };
+				dl.onclick = function () { askPilot({ title: "Delete this approval record?", text: "It goes from the chat and the saved state for good.", yes: "Delete", danger: true }).then(function (yes) { if (yes) act("/api/delete", { thread: t.id }); }); };
 				bar.appendChild(dl);
 			}
 		} else if (t.state === "resolved" && S.closed[t.id]) {
@@ -3202,7 +3301,7 @@ function threadMenu(id) {
 			ev.stopPropagation();
 			S.threadMenu = null;
 			renderFeed();
-			if (confirm("Delete this closed thread? It goes from the chat and the saved state for good.")) act("/api/delete", { thread: id });
+			askPilot({ title: "Delete this closed thread?", text: "It goes from the chat and the saved state for good.", yes: "Delete", danger: true }).then(function (yes) { if (yes) act("/api/delete", { thread: id }); });
 		};
 		m.appendChild(dl);
 		wrap.appendChild(m);
@@ -4066,7 +4165,7 @@ export function page(nonce: string, approverKey = "", meta: { boot?: string; ver
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Brij</title>
-<style>${CSS}${TOAST_CSS}</style>
+<style>${CSS}${TOAST_CSS}${DIALOG_CSS}</style>
 </head>
 <body>
 <div id="connstrip" role="alert" data-testid="conn-strip" hidden><span id="conntext"><b id="connmsg"></b><span id="conndetail" aria-live="off"></span></span><button type="button" id="connretry" data-testid="conn-retry">Retry now</button></div>
@@ -4091,7 +4190,7 @@ export function page(nonce: string, approverKey = "", meta: { boot?: string; ver
 </aside>
 </div>
 <div id="toasts" data-testid="toasts"></div>
-<script nonce="${nonce}">var APPROVER = ${JSON.stringify(approverKey)};var BOOT = ${JSON.stringify(meta.boot ?? "")};var VERSION = ${JSON.stringify(meta.version ?? "")};var HERO = ${JSON.stringify(meta.hero ?? "").replace(/</g, "\\u003c")};var SWEEP_MAX = ${SWEEP_MAX};var PARKED_SWEEP_WEIGHT = ${PARKED_SWEEP_WEIGHT};${RICH}${FEAT_LINE}${THREAD_SEARCH}${TOAST}${JS}</script>
+<script nonce="${nonce}">var APPROVER = ${JSON.stringify(approverKey)};var BOOT = ${JSON.stringify(meta.boot ?? "")};var VERSION = ${JSON.stringify(meta.version ?? "")};var HERO = ${JSON.stringify(meta.hero ?? "").replace(/</g, "\\u003c")};var SWEEP_MAX = ${SWEEP_MAX};var PARKED_SWEEP_WEIGHT = ${PARKED_SWEEP_WEIGHT};${RICH}${FEAT_LINE}${THREAD_SEARCH}${TOAST}${DIALOG}${JS}</script>
 </body>
 </html>
 `;
@@ -4273,9 +4372,11 @@ export const KATY_JS = String.raw`
 	fires.forEach(function (b) {
 		b.addEventListener("click", function () {
 			var name = b.getAttribute("data-fire");
-			if (!confirm("Fire " + name + "? It leaves katy's roster, so katy runs one subagent fewer at once. Hire it again any time.")) return;
-			start();
-			host.brijFire(name).then(done, function () { done(null); });
+			askPilot({ title: "Fire " + name + "?", text: "It leaves katy's roster, so katy runs one subagent fewer at once. Hire it again any time.", yes: "Fire", danger: true }).then(function (yes) {
+				if (!yes || busy) return;
+				start();
+				host.brijFire(name).then(done, function () { done(null); });
+			});
 		});
 	});
 	if (typeof host.brijWatchPr !== "function") return;
@@ -4474,7 +4575,7 @@ export function katyPage(pool: Pool = { agents: null, why: "brij hasn't read kat
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <noscript><meta http-equiv="refresh" content="${KATY_RELOAD_MS / 1000}"></noscript>
 <title>katy - Brij</title>
-<style>${KATY_CSS}</style>
+<style>${KATY_CSS}${DIALOG_CSS}</style>
 </head>
 <body>
 <div id="top"><h1>Katy's agents</h1>${who}</div>
@@ -4482,7 +4583,7 @@ export function katyPage(pool: Pool = { agents: null, why: "brij hasn't read kat
 ${watchesSection(watches, threads, now)}
 ${brainsSection(brains, now)}
 <span class="sr" id="copysay" role="status" aria-live="polite"></span>
-<script nonce="${esc(nonce)}">${KATY_JS}</script>
+<script nonce="${esc(nonce)}">${DIALOG}${KATY_JS}</script>
 </body>
 </html>
 `;
