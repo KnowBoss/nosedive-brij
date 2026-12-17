@@ -1868,26 +1868,42 @@ test("page reads katy's new words once each through a small live region, not the
 });
 
 // The last thread's menu fell behind the composer, hiding Close anyway.
-test("page's thread menu opens upward when the feed has more room above its button, and scrolls into view", () => {
+test("page's thread menu opens upward only where all of it can be seen, and scrolls into view", () => {
 	const html = page("n");
 	assert.ok(html.includes("requestAnimationFrame(function () { placeMenu(m, first); });"), "placed before it is painted");
 	assert.ok(html.includes("var first = menuShown !== id;") && html.includes("menuShown = null; renderFeed();"), "scrolled to only when it opens, not on each redraw");
 	assert.ok(html.includes(".tmenuwrap .menu.up{top:auto;bottom:calc(100% + 4px)}"));
 	const start = html.indexOf("function placeMenu(m, scroll) {");
-	const fn = html.slice(start, html.indexOf("\n}\n", start) + 3);
-	const feed = { top: 100, bottom: 700 };
-	const $ = () => ({ getBoundingClientRect: () => feed });
+	const end = html.indexOf("\n}\n", html.indexOf("function menuUp(feed, at, height, scrollTop) {")) + 3;
+	const fn = html.slice(start, end);
+	let feed = { top: 100, bottom: 700 };
+	let scrollTop = 0;
+	const $ = () => ({ getBoundingClientRect: () => feed, get scrollTop() { return scrollTop; } });
 	const place = new Function("$", `${fn}; return placeMenu;`)($) as (m: unknown, scroll: boolean) => void;
-	const menu = (btnTop: number, menuBottom: number, scroll = true) => {
-		const m = { isConnected: true, className: "menu", scrolled: null as unknown, parentNode: { getBoundingClientRect: () => ({ top: btnTop, bottom: btnTop + 24 }) }, getBoundingClientRect: () => ({ bottom: menuBottom }), scrollIntoView(o: unknown) { this.scrolled = o; } };
+	// The button is 24 px tall and the menu, measured where it first lands (below the button), is `height` tall.
+	const menu = (btnTop: number, height: number, scroll = true) => {
+		const top = btnTop + 28;
+		const m = { isConnected: true, className: "menu", scrolled: null as unknown, parentNode: { getBoundingClientRect: () => ({ top: btnTop, bottom: btnTop + 24 }) }, getBoundingClientRect: () => ({ top, bottom: top + height }), scrollIntoView(o: unknown) { this.scrolled = o; } };
 		place(m, scroll);
 		return m;
 	};
-	assert.equal(menu(660, 760).className, "menu up", "the last thread's: no room below, room above");
-	assert.equal(menu(300, 400).className, "menu", "room below: it opens down");
-	assert.equal(menu(130, 760).className, "menu", "a short feed with less room above: down, scrolled into view");
-	assert.deepEqual(menu(660, 760).scrolled, { block: "nearest" });
-	assert.equal(menu(660, 760, false).scrolled, null, "a redraw while open: flipped again, not scrolled");
+	assert.equal(menu(660, 72).className, "menu up", "the last thread's, by the composer: no room below, room above");
+	assert.equal(menu(300, 72).className, "menu", "room below: it opens down");
+	assert.equal(menu(130, 602).className, "menu", "a short feed with less room above: down, scrolled into view");
+	assert.equal(menu(120, 300).className, "menu", "a single thread at the feed's top: down");
+	assert.deepEqual(menu(660, 72).scrolled, { block: "nearest" });
+	assert.equal(menu(660, 72, false).scrolled, null, "a redraw while open: flipped again, not scrolled");
+	// The top thread's menu was clipped at the feed's top: a 608 px menu, a 340 px feed, its button 257 px down and the
+	// feed scrolled to its top. Up, 351 px of it sat above the feed, where no scroll reaches; down, the feed scrolls to it.
+	feed = { top: 216, bottom: 556 };
+	assert.equal(menu(473, 608).className, "menu", "the top thread's: taller than the room above, so down");
+	assert.equal(menu(500, 250).className, "menu up", "fits above in view, not below: up");
+	// The same button lower in a feed scrolled down: what hangs above the feed's top is reachable by scrolling up.
+	scrollTop = 800;
+	assert.equal(menu(473, 608).className, "menu up", "fits above by scrolling the feed up, more room there: up");
+	assert.equal(menu(250, 608).className, "menu", "more room below: down");
+	scrollTop = 0;
+	feed = { top: 100, bottom: 700 };
 });
 
 // A destructive action needs a confirm or undo: Delete no longer sits beside Reopen.
