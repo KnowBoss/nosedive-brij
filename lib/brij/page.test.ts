@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { FIND_WORK_AGENTS, findWorkIdle, findWorkWho, findWorkWhy, rosterFull, suggestName } from "./agents.ts";
 import { supports } from "./chat.ts";
 import { BUSY_NOTE } from "./katy.ts";
-import { FEAT_LINE, KATY_JS, katyPage, page, RICH, TOAST, TOAST_MS } from "./page.ts";
+import { FEAT_LINE, KATY_JS, katyPage, page, RICH, THREAD_SEARCH, TOAST, TOAST_MS } from "./page.ts";
 
 // Ported from the earlier bridge cape's page tests with brij's names.
 
@@ -954,7 +954,7 @@ test("/katy, the left frame's default, shows katy's agent pool: busy first with 
 
 test("page: katy's titled thread reads as its title, collapsed and expanded; katy's lone note says it's katy's, not 0 replies", () => {
 	const html = page("n");
-	assert.ok(html.includes('line.appendChild(el("span", "gist", first.title || firstLine(first.text)));'), "collapsed: the title");
+	assert.ok(html.includes('line.appendChild(gistLine(t, first.title || firstLine(first.text)));'), "collapsed: the title");
 	assert.ok(html.includes('h.appendChild(el("span", "gist", first.title || ""));'), "expanded: the title heads it, as the gist line; an untitled thread's first line isn't repeated");
 	assert.ok(!html.includes(".msg>.title"), "no dead title CSS");
 	assert.ok(html.includes('if (first.from === "session" && !replies) line.appendChild(el("span", "n from", "from " + katyName()));'));
@@ -1311,7 +1311,7 @@ const viewRows = (p: ReturnType<typeof picker>) => p.dom.find("effort-options")!
 test("page's View menu filters the threads (No effort: untagged; All: every one), pins the focused effort with each New count, and never moves the checkout", () => {
 	const html = page("n");
 	assert.ok(html.includes('<div id="efforts" role="toolbar" aria-label="Efforts" data-testid="efforts" hidden></div>'), "the controls, hidden with no efforts");
-	assert.ok(html.includes("var list = threadList().filter(inEffort);"), "the chat and its tab counts show the filtered threads only");
+	assert.ok(html.includes("var list = threadList().filter(inEffort).filter(inSearch);"), "the chat and its tab counts show the filtered threads only");
 	assert.ok(html.includes("S.newByEffort = d.newByEffort || {};"), "from katy's newByEffort");
 	assert.ok(html.includes("else body.effort = selectedEffort();") && html.includes("else body.effort = q.effort || selectedEffort();"), "a new thread, sent or queued, carries its effort; a reply doesn't");
 	assert.ok(html.includes('<div class="newin" id="newin" data-testid="new-thread-in" aria-live="polite" hidden></div>'), "the composer says where a new thread goes");
@@ -1717,13 +1717,16 @@ test("page says how many threads the effort filter hides, with Show all, and kee
 	const S: Record<string, unknown> = { view: "open", effort: null, approvals: [], closed: {}, decisions: [{ thread: "b" }, { thread: "c" }] };
 	const inEffort = (x: { effort: string }) => S.effort === "*" || x.effort === (S.effort ?? "audit-log");
 	let redraws = 0;
+	const matches = new Function(`${THREAD_SEARCH}; return threadMatches;`)() as (t: unknown, info: unknown, decisions: unknown, q: unknown) => boolean;
+	const inSearch = (x: unknown) => matches(x, undefined, S.decisions, S.search);
 	const deps: Record<string, unknown> = {
 		S, $: (id: string) => (id === "viewsnote" ? note : views), el: dom.el, isNew: () => false, threadList: () => all, inEffort, filterEffort: () => S.effort ?? "audit-log",
 		effortLabel: (k: string) => (k === "hero" ? "Hero (no effort)" : k === "*" ? "All" : k), anyExpanded: () => false, Fold: { setAll() {} }, stowThread() {}, renderFeed: () => redraws++, toBottomNext: false, renderSweep() {},
+		inSearch, searching: () => Boolean(String(S.search ?? "").trim()),
 	};
 	const renderViews = new Function(...Object.keys(deps), `${src}; return renderViews;`)(...Object.values(deps)) as (list: unknown[]) => void;
 	// The note is its own line under the tabs (#viewsnote), so the phone's one scrolling tab row can't hide it.
-	const draw = () => { views.textContent = ""; renderViews(all.filter(inEffort)); return [...views.childNodes, ...note.childNodes]; };
+	const draw = () => { views.textContent = ""; renderViews(all.filter(inEffort).filter(inSearch)); return [...views.childNodes, ...note.childNodes]; };
 	let kids = draw();
 	assert.deepEqual(kids.map((k) => k.textContent), ["Open (1)", "Closed (0)", "Decide (0 here, 2 in all)", "Expand all", "2 more threads are in other efforts or none, not shown under audit-log.Show all"]);
 	const hidden = kids.at(-1)!;
@@ -1744,6 +1747,19 @@ test("page says how many threads the effort filter hides, with Show all, and kee
 	kids = draw();
 	kids[2]!.onclick!();
 	assert.deepEqual([S.view, S.effort], ["decisions", "*"]);
+	// A search narrows the tabs, their counts and the note to the matching threads, under any effort filter.
+	Object.assign(S, { view: "open", effort: null, search: "B" });
+	kids = draw();
+	assert.deepEqual(kids.map((k) => k.textContent), ["Open (0)", "Closed (0)", "Decide (0 here, 1 in all)", "Expand all", "1 more matching thread is in other efforts or none, not shown under audit-log.Show all"], "the match in another effort is said, with Show all");
+	S.effort = "*";
+	kids = draw();
+	assert.deepEqual(kids.map((k) => k.textContent), ["Open (1)", "Closed (0)", "Decide (1)", "Expand all"], "under All, the one match");
+	Object.assign(S, { view: "decisions", search: "zzz" });
+	kids = draw();
+	assert.deepEqual([S.view, kids.map((k) => k.textContent)], ["decisions", ["Open (0)", "Closed (0)", "Decide (0)", "Expand all"]], "no match keeps the tab, at 0, not dropping the pilot on Open");
+	S.search = "";
+	kids = draw();
+	assert.deepEqual(kids.map((k) => k.textContent), ["Open (3)", "Closed (1)", "Decide (2)", "Expand all"], "cleared: every thread again");
 });
 
 // Phone layout, the minimum: on a phone the chrome took 40% of the screen, and
@@ -1891,11 +1907,11 @@ test("page's recommended option is outlined and tagged, not filled", () => {
 function decides(S: Record<string, unknown>) {
 	const html = page("n", "KEY");
 	const cut = (from: string, to: string) => html.slice(html.indexOf(from), html.indexOf(to, html.indexOf(from)));
-	const src = [cut("function kindChip(k, n) {", "function messageCard(m) {"), cut("function optionsBox(o) {", "// An answer katy settled"), cut("function firstLine(text) {", "// An approval note's live line")].join("\n");
+	const src = [THREAD_SEARCH, cut("function kindChip(k, n) {", "function messageCard(m) {"), cut("function optionsBox(o) {", "// An answer katy settled"), cut("function firstLine(text) {", "// An approval note's live line")].join("\n");
 	const dom = fakeDom();
 	const asked: unknown[] = [];
 	const deps: Record<string, unknown> = {
-		S, el: dom.el, document: dom.document, stale: () => false, APPROVER: "KEY", notify: () => {}, clock: (t: string) => t, katyName: () => "katy", settledNote: () => dom.el("span"),
+		S, el: dom.el, document: { ...dom.document, createElement: (tag: string) => dom.el(tag), createTextNode: (text: string) => dom.el("#text", "", text) }, stale: () => false, APPROVER: "KEY", notify: () => {}, clock: (t: string) => t, katyName: () => "katy", settledNote: () => dom.el("span"),
 		api: (path: string, body: unknown) => { asked.push([path, body]); return new Promise(() => {}); },
 		activeAt: () => "2026-12-10T16:41:00.000Z", Fold: { since: () => null, set: () => {} }, stateChip: () => dom.el("span"), isNew: () => false, askedBadge: () => dom.el("span"), seen: () => {}, holdOn: () => {}, renderFeed: () => {}, refocus: () => {},
 	};
@@ -1927,6 +1943,103 @@ test("page: a folded thread's chip counts its open Decides (\"2 decisions\"); on
 	assert.equal(chip([{ id: "qa", thread: "T" }, { id: "qb", thread: "T" }]), "2 decisions");
 	assert.equal(chip([{ id: "qb", thread: "T" }, { id: "x", thread: "U" }]), "Decide", "one open here; another thread's don't count");
 	assert.equal(chip([]), "Decide", "no open Decide: the latest kind, as before");
+});
+
+// Search: the pilot was told a PR needed their approval but couldn't find the thread; a number typed in the Comms
+// header's box finds every thread that mentions it.
+const search = new Function(`${THREAD_SEARCH}; return { threadMatches, matchSnippet };`)() as {
+	threadMatches: (t: unknown, info: unknown, decisions: unknown, q: string) => boolean;
+	matchSnippet: (t: unknown, info: unknown, decisions: unknown, q: string, shown: string) => string;
+};
+const searchThreads = {
+	body: { id: "B", messages: [{ id: "b1", from: "session", text: "The merge of PR 215 needs your approval.", replies: [] }] },
+	reply: { id: "R", messages: [{ id: "r1", from: "pilot", text: "status?", replies: [{ id: "r2", text: "Waiting on katy 215 to land" }] }] },
+	option: { id: "O", messages: [{ id: "o1", from: "session", text: "Which first?", options: { id: "q", items: [{ key: "a", label: "Merge #215" }, { key: "b", label: "Hold" }], state: "pending" }, replies: [] }] },
+	replyOption: { id: "P", messages: [{ id: "p1", from: "pilot", text: "go", replies: [{ id: "p2", text: "Pick one", options: { id: "q2", items: [{ key: "a", label: "Ship it", hint: "lands 215 now" }], state: "pending" } }] }] },
+	titled: { id: "T", messages: [{ id: "t1", from: "session", title: "Review 215 before Friday", text: "details", replies: [] }] },
+	other: { id: "X", messages: [{ id: "x1", from: "pilot", text: "Nothing to see", replies: [] }] },
+};
+
+test("page: thread search matches a message body, a reply, a card option's label or hint, and a title, case-insensitive", () => {
+	const hit = (t: unknown, q: string, info?: unknown, decisions?: unknown) => search.threadMatches(t, info, decisions ?? [], q);
+	assert.equal(hit(searchThreads.body, "215"), true, "a message body: PR 215");
+	assert.equal(hit(searchThreads.reply, "215"), true, "a reply: katy 215");
+	assert.equal(hit(searchThreads.option, "215"), true, "a card's option label");
+	assert.equal(hit(searchThreads.option, "hold"), true, "case-insensitive");
+	assert.equal(hit(searchThreads.replyOption, "LANDS 215"), true, "an option's hint, on a reply's card");
+	assert.equal(hit(searchThreads.titled, "review 215"), true, "the title");
+	assert.equal(hit(searchThreads.other, "215", { title: "Ship 215" }), true, "katy's thread title (katy:thread)");
+	assert.equal(hit(searchThreads.other, "215", { feat: { id: "f", name: "fix-215" } }), true, "its feat's name");
+	assert.equal(hit(searchThreads.other, "215", undefined, [{ thread: "X", text: "Approve 215?" }, { thread: "Y", text: "nope" }]), true, "its open Decide's question");
+	assert.equal(hit(searchThreads.other, "215", undefined, [{ thread: "Y", text: "Approve 215?" }]), false, "another thread's Decide doesn't count");
+	assert.equal(hit(searchThreads.other, "215"), false, "no match");
+	assert.equal(hit(searchThreads.other, "  "), true, "an empty or blank query filters nothing");
+	assert.equal(hit(searchThreads.body, " 215 "), true, "the query is trimmed");
+	assert.equal(hit(searchThreads.body, "<b>"), false, "text, not markup");
+});
+
+test("page: a folded thread under a search marks the match in its gist, or shows the words around a match its gist hasn't", () => {
+	const fold = (t: unknown, q: string) => decides({ decisions: [], closed: {}, threads: {}, search: q }).foldedLine(t).childNodes.find((n) => n.className === "gist")!;
+	const marks = (n: FakeEl): string[] => [...(n.tagName === "MARK" ? [n.textContent] : []), ...n.childNodes.flatMap(marks)];
+	const titled = fold(searchThreads.titled, "215");
+	assert.equal(titled.textContent, "Review 215 before Friday", "the gist reads as before");
+	assert.deepEqual(marks(titled), ["215"], "the match is marked");
+	const body = fold({ id: "B2", messages: [{ id: "x", from: "pilot", text: "Merge it", replies: [{ id: "y", text: "The merge of PR 215 needs your approval, and then the rest of this long reply goes on." }] }] }, "pr 215");
+	const snip = body.childNodes.find((n) => n.attrs["data-testid"] === "search-snippet")!;
+	assert.ok(snip, "the gist hasn't it: a snippet follows");
+	assert.equal(snip.textContent, " — The merge of PR 215 needs your approval, and then…", "the words around it, cut with an ellipsis");
+	assert.deepEqual(marks(body), ["PR 215"], "marked as written, matched case-insensitive");
+	const off = fold(searchThreads.titled, "");
+	assert.deepEqual([off.textContent, off.childNodes.length], ["Review 215 before Friday", 0], "no search: the plain gist, as before");
+	assert.equal(search.matchSnippet(searchThreads.titled, undefined, [], "215", "Review 215 before Friday"), "", "the gist has it: no snippet");
+	const md = { id: "M", messages: [{ id: "m", from: "session", text: "1 Decide waiting on you in **health-page** and `x`", replies: [] }] };
+	assert.equal(search.matchSnippet(md, undefined, [], "health", "Morning"), "…iting on you in health-page and x", "markdown's marks out; little before the match, so the row shows it");
+	assert.equal(search.matchSnippet(md, undefined, [], "**health", "Morning"), "…iting on you in **health-page** and `x`", "a query with the marks still finds it");
+});
+
+test("page: the search box replaces the Comms subheader, counts its matches, says when none match, Esc clears it and / focuses it", () => {
+	const html = page("n");
+	const head = html.match(/<div id="commshead"[^\n]*<\/div>/)![0];
+	assert.ok(!head.includes("threads, Decides and approvals"), "the subheader's words make room for it");
+	assert.ok(head.includes('<input type="search" id="tsearch" data-testid="thread-search" placeholder="Search threads (/)" aria-label="Search threads: titles, messages and Decide options"'), "a labelled search box in the header");
+	assert.ok(head.includes('<span id="tsearchn" data-testid="search-count" aria-live="polite" hidden></span>'), "its count, said politely");
+	assert.ok(html.includes("var list = threadList().filter(inEffort).filter(inSearch);"), "it narrows the effort-filtered threads, so groups and filters still apply");
+	assert.ok(html.includes("renderSearchCount(shown.length);"), "the count is the threads shown in this tab");
+	assert.ok(html.includes('se.setAttribute("data-testid", "search-empty");') && html.includes('"No " + sv + " threads match \\u201c" + S.search.trim() + "\\u201d"'), "an empty result says so");
+	// The count, against a fake.
+	const count = { hidden: true, textContent: "" };
+	const S = { search: "" };
+	const renderSearchCount = new Function("S", "$", `${THREAD_SEARCH}${html.slice(html.indexOf("function searching()"), html.indexOf("function foldedLine(t)"))}; return renderSearchCount;`)(S, () => count) as (n: number) => void;
+	renderSearchCount(3);
+	assert.deepEqual([count.hidden, count.textContent], [true, ""], "no search: no count");
+	S.search = "215";
+	renderSearchCount(1);
+	assert.deepEqual([count.hidden, count.textContent], [false, "1 match"]);
+	renderSearchCount(0);
+	assert.equal(count.textContent, "0 matches");
+	// The keys: Esc in the box clears it, then leaves it; / anywhere but a box focuses it.
+	const src = html.slice(html.indexOf('$("tsearch").addEventListener("input"'), html.indexOf("function up() {"));
+	const on: Record<string, (ev: unknown) => void> = {};
+	const box = { value: "215", focused: 0, selected: 0, blurred: 0, addEventListener(k: string, f: (ev: unknown) => void) { on[k] = f; }, focus() { this.focused++; }, select() { this.selected++; }, blur() { this.blurred++; } };
+	let doc: ((ev: unknown) => void) | null = null;
+	const set: string[] = [];
+	new Function("$", "document", "setSearch", src)(() => box, { addEventListener: (_k: string, f: (ev: unknown) => void) => { doc = f; } }, (q: string) => set.push(q));
+	on.input!({});
+	assert.deepEqual(set, ["215"], "typing filters");
+	let prevented = 0, stopped = 0;
+	const key = (k: string, target: unknown = {}) => ({ key: k, target, preventDefault: () => prevented++, stopPropagation: () => stopped++ });
+	on.keydown!(key("Escape"));
+	assert.deepEqual([box.value, set, prevented, stopped], ["", ["215", ""], 1, 1], "Esc clears it and refilters, without closing a menu behind it");
+	on.keydown!(key("Escape"));
+	assert.deepEqual([box.blurred, set.length], [1, 2], "Esc in an empty box leaves it");
+	on.keydown!(key("a"));
+	assert.equal(set.length, 2, "other keys are the input's");
+	doc!(key("/", { tagName: "BUTTON" }));
+	assert.deepEqual([box.focused, box.selected], [1, 1], "/ jumps to the box, its text selected");
+	for (const tagName of ["TEXTAREA", "INPUT", "SELECT"]) doc!(key("/", { tagName }));
+	doc!(key("/", { tagName: "DIV", isContentEditable: true }));
+	doc!({ ...key("/", { tagName: "BUTTON" }), ctrlKey: true });
+	assert.equal(box.focused, 1, "not while typing in a box, nor with a modifier");
 });
 
 // Hire and Fire: the pilot can hire a new agent and fire idle ones from /katy.
@@ -2317,7 +2430,7 @@ test("page heads the chat panel as Comms with katy, names the panel by it, and l
 	assert.ok(html.includes('var lab = el("span", "lbl", "Threads");') && !html.includes('el("span", "lbl", "View")'), "the picker says what it filters");
 	const css = html.match(/<style>([\s\S]*?)<\/style>/)![1]!;
 	assert.ok(css.includes("#commshead h2{margin:0;font-size:14px;font-weight:700;color:var(--ink)}") && css.includes("#commshead .with{font-weight:400;color:var(--mute)}"), "theme colours (AA in light and dark)");
-	assert.ok(css.includes("@media (max-width:600px){#commshead{padding:6px 10px 4px}#commshead .hint{display:none}}"), "one short line on a phone");
+	assert.ok(css.includes("@media (max-width:600px){#commshead{padding:6px 10px 4px}#commshead .tsearch{max-width:none}}"), "one short line on a phone");
 });
 
 // Sweep, with a broom icon.

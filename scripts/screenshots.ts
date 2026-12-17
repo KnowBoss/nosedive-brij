@@ -391,6 +391,16 @@ async function shoot(b: Brij) {
 	await js(`[...document.querySelectorAll('[data-testid=effort-menu] .opt')].find((o) => o.innerText.trim().startsWith('uptime-history')).click(); true`);
 	await until("the uptime-history thread", `document.getElementById('feed').innerText.includes('7 days it is')`);
 	await save("decide-answered.png", pad(await box(`document.getElementById('panel')`), 0));
+	// 5b. Search: the box in the Comms header narrows the threads, under All, to those that mention a word, marked.
+	await js(`document.querySelector('[data-testid=effort-view]').click(); true`);
+	await until("the Threads menu", `!document.querySelector('[data-testid=effort-menu]').hidden`);
+	await js(`[...document.querySelectorAll('[data-testid=effort-menu] .opt')].find((o) => o.innerText.trim().startsWith('All')).click(); true`);
+	await js(`(() => { const q = document.getElementById('tsearch'); q.focus(); q.value = 'health'; q.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+	await until("the search's count", `!document.getElementById('tsearchn').hidden`);
+	// Folded, each row marks the match in its gist, or shows the words around it.
+	await js(`(() => { const f = document.querySelector('[data-testid=fold-all]'); if (f && f.innerText.includes('Collapse')) f.click(); return true; })()`);
+	await save("search.png", pad(await box(`document.getElementById('panel')`), 0));
+	await js(`document.getElementById('tsearch').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); document.getElementById('tsearch').blur(); true`);
 	// 6. /brij, Brij home: what waits on the pilot, their presence, the focus and its PR, the agents and the open PRs.
 	await js(`document.getElementById('home').click(); true`);
 	await until("/brij's open PRs", `!!${frame}?.querySelector('[data-testid=home-prs] [data-testid=home-pr]')`, 30_000);

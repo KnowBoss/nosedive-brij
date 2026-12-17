@@ -36,6 +36,10 @@ The Threads picker: the focused effort, recent ones, All and No effort, each wit
 
 ![The Threads picker](docs/screenshots/threads.png)
 
+Search threads, in the Comms header: the threads that mention a word, each row marking it:
+
+![Search threads](docs/screenshots/search.png)
+
 ## Wear it
 
 In the hero, register the repo under the name `brij` (so the actions read `brij:<action>`) and attach it:
@@ -145,8 +149,15 @@ group's head shows a New count and a Decide mark when a thread in it has one. Sw
 numbered rows for one closing line, `Parked (N): <title>, …`; with only parked threads in view, it is a sweep of parked
 threads, row by row. An older katy sends no `parked` and offers no Park: nothing changes.
 
-The chat panel is headed **Comms with katy** (threads, Decides and approvals), which is also its accessible name; the picker under it is
+The chat panel is headed **Comms with katy**, which is also its accessible name; the picker under it is
 labelled **Threads**, since "View" alone left unclear what it views.
+
+Beside the heading, **Search threads** filters the thread list as you type: client-side and case-insensitive, a thread
+shows when its title, any message or reply, any question's option (label or hint), its open Decide or its feat's name
+contains the text, so `215` finds "katy 215" and "PR 215". It narrows every tab and its count, under whatever effort the
+Threads picker shows (the note under the tabs counts matches in other efforts, with Show all); the box says how many
+threads in the tab match, and an empty tab says none do. A folded row marks the match in its gist, or adds the words
+around it. `/` anywhere but a text box jumps to it; Esc clears it (and, empty, leaves it).
 
 Threads by effort (katy-rpc 1.3.0): katy tags each thread with an effort, or none: the hero (work on the hero's trunk, outside any effort; `hero` from katy-rpc 1.26.22, `main` before, and brij reads either). Two controls, each with its
 own indicator. **Focus** is where katy has the main checkout and what it ships; it sits in
