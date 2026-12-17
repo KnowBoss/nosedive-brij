@@ -1,12 +1,16 @@
-// `npm run screenshots -- <hero checkout> [--out <dir>]`: the README's screenshots, taken from this checkout's brij.
+// `npm run screenshots -- <hero checkout> [--out <dir>] [--katy <katy checkout>] [--clip]`: the README's screenshots,
+// taken from this checkout's brij.
 //
 // It clones the hero (a checkout of a demo hero, never yours: the clone gets invented local state) into a temp dir whose
 // origin is a temp bare repo, so nothing it does reaches a real remote. There it runs this checkout's brij on a free port
-// with katy from brij's pinned `nosedive-katy`, seeds an invented conversation (a pilot "Alex Example", three efforts,
-// agents with made-up names, Decides open and answered, dives in the demo app's repos with open PRs that a `gh` stand-in
-// on the PATH invents, so no real GitHub is asked), drives headless Chromium over the DevTools protocol (no extra
-// dependency: `CHROME` names the binary, else the first Chromium or Chrome on the PATH, else Playwright's cache) and
-// saves PNGs to docs/screenshots/. It stops only the brij and Chromium it started, then removes the temp dir.
+// with katy from brij's pinned `nosedive-katy` (or `--katy`, a checkout of nosedive-katy), seeds an invented
+// conversation (a pilot "Alex Example", three efforts, agents with made-up names, Decides open and answered, dives in the
+// demo app's repos with open PRs that a `gh` stand-in on the PATH invents, so no real GitHub is asked, and, with a katy
+// that has `watch-pr`, PR watches on them), drives headless Chromium over the DevTools protocol (no extra dependency:
+// `CHROME` names the binary, else the first Chromium or Chrome on the PATH, else Playwright's cache) and saves PNGs to
+// docs/screenshots/. `--clip` also records a short clip of answering a Decide and opening /katy, `flow.webm` and its
+// poster `flow.png`, through ffmpeg with libvpx-vp9 (`FFMPEG`, else `ffmpeg` on the PATH, else Playwright's cache). It
+// stops only the brij and Chromium it started, then removes the temp dir.
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
@@ -25,10 +29,12 @@ const flag = (name: string) => {
 	return v;
 };
 const OUT = resolve(flag("--out") ?? join(REPO, "docs", "screenshots"));
+const KATY_FROM = resolve(flag("--katy") ?? join(REPO, "node_modules", "nosedive-katy"));
 const KEEP = argv.includes("--keep") ? (argv.splice(argv.indexOf("--keep"), 1), true) : false;
+const CLIP = argv.includes("--clip") ? (argv.splice(argv.indexOf("--clip"), 1), true) : false;
 const SOURCE = argv[0] ? resolve(argv[0]) : process.env.DEMO_HERO ? resolve(process.env.DEMO_HERO) : "";
 if (!SOURCE || !existsSync(join(SOURCE, ".nosedive", "config.yaml"))) {
-	console.error("usage: npm run screenshots -- <hero checkout> [--out <dir>] [--keep]\n  the hero is a seeded nosedive hero (a checkout of a demo hero; it is cloned, never changed)");
+	console.error("usage: npm run screenshots -- <hero checkout> [--out <dir>] [--katy <katy checkout>] [--clip] [--keep]\n  the hero is a seeded nosedive hero (a checkout of a demo hero; it is cloned, never changed)");
 	process.exit(2);
 }
 
@@ -48,6 +54,14 @@ const DIVES: { feat: string; gist: string; repo: string; branch: string; pr: Dem
 	{ feat: "pause-hidden-tab", gist: "The health page pauses its poll while the tab is hidden", repo: "nosedive-demo-frontend", branch: "pause-hidden-tab", pr: { number: 14, title: "fix(health): pause polling while the tab is hidden", draft: true } },
 	{ feat: "uptime-chart", gist: "An uptime chart: one bar per hour for 7 days", repo: "nosedive-demo-frontend", branch: "uptime-chart", pr: { number: 12, title: "feat(uptime): a 7-day uptime chart, one bar per hour" } },
 	{ feat: "uptime-store", gist: "The backend keeps 7 days of health checks", repo: "nosedive-demo-backend", branch: "uptime-store", pr: { number: 9, title: "feat(api)!: /uptime returns 7 days of checks, hourly" } },
+];
+// The PR comment threads katy watches (katy:watch-pr, katy-rpc 1.27.0), in the threads `seed` opens: a review thread the
+// pilot opened, a whole PR, and the conversation after one comment. `anchor` is the comment that opens a named thread.
+type DemoWatch = { pr: string; thread?: string; asked: string; on: "poll" | "history"; anchor?: { id: number; scope: "pulls" | "issues" } };
+const WATCHES: DemoWatch[] = [
+	{ pr: "https://github.com/KnowBoss/nosedive-demo-frontend/pull/14", thread: "discussion_r2001", asked: "riley-example", on: "poll", anchor: { id: 2001, scope: "pulls" } },
+	{ pr: "https://github.com/KnowBoss/nosedive-demo-frontend/pull/12", asked: "sam-example", on: "history" },
+	{ pr: "https://github.com/KnowBoss/nosedive-demo-backend/pull/9", thread: "issuecomment-3001", asked: "sam-example", on: "history", anchor: { id: 3001, scope: "issues" } },
 ];
 
 const log = (line: string) => console.log(`screenshots: ${line}`);
@@ -112,27 +126,49 @@ function scratchHero() {
 	ghStandIn(repoIds);
 	mkdirSync(join(HERO, ".nosedive", "local"), { recursive: true });
 	writeFileSync(join(HERO, ".nosedive", "local", "config.yaml"), `orchestrator:\n  subagents: [${ROSTER.join(", ")}]\n`);
-	// katy from brij's pinned dependency, copied out of node_modules (node strips types only outside it).
-	const from = join(REPO, "node_modules", "nosedive-katy");
-	if (!existsSync(join(from, "lib", "katy", "rpc-main.ts"))) throw new Error("needs brij's katy: npm ci first");
+	// katy from brij's pinned dependency (or --katy), copied out (node strips types only outside node_modules).
+	const from = KATY_FROM;
+	if (!existsSync(join(from, "lib", "katy", "rpc-main.ts"))) throw new Error(`no katy in ${from}: npm ci first, or give --katy a checkout of nosedive-katy`);
 	cpSync(join(from, "lib"), join(KATY, "lib"), { recursive: true });
 	cpSync(join(from, "package.json"), join(KATY, "package.json"));
 }
 
 /**
  * A `gh` first on the PATH of everything this runs, so no real GitHub is asked: `gh pr list --state open` answers with the
- * invented PRs (the hero's by its effort branch, a dive's by its repo and work branch), anything else with none.
+ * invented PRs (the hero's by its effort branch, a dive's by its repo and work branch), anything else with none; and
+ * katy's PR watches read through `gh api`: each invented PR is open, and its comments are the watches' anchors only.
  */
 function ghStandIn(repoIds: Map<string, string>) {
 	const prs = [
 		...Object.entries(HERO_PRS).map(([effort, pr]) => ({ repo: HERO_ORIGIN.replace(/^https:\/\/github\.com\/|\.git$/g, ""), head: effort, pr })),
 		...DIVES.filter((d) => repoIds.has(d.repo)).map((d) => ({ repo: d.repo, head: d.branch, pr: d.pr })),
 	];
+	// gh's --jq shape of each anchor comment (katy's GH_COMMENT), keyed by the API path that lists it.
+	const comments = WATCHES.flatMap((w) => {
+		const [, repo, number] = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)$/.exec(w.pr) ?? [];
+		if (!w.anchor || !repo) return [];
+		return [{ path: `repos/${repo}/${w.anchor.scope}/${number}/comments`, line: { id: w.anchor.id, user: PILOT.name, body: `@${w.asked} could you take a look?`, url: `${w.pr}#${w.thread}`, at: "2026-01-05T09:00:00Z", reply: null } }];
+	});
 	const bin = join(TMP, "bin");
 	mkdirSync(bin);
 	const code = `#!/usr/bin/env node
 const a = process.argv.slice(2), at = (f) => a[a.indexOf(f) + 1] ?? "";
 const prs = ${JSON.stringify(prs)};
+const comments = ${JSON.stringify(comments)};
+if (a[0] === "api") {
+	const path = (a.find((x) => x.startsWith("repos/")) ?? "").split("?")[0];
+	const pr = /^repos\\/[^/]+\\/([^/]+)\\/pulls\\/(\\d+)$/.exec(path);
+	if (pr) {
+		if (!prs.some((x) => (pr[1] === x.repo || x.repo.endsWith("/" + pr[1])) && String(x.pr.number) === pr[2])) { console.error("gh: Not Found (HTTP 404)"); process.exit(1); }
+		console.log(JSON.stringify({ state: "open", merged: false }));
+		process.exit(0);
+	}
+	if (/^repos\\/[^/]+\\/[^/]+\\/(issues|pulls)\\/\\d+\\/comments$/.test(path)) {
+		for (const c of comments) if (c.path === path) console.log(JSON.stringify(c.line));
+		process.exit(0);
+	}
+	console.error("gh: the screenshots' stand-in reads only PRs and their comments"); process.exit(1);
+}
 if (a[0] !== "pr" || a[1] !== "list") { console.error("gh: the screenshots' stand-in only lists PRs"); process.exit(1); }
 const repo = at("--repo"), head = at("--head");
 const p = at("--state") === "open" ? prs.find((x) => (repo === x.repo || repo.endsWith("/" + x.repo)) && (head === x.head || head.endsWith("/" + x.head))) : undefined;
@@ -250,7 +286,13 @@ async function seed(b: Brij) {
 	katy("say", { session: SESSION, text: "7 days it is. **ivo-park** has the chart up for review: one bar per hour, red where a check failed.", thread: history.thread, effort: "uptime-history" });
 	katy("say", { session: SESSION, text: "The status badge's spec is ready to read: an SVG at `/badge.svg`, green while the last check passed, red with the time it failed.", title: "Status badge: spec ready", effort: "status-badge" });
 	katy("say", { session: SESSION, text: "Good morning. 3 efforts open, 2 agents busy, 1 Decide waiting on you in **health-page**.", title: "Morning summary", effort: "main" });
+	THREADS.poll = poll.thread;
+	// PR watches, with a katy that has them (katy-rpc 1.27.0): /katy lists them under the agent pool.
+	if (!existsSync(join(KATY, "lib", "katy", "pr-watch.ts"))) return log("this katy has no PR watches (katy-rpc 1.27.0): give --katy a newer checkout for them");
+	const threads = { poll: poll.thread as string, history: history.thread as string };
+	for (const w of WATCHES) katy("watch-pr", { url: w.pr, "katy-thread": threads[w.on], ...(w.thread ? { thread: w.thread } : {}), asked: w.asked });
 }
+const THREADS: { poll?: string } = {};
 
 // ---- Chromium over the DevTools protocol
 
@@ -269,10 +311,13 @@ class Cdp {
 	private next = 0;
 	private waiting = new Map<number, { ok: (v: any) => void; fail: (e: Error) => void }>();
 	private ws: WebSocket;
+	/** Listeners for DevTools events, by method. */
+	readonly events = new Map<string, (params: any) => void>();
 	constructor(ws: WebSocket) {
 		this.ws = ws;
 		ws.addEventListener("message", (ev) => {
-			const m = JSON.parse(String(ev.data)) as { id?: number; result?: unknown; error?: { message: string } };
+			const m = JSON.parse(String(ev.data)) as { id?: number; method?: string; params?: unknown; result?: unknown; error?: { message: string } };
+			if (m.method) this.events.get(m.method)?.(m.params);
 			const w = m.id === undefined ? undefined : this.waiting.get(m.id);
 			if (!w) return;
 			this.waiting.delete(m.id!);
@@ -357,6 +402,71 @@ async function shoot(b: Brij) {
 		writeFileSync(join(OUT, name), Buffer.from(data, "base64"));
 		log(`saved ${name}`);
 	};
+	// A window tall enough for all of the left frame's page, for one shot, then back.
+	const tall = async (shot: () => Promise<void>) => {
+		const more = await js<number>(`${frame}.documentElement.scrollHeight - ${frame}.documentElement.clientHeight`);
+		await s("Emulation.setDeviceMetricsOverride", { width: VIEW.width, height: VIEW.height + Math.max(0, more) + 16, deviceScaleFactor: VIEW.scale, mobile: false });
+		await sleep(800);
+		await shot();
+		await s("Emulation.setDeviceMetricsOverride", { width: VIEW.width, height: VIEW.height, deviceScaleFactor: VIEW.scale, mobile: false });
+		await sleep(400);
+	};
+	// The clip: the pilot picks katy's recommendation on the open Decide, katy answers in the thread, and the pilot opens
+	// /katy, down to the PR watches. A dot stands in for the pointer, gliding to each thing before it is clicked.
+	const clip = async () => {
+		const W = 1280;
+		const H = 720;
+		await s("Emulation.setDeviceMetricsOverride", { width: W, height: H, deviceScaleFactor: 1, mobile: false });
+		await s("Page.navigate", { url: `http://localhost:${b.port}/?t=${b.token}` });
+		await until("the chat", `!!document.querySelector('[data-testid=effort-view]') && !!${frame}`);
+		// The shots above left the view on All, folded: back to the focused effort, every thread whole.
+		await js(`document.querySelector('[data-testid=effort-view]').click(); true`);
+		await until("the Threads menu", `!document.querySelector('[data-testid=effort-menu]').hidden`);
+		await js(`[...document.querySelectorAll('[data-testid=effort-menu] .opt')].find((o) => o.innerText.trim().startsWith('${FOCUS}')).click(); true`);
+		await js(`(() => { const f = document.querySelector('[data-testid=fold-all]'); if (f && f.innerText.includes('Expand')) f.click(); return true; })()`);
+		await until("the open Decide", `!!document.querySelector('[data-testid=options][data-state=pending] button.rec')`);
+		await js(`(() => { const st = document.createElement('style'); st.textContent = '[data-testid=preview-banner]{display:none!important} #banner:not(:has(> :not([data-testid=preview-banner]))){display:none!important} #democursor{position:fixed;z-index:99999;width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;background:rgba(20,20,20,.45);border:2px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.4);pointer-events:none;transition:left .7s ease,top .7s ease,transform .15s} #democursor.down{transform:scale(.7)}'; document.head.appendChild(st); const c = document.createElement('div'); c.id = 'democursor'; c.style.left = '${W / 2}px'; c.style.top = '${H / 2}px'; document.body.appendChild(c); return true; })()`);
+		await js(`document.getElementById('home').click(); true`);
+		await until("/brij", `!!${frame}?.querySelector('[data-testid=home-prs] [data-testid=home-pr]')`, 30_000);
+		// /brij's line naming this checkout's branch comes back on each reload: hidden for good in the frame.
+		await js(`(() => { const st = ${frame}.createElement('style'); st.textContent = '[data-testid=home-previewing]{display:none!important}'; ${frame}.head.appendChild(st); document.getElementById('democursor').hidden = true; return true; })()`);
+		await tidy();
+		await sleep(800);
+		const poster = await s("Page.captureScreenshot", { format: "png" });
+		writeFileSync(join(OUT, "flow.png"), Buffer.from(poster.data, "base64"));
+		log("saved flow.png");
+		await js(`document.getElementById('democursor').hidden = false; true`);
+		const frames: { at: number; data: Buffer }[] = [];
+		cdp.events.set("Page.screencastFrame", (p: { data: string; sessionId: number }) => {
+			frames.push({ at: Date.now(), data: Buffer.from(p.data, "base64") });
+			void s("Page.screencastFrameAck", { sessionId: p.sessionId });
+		});
+		const click = async (expr: string) => {
+			const q = await box(expr);
+			await js(`(() => { const c = document.getElementById('democursor'); c.style.left = '${q.x + q.width / 2}px'; c.style.top = '${q.y + q.height / 2}px'; return true; })()`);
+			await sleep(900);
+			await js(`(() => { const c = document.getElementById('democursor'); c.classList.add('down'); setTimeout(() => c.classList.remove('down'), 200); (${expr}).click(); return true; })()`);
+		};
+		await s("Page.startScreencast", { format: "jpeg", quality: 70, maxWidth: W, maxHeight: H, everyNthFrame: 1 });
+		await sleep(1500);
+		await click(`document.querySelector('[data-testid=options][data-state=pending] button.rec')`);
+		await until("the pick", `!document.querySelector('[data-testid=options][data-state=pending]')`);
+		await sleep(1000);
+		heard();
+		katy("say", { session: SESSION, text: "Pausing it until the tab shows again. **wren-hale** has it up as PR 14, and I'm watching its review thread for you.", thread: THREADS.poll, effort: FOCUS });
+		await until("katy's answer", `document.getElementById('feed').innerText.includes('Pausing it until')`);
+		await sleep(2500);
+		await click(`document.getElementById('leftkaty')`);
+		await until("/katy", `!!${frame}?.querySelector('[data-testid=katy-pool]')`);
+		await sleep(1200);
+		await js(`(() => { const w = ${frame}.querySelector('[data-testid=katy-watches]'); if (w) w.scrollIntoView({ behavior: 'smooth', block: 'start' }); return true; })()`);
+		await sleep(3000);
+		await s("Page.stopScreencast");
+		cdp.events.delete("Page.screencastFrame");
+		if (!frames.length) throw new Error("the clip got no frames");
+		await encode(frames, Date.now(), join(OUT, "flow.webm"));
+		log(`saved flow.webm (${frames.length} frames)`);
+	};
 
 	await s("Page.enable");
 	await s("Runtime.enable");
@@ -373,8 +483,9 @@ async function shoot(b: Brij) {
 
 	// 1. The whole page: /katy on the left, the chat in the focused effort with its open Decide.
 	await save("brij.png");
-	// 2. /katy: katy's agents, two busy in worktrees.
-	await save("katy.png", await box(`document.getElementById('main')`));
+	// 2. /katy: katy's agents, two busy in worktrees, and the PR watches under them, in a window tall enough for both.
+	if (existsSync(join(KATY, "lib", "katy", "pr-watch.ts"))) await until("/katy's PR watches", `${frame}.querySelectorAll('[data-testid=katy-watch]').length === ${WATCHES.length}`, 20_000);
+	await tall(async () => save("katy.png", await box(`document.getElementById('main')`)));
 	// 3. Focus: the popover that moves katy's main checkout to another effort.
 	await js(`document.getElementById('focus').click(); true`);
 	await until("the focus popover", `!document.getElementById('focuspop').hidden`);
@@ -405,13 +516,37 @@ async function shoot(b: Brij) {
 	// 6. /brij, Brij home: what waits on the pilot, their presence, the focus and its PR, the agents and the open PRs.
 	await js(`document.getElementById('home').click(); true`);
 	await until("/brij's open PRs", `!!${frame}?.querySelector('[data-testid=home-prs] [data-testid=home-pr]')`, 30_000);
-	// A window tall enough for all of /brij, then back.
-	const more = await js<number>(`${frame}.documentElement.scrollHeight - ${frame}.documentElement.clientHeight`);
-	await s("Emulation.setDeviceMetricsOverride", { width: VIEW.width, height: VIEW.height + Math.max(0, more) + 16, deviceScaleFactor: VIEW.scale, mobile: false });
-	await sleep(800);
-	await save("home.png", await box(`document.getElementById('main')`));
-	await s("Emulation.setDeviceMetricsOverride", { width: VIEW.width, height: VIEW.height, deviceScaleFactor: VIEW.scale, mobile: false });
+	await tall(async () => save("home.png", await box(`document.getElementById('main')`)));
+	if (CLIP) await clip();
 	cdp.close();
+}
+
+/** ffmpeg with libvpx-vp9: `FFMPEG`, else `ffmpeg` on the PATH, else Playwright's (which has just that). */
+function ffmpeg(): string {
+	if (process.env.FFMPEG) return process.env.FFMPEG;
+	for (const dir of (process.env.PATH ?? "").split(delimiter)) if (existsSync(join(dir, "ffmpeg"))) return join(dir, "ffmpeg");
+	const cache = join(homedir(), ".cache", "ms-playwright");
+	const builds = existsSync(cache) ? readdirSync(cache).filter((d) => /^ffmpeg-\d+$/.test(d)).sort((a, b) => Number(b.split("-")[1]) - Number(a.split("-")[1])) : [];
+	for (const d of builds) if (existsSync(join(cache, d, "ffmpeg-linux"))) return join(cache, d, "ffmpeg-linux");
+	throw new Error("no ffmpeg for --clip: set FFMPEG to one with libvpx-vp9");
+}
+
+/** Encodes JPEG frames, each shown from when it came until the next (or `end`), into a webm at `fps`. */
+async function encode(frames: { at: number; data: Buffer }[], end: number, out: string, fps = 10) {
+	const child = spawn(ffmpeg(), ["-y", "-loglevel", "error", "-f", "image2pipe", "-framerate", String(fps), "-c:v", "mjpeg", "-i", "pipe:0", "-c:v", "libvpx-vp9", "-crf", "42", "-b:v", "0", "-deadline", "good", "-cpu-used", "4", "-row-mt", "1", out], { stdio: ["pipe", "ignore", "pipe"] });
+	let err = "";
+	child.stderr!.on("data", (d) => (err += d));
+	const done = new Promise<number | null>((r) => child.once("exit", r));
+	let gone = false;
+	child.stdin!.on("error", () => (gone = true));
+	child.once("exit", () => (gone = true));
+	let i = 0;
+	for (let t = frames[0]!.at; t <= end && !gone; t += 1000 / fps) {
+		while (i + 1 < frames.length && frames[i + 1]!.at <= t) i++;
+		if (!child.stdin!.write(frames[i]!.data)) await Promise.race([new Promise((r) => child.stdin!.once("drain", r)), done]);
+	}
+	child.stdin!.end();
+	if ((await done) !== 0) throw new Error(`ffmpeg failed: ${err}`);
 }
 
 // ---- run, and stop only what this started
