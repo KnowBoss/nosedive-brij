@@ -2,7 +2,7 @@
 // CSS and JS, no build step and no dependencies: a header, a left frame and the chat in a right-hand panel. The client builds its DOM with createElement (text, never HTML).
 // Kept as String.raw so the client's regexes stay as written; the client avoids backticks and "${".
 
-import { PARKED_SWEEP_WEIGHT, SWEEP_MAX } from "./chat.ts";
+import { PARKED_SWEEP_WEIGHT, SWEEP_MAX, TITLE_MAX } from "./chat.ts";
 import { AGENT_NAME, findWorkWhy, prLabel, repoName, rosterFull, suggestName, type Pool, type PoolAgent, type PoolDoc } from "./agents.ts";
 import { brainHref, brainLabel, type BrainRow, type Brains, LEFTOVER_TITLE, ORPHANED_TITLE, size } from "./brains.ts";
 import { type ThreadChoice, threadLabel, type WatchRow, type Watches, watchLabel } from "./watches.ts";
@@ -3574,7 +3574,8 @@ function actionsMenu(t, checking) {
 		else add("park", "Park", "Keep it for later (the Open list shows it with Include parked), out of the sweep's way, until you unpark it or say something here", function () { parkThread(id, true); }, S.parking[id]);
 	}
 	// Rename (katy-rpc 1.27.6): the title in place of the thread's head; offered only by a katy that retitles threads.
-	if (S.brij && S.brij.retitling) add("rename", "Rename", "Give this thread a clearer title: Enter saves it, Esc keeps the old one", function () { startRename(t); }, S.renaming[id]);
+	// Not on katy's Chat (unsorted) thread, which keeps its title (katy refuses it).
+	if (S.brij && S.brij.retitling && id !== UNSORTED_THREAD) add("rename", "Rename", "Give this thread a clearer title: Enter saves it, Esc keeps the old one", function () { startRename(t); }, S.renaming[id]);
 	add("wrap", "Wrap up", k + " gives its finding, then closes the thread; work it started carries on", function () { requestClose(id); }, checking);
 	add("drop", "Drop it", k + " stops the work this thread started (nothing is deleted), gives its finding, then closes the thread", function () { threadAct(id, "drop"); }, false, "danger");
 	m.onkeydown = function (ev) {
@@ -3625,7 +3626,9 @@ function threadAct(id, kind, extra) {
 }
 // Rename (page-only, katy-rpc 1.27.6): the thread's head turns into its title, ready to edit; Enter or Save renames it,
 // Esc or Cancel keeps the old one. A redraw meanwhile keeps what was typed (S.editTitleText) and the focus (data-focus).
-var TITLE_MAX = 120;
+// TITLE_MAX, katy's longest thread title, comes from chat.ts with the page, as /api/rename clips to it.
+// katy's Chat (unsorted) thread (katy-rpc 1.7.0): it keeps its title.
+var UNSORTED_THREAD = "00000000-0000-4000-8000-000000000c4a";
 function startRename(t) {
 	S.editTitle = t.id;
 	S.editTitleText = (threadTitle(t) || firstLine((t.messages[0] && t.messages[0].text) || "")).slice(0, TITLE_MAX);
@@ -3655,16 +3658,20 @@ function renameForm(t) {
 	i.setAttribute("data-testid", "rename-input");
 	i.setAttribute("data-focus", "rename:" + id);
 	i.setAttribute("enterkeyhint", "done");
+	// While its save is in flight the box is locked: no edit, Esc or Cancel the write would outrun.
+	var saving = Boolean(S.renaming[id]);
+	i.readOnly = saving;
 	i.oninput = function () { S.editTitleText = i.value; };
-	i.onkeydown = function (ev) { if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); cancelRename(); } };
-	var ok = el("button", "", S.renaming[id] ? "Saving\u2026" : "Save");
+	i.onkeydown = function (ev) { if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); if (!S.renaming[id]) cancelRename(); } };
+	var ok = el("button", "", saving ? "Saving\u2026" : "Save");
 	ok.type = "submit";
-	ok.disabled = Boolean(S.renaming[id]) || stale();
+	ok.disabled = saving || stale();
 	ok.setAttribute("data-testid", "rename-save");
 	var no = el("button", "small", "Cancel");
 	no.type = "button";
+	no.disabled = saving;
 	no.setAttribute("data-testid", "rename-cancel");
-	no.onclick = function (ev) { ev.stopPropagation(); cancelRename(); };
+	no.onclick = function (ev) { ev.stopPropagation(); if (!S.renaming[id]) cancelRename(); };
 	f.onclick = function (ev) { ev.stopPropagation(); };
 	f.onsubmit = function (ev) { ev.preventDefault(); ev.stopPropagation(); renameThread(id, i.value); };
 	f.appendChild(i);
@@ -3682,12 +3689,13 @@ function renameThread(id, text) {
 	renderFeed();
 	api("/api/rename", { thread: id, title: title, key: APPROVER }).then(function (r) {
 		delete S.renaming[id];
+		// Only this thread's own box closes, and takes the focus back: never one opened since.
+		var mine = S.editTitle === id;
 		if (r.ok) {
 			if (S.threads[id]) S.threads[id].title = r.body.title || title;
-			S.editTitle = null;
-			S.editTitleText = "";
+			if (mine) { S.editTitle = null; S.editTitleText = ""; }
 			renderFeed();
-			refocusActions(id);
+			if (mine) refocusActions(id);
 			toast("Renamed: " + (r.body.title || title), "info");
 			return;
 		}
@@ -3695,7 +3703,7 @@ function renameThread(id, text) {
 		renderFeed();
 		if (r.body && r.body.reload) { notify("this page is older than brij: reloading", "info"); setTimeout(function () { location.reload(); }, 800); return; }
 		notify((r.body && r.body.error) || "not renamed");
-		focusRename(id);
+		if (mine) focusRename(id);
 	}).catch(function () { delete S.renaming[id]; renderFeed(); notify("brij isn't answering"); });
 }
 // Park or Unpark a thread (page-only): katy marks it, and the next changed event moves it; marked here at once meanwhile.
@@ -4393,7 +4401,7 @@ export function page(nonce: string, approverKey = "", meta: { boot?: string; ver
 </aside>
 </div>
 <div id="toasts" data-testid="toasts"></div>
-<script nonce="${nonce}">var APPROVER = ${JSON.stringify(approverKey)};var BOOT = ${JSON.stringify(meta.boot ?? "")};var VERSION = ${JSON.stringify(meta.version ?? "")};var HERO = ${JSON.stringify(meta.hero ?? "").replace(/</g, "\\u003c")};var SWEEP_MAX = ${SWEEP_MAX};var PARKED_SWEEP_WEIGHT = ${PARKED_SWEEP_WEIGHT};${RICH}${FEAT_LINE}${THREAD_SEARCH}${TOAST}${DIALOG}${JS}</script>
+<script nonce="${nonce}">var APPROVER = ${JSON.stringify(approverKey)};var BOOT = ${JSON.stringify(meta.boot ?? "")};var VERSION = ${JSON.stringify(meta.version ?? "")};var HERO = ${JSON.stringify(meta.hero ?? "").replace(/</g, "\\u003c")};var SWEEP_MAX = ${SWEEP_MAX};var PARKED_SWEEP_WEIGHT = ${PARKED_SWEEP_WEIGHT};var TITLE_MAX = ${TITLE_MAX};${RICH}${FEAT_LINE}${THREAD_SEARCH}${TOAST}${DIALOG}${JS}</script>
 </body>
 </html>
 `;
