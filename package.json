@@ -8,7 +8,8 @@
 		"core-types": "test -d ../nosedive-core || (git clone -q --depth 1 https://github.com/KnowBoss/nosedive-core.git ../nosedive-core && cd ../nosedive-core && npm ci --no-audit --no-fund && npm run build)",
 		"typecheck": "tsc",
 		"test": "node --test src/*.test.ts lib/brij/*.test.ts",
-		"screenshots": "node scripts/screenshots.ts"
+		"screenshots": "node scripts/screenshots.ts",
+		"fixture": "node lib/brij/fixture-main.ts"
 	},
 	"devDependencies": {
 		"@types/node": "^24.0.0",
