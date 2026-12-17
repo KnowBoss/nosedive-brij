@@ -525,7 +525,7 @@ test("page collapses threads to one line each, all at once or one by one, kept i
 
 test("page: the fold-all toggle reads Collapse all while any thread in the tab is expanded, Expand all once none is", () => {
 	const html = page("n");
-	assert.ok(html.includes('var open = anyExpanded(list.filter(function (t) { return inView(t, S.view); }));'), "counted in the current tab only");
+	assert.ok(html.includes('var open = anyExpanded(list.filter(function (t) { return inFeed(t, S.view); }));'), "counted in the current tab only");
 	assert.ok(html.includes('var f = el("button", "fold", open ? "Collapse all" : "Expand all");'));
 	assert.ok(!html.includes('Fold.all ? "Expand all" : "Collapse all"'), "no longer the global setting alone");
 	const start = html.indexOf("function anyExpanded(");
@@ -987,7 +987,7 @@ test("page lists Open and Closed threads by their last word, the newest last, as
 
 /** A feed of threads and cards laid out top to bottom (px), scrolled by scrollTop, with the page's real scroll code on it. */
 type Card = { id: string; h: number; word?: boolean };
-type Thread = { id: string; cards: Card[]; parkedHead?: boolean };
+type Thread = { id: string; cards: Card[] };
 type Box = { key: string; attrs: Record<string, string>; id: string; y: number; h: number; parent: Box | null; getAttribute(k: string): string | null; contains(o: Box): boolean; getBoundingClientRect(): { top: number; bottom: number } };
 function scrollFns(html: string) {
 	const cut = (from: string, to: string) => { const a = html.indexOf(from); assert.ok(a >= 0, from); return html.slice(a, html.indexOf(to, a)); };
@@ -1001,7 +1001,7 @@ function scrollFns(html: string) {
 		get scrollTop() { return this.top; },
 		set scrollTop(v: number) { this.top = Math.max(0, Math.min(v, this.scrollHeight - this.clientHeight)); },
 		getBoundingClientRect: () => ({ top: VIEW_TOP, bottom: VIEW_TOP + 500 }),
-		querySelectorAll: () => boxes.filter((b) => !b.attrs["data-testid"]),
+		querySelectorAll: () => boxes,
 		querySelector: (k: string) => boxes.find((b) => b.key === k) ?? null,
 	};
 	const chip = { hidden: true };
@@ -1015,7 +1015,7 @@ function scrollFns(html: string) {
 		holdOn: (id: string) => void; holdAt: (key: string) => void; toNewest: () => void; below: (f: unknown) => number; wordCount: () => number;
 		state: () => { follow: boolean; heldKey: string; words: number }; setWords: (n: number) => void; setScrolledAt: (t: number) => void;
 	};
-	/** Lays the threads out: each thread a 30 px head, its cards, 10 px gaps; a Parked line 36 px. */
+	/** Lays the threads out: each thread a 30 px head, its cards, 10 px gaps. */
 	const layout = (threads: Thread[]) => {
 		const out: Box[] = [];
 		const box = (key: string, attrs: Record<string, string>, id: string, y: number, h: number, parent: Box | null): Box => ({
@@ -1026,7 +1026,6 @@ function scrollFns(html: string) {
 		});
 		let y = 12;
 		for (const t of threads) {
-			if (t.parkedHead) { out.push(box('[data-testid="parked-group"]', { "data-testid": "parked-group" }, "", y, 36, null)); y += 46; continue; }
 			const h = 30 + t.cards.reduce((n, c) => n + c.h + 10, 0);
 			const tb = box(`[data-thread="${t.id}"]`, { "data-thread": t.id }, "", y, h, null);
 			out.push(tb);
@@ -1120,47 +1119,21 @@ test("page: the thread just opened pins the view only until the pilot scrolls, a
 	assert.deepEqual([k.feed.scrollTop, k.chip.hidden], [top, false], "the pilot mid-scroll: held, New below");
 });
 
-test("page: expanding the Parked (N) line keeps it and its first parked thread in view, and collapsing puts the view back", () => {
+test("page: ticking Include parked, or unticking it, keeps the thread at the view's top where it was", () => {
 	const html = page("n");
-	assert.ok(html.includes(`h.onclick = function () { S.parkedOpen = !S.parkedOpen; holdAt('[data-testid="parked-group"]'); renderFeed(); };`), "its click holds the line, as a thread's toggle does");
-	assert.ok(html.includes('h.setAttribute("data-focus", "parked-group");'), "and keeps the keyboard focus on it");
+	assert.ok(html.includes('cb.setAttribute("data-focus", "include-parked");'), "the box keeps the keyboard focus through the redraw");
+	assert.ok(html.includes("cb.onchange = function () { S.includeParked = cb.checked; saveIncludeParked(); renderFeed(); };"), "no hold of its own: the feed's anchor keeps the view");
 	const f = scrollFns(html);
-	const head: Thread = { id: "", cards: [], parkedHead: true };
-	const open = Array.from({ length: 8 }, (_, i): Thread => ({ id: `t${i}`, cards: [{ id: `t${i}c`, h: 120 }] }));
-	const parked = Array.from({ length: 4 }, (_, i): Thread => ({ id: `p${i}`, cards: [{ id: `p${i}c`, h: 120 }] }));
-	const collapsed = [head, ...open];
-	f.redraw(collapsed);
-	assert.ok(f.below(f.feed) === 0 && f.feed.scrollTop > 0, "a long list opens at the bottom, the Parked line above the fold");
-	f.wheel(0, true);
-	const viewTop = f.feed.getBoundingClientRect().top;
-	const line = () => f.feed.querySelector('[data-testid="parked-group"]')!.getBoundingClientRect().top - viewTop;
-	const before = [f.feed.scrollTop, line()];
-	// Expand: the parked threads go in between the line and the first open thread.
-	f.holdAt('[data-testid="parked-group"]');
-	f.redraw([head, ...parked, ...open]);
-	assert.equal(line(), before[1], "the line stays where it was clicked");
-	const p0 = f.feed.querySelector('[data-thread="p0"]')!.getBoundingClientRect();
-	assert.ok(p0.top >= viewTop && p0.bottom <= viewTop + f.feed.clientHeight, "its first parked thread is in view, under it");
-	// Without the hold (the old behaviour) the first open thread was the anchor and pushed them up out of view.
-	const g = scrollFns(html);
-	g.redraw(collapsed);
-	g.wheel(0, true);
-	g.redraw([head, ...parked, ...open]);
-	assert.ok(g.feed.querySelector('[data-thread="p0"]')!.getBoundingClientRect().bottom <= viewTop, "unheld, the parked threads went above the view");
-	// Collapse: the open threads come back up under the line, the scroll where it was before the expand.
-	f.holdAt('[data-testid="parked-group"]');
-	f.redraw(collapsed);
-	assert.deepEqual([f.feed.scrollTop, line()], before, "collapsed, the view is back where it was");
-	// Scrolled partway down, expanding holds the line at its spot too; collapsing restores that scroll.
-	const k = scrollFns(html);
-	k.redraw(collapsed);
-	k.wheel(10, true);
-	const at = [k.feed.scrollTop, k.feed.querySelector('[data-testid="parked-group"]')!.getBoundingClientRect().top];
-	k.holdAt('[data-testid="parked-group"]');
-	k.redraw([head, ...parked, ...open]);
-	k.holdAt('[data-testid="parked-group"]');
-	k.redraw(collapsed);
-	assert.deepEqual([k.feed.scrollTop, k.feed.querySelector('[data-testid="parked-group"]')!.getBoundingClientRect().top], at);
+	const t = (id: string): Thread => ({ id, cards: [{ id: `${id}c`, h: 120 }] });
+	const open = Array.from({ length: 8 }, (_, i) => t(`t${i}`));
+	f.redraw(open);
+	f.wheel(400, true);
+	const before = f.seen();
+	// On: the parked threads go in by time, some above the thread at the view's top, some below it.
+	f.redraw([open[0]!, t("p0"), open[1]!, open[2]!, t("p1"), ...open.slice(3, 6), t("p2"), ...open.slice(6)]);
+	assert.equal(f.seen(), before, "the thread the pilot was reading stays put");
+	f.redraw(open);
+	assert.equal(f.seen(), before, "and off again");
 });
 
 test("page: New below is a button over the composer; a session's close scrolls to its thread only for a pilot at the bottom (#68)", () => {
@@ -1771,7 +1744,7 @@ test("page says how many threads the effort filter hides, with Show all, and kee
 	const deps: Record<string, unknown> = {
 		S, $: (id: string) => (id === "viewsnote" ? note : views), el: dom.el, isNew: () => false, threadList: () => all, inEffort, filterEffort: () => S.effort ?? "audit-log",
 		effortLabel: (k: string) => (k === "hero" ? "Hero (no effort)" : k === "*" ? "All" : k), anyExpanded: () => false, Fold: { setAll() {} }, stowThread() {}, renderFeed: () => redraws++, toBottomNext: false, renderSweep() {},
-		inSearch, searching: () => Boolean(String(S.search ?? "").trim()),
+		inSearch, searching: () => Boolean(String(S.search ?? "").trim()), isParked: () => false, inFeed: (x: { state: string }, v: string) => (v === "resolved" ? x.state === "resolved" : x.state !== "resolved"),
 	};
 	const renderViews = new Function(...Object.keys(deps), `${src}; return renderViews;`)(...Object.values(deps)) as (list: unknown[]) => void;
 	// The note is its own line under the tabs (#viewsnote), so the phone's one scrolling tab row can't hide it.
@@ -1979,7 +1952,7 @@ function decides(S: Record<string, unknown>, over: { document?: Record<string, u
 	const deps: Record<string, unknown> = {
 		S, el: dom.el, document: { ...dom.document, createElement: (tag: string) => dom.el(tag), createTextNode: (text: string) => dom.el("#text", "", text), ...doc }, stale: () => false, APPROVER: "KEY", notify: () => {}, clock: (t: string) => t, katyName: () => "katy", settledNote: () => dom.el("span"),
 		api: (path: string, body: unknown) => { asked.push([path, body]); return new Promise(() => {}); },
-		activeAt: () => "2026-12-10T16:41:00.000Z", Fold: { since: () => null, set: () => {} }, stateChip: () => dom.el("span"), isNew: () => false, askedBadge: () => dom.el("span"), seen: () => {}, holdOn: () => {}, renderFeed: () => {}, refocus: () => {},
+		activeAt: () => "2026-12-10T16:41:00.000Z", Fold: { since: () => null, set: () => {} }, stateChip: () => dom.el("span"), isNew: () => false, askedBadge: () => dom.el("span"), seen: () => {}, holdOn: () => {}, renderFeed: () => {}, refocus: () => {}, isParked: () => false, parkChip: () => dom.el("span", "parkchip", "Parked"),
 		...rest,
 	};
 	const fns = new Function(...Object.keys(deps), `${src}; return { optionsBox, foldedLine };`)(...Object.values(deps)) as { optionsBox: (o: unknown) => FakeEl; foldedLine: (t: unknown) => FakeEl };
@@ -2120,7 +2093,7 @@ test("page: the search box replaces the Comms subheader, counts its matches, say
 	assert.ok(head.includes('<input type="search" id="tsearch" data-testid="thread-search" placeholder="Search threads (/)" aria-label="Search threads: titles, messages and Decide options"'), "a labelled search box in the header");
 	assert.ok(head.includes('<span id="tsearchn" data-testid="search-count" aria-live="polite" hidden></span>'), "its count, said politely");
 	assert.ok(html.includes("var list = threadList().filter(inEffort).filter(shownInSearch);"), "it narrows the effort-filtered threads, so groups and filters still apply");
-	assert.ok(html.includes("renderSearchCount(shown.filter(inSearch).length);"), "the count is the matches shown in this tab");
+	assert.ok(html.includes("renderSearchCount(shown.filter(inSearch).length, hiddenParked.filter(inSearch).length);"), "the count is the matches shown in this tab");
 	assert.ok(html.includes('se.setAttribute("data-testid", "search-empty");') && html.includes('"No " + sv + " threads match \\u201c" + S.search.trim() + "\\u201d"'), "an empty result says so");
 	// The count, against a fake.
 	const count = { hidden: true, textContent: "" };
@@ -2255,12 +2228,12 @@ test("page: under a search, a thread with a queued message and no match shows, b
 	const inEffort = (x: { effort: string }) => x.effort === "x";
 	const inView = (x: { state: string }, v: string) => (v === "resolved" ? x.state === "resolved" : x.state !== "resolved");
 	const src = `${THREAD_SEARCH}${cut("function searching()", "function gistLine(")}${cut("function hiddenCount(view)", "function renderHidden(")}${cut("var SWEPT_MS", "// What the threads weigh")}`;
-	const f = new Function("S", "threadList", "inEffort", "inView", "byActivity", "localStorage", "location", `${src}; return { inSearch, shownInSearch, hiddenCount, sweepScope };`)(
-		S, () => all, inEffort, inView, () => 0, fakeStorage(), { port: "1" },
+	const f = new Function("S", "threadList", "inEffort", "inView", "byActivity", "localStorage", "location", "inFeed", `${src}; return { inSearch, shownInSearch, hiddenCount, sweepScope };`)(
+		S, () => all, inEffort, inView, () => 0, fakeStorage(), { port: "1" }, inView,
 	) as { inSearch: (t: unknown) => boolean; shownInSearch: (t: unknown) => boolean; hiddenCount: (v: string) => number; sweepScope: () => { id: string }[] };
 	const shown = all.filter(inEffort).filter(f.shownInSearch);
 	assert.deepEqual(shown.map((x) => x.id), ["A", "B"], "the queued thread shows beside the match");
-	assert.ok(html.includes("renderSearchCount(shown.filter(inSearch).length);"), "the box counts real matches only");
+	assert.ok(html.includes("renderSearchCount(shown.filter(inSearch).length, hiddenParked.filter(inSearch).length);"), "the box counts real matches only");
 	assert.equal(shown.filter(f.inSearch).length, 1, "one match, not two");
 	assert.equal(f.hiddenCount("open"), 1, "the note counts the match in another effort, not its queued thread");
 	assert.deepEqual(f.sweepScope().map((x) => x.id), ["A"], "a Sweep sends the match only");
@@ -2646,12 +2619,17 @@ test("page: a view in the frame opens a thread in the chat (brijOpenThread): eve
 	// With the page's own clearSearch: a search would hide the thread it opens.
 	const box = { value: "215" };
 	const clear = html.slice(html.indexOf("var searchFrom = null;"), html.indexOf("function renderSearchCount("));
-	new Function("window", "document", "S", "Fold", "sheet", "renderFeed", "setTimeout", "clearTimeout", "$", `${clear}${html.slice(start, end)}`)(window, document, S, Fold, (on: boolean) => { closed = !on; }, () => rendered++, (fn: () => void) => fn(), () => {}, (id: string) => (id === "tsearch" ? box : null));
+	const threads = [{ id: "t-1" }, { id: "p-1" }];
+	const saved: unknown[] = [];
+	new Function("window", "document", "S", "Fold", "sheet", "renderFeed", "setTimeout", "clearTimeout", "$", "threadList", "isParked", "saveIncludeParked", `${clear}${html.slice(start, end)}`)(window, document, S, Fold, (on: boolean) => { closed = !on; }, () => rendered++, (fn: () => void) => fn(), () => {}, (id: string) => (id === "tsearch" ? box : null), () => threads, (t: { id: string }) => t.id === "p-1", () => saved.push(S.includeParked));
 	window.brijOpenThread!("t-1");
 	assert.deepEqual([S.effort, S.view, S.replyTo, unfolded, rendered, closed], ["*", "open", null, ["t-1"], 1, true]);
 	assert.deepEqual([S.search, box.value], ["", ""], "the search is cleared, box and all, so the thread shows");
+	assert.deepEqual([S.includeParked, saved], [undefined, []], "an open thread leaves Include parked as it was");
 	window.brijOpenThread!('x"]{}');
 	assert.equal(rendered, 1, "only a thread id");
+	window.brijOpenThread!("p-1");
+	assert.deepEqual([S.includeParked, saved, rendered], [true, [true], 2], "a parked one ticks Include parked, so it shows");
 });
 
 test("page: the sheet gives focus back to what opened it: the Home button, or Katy", () => {
@@ -3335,54 +3313,97 @@ test("/katy shows a blocked agent (its card waiting over 2 minutes); a roster wi
 });
 
 // Parked threads (katy-rpc 1.26.68): ideas or specs kept for later, out of the sweep's way.
-test("page: the Open list puts parked threads in a Parked (N) group at its top, collapsed until clicked; an older katy's threads list as before", () => {
+/** The Open tab's views row and Include parked box, against the fake DOM. */
+function parkedViews(S: Record<string, any>, threads: { id: string; state: string }[], fresh: Set<string> = new Set()) {
 	const html = page("n");
-	const feed = html.slice(html.indexOf("function renderFeed() {"), html.indexOf("function queuedCard(q) {"));
-	assert.ok(feed.includes('var parked = S.view === "open" ? shown.filter(isParked) : [];'), "only the Open list groups them");
-	assert.ok(feed.includes("\tif (parked.length) {\n\t\tfeed.appendChild(parkedHead(parked));\n\t\tif (S.parkedOpen) parked.forEach(drawThread);\n\t}\n\tshown.forEach(drawThread);"), "before the other open threads, drawn alike once expanded");
-	assert.ok(feed.includes("if (!shown.length && !parked.length && "), "only parked threads: no 'No open threads'");
-	assert.ok(html.includes("parkedOpen: false"), "collapsed on each load");
-	assert.ok(html.includes('function isParked(t) { return t.state !== "resolved" && Boolean(S.threads && S.threads[t.id] && S.threads[t.id].parked); }'), "no parked from an older katy: none is parked");
-	const css = html.match(/<style>([\s\S]*?)<\/style>/)![1]!;
-	assert.ok(css.includes("button.parkedhead:focus-visible{outline:2px solid var(--accent)") && css.includes("@media (pointer:coarse){button.parkedhead{min-height:44px}}"));
-	// The group's head against the fake DOM: a click shows the threads, another hides them.
+	const src = html.slice(html.indexOf("// A parked thread's mark"), html.indexOf("// An approval note's live line")) + html.slice(html.indexOf("function renderViews(list) {"), html.indexOf("// What the effort filter hides from this tab"));
 	const dom = fakeDom();
-	const S: Record<string, unknown> = { parkedOpen: false, decisions: [] };
-	let redraws = 0;
-	const fresh = new Set<string>();
+	const views = dom.el("div");
+	const log: string[] = [];
 	const kindChip = (k: string, n: number) => { const c = dom.el("span", `kind ${k}`, n > 1 ? `${n} decisions` : "Decide"); c.setAttribute("data-testid", `kind-${k}`); return c; };
-	const held: string[] = [];
-	const head = new Function("S", "el", "renderFeed", "isNew", "kindChip", "katyName", "holdAt", `${html.slice(html.indexOf("function parkedHead(ts)"), html.indexOf("// An approval note's live line"))}; return parkedHead;`)(S, dom.el, () => redraws++, (t: { id: string }) => fresh.has(t.id), kindChip, () => "Katy", (k: string) => held.push(k)) as (ts: { id: string }[]) => FakeEl;
-	const three = [{ id: "p1" }, { id: "p2" }, { id: "p3" }];
-	const h = head(three);
-	assert.deepEqual([h.tagName, h.attrs["data-testid"], h.attrs["aria-expanded"], h.textContent, h.attrs["aria-label"]], ["BUTTON", "parked-group", "false", "▸Parked (3)", "Parked (3)"]);
-	assert.match(h.title, /^Show the parked threads: ideas or specs kept for later, out of the sweep's way/);
-	h.onclick!();
-	assert.deepEqual([S.parkedOpen, redraws, held], [true, 1, ['[data-testid="parked-group"]']], "the click holds the line in view through the redraw");
-	const open = head(three);
-	assert.deepEqual([open.attrs["aria-expanded"], open.textContent], ["true", "▾Parked (3)"]);
-	assert.match(open.title, /^Hide/);
-	// Katy's word leaves a thread parked but New, and a parked thread may hold an open Decide: the head says both, collapsed.
-	S.parkedOpen = false;
-	fresh.add("p2");
-	S.decisions = [{ thread: "p3" }, { thread: "p3" }, { thread: "elsewhere" }];
-	const busy = head(three);
-	const kid = (testid: string) => busy.childNodes.find((c) => c.attrs["data-testid"] === testid);
-	assert.equal(kid("parked-new")?.textContent, "1 new");
-	assert.equal(kid("parked-new")?.title, "Katy asked you something in a parked thread");
-	assert.equal(kid("parked-decide")?.textContent, "2 decisions", "only the parked threads' Decides");
-	assert.equal(busy.attrs["aria-label"], "Parked (3), 2 decisions, 1 new");
-	fresh.clear();
-	S.decisions = [{ thread: "p1" }];
-	const one = head(three);
-	assert.deepEqual([one.childNodes.some((c) => c.attrs["data-testid"] === "parked-new"), one.attrs["aria-label"]], [false, "Parked (3), 1 decision"]);
-	assert.ok(html.includes("feed.appendChild(parkedHead(parked));"), "the head gets the parked threads, not a count");
+	const deps: Record<string, unknown> = {
+		S, $: (id: string) => (id === "views" ? views : null), el: dom.el, threadList: () => threads, inEffort: () => true, inSearch: () => true, searching: () => false,
+		inView: (t: { state: string }, v: string) => (v === "open" ? t.state === "open" : v === "resolved" ? t.state === "resolved" : false), isApproval: () => false,
+		isParked: (t: { id: string }) => Boolean(S.threads[t.id]?.parked), isNew: (t: { id: string }) => fresh.has(t.id), kindChip, katyName: () => "Katy",
+		saveIncludeParked: () => log.push(`save:${S.includeParked}`), renderFeed: () => log.push("redraw"), anyExpanded: () => false, Fold: {}, stowThread() {},
+		renderHidden() {}, renderSweep() {}, toBottomNext: false,
+	};
+	const f = new Function(...Object.keys(deps), `${src}; return { renderViews, inFeed };`)(...Object.values(deps)) as { renderViews: (l: unknown[]) => void; inFeed: (t: unknown, v: string) => boolean };
+	const draw = () => { f.renderViews(threads); return views; };
+	const box = () => draw().childNodes.find((c) => c.attrs["data-testid"] === "include-parked");
+	return { ...f, draw, box, log };
+}
+const parkedState = (ids: string[], extra: Record<string, unknown> = {}): Record<string, any> => ({ view: "open", decisions: [], approvals: [], includeParked: false, threads: Object.fromEntries(ids.map((id) => [id, id.startsWith("p") ? { parked: { at: null, by: "pilot" } } : {}])), ...extra });
+
+test("page: Include parked (N) is a checkbox on the Open tab's row, off by default, its count, New and Decide on its label; the Open count is what the list shows", () => {
+	const html = page("n");
+	assert.ok(html.includes("includeParked: loadIncludeParked()"), "read from this browser on each load");
+	assert.ok(html.includes('function isParked(t) { return t.state !== "resolved" && Boolean(S.threads && S.threads[t.id] && S.threads[t.id].parked); }'), "no parked from an older katy: none is parked");
+	assert.ok(!html.includes("parkedHead") && !html.includes("parkedOpen") && !html.includes("parked-group"), "no Parked (N) group line");
+	const css = html.match(/<style>([\s\S]*?)<\/style>/)![1]!;
+	assert.ok(css.includes("#views label.inclparked:focus-within{outline:2px solid var(--accent)") && css.includes("@media (pointer:coarse){#views label.inclparked{min-height:44px}}"));
+	const threads = [{ id: "t1", state: "open" }, { id: "p1", state: "open" }, { id: "t2", state: "open" }, { id: "p2", state: "open" }, { id: "p3", state: "open" }, { id: "c1", state: "resolved" }];
+	const S = parkedState(threads.map((t) => t.id));
+	const v = parkedViews(S, threads);
+	const lb = v.box()!;
+	const cb = lb.childNodes[0]! as FakeEl & { checked: boolean };
+	assert.deepEqual([lb.tagName, lb.textContent, cb.tagName, cb.type, cb.checked, cb.attrs["aria-label"]], ["LABEL", "Include parked (3)", "INPUT", "checkbox", false, "Include parked (3)"]);
+	assert.match(lb.title, /^Show the parked threads, in time order among the open ones/);
+	assert.equal(v.draw().childNodes[0]!.textContent, "Open (2)", "off: the Open count leaves out the parked threads it hides");
+	// A tick: on, remembered, redrawn; the Open count takes them in.
+	cb.checked = true;
+	cb.onchange!();
+	assert.deepEqual([S.includeParked, v.log], [true, ["save:true", "redraw"]]);
+	assert.equal(v.draw().childNodes[0]!.textContent, "Open (5)");
+	const on = v.box()!;
+	assert.deepEqual([(on.childNodes[0] as FakeEl & { checked: boolean }).checked, on.textContent], [true, "Include parked (3)"]);
+	assert.match(on.title, /^Hide/);
+	// Katy's word leaves a thread parked but New, and a parked thread may hold an open Decide: the label says both, off or on.
+	S.includeParked = false;
+	S.decisions = [{ thread: "p3" }, { thread: "p3" }, { thread: "t1" }];
+	const busy = parkedViews(S, threads, new Set(["p2", "t2"]));
+	const b = busy.box()!;
+	assert.equal(b.textContent, "Include parked (3, 1 new)2 decisions");
+	assert.equal(b.childNodes.find((c) => c.attrs["data-testid"] === "parked-decide")?.textContent, "2 decisions", "only the parked threads' Decides");
+	assert.equal((b.childNodes[0] as FakeEl).attrs["aria-label"], "Include parked (3), 2 decisions, 1 new");
+	assert.equal(busy.draw().childNodes[0]!.textContent, "Open (2, 1 new)", "the Open tab's New leaves out the hidden parked one: it's on the box");
+	// Other tabs, or no parked thread: no box.
+	S.view = "resolved";
+	assert.equal(parkedViews(S, threads).box(), undefined, "only the Open tab has it");
+	S.view = "open";
+	const none = threads.filter((t) => !t.id.startsWith("p"));
+	assert.equal(parkedViews(parkedState(none.map((t) => t.id)), none).box(), undefined, "nothing parked: no box");
+	// inFeed: off hides parked threads from the Open tab only.
+	assert.deepEqual([v.inFeed({ id: "p1", state: "open" }, "open"), v.inFeed({ id: "t1", state: "open" }, "open")], [false, true]);
+	S.includeParked = true;
+	assert.equal(v.inFeed({ id: "p1", state: "open" }, "open"), true);
 });
 
-test("page: the Parked (N) line comes before the first open thread, collapsed or open, and under a search it counts the parked threads that match", () => {
+test("page: Include parked is remembered in this browser, per brij; a broken storage reads as off", () => {
+	const html = page("n");
+	const src = html.slice(html.indexOf("// Include parked (the Open tab's checkbox)"), html.indexOf("// Every write from this page carries"));
+	const store = new Map<string, string>();
+	const localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) };
+	const S: Record<string, unknown> = {};
+	const make = (ls: unknown) => new Function("S", "localStorage", "location", `${src}; return { loadIncludeParked, saveIncludeParked };`)(S, ls, { port: "4100" }) as { loadIncludeParked: () => boolean; saveIncludeParked: () => void };
+	const f = make(localStorage);
+	assert.equal(f.loadIncludeParked(), false, "off by default");
+	S.includeParked = true;
+	f.saveIncludeParked();
+	assert.deepEqual([...store], [["brij-include-parked-4100", "1"]]);
+	assert.equal(f.loadIncludeParked(), true);
+	S.includeParked = false;
+	f.saveIncludeParked();
+	assert.deepEqual([store.size, f.loadIncludeParked()], [0, false]);
+	const broken = make({ getItem() { throw new Error("denied"); }, setItem() { throw new Error("denied"); }, removeItem() { throw new Error("denied"); } });
+	assert.equal(broken.loadIncludeParked(), false);
+	assert.doesNotThrow(() => broken.saveIncludeParked());
+});
+
+test("page: off, the Open list hides parked threads; on, they keep their place by time among the open ones, each marked Parked; a search counts the hidden ones that match", () => {
 	const html = page("n");
 	const body = html.slice(html.indexOf("\tvar list = threadList().filter(inEffort).filter(shownInSearch);"), html.indexOf("\tfunction drawThread(t) {"));
-	const headSrc = html.slice(html.indexOf("function parkedHead(ts)"), html.indexOf("// An approval note's live line"));
+	const inFeedSrc = /function inFeed\(t, view\) \{[^\n]*\}/.exec(html)![0];
 	const dom = fakeDom();
 	const feed = dom.el("div");
 	const threads = [
@@ -3391,29 +3412,42 @@ test("page: the Parked (N) line comes before the first open thread, collapsed or
 		{ id: "t2", state: "open", at: 3, title: "beta open" },
 		{ id: "p2", state: "open", at: 4, title: "beta parked" },
 	];
-	const S: Record<string, any> = { view: "open", search: "", outbox: [], parkedOpen: false, decisions: [], threads: { t1: {}, t2: {}, p1: { parked: { at: null, by: "pilot" } }, p2: { parked: { at: null, by: "pilot" } } } };
+	const S: Record<string, any> = { ...parkedState(threads.map((t) => t.id)), search: "", outbox: [] };
 	const isParked = (t: { id: string }) => Boolean(S.threads[t.id].parked);
 	const inSearch = (t: { title: string }) => S.search === "" || t.title.includes(S.search);
-	const drawThread = (t: { id: string }) => { const d = dom.el("div", "thread"); d.setAttribute("data-thread", t.id); feed.appendChild(d); };
+	const counts: unknown[] = [];
+	const drawThread = (t: { id: string }) => { const d = dom.el("div", isParked(t) ? "thread open parked" : "thread open"); d.setAttribute("data-thread", t.id); feed.appendChild(d); };
 	const deps: Record<string, unknown> = {
 		S, feed, el: dom.el, drawThread, isParked, inSearch, shownInSearch: inSearch, threadList: () => threads, inEffort: () => true, inView: () => true,
-		byActivity: (a: { at: number }, b: { at: number }) => a.at - b.at, renderViews() {}, renderSearchCount() {}, conversationReady: () => true, conversationWhy: () => "",
+		byActivity: (a: { at: number }, b: { at: number }) => a.at - b.at, renderViews() {}, renderSearchCount: (...a: unknown[]) => counts.push(a), conversationReady: () => true, conversationWhy: () => "",
 		syncComposer() {}, searching: () => S.search !== "", katyName: () => "Katy", effortLabel: (x: string) => x, filtering: () => false, filterEffort: () => "*",
-		isNew: () => false, kindChip: () => dom.el("span"), renderFeed: () => {}, holdAt: () => {},
 	};
 	const draw = () => {
 		feed.textContent = "";
-		new Function(...Object.keys(deps), `${headSrc}\n${body}`)(...Object.values(deps));
-		return feed.childNodes.map((c) => c.attrs["data-testid"] === "parked-group" ? c.textContent : c.attrs["data-thread"]);
+		counts.length = 0;
+		new Function(...Object.keys(deps), `${inFeedSrc}\n${body}`)(...Object.values(deps));
+		return feed.childNodes.map((c) => c.attrs["data-thread"] ?? c.textContent);
 	};
-	assert.deepEqual(draw(), ["▸Parked (2)", "t1", "t2"], "collapsed, the group's line is first");
-	S.parkedOpen = true;
-	assert.deepEqual(draw(), ["▾Parked (2)", "p1", "p2", "t1", "t2"], "expanded, its threads sit under its line, above the open ones");
-	S.parkedOpen = false;
+	assert.deepEqual(draw(), ["t1", "t2"], "off: no parked thread, and no line for them");
+	S.includeParked = true;
+	assert.deepEqual(draw(), ["t1", "p1", "t2", "p2"], "on: in time order among the open ones, not a block");
 	S.search = "beta";
-	assert.deepEqual(draw(), ["▸Parked (1)", "t2"], "under a search: still first, counting only the parked threads that match");
-	S.search = "alpha open";
-	assert.deepEqual(draw(), ["t1"], "no parked thread matches: no group");
+	assert.deepEqual([draw(), counts], [["t2", "p2"], [[2, 0]]], "on, under a search: the parked ones that match count and show");
+	S.includeParked = false;
+	assert.deepEqual([draw(), counts], [["t2"], [[1, 1]]], "off, under a search: the count says one parked thread also matches");
+	S.search = "parked";
+	assert.deepEqual(draw(), ["No open threads match “parked”. 2 parked threads match but are hidden: tick Include parked to see them. Esc clears the search."]);
+	S.search = "";
+	S.threads.t1.parked = S.threads.t2.parked = { at: null, by: "katy" };
+	assert.deepEqual(draw(), ["No open threads. 4 parked threads are hidden: tick Include parked to see them. Say something to Katy."], "only parked threads, off: the empty line says they're there");
+	// The marks: a Parked chip on its row and its head, the thread muted.
+	assert.ok(html.includes("if (isParked(t)) line.appendChild(parkChip());"), "on its row");
+	assert.ok(html.includes("if (pkc) hr.appendChild(parkChip());"), "on its head, expanded");
+	assert.ok(html.includes('var fb = el("div", "thread folded " + t.state + pkc);') && html.includes('var box = el("div", "thread " + t.state + pkc + (isNew(t) ? " asknew" : ""));'), "muted, folded or not");
+	const css = html.match(/<style>([\s\S]*?)<\/style>/)![1]!;
+	assert.ok(css.includes(".thread.parked{border-style:dotted}") && css.includes(".thread.parked .line .gist{color:var(--mute)}") && css.includes(".parkchip{"));
+	const chip = new Function("el", `${html.slice(html.indexOf("function parkChip()"), html.indexOf("// Include parked (N): the Open tab's checkbox"))}; return parkChip;`)(dom.el)() as FakeEl;
+	assert.deepEqual([chip.textContent, chip.attrs["data-testid"], chip.className], ["Parked", "parked-chip", "parkchip"]);
 });
 
 test("page: a parked thread's time reads as a snooze's within the week and as a full date past it; a malformed one says no time", () => {
@@ -3482,7 +3516,7 @@ test("page: Park asks brij's page-only /api/park with the key, collapses the thr
 	assert.deepEqual(asked, [["/api/park", { thread: "t1", parked: true, key: "KEY" }]], "one ask while one is in flight");
 	assert.deepEqual(folded, [["t1", true]]);
 	assert.deepEqual(S.threads.t1.parked, { at: "2026-12-16T10:00:00.000Z", by: "pilot" });
-	assert.deepEqual(said, ["toast:Parked: it waits under Parked (2), out of the sweep's way"]);
+	assert.deepEqual(said, ["toast:Parked: out of the sweep's way, hidden until you tick Include parked (2)"]);
 	answer = { ok: true, body: { thread: "t2", parked: false, changed: true } };
 	parkThread("t2", false);
 	await new Promise((r) => setImmediate(r));
@@ -3498,6 +3532,8 @@ test("page: Park asks brij's page-only /api/park with the key, collapses the thr
 test("page: Sweep weighs a parked thread at PARKED_SWEEP_WEIGHT toward its near and over marks, and sends parked threads last", () => {
 	const { html, b, S, st, f } = sweepPage();
 	assert.ok(html.includes("var PARKED_SWEEP_WEIGHT = 0.1;"), "katy's weight, from chat.ts");
+	const scope = html.slice(html.indexOf("function sweepScope() {"), html.indexOf("// Parked (katy-rpc 1.26.68): an open thread kept for later"));
+	assert.ok(scope.includes("inView(t, S.view)") && !scope.includes("inFeed") && !scope.includes("includeParked"), "Include parked off or on, Sweep sends the parked threads, last");
 	const parked = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `p${i}`, state: "open", at: 1000 + i }));
 	const open = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `t${i}`, state: "open", at: i }));
 	const threads = (ids: { id: string }[]) => Object.fromEntries(ids.map((t) => [t.id, t.id.startsWith("p") ? { parked: { at: null, by: "pilot" } } : {}]));

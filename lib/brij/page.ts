@@ -73,7 +73,7 @@ textarea.locked{border-style:dashed;border-color:var(--warn);background:var(--ch
 .state.draft{color:var(--warn)}.state.active{color:var(--ok)}.state.queued{color:var(--warn)}
 .msg.queued{border-style:dotted;border-color:var(--warn)}
 #efforts{display:flex;gap:6px;padding:10px 12px 0;flex-wrap:wrap}#efforts[hidden]{display:none}#efforts button{display:inline-flex;gap:6px;align-items:center}#efforts button.on{background:var(--accent);color:#fff;border-color:var(--accent)}#efforts .cur{font-size:9px;color:var(--accent)}#efforts button.on .cur{color:#fff}#efforts .badge{background:#d9480f;color:#fff;border-radius:9px;padding:0 6px;font-size:11px}#efforts button.switch{border-style:dashed}#efforts button.switch:disabled{opacity:.7;cursor:progress}#efforts .where{flex-basis:100%;font-size:12px;color:var(--muted,#666)}
-#efforts .cur{display:inline-flex;align-items:center;flex:none;color:var(--accent);line-height:0}#efforts .cur svg{display:block}#efforts button.here{box-shadow:inset 0 0 0 1px var(--accent)}:is(#efforts,#focuspop) .where{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12px;color:var(--mute)}:is(#efforts,#focuspop) .where .branch{display:inline-flex;gap:4px;align-items:center;padding:1px 8px;border-radius:999px;background:var(--chip);color:var(--ink);font-size:12px}:is(#efforts,#focuspop) .where .branch code{font-weight:600}:is(#efforts,#focuspop) button.checkout{margin-left:auto}:is(#efforts,#focuspop) .checkoutbox{flex-basis:100%;display:flex;flex-direction:column;gap:6px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}:is(#efforts,#focuspop) .checkoutbox .say{margin:0;font-size:12.5px}:is(#efforts,#focuspop) .checkoutbox .acts{display:flex;gap:6px}:is(#efforts,#focuspop) .checkoutbox select{font:inherit;padding:3px 6px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink);max-width:100%}#viewsnote{padding:6px 12px 0}#viewsnote:empty{display:none}.hidden-note{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px;color:var(--mute)}button.linkish{border:0;background:none;padding:0;white-space:nowrap;color:var(--accent);text-decoration:underline;cursor:pointer;font-size:inherit}.state.failed{color:var(--bad)}button.parkedhead{display:flex;gap:6px;align-items:center;width:100%;margin:8px 0 4px;padding:6px 12px;border:1px dashed var(--line);border-radius:10px;background:none;color:var(--mute);font-size:12.5px;text-align:left;cursor:pointer}button.parkedhead:focus-visible{outline:2px solid var(--accent);outline-offset:2px}@media (pointer:coarse){button.parkedhead{min-height:44px}}
+#efforts .cur{display:inline-flex;align-items:center;flex:none;color:var(--accent);line-height:0}#efforts .cur svg{display:block}#efforts button.here{box-shadow:inset 0 0 0 1px var(--accent)}:is(#efforts,#focuspop) .where{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12px;color:var(--mute)}:is(#efforts,#focuspop) .where .branch{display:inline-flex;gap:4px;align-items:center;padding:1px 8px;border-radius:999px;background:var(--chip);color:var(--ink);font-size:12px}:is(#efforts,#focuspop) .where .branch code{font-weight:600}:is(#efforts,#focuspop) button.checkout{margin-left:auto}:is(#efforts,#focuspop) .checkoutbox{flex-basis:100%;display:flex;flex-direction:column;gap:6px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}:is(#efforts,#focuspop) .checkoutbox .say{margin:0;font-size:12.5px}:is(#efforts,#focuspop) .checkoutbox .acts{display:flex;gap:6px}:is(#efforts,#focuspop) .checkoutbox select{font:inherit;padding:3px 6px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink);max-width:100%}#viewsnote{padding:6px 12px 0}#viewsnote:empty{display:none}.hidden-note{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px;color:var(--mute)}button.linkish{border:0;background:none;padding:0;white-space:nowrap;color:var(--accent);text-decoration:underline;cursor:pointer;font-size:inherit}.state.failed{color:var(--bad)}#views label.inclparked{display:inline-flex;gap:6px;align-items:center;padding:0 4px;font-size:12.5px;color:var(--mute);white-space:nowrap;cursor:pointer}#views label.inclparked input{margin:0;accent-color:var(--accent)}#views label.inclparked:focus-within{outline:2px solid var(--accent);outline-offset:2px;border-radius:6px}#views label.inclparked .asked{margin:0}.parkchip{display:inline-block;flex:none;font-size:11px;font-weight:600;color:var(--mute);border:1px dashed var(--mute);border-radius:999px;padding:0 6px;white-space:nowrap}.thread.parked{border-style:dotted}.thread.parked button.line{background:none}.thread.parked .line .gist{color:var(--mute)}@media (pointer:coarse){#views label.inclparked{min-height:44px}}
 #commshead{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;padding:8px 12px 6px;border-bottom:1px solid var(--line);background:var(--panel)}#commshead h2{margin:0;font-size:14px;font-weight:700;color:var(--ink)}#commshead .with{font-weight:400;color:var(--mute)}#commshead .tsearch{display:inline-flex;gap:6px;align-items:center;flex:1 1 160px;min-width:0;max-width:340px}#commshead .tsearch input{flex:1 1 auto;min-width:0;font:inherit;font-size:12.5px;padding:3px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)}#commshead .tsearch input:focus-visible{outline:2px solid var(--accent);outline-offset:1px}#tsearchn{flex:none;font-size:12px;color:var(--mute);white-space:nowrap}mark{background:var(--warn);color:var(--on);border-radius:2px;padding:0 1px}button.line .snip{color:var(--mute);font-weight:400}#commshead{align-items:center}#commshead .sweep{margin-left:auto;display:inline-flex;gap:6px;align-items:center;padding:3px 10px;font-size:12.5px}#commshead .sweep svg{flex:none}#commshead .sweep.near{border-color:var(--warn);color:var(--warn);font-weight:700}#commshead .sweep.over{border-color:var(--bad);color:var(--bad);font-weight:700}#commshead .sweep.near::after{content:"\2022"}#commshead .sweep.over::after{content:"!"}#commshead .sweep:focus-visible{outline:2px solid var(--accent);outline-offset:2px}@media (pointer:coarse){#commshead .sweep{min-height:44px;min-width:44px}}@media (pointer:coarse){#commshead .tsearch input{min-height:40px}}@media (max-width:600px){#commshead{padding:6px 10px 4px}#commshead .tsearch{max-width:none}}
 #efforts{align-items:center}#efforts .lbl{font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--mute)}#efforts .viewpick{position:relative;display:flex;gap:6px;align-items:center;flex:none}#efforts .viewbtn{max-width:min(46vw,280px)}#efforts .viewbtn .name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}#efforts .viewbtn .caret{font-size:10px;color:var(--mute)}#efforts .viewmenu{position:absolute;left:0;top:100%;margin-top:4px;z-index:20;width:min(340px,calc(100vw - 24px));display:flex;flex-direction:column;gap:4px;padding:6px;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,.18)}#efforts .viewmenu[hidden]{display:none}#efforts .viewmenu input{font:inherit;font-size:16px;padding:6px 8px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}#efforts .opts{max-height:min(55vh,360px);overflow:auto;overscroll-behavior:contain}#efforts .opts .grp{padding:6px 8px 2px;font-size:11px;font-weight:600;color:var(--mute);text-transform:uppercase;letter-spacing:.04em}#efforts .opt{display:flex;gap:6px;align-items:center;min-height:34px;padding:4px 8px;border-radius:6px;cursor:pointer;font-size:13px}#efforts .opt .name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#efforts .opt:hover,#efforts .opt.active{background:var(--chip)}#efforts .opt.active{outline:2px solid var(--accent);outline-offset:-2px}#efforts .opt.on .name{font-weight:700}#efforts .opt .tag.branch-only{padding:0 6px;border:1px dashed var(--line);border-radius:999px;color:var(--mute);font-size:11px;white-space:nowrap}#efforts .opt.on .name::before{content:"\2713  "}#efforts .opts .none{padding:8px;font-size:12.5px;color:var(--mute)}#efforts .badge{white-space:nowrap}#efforts .where{flex:1 1 100%;min-width:0;flex-wrap:nowrap;white-space:nowrap}#efforts .where .branch{flex-shrink:0;max-width:55%;overflow:hidden}#efforts .where .branch code{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#efforts .where .about{min-width:0;overflow:hidden;text-overflow:ellipsis}#efforts .where button.checkout{flex:none}.newin{font-size:12px;color:var(--mute);padding:0 2px 4px}.newin[hidden]{display:none}.newin strong{color:var(--ink)}@media (max-width:600px){#efforts .viewbtn{max-width:calc(100vw - 80px)}}
 #views{display:flex;gap:6px;padding:10px 12px 0;flex-wrap:wrap}#views button.on{background:var(--accent);color:var(--on);border-color:var(--accent)}
@@ -601,7 +601,7 @@ const JS = String.raw`
 // Connection: "connecting", "connected", or "disconnected" (retrying with backoff). Messages typed while disconnected
 // wait in this browser's outbox (localStorage) and send, in order, once brij is back.
 var KEY = "brij-outbox-" + location.port;
-var S = { search: "", cool: {}, closed: {}, requesting: {}, helping: {}, asking: {}, threadMountActions: {}, threadMountActionsLoading: {}, actions: null, threadMenu: null, approvals: [], deciding: {}, brij: null, messages: [], threads: {}, newByEffort: {}, effort: null, effortFollow: undefined, switchSeen: undefined, switchAsking: false, view: "open", replyTo: null, lastSent: {}, inflight: {}, attach: {}, lastAck: null, decisions: [], conn: "connecting", attempt: 0, nextAt: 0, lastPing: 0, why: "", authLost: false, outbox: loadOutbox(), flushing: false, parkedOpen: false, parking: {} };
+var S = { search: "", cool: {}, closed: {}, requesting: {}, helping: {}, asking: {}, threadMountActions: {}, threadMountActionsLoading: {}, actions: null, threadMenu: null, approvals: [], deciding: {}, brij: null, messages: [], threads: {}, newByEffort: {}, effort: null, effortFollow: undefined, switchSeen: undefined, switchAsking: false, view: "open", replyTo: null, lastSent: {}, inflight: {}, attach: {}, lastAck: null, decisions: [], conn: "connecting", attempt: 0, nextAt: 0, lastPing: 0, why: "", authLost: false, outbox: loadOutbox(), flushing: false, includeParked: loadIncludeParked(), parking: {} };
 var es = null;
 var retryTimer = null;
 var $ = function (id) { return document.getElementById(id); };
@@ -620,6 +620,10 @@ function loadOutbox() {
 function saveOutbox() {
 	try { localStorage.setItem(KEY, JSON.stringify(S.outbox)); } catch (e) {}
 }
+// Include parked (the Open tab's checkbox): off by default, this browser remembers it (localStorage).
+function includeParkedKey() { return "brij-include-parked-" + location.port; }
+function loadIncludeParked() { try { return localStorage.getItem(includeParkedKey()) === "1"; } catch (e) { return false; } }
+function saveIncludeParked() { try { if (S.includeParked) localStorage.setItem(includeParkedKey(), "1"); else localStorage.removeItem(includeParkedKey()); } catch (e) {} }
 // Every write from this page carries its approver key: it proves the pilot acted here, which also brings them back from
 // away (auto-return: a click or typing in the chat means the pilot is back, with no toggle needed). Scrolling and
 // reading send nothing.
@@ -2211,12 +2215,13 @@ function clearSearch() {
 	S.search = "";
 	searchFrom = null;
 }
-function renderSearchCount(shown) {
+// parked: the parked threads that match but Include parked hides; the count says so, so they never look lost.
+function renderSearchCount(shown, parked) {
 	var n = $("tsearchn");
 	if (!n) return;
 	if (!searching()) { n.hidden = true; n.textContent = ""; return; }
 	n.hidden = false;
-	n.textContent = shown + (shown === 1 ? " match" : " matches");
+	n.textContent = shown + (shown === 1 ? " match" : " matches") + (parked ? ", " + parked + " parked " + (parked === 1 ? "also matches" : "also match") : "");
 }
 function foldedLine(t) {
 	var first = t.messages[0];
@@ -2234,7 +2239,8 @@ function foldedLine(t) {
 	var openDecides = (S.decisions || []).filter(function (d) { return d.thread === t.id; }).length;
 	var kind = kinds.indexOf("decide") >= 0 && openDecides ? "decide" : kinds.length ? kinds[kinds.length - 1] : null;
 	if (kind) line.appendChild(kindChip(kind, kind === "decide" ? openDecides : 0));
-	
+	if (isParked(t)) line.appendChild(parkChip());
+
 	// A thread katy started with a title (katy:say --title) reads as its title, not its first line.
 	line.appendChild(gistLine(t, first.title || firstLine(first.text)));
 	if (lead.from === "pilot") line.appendChild(stateChip(lead));
@@ -2263,35 +2269,41 @@ function showMatch(id) {
 	var m = document.querySelector('[data-thread="' + id + '"] .msg .text mark');
 	if (m && m.scrollIntoView) m.scrollIntoView({ block: "center" });
 }
-// The Parked group's head above the open threads: "Parked (N)", a button that shows or hides them (collapsed on each load).
-// Katy may still ask in a parked thread (its words leave it parked): the head says so, New and Decide, even collapsed.
-function parkedHead(ts) {
+// A parked thread's mark, on its row and its head: shown with Include parked, in time order among the open threads, so
+// which ones are parked is plain at a glance (the thread itself is muted too, .thread.parked).
+function parkChip() {
+	var c = el("span", "parkchip", "Parked");
+	c.setAttribute("data-testid", "parked-chip");
+	c.title = "Kept for later, out of the sweep's way; your next word here unparks it";
+	return c;
+}
+// Include parked (N): the Open tab's checkbox, off by default (remembered in this browser). Off, parked threads leave
+// the Open list; on, they show in time order among the open ones, each marked Parked. N counts the parked threads in
+// this effort, whatever the search (the search count says how many of them match). Katy may still ask in a parked
+// thread (its words leave it parked): the label says so, New and Decide, even while they're hidden.
+function includeParkedBox(ts) {
 	var n = ts.length;
 	var ids = {};
 	ts.forEach(function (t) { ids[t.id] = true; });
 	var fresh = ts.filter(isNew).length;
 	var decides = (S.decisions || []).filter(function (d) { return ids[d.thread]; }).length;
-	var h = el("button", "parkedhead");
-	h.type = "button";
-	h.setAttribute("data-testid", "parked-group");
-	h.setAttribute("aria-expanded", S.parkedOpen ? "true" : "false");
-	h.title = (S.parkedOpen ? "Hide" : "Show") + " the parked threads: ideas or specs kept for later, out of the sweep's way; a word from you in one unparks it";
-	h.appendChild(el("span", "n", S.parkedOpen ? "▾" : "▸"));
-	h.appendChild(el("span", "", "Parked (" + n + ")"));
-	if (decides) { var dc = kindChip("decide", decides); dc.setAttribute("data-testid", "parked-decide"); h.appendChild(dc); }
-	if (fresh) {
-		var nb = el("span", "asked", fresh + " new");
-		nb.setAttribute("data-testid", "parked-new");
-		nb.title = katyName() + " asked you something in " + (fresh === 1 ? "a parked thread" : fresh + " parked threads");
-		h.appendChild(nb);
-	}
-	h.setAttribute("aria-label", "Parked (" + n + ")" + (decides ? ", " + decides + (decides === 1 ? " decision" : " decisions") : "") + (fresh ? ", " + fresh + " new" : ""));
-	// The click holds the line where it is, as a thread's toggle does: expanded, its threads open under it in view (not
-	// pushed up off the top by the open threads' anchor); collapsed, the open threads come back up under it.
-	h.setAttribute("data-focus", "parked-group");
-	h.onclick = function () { S.parkedOpen = !S.parkedOpen; holdAt('[data-testid="parked-group"]'); renderFeed(); };
-	return h;
+	var lb = el("label", "inclparked");
+	lb.setAttribute("data-testid", "include-parked");
+	lb.title = (S.includeParked ? "Hide" : "Show") + " the parked threads, in time order among the open ones: ideas or specs kept for later, out of the sweep's way; a word from you in one unparks it";
+	var cb = el("input");
+	cb.type = "checkbox";
+	cb.checked = Boolean(S.includeParked);
+	cb.setAttribute("data-testid", "include-parked-box");
+	cb.setAttribute("data-focus", "include-parked");
+	cb.setAttribute("aria-label", "Include parked (" + n + ")" + (decides ? ", " + decides + (decides === 1 ? " decision" : " decisions") : "") + (fresh ? ", " + fresh + " new" : ""));
+	cb.onchange = function () { S.includeParked = cb.checked; saveIncludeParked(); renderFeed(); };
+	lb.appendChild(cb);
+	lb.appendChild(el("span", "", "Include parked (" + n + (fresh ? ", " + fresh + " new" : "") + ")"));
+	if (decides) { var dc = kindChip("decide", decides); dc.setAttribute("data-testid", "parked-decide"); lb.appendChild(dc); }
+	return lb;
 }
+// Whether a thread shows in this tab: Include parked off, the Open tab leaves out the parked ones (Sweep still sends them).
+function inFeed(t, view) { return inView(t, view) && (view !== "open" || S.includeParked || !isParked(t)); }
 // An approval note's live line: what to do while it's pending, the outcome after.
 function approvalStatus(ap) {
 	var st = ap.state || "expired";
@@ -2339,10 +2351,10 @@ function inView(t, view) {
 function renderViews(list) {
 	var box = $("views");
 	box.textContent = "";
-	var open = list.filter(function (t) { return inView(t, "open"); }).length;
+	var open = list.filter(function (t) { return inFeed(t, "open"); }).length;
 	var done = list.filter(function (t) { return inView(t, "resolved"); }).length;
 	var aps = list.filter(isApproval).length;
-	var fresh = list.filter(function (t) { return inView(t, "open") && isNew(t); }).length;
+	var fresh = list.filter(function (t) { return inFeed(t, "open") && isNew(t); }).length;
 	var views = [["open", "Open (" + open + (fresh ? ", " + fresh + " new" : "") + ")"], ["resolved", "Closed (" + done + ")"]];
 	var decs = list.filter(function (t) { return inView(t, "decisions"); }).length;
 	// The Away banner counts every effort's Decides; this tab, the selected effort's: say both when they differ.
@@ -2362,11 +2374,15 @@ function renderViews(list) {
 		b.onclick = function () { S.view = v[0]; if (v[2]) S.effort = v[2]; S.replyTo = null; toBottomNext = true; renderFeed(); };
 		box.appendChild(b);
 	});
+	if (S.view === "open") {
+		var parked = threadList().filter(inEffort).filter(function (t) { return inView(t, "open") && isParked(t); });
+		if (parked.length) box.appendChild(includeParkedBox(parked));
+	}
 	if (S.view !== "approvals") {
 		// Collapse all while any thread in this tab is expanded, Expand all only once every one is collapsed (one open
 		// thread is enough to offer Collapse all). Redrawn on every expand, collapse,
 		// redraw and tab switch, as each goes through renderFeed.
-		var open = anyExpanded(list.filter(function (t) { return inView(t, S.view); }));
+		var open = anyExpanded(list.filter(function (t) { return inFeed(t, S.view); }));
 		var f = el("button", "fold", open ? "Collapse all" : "Expand all");
 		f.type = "button";
 		f.setAttribute("data-testid", "fold-all");
@@ -2379,7 +2395,7 @@ function renderViews(list) {
 }
 // What the effort filter hides from this tab, said under the tabs with Show all (so filtered threads never look
 // lost): its own line, out of the tab row, which scrolls sideways on a phone.
-function hiddenCount(view) { return threadList().filter(function (t) { return inView(t, view) && !inEffort(t) && inSearch(t); }).length; }
+function hiddenCount(view) { return threadList().filter(function (t) { return inFeed(t, view) && !inEffort(t) && inSearch(t); }).length; }
 function renderHidden(box) {
 	box.textContent = "";
 	if (S.view === "approvals") return;
@@ -2427,7 +2443,8 @@ function sweepScope() {
 	var ts = threadList().filter(inEffort).filter(inSearch).filter(function (t) { return inView(t, S.view); }).sort(byActivity);
 	var swept = ts.filter(function (t) { return at[t.id]; }).sort(function (a, b) { return at[a.id] - at[b.id]; });
 	var order = ts.filter(function (t) { return !at[t.id]; }).concat(swept);
-	// Parked threads go last (brij leaves them out of the rows, in one Parked line), so a full Sweep's rows are the ones in play.
+	// Parked threads go last (its instruction leaves them out of the rows, in one Parked line), so a full Sweep's rows are the
+	// ones in play; it sends them whether Include parked shows them or not.
 	return order.filter(function (t) { return !isParked(t); }).concat(order.filter(isParked));
 }
 // Parked (katy-rpc 1.26.68): an open thread kept for later, out of the sweep's way. An older katy sends no parked: none is.
@@ -2508,7 +2525,7 @@ var ourTop = -1;
 var scrolledAt = 0;
 var atBottomLast = true;
 var SCROLL_QUIET_MS = 1000;
-// What the pilot just opened or closed (a thread, or the Parked line) stays put, its top kept in view, until they scroll.
+// What the pilot just opened or closed (a thread) stays put, its top kept in view, until they scroll.
 function holdOn(id) { holdAt('[data-thread="' + id + '"]'); }
 function holdAt(key) { heldKey = key; heldAt = Date.now(); }
 function heldAnchor(feed) {
@@ -2624,17 +2641,16 @@ function renderFeed() {
 	var list = threadList().filter(inEffort).filter(shownInSearch);
 	renderViews(list);
 	feed.textContent = "";
-	var shown = list.filter(function (t) { return inView(t, S.view); });
+	// Parked threads (katy-rpc 1.26.68) leave the Open list while Include parked is off; on, they keep their place by
+	// activity among the open ones, each marked Parked (not a block of their own). Hidden, the ones that match a search
+	// are counted on the search count.
+	var shown = list.filter(function (t) { return inFeed(t, S.view); });
+	var hiddenParked = list.filter(function (t) { return inView(t, S.view) && !inFeed(t, S.view); });
 	if (S.view !== "approvals") shown.sort(byActivity);
 	// New threads keep their place by activity (newest last, like the rest), marked New (new ones pinned at the top
 	// were confusing; they go at the bottom, like the rest).
 	if (S.view === "approvals") shown.reverse();
-	renderSearchCount(shown.filter(inSearch).length);
-	// Parked threads (katy-rpc 1.26.68) leave the Open list for their own group at its top, collapsed until clicked: one
-	// line out of the way of the composer and the newest threads (on a long list, above the fold; under a search it
-	// holds the parked ones that match).
-	var parked = S.view === "open" ? shown.filter(isParked) : [];
-	if (parked.length) shown = shown.filter(function (t) { return !isParked(t); });
+	renderSearchCount(shown.filter(inSearch).length, hiddenParked.filter(inSearch).length);
 	if (!conversationReady()) {
 		words = -1;
 		var w = el("div", "mute", conversationWhy());
@@ -2645,35 +2661,36 @@ function renderFeed() {
 		return;
 	}
 	syncComposer();
-	if (!shown.length && !parked.length && searching()) {
+	// Include parked off and only parked threads here: the empty line says they are there, hidden.
+	var hp = searching() ? hiddenParked.filter(inSearch).length : hiddenParked.length;
+	var hpNote = hp ? " " + hp + " parked " + (hp === 1 ? "thread" : "threads") + (searching() ? (hp === 1 ? " matches but" : " match but") : "") + (hp === 1 ? " is" : " are") + " hidden: tick Include parked to see " + (hp === 1 ? "it" : "them") + "." : "";
+	if (!shown.length && searching()) {
 		var sv = S.view === "resolved" ? "closed" : S.view === "decisions" ? "Decide" : S.view === "approvals" ? "approval" : "open";
-		var se = el("div", "mute", "No " + sv + " threads match \u201c" + S.search.trim() + "\u201d" + (filtering() && filterEffort() !== "*" ? " under " + effortLabel(filterEffort()) : "") + ". Esc clears the search.");
+		var se = el("div", "mute", "No " + sv + " threads match \u201c" + S.search.trim() + "\u201d" + (filtering() && filterEffort() !== "*" ? " under " + effortLabel(filterEffort()) : "") + "." + hpNote + " Esc clears the search.");
 		se.id = "empty";
 		se.setAttribute("data-testid", "search-empty");
 		feed.appendChild(se);
-	} else if (!shown.length && !parked.length && !(S.view === "open" && S.outbox.length)) {
-		var e = el("div", "mute", S.view === "resolved" ? "No closed threads." : S.view === "approvals" ? "No approvals." : "No open threads. Say something to " + katyName() + ".");
+	} else if (!shown.length && !(S.view === "open" && S.outbox.length)) {
+		var e = el("div", "mute", S.view === "resolved" ? "No closed threads." : S.view === "approvals" ? "No approvals." : "No open threads." + hpNote + " Say something to " + katyName() + ".");
 		e.id = "empty";
 		feed.appendChild(e);
 	}
-	if (parked.length) {
-		feed.appendChild(parkedHead(parked));
-		if (S.parkedOpen) parked.forEach(drawThread);
-	}
 	shown.forEach(drawThread);
 	function drawThread(t) {
+		var pkc = isParked(t) ? " parked" : "";
 		if (S.view !== "approvals" && Fold.folded(t.id)) {
-			var fb = el("div", "thread folded " + t.state);
+			var fb = el("div", "thread folded " + t.state + pkc);
 			fb.setAttribute("data-thread", t.id);
 			fb.appendChild(foldedLine(t));
 			feed.appendChild(fb);
 			return;
 		}
-		var box = el("div", "thread " + t.state + (isNew(t) ? " asknew" : ""));
+		var box = el("div", "thread " + t.state + pkc + (isNew(t) ? " asknew" : ""));
 		box.setAttribute("data-thread", t.id);
 		if (S.view !== "approvals") {
 			var hr = el("div", "headrow");
 			hr.appendChild(threadHead(t));
+			if (pkc) hr.appendChild(parkChip());
 			if (!isApproval(t)) {
 				if (t.state === "open") hr.appendChild(threadMountActions(t));
 				hr.appendChild(helpButton(t.id, null, "thread"));
@@ -3202,7 +3219,7 @@ function actionsMenu(t, checking) {
 	// Park (katy-rpc 1.26.68): kept for later, out of the sweep's way; offered only by a katy that parks threads.
 	if (S.brij && S.brij.parking) {
 		if (isParked(t)) add("unpark", "Unpark", "Back among the open threads, and in every Sweep again", function () { parkThread(id, false); }, S.parking[id]);
-		else add("park", "Park", "Keep it for later: it moves to Parked, out of the sweep's way, until you unpark it or say something here", function () { parkThread(id, true); }, S.parking[id]);
+		else add("park", "Park", "Keep it for later (the Open list shows it with Include parked), out of the sweep's way, until you unpark it or say something here", function () { parkThread(id, true); }, S.parking[id]);
 	}
 	add("wrap", "Wrap up", k + " gives its finding, then closes the thread; work it started carries on", function () { requestClose(id); }, checking);
 	add("drop", "Drop it", k + " stops the work this thread started (nothing is deleted), gives its finding, then closes the thread", function () { threadAct(id, "drop"); }, false, "danger");
@@ -3258,7 +3275,7 @@ function parkThread(id, on) {
 		if (r.ok) {
 			if (S.threads[id]) { if (r.body.parked) S.threads[id].parked = S.threads[id].parked || { at: r.body.at || null, by: "pilot" }; else delete S.threads[id].parked; }
 			renderFeed();
-			toast(r.body.parked ? "Parked: it waits under Parked (" + threadList().filter(inEffort).filter(isParked).length + "), out of the sweep's way" : "Unparked: it's back among the open threads", "info");
+			toast(r.body.parked ? (S.includeParked ? "Parked: marked Parked in the list, out of the sweep's way" : "Parked: out of the sweep's way, hidden until you tick Include parked (" + threadList().filter(inEffort).filter(isParked).length + ")") : "Unparked: it's back among the open threads", "info");
 			return;
 		}
 		renderFeed();
@@ -3539,6 +3556,8 @@ window.brijOpenThread = function (id) {
 	S.view = "open";
 	S.replyTo = null;
 	clearSearch();
+	// A parked thread opened from elsewhere ticks Include parked, so it shows (and stays ticked till the pilot unticks it).
+	if (!S.includeParked && threadList().some(function (t) { return t.id === id && isParked(t); })) { S.includeParked = true; saveIncludeParked(); }
 	if (typeof Fold !== "undefined" && Fold.folded(id)) Fold.set(id, false);
 	renderFeed();
 	setTimeout(function () { var n = document.querySelector('[data-thread="' + id + '"]'); if (n) n.scrollIntoView({ block: "start", behavior: "smooth" }); }, 50);

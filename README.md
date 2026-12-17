@@ -142,9 +142,13 @@ closes the agreed threads, each with its finding, then sums up. Every closed thr
 **Parked threads** (katy-rpc 1.26.68): an idea or spec kept for later, out of the sweep's way. Not a snooze: no wake
 time. A thread's Actions offer **Park** (or **Unpark** once parked), page-only `POST /api/park {thread, parked}`, which
 brij passes to katy's `park` or `unpark`; katy's own `katy:park` parks one too, and the pilot's next word in a thread
-unparks it. katy marks a parked thread `parked: true` (with `parkedAt` and `parkedBy`), and the Open list moves it into
-its own group at the top, **Parked (N)**, out of the way of the composer and the newest threads, collapsed until clicked (expanding it keeps its line in view; under a search, it counts the parked threads that match); katy's word leaves a thread parked, so the
-group's head shows a New count and a Decide mark when a thread in it has one. Sweep weighs a parked thread at
+unparks it. katy marks a parked thread `parked: true` (with `parkedAt` and `parkedBy`). The Open tab's row has an
+**Include parked (N)** checkbox, off by default and remembered in this browser: off, parked threads leave the Open list
+(and its count), and a search's count says how many parked threads also match; on, they show in time order among the
+open threads, not in a block, each marked with a **Parked** chip on its row and its head and drawn muted (a dotted
+border, its gist in the muted colour); a view that opens a parked thread in the chat ticks it. katy's word leaves a thread parked, so the checkbox's label carries a New count
+and a Decide mark when a parked thread has one, hidden or not. Sweep sends parked threads whether the box is ticked or
+not, after the open ones; it weighs a parked thread at
 `PARKED_SWEEP_WEIGHT` (0.1, not 1) toward its near and over marks (its 60-thread cap still counts every thread), and its instruction leaves parked threads out of the
 numbered rows for one closing line, `Parked (N): <title>, …`; with only parked threads in view, it is a sweep of parked
 threads, row by row. An older katy sends no `parked` and offers no Park: nothing changes.
