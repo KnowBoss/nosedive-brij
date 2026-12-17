@@ -157,7 +157,10 @@ shows when its title, any message or reply, any question's option (label or hint
 contains the text, so `215` finds "katy 215" and "PR 215". It narrows every tab and its count, under whatever effort the
 Threads picker shows (the note under the tabs counts matches in other efforts, with Show all); the box says how many
 threads in the tab match, and an empty tab says none do. A folded row marks the match in its gist, or adds the words
-around it. `/` anywhere but a text box jumps to it; Esc clears it (and, empty, leaves it).
+around it; an expanded card marks it in its text. Sweep covers the matching threads in view. A thread with a queued
+message always shows. Opening a thread from elsewhere (/brij's Decides), a Sweep's thread and a new thread sent from the
+composer clear the search, so the thread shows; clearing it puts the feed back where you were. It searches after a short
+pause in typing (not mid-composition). `/` anywhere but a text box jumps to it; Esc clears it (and, empty, leaves it).
 
 Threads by effort (katy-rpc 1.3.0): katy tags each thread with an effort, or none: the hero (work on the hero's trunk, outside any effort; `hero` from katy-rpc 1.26.22, `main` before, and brij reads either). Two controls, each with its
 own indicator. **Focus** is where katy has the main checkout and what it ships; it sits in

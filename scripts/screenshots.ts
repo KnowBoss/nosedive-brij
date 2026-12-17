@@ -397,6 +397,7 @@ async function shoot(b: Brij) {
 	await js(`[...document.querySelectorAll('[data-testid=effort-menu] .opt')].find((o) => o.innerText.trim().startsWith('All')).click(); true`);
 	await js(`(() => { const q = document.getElementById('tsearch'); q.focus(); q.value = 'health'; q.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
 	await until("the search's count", `!document.getElementById('tsearchn').hidden`);
+	await until("the match marked in an expanded card", `!!document.querySelector('#feed .msg .text mark')`);
 	// Folded, each row marks the match in its gist, or shows the words around it.
 	await js(`(() => { const f = document.querySelector('[data-testid=fold-all]'); if (f && f.innerText.includes('Collapse')) f.click(); return true; })()`);
 	await save("search.png", pad(await box(`document.getElementById('panel')`), 0));

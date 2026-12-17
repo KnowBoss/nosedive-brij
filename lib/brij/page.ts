@@ -421,7 +421,33 @@ function featLine(info) {
  * <mark>, as text nodes, never HTML; matchSnippet is a short excerpt around the first match the row's gist doesn't show.
  */
 export const THREAD_SEARCH = String.raw`
-function searchQuery(q) { return String(q || "").trim().toLowerCase(); }
+// Lowercase one character at a time, so each index in the folded text maps back to its character in the original even
+// where lowercasing grows a character ("İ" is two): a mark then lands on what matched, never beside it.
+function foldMap(text) {
+	var low = "", at = [];
+	for (var j = 0; j < text.length; j++) {
+		var c = text.charAt(j).toLowerCase();
+		for (var k = 0; k < c.length; k++) at.push(j);
+		low += c;
+	}
+	return { low: low, at: at };
+}
+function fold(text) { return foldMap(String(text || "")).low; }
+function searchQuery(q) { return fold(String(q || "").trim()); }
+// Each match of q in text, as [start, end) in text's own indexes.
+function matchRanges(text, q) {
+	q = searchQuery(q);
+	var out = [];
+	if (!q) return out;
+	var f = foldMap(String(text || ""));
+	var i = f.low.indexOf(q);
+	while (i >= 0) {
+		var start = f.at[i], end = f.at[i + q.length - 1] + 1;
+		if (!out.length || start >= out[out.length - 1][1]) out.push([start, end]);
+		i = f.low.indexOf(q, i + q.length);
+	}
+	return out;
+}
 function threadHaystack(t, info, decisions) {
 	var out = [];
 	var add = function (s) { if (typeof s === "string" && s) out.push(s); };
@@ -436,39 +462,57 @@ function threadHaystack(t, info, decisions) {
 	(decisions || []).forEach(function (d) { if (d.thread === t.id) { add(d.title); add(d.text); } });
 	return out;
 }
+// Each thread's folded text, kept until its messages, replies, title, feat or open Decides change: a keystroke folds
+// only what changed since the last one.
+var searchCache = {};
+function searchText(t, info, decisions) {
+	var n = 0;
+	t.messages.forEach(function (m) { n += 1 + (m.replies || []).length; });
+	var ds = (decisions || []).filter(function (d) { return d.thread === t.id; });
+	var key = n + "|" + t.messages.length + "|" + ((info && info.title) || "") + "|" + ((info && info.feat && info.feat.name) || "") + "|" + ds.map(function (d) { return (d.id || "") + ":" + (d.title || "") + ":" + (d.text || ""); }).join(",");
+	var c = searchCache[t.id];
+	if (c && c.key === key) return c.low;
+	var low = threadHaystack(t, info, decisions).map(fold).join("\n");
+	searchCache[t.id] = { key: key, low: low };
+	return low;
+}
 function threadMatches(t, info, decisions, q) {
 	q = searchQuery(q);
 	if (!q) return true;
-	return threadHaystack(t, info, decisions).some(function (s) { return s.toLowerCase().indexOf(q) >= 0; });
+	return searchText(t, info, decisions).indexOf(q) >= 0;
 }
 function markMatches(text, q) {
 	var span = document.createElement("span");
 	text = String(text || "");
-	q = searchQuery(q);
-	var low = text.toLowerCase();
 	var at = 0;
-	var i = q ? low.indexOf(q) : -1;
-	while (i >= 0) {
-		if (i > at) span.appendChild(document.createTextNode(text.slice(at, i)));
+	matchRanges(text, q).forEach(function (r) {
+		if (r[0] > at) span.appendChild(document.createTextNode(text.slice(at, r[0])));
 		var m = document.createElement("mark");
-		m.textContent = text.slice(i, i + q.length);
+		m.textContent = text.slice(r[0], r[1]);
 		span.appendChild(m);
-		at = i + q.length;
-		i = low.indexOf(q, at);
-	}
+		at = r[1];
+	});
 	if (at < text.length) span.appendChild(document.createTextNode(text.slice(at)));
 	return span;
 }
+// Marks the matches inside an expanded card's rendered text: its text nodes only, so markup stays as rich() built it.
+function markIn(root, q) {
+	if (!searchQuery(q) || !root || !document.createTreeWalker) return;
+	var w = document.createTreeWalker(root, 4);
+	var hits = [];
+	for (var n = w.nextNode(); n; n = w.nextNode()) if (matchRanges(n.nodeValue, q).length && !(n.parentNode && n.parentNode.closest && n.parentNode.closest("button,mark"))) hits.push(n);
+	hits.forEach(function (n) { n.parentNode.replaceChild(markMatches(n.nodeValue, q), n); });
+}
 function matchSnippet(t, info, decisions, q, shown) {
 	q = searchQuery(q);
-	if (!q || String(shown || "").toLowerCase().indexOf(q) >= 0) return "";
-	var hit = threadHaystack(t, info, decisions).filter(function (s) { return s.toLowerCase().indexOf(q) >= 0; })[0];
+	if (!q || fold(shown).indexOf(q) >= 0) return "";
+	var hit = threadHaystack(t, info, decisions).filter(function (s) { return fold(s).indexOf(q) >= 0; })[0];
 	if (!hit) return "";
 	// Markdown's bold and code marks out (unless the query has them), so the excerpt reads as the card shows it.
 	var flat = hit.replace(/\*\*|\x60/g, "").replace(/\s+/g, " ");
-	var i = flat.toLowerCase().indexOf(q);
-	if (i < 0) { flat = hit.replace(/\s+/g, " "); i = flat.toLowerCase().indexOf(q); }
-	var from = Math.max(0, i - 16), to = Math.min(flat.length, i + q.length + 30);
+	var r = matchRanges(flat, q)[0];
+	if (!r) { flat = hit.replace(/\s+/g, " "); r = matchRanges(flat, q)[0]; }
+	var from = Math.max(0, r[0] - 16), to = Math.min(flat.length, r[1] + 30);
 	return (from ? "\u2026" : "") + flat.slice(from, to).trim() + (to < flat.length ? "\u2026" : "");
 }
 `;
@@ -2124,7 +2168,8 @@ function firstLine(text) { return String(text || "").split("\n").map(function (l
 // The search box (THREAD_SEARCH): what's typed in it, on, narrows every tab, its counts and the effort note to the
 // threads that contain it; a folded row marks the match in its gist, or adds the words around it when the gist hasn't it.
 function searching() { return searchQuery(S.search) !== ""; }
-function inSearch(t) { return threadMatches(t, S.threads[t.id], S.decisions, S.search); }
+// A thread with a message of the pilot's still queued shows whatever the search, so the outbox never looks lost.
+function inSearch(t) { return threadMatches(t, S.threads[t.id], S.decisions, S.search) || S.outbox.some(function (q) { return q.thread === t.id; }); }
 function gistLine(t, text) {
 	var g = el("span", "gist", searching() ? "" : text);
 	if (!searching()) return g;
@@ -2133,11 +2178,42 @@ function gistLine(t, text) {
 	if (snip) { var s = markMatches(" \u2014 " + snip, S.search); s.className = "snip"; s.setAttribute("data-testid", "search-snippet"); g.appendChild(s); }
 	return g;
 }
+// A search goes to the newest matches, as a tab switch does; clearing it puts the feed back where the pilot was before
+// it (at the bottom, if they were following).
+var searchFrom = null;
 function setSearch(q) {
 	if (q === S.search) return;
+	var was = searching();
 	S.search = q;
-	toBottomNext = true;
+	var on = searching();
+	if (!was && !on) return;
+	var feed = $("feed");
+	if (on) {
+		if (!was) searchFrom = feed ? { top: feed.scrollTop, follow: follow } : null;
+		toBottomNext = true;
+		renderFeed();
+		return;
+	}
+	var back = searchFrom;
+	searchFrom = null;
+	if (!back || back.follow) toBottomNext = true;
 	renderFeed();
+	if (back && !back.follow && feed) { setScroll(feed, back.top); follow = false; atBottomLast = below(feed) < 2; }
+}
+// Typing waits SEARCH_MS for a pause (an IME's composition, for its end); Esc and the clearing below don't wait.
+var SEARCH_MS = 120;
+var searchTimer = 0;
+function searchSoon(q) { clearTimeout(searchTimer); searchTimer = setTimeout(function () { searchTimer = 0; setSearch(q); }, SEARCH_MS); }
+function searchNow(q) { clearTimeout(searchTimer); searchTimer = 0; setSearch(q); }
+// Opening a thread from elsewhere, a Sweep's thread or a new thread sent from the composer clears the search, so the
+// thread shows; the caller redraws.
+function clearSearch() {
+	clearTimeout(searchTimer);
+	searchTimer = 0;
+	var b = $("tsearch");
+	if (b) b.value = "";
+	S.search = "";
+	searchFrom = null;
 }
 function renderSearchCount(shown) {
 	var n = $("tsearchn");
@@ -2318,7 +2394,7 @@ function renderHidden(box) {
 function anyExpanded(threads) { return threads.some(function (t) { return !Fold.folded(t.id); }); }
 // Sweep (a broom button near the top asks Katy for their take on all open threads in view, in a new thread, with a
 // chance for the pilot to push back before Katy cleans house): one request for the threads in view (this tab, under
-// the Threads filter); Katy answers in a new thread with keep or close for each and asks before closing anything.
+// the Threads filter and any search); Katy answers in a new thread with keep or close for each and asks before closing anything.
 // Page-only (the pilot's word).
 var SWEEP_TIP = "Katy reviews the threads in view and proposes keep or close; you can push back before Katy cleans up";
 // The threads a Sweep sends, in the feed's order (by activity), so its first SWEEP_MAX are the ones the pilot sees first;
@@ -2342,7 +2418,7 @@ function markSwept(ids) {
 function sweepScope() {
 	if (S.view === "approvals") return [];
 	var at = sweptAt();
-	var ts = threadList().filter(inEffort).filter(function (t) { return inView(t, S.view); }).sort(byActivity);
+	var ts = threadList().filter(inEffort).filter(inSearch).filter(function (t) { return inView(t, S.view); }).sort(byActivity);
 	var swept = ts.filter(function (t) { return at[t.id]; }).sort(function (a, b) { return at[a.id] - at[b.id]; });
 	var order = ts.filter(function (t) { return !at[t.id]; }).concat(swept);
 	// Parked threads go last (brij leaves them out of the rows, in one Parked line), so a full Sweep's rows are the ones in play.
@@ -2352,7 +2428,7 @@ function sweepScope() {
 function isParked(t) { return t.state !== "resolved" && Boolean(S.threads && S.threads[t.id] && S.threads[t.id].parked); }
 // What the threads weigh toward Sweep's marks: 1 each, a parked one PARKED_SWEEP_WEIGHT (katy's weight).
 function sweepWeight(ts) { return ts.reduce(function (w, t) { return w + (isParked(t) ? PARKED_SWEEP_WEIGHT : 1); }, 0); }
-function sweepLabel() { return (S.view === "resolved" ? "closed" : S.view === "decisions" ? "Decide" : "open") + " threads in " + effortLabel(filterEffort()); }
+function sweepLabel() { return (searching() ? "matching " : "") + (S.view === "resolved" ? "closed" : S.view === "decisions" ? "Decide" : "open") + " threads in " + effortLabel(filterEffort()); }
 // How full a Sweep would be (it sends at most SWEEP_MAX): "" below 75% of the cap, "near" from there up to the cap, "over"
 // past it. The button shows it in colour (amber, red), bold with a mark (a dot, "!"), and says it in its tooltip and label;
 // it shows no count of its own.
@@ -2389,6 +2465,7 @@ function sweep() {
 		var t = r.body.thread;
 		S.view = "open";
 		S.replyTo = null;
+		clearSearch();
 		renderFeed();
 		var tries = 0;
 		var find = function () { var n = document.querySelector('[data-thread="' + t + '"]'); if (n) n.scrollIntoView({ block: "start", behavior: "smooth" }); else if (++tries < 25) setTimeout(find, 200); };
@@ -2426,7 +2503,12 @@ var scrolledAt = 0;
 var atBottomLast = true;
 var SCROLL_QUIET_MS = 1000;
 function holdOn(id) { heldId = id; heldAt = Date.now(); }
-function wordCount() { return S.messages.reduce(function (n, m) { return n + 1 + (m.replies || []).length; }, 0) + S.outbox.length; }
+// Under a search only the words in matching threads count: a new message in a thread out of view isn't growth to follow.
+function wordCount() {
+	var ok = null;
+	if (searching()) { ok = {}; threadList().filter(inSearch).forEach(function (t) { ok[t.id] = true; }); }
+	return S.messages.reduce(function (n, m) { return ok && !ok[threadOf(m)] ? n : n + 1 + (m.replies || []).length; }, 0) + S.outbox.length;
+}
 // What a redraw does with the scroll: "bottom" (a tab switch; new words while the pilot is at the bottom, or still
 // following with less than a view below and not mid-scroll), else "keep". below: the px under the view before it.
 function scrollPlan(grew, following, toBottom, below, view, scrolling) {
@@ -2678,13 +2760,15 @@ function renderFeed() {
 		if (S.replyTo === t.id && t.state !== "resolved") box.appendChild(replyForm);
 		feed.appendChild(box);
 	}
-	if (S.view === "open" && !searching()) {
+	if (S.view === "open") {
 		S.outbox.filter(function (q) { return !q.thread; }).forEach(function (q) {
 			var box = el("div", "thread open");
 			box.appendChild(queuedCard(q));
 			feed.appendChild(box);
 		});
 	}
+	// An expanded thread's cards mark the match in their text too.
+	if (searching()) Array.prototype.forEach.call(feed.querySelectorAll(".msg .text"), function (n) { markIn(n, S.search); });
 	syncLocks();
 	if (typing && replyForm.isConnected) {
 		replyText.focus({ preventScroll: true });
@@ -3424,13 +3508,15 @@ window.addEventListener("focus", function () {
 	headerAt = Date.now();
 	fetch("/api/header", { cache: "no-store" }).catch(function () {});
 });
-// A view in the frame (/brij's Decides) opens a thread in the chat: every effort shown, the thread unfolded and in view.
+// A view in the frame (/brij's Decides) opens a thread in the chat: every effort shown, the search cleared, the thread
+// unfolded and in view.
 window.brijOpenThread = function (id) {
 	if (typeof id !== "string" || !/^[A-Za-z0-9_.:-]{1,80}$/.test(id)) return;
 	if (document.body.classList.contains("sheet")) sheet(false);
 	S.effort = "*";
 	S.view = "open";
 	S.replyTo = null;
+	clearSearch();
 	if (typeof Fold !== "undefined" && Fold.folded(id)) Fold.set(id, false);
 	renderFeed();
 	setTimeout(function () { var n = document.querySelector('[data-thread="' + id + '"]'); if (n) n.scrollIntoView({ block: "start", behavior: "smooth" }); }, 50);
@@ -3620,6 +3706,8 @@ function fireCool(key) {
 	if (box) { box.value = ""; grow(box); }
 	saveDraft(key, "");
 	setAttached(key, []);
+	// A new thread from the composer clears the search, so it shows.
+	if (!c.thread && searching()) { clearSearch(); toBottomNext = true; renderFeed(); }
 	deliver(c.text, c.pics, c.thread);
 }
 function deliver(text, pics, thread) {
@@ -3709,14 +3797,15 @@ $("text").value = loadDraft("main");
 grow($("text"));
 acceptImages($("text"), $("composer"), function () { return "main"; });
 renderAttach("main");
-// The search box: each keystroke filters the threads; Esc clears it (and, empty, leaves it); "/" anywhere but a box
+// The search box: typing filters the threads after a short pause (not mid-composition); Esc clears it (and, empty, leaves it); "/" anywhere but a box
 // jumps to it, its text selected.
-$("tsearch").addEventListener("input", function () { setSearch($("tsearch").value); });
+$("tsearch").addEventListener("input", function (ev) { if (ev && ev.isComposing) return; searchSoon($("tsearch").value); });
+$("tsearch").addEventListener("compositionend", function () { searchSoon($("tsearch").value); });
 $("tsearch").addEventListener("keydown", function (ev) {
-	if (ev.key !== "Escape") return;
+	if (ev.key !== "Escape" || ev.isComposing) return;
 	ev.preventDefault();
 	ev.stopPropagation();
-	if ($("tsearch").value) { $("tsearch").value = ""; setSearch(""); }
+	if ($("tsearch").value) { $("tsearch").value = ""; searchNow(""); }
 	else $("tsearch").blur();
 });
 document.addEventListener("keydown", function (ev) {

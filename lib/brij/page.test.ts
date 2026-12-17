@@ -389,7 +389,7 @@ test("page cools a send down: the box locks with a countdown, a second Enter or 
 });
 
 /** The page's send countdown (sendText to fireCool), run with a fake clock and boxes; deliver only records. */
-function countdown() {
+function countdown(o: { searching?: boolean } = {}) {
 	const html = page("n");
 	const src = html.slice(html.indexOf("var COOL_MS = 10000;"), html.indexOf("function deliver("));
 	const dom = fakeDom();
@@ -397,12 +397,16 @@ function countdown() {
 	const boxes: Record<string, ReturnType<typeof box>> = { text: box(), cool: dom.el("div") as ReturnType<typeof box> };
 	const clock = { t: 1_000_000 };
 	const sent: unknown[] = [];
+	// What happened, in order: a search cleared, a redraw, a send.
+	const log: string[] = [];
+	let on = o.searching ?? false;
 	const S: { cool: Record<string, { endsAt: number }>; replyTo: string | null } = { cool: {}, replyTo: null };
 	const deps: Record<string, unknown> = {
 		S, $: (id: string) => boxes[id], el: dom.el, Date: { now: () => clock.t }, setInterval: () => 0,
 		boxKey: (t: string | null) => t || "main", attached: () => [], setAttached: () => {}, cmdKnown: () => true, commands: () => [], CMD: {}, renderCmds: () => {}, notify: () => {},
 		saveDraft: () => {}, renderAttach: () => {}, grow: () => {}, replyForm: { isConnected: false }, replyText: box(), replyCool: dom.el("div"),
-		deliver: (text: string) => sent.push(text),
+		deliver: (text: string, _pics: unknown, thread: string | null) => { sent.push(text); log.push(`send:${thread ?? "new"}`); },
+		searching: () => on, clearSearch: () => { on = false; log.push("clear"); }, renderFeed: () => log.push("redraw"), toBottomNext: false,
 	};
 	const fns = new Function(...Object.keys(deps), `${src}; return { sendText, cancelCool, tickCool };`)(...Object.values(deps)) as {
 		sendText: (box: unknown, thread: string | null, now?: boolean, repeat?: boolean) => void; cancelCool: (key: string) => void; tickCool: () => void;
@@ -410,7 +414,7 @@ function countdown() {
 	const text = boxes.text!;
 	text.value = "hello";
 	return {
-		...fns, S, sent, clock, text, note: () => boxes.cool!.textContent,
+		...fns, S, sent, log, clock, text, note: () => boxes.cool!.textContent, search: (v: boolean) => { on = v; },
 		enter: (repeat = false) => fns.sendText(text, null, false, repeat), send: () => fns.sendText(text, null, true),
 		wait: (ms: number) => { clock.t += ms; fns.tickCool(); },
 	};
@@ -1004,7 +1008,7 @@ function scrollFns(html: string) {
 	const text = { focused: null as unknown, focus(o: unknown) { this.focused = o; doc.activeElement = this; } };
 	const $ = (id: string) => (id === "feed" ? feed : id === "newbelow" ? chip : id === "text" ? text : null);
 	const S = { messages: [] as { replies?: unknown[] }[], outbox: [] as unknown[] };
-	const fns = new Function("$", "S", "document", `${src}; return { scrollPlan, feedScrolled, feedAnchor, placeFeed, holdOn, toNewest, below, wordCount, state: function () { return { follow: follow, heldId: heldId, words: words }; }, setWords: function (n) { words = n; }, setScrolledAt: function (t) { scrolledAt = t; } };`)($, S, doc) as {
+	const fns = new Function("$", "S", "document", "searching", `${src}; return { scrollPlan, feedScrolled, feedAnchor, placeFeed, holdOn, toNewest, below, wordCount, state: function () { return { follow: follow, heldId: heldId, words: words }; }, setWords: function (n) { words = n; }, setScrolledAt: function (t) { scrolledAt = t; } };`)($, S, doc, () => false) as {
 		scrollPlan: (g: boolean, f: boolean, b: boolean, below: number, view: number, scrolling: boolean) => string;
 		feedScrolled: () => void; feedAnchor: (f: unknown) => { key: string; off: number } | null; placeFeed: (f: unknown, plan: string, a: unknown, grew: boolean) => void;
 		holdOn: (id: string) => void; toNewest: () => void; below: (f: unknown) => number; wordCount: () => number;
@@ -2023,23 +2027,123 @@ test("page: the search box replaces the Comms subheader, counts its matches, say
 	const box = { value: "215", focused: 0, selected: 0, blurred: 0, addEventListener(k: string, f: (ev: unknown) => void) { on[k] = f; }, focus() { this.focused++; }, select() { this.selected++; }, blur() { this.blurred++; } };
 	let doc: ((ev: unknown) => void) | null = null;
 	const set: string[] = [];
-	new Function("$", "document", "setSearch", src)(() => box, { addEventListener: (_k: string, f: (ev: unknown) => void) => { doc = f; } }, (q: string) => set.push(q));
+	new Function("$", "document", "searchSoon", "searchNow", src)(() => box, { addEventListener: (_k: string, f: (ev: unknown) => void) => { doc = f; } }, (q: string) => set.push(`soon:${q}`), (q: string) => set.push(`now:${q}`));
+	on.input!({ isComposing: true });
+	assert.deepEqual(set, [], "mid-composition (an IME), no search yet");
+	on.compositionend!({});
 	on.input!({});
-	assert.deepEqual(set, ["215"], "typing filters");
+	assert.deepEqual(set, ["soon:215", "soon:215"], "typing filters after a pause; so does a composition's end");
+	set.length = 0;
 	let prevented = 0, stopped = 0;
 	const key = (k: string, target: unknown = {}) => ({ key: k, target, preventDefault: () => prevented++, stopPropagation: () => stopped++ });
+	on.keydown!({ ...key("Escape"), isComposing: true });
+	assert.deepEqual([box.value, set, prevented], ["215", [], 0], "Esc mid-composition is the IME's");
 	on.keydown!(key("Escape"));
-	assert.deepEqual([box.value, set, prevented, stopped], ["", ["215", ""], 1, 1], "Esc clears it and refilters, without closing a menu behind it");
+	assert.deepEqual([box.value, set, prevented, stopped], ["", ["now:"], 1, 1], "Esc clears it and refilters at once, without closing a menu behind it");
 	on.keydown!(key("Escape"));
-	assert.deepEqual([box.blurred, set.length], [1, 2], "Esc in an empty box leaves it");
+	assert.deepEqual([box.blurred, set.length], [1, 1], "Esc in an empty box leaves it");
 	on.keydown!(key("a"));
-	assert.equal(set.length, 2, "other keys are the input's");
+	assert.equal(set.length, 1, "other keys are the input's");
 	doc!(key("/", { tagName: "BUTTON" }));
 	assert.deepEqual([box.focused, box.selected], [1, 1], "/ jumps to the box, its text selected");
 	for (const tagName of ["TEXTAREA", "INPUT", "SELECT"]) doc!(key("/", { tagName }));
 	doc!(key("/", { tagName: "DIV", isContentEditable: true }));
 	doc!({ ...key("/", { tagName: "BUTTON" }), ctrlKey: true });
 	assert.equal(box.focused, 1, "not while typing in a box, nor with a modifier");
+});
+
+test("page: search marks land on the match where lowercasing grows a character (İ), and in an expanded card's text", () => {
+	const dom = fakeDom();
+	const fns = new Function("document", `${THREAD_SEARCH}; return { matchRanges, markMatches, threadMatches };`)({ createElement: (tag: string) => dom.el(tag), createTextNode: (text: string) => dom.el("#text", "", text) }) as {
+		matchRanges: (text: string, q: string) => number[][]; markMatches: (text: string, q: string) => FakeEl; threadMatches: (t: unknown, info: unknown, d: unknown, q: string) => boolean;
+	};
+	const text = "İstanbul İzmir PR 215";
+	assert.equal("İ".toLowerCase().length, 2, "the case this guards: one character, two lowercased");
+	assert.deepEqual(fns.matchRanges(text, "215"), [[18, 21]], "the offsets are the original text's");
+	const marks = (n: FakeEl): string[] => [...(n.tagName === "MARK" ? [n.textContent] : []), ...n.childNodes.flatMap(marks)];
+	assert.deepEqual(marks(fns.markMatches(text, "215")), ["215"], "the mark is on 215, not shifted onto \"15\"");
+	assert.deepEqual(marks(fns.markMatches(text, "İZMIR")), ["İzmir"], "a match that starts on the grown character takes it whole");
+	assert.deepEqual(marks(fns.markMatches(text, "zmir pr")), ["zmir PR"], "one right after it lands right too");
+	assert.equal(fns.markMatches(text, "pr 215").textContent, text, "the text reads the same, marks and all");
+	assert.deepEqual(marks(fns.markMatches("a215b215", "215")), ["215", "215"], "every match");
+	assert.equal(fns.threadMatches({ id: "I", messages: [{ text, replies: [] }] }, undefined, [], "İZMIR"), true);
+	const html = page("n");
+	assert.ok(html.includes('if (searching()) Array.prototype.forEach.call(feed.querySelectorAll(".msg .text"), function (n) { markIn(n, S.search); });'), "an expanded card's text is marked too");
+});
+
+test("page: typing waits for a pause before it searches; clearing it puts the feed back where the pilot was", () => {
+	const html = page("n");
+	const block = html.slice(html.indexOf("function searching()"), html.indexOf("function renderSearchCount("));
+	let pending: (() => void) | null = null;
+	const feed = { scrollTop: 300, scrollHeight: 2000, clientHeight: 500 };
+	const box = { value: "" };
+	const S = { search: "", threads: {}, decisions: [], outbox: [] };
+	let renders = 0;
+	// renderFeed's scroll, as far as this needs: a search goes to the bottom (toBottomNext), else it keeps the view.
+	const draw = () => { renders++; if (f.toBottom()) feed.scrollTop = feed.scrollHeight - feed.clientHeight; };
+	const f = new Function("S", "$", "renderFeed", "setTimeout", "clearTimeout",
+		`${THREAD_SEARCH}var follow = false, toBottomNext = false, atBottomLast = false; function below(feed) { return Math.max(0, feed.scrollHeight - feed.scrollTop - feed.clientHeight); } function setScroll(feed, top) { feed.scrollTop = top; }
+		${block}; return { searchSoon: searchSoon, searchNow: searchNow, clearSearch: clearSearch, toBottom: function () { var b = toBottomNext; toBottomNext = false; return b; }, follow: function (v) { if (v !== undefined) follow = v; return follow; } };`,
+	)(S, (id: string) => (id === "feed" ? feed : id === "tsearch" ? box : null), () => draw(), (fn: () => void) => { pending = fn; return 1; }, () => { pending = null; }) as {
+		searchSoon: (q: string) => void; searchNow: (q: string) => void; clearSearch: () => void; toBottom: () => boolean; follow: (v?: boolean) => boolean;
+	};
+	f.searchSoon("2");
+	f.searchSoon("21");
+	f.searchSoon("215");
+	assert.deepEqual([S.search, renders], ["", 0], "nothing while the pilot types");
+	pending!();
+	assert.deepEqual([S.search, renders, feed.scrollTop], ["215", 1, 1500], "one search after the pause, at the newest matches");
+	f.searchNow("");
+	assert.deepEqual([S.search, renders, feed.scrollTop, f.follow()], ["", 2, 300, false], "cleared: back where the pilot was reading, not the bottom");
+	f.follow(true);
+	feed.scrollTop = 1500;
+	f.searchNow("x");
+	feed.scrollTop = 0;
+	f.searchNow("");
+	assert.equal(feed.scrollTop, 1500, "a pilot who was following goes back to the bottom");
+	f.searchSoon("y");
+	box.value = "y";
+	f.clearSearch();
+	assert.deepEqual([pending, S.search, box.value], [null, "", ""], "clearSearch drops a pending search too, and empties the box");
+});
+
+test("page: under a search, only words in matching threads count as growth, and a thread with a queued message always shows", () => {
+	const html = page("n");
+	const wc = html.slice(html.indexOf("function wordCount() {"), html.indexOf("// What a redraw does with the scroll"));
+	const S: Record<string, unknown> = { search: "", threads: {}, decisions: [], outbox: [] as unknown[], messages: [] as unknown[] };
+	const threads = () => {
+		const by: Record<string, { id: string; messages: unknown[] }> = {};
+		for (const m of S.messages as { thread: string }[]) (by[m.thread] ??= { id: m.thread, messages: [] }).messages.push(m);
+		return Object.values(by);
+	};
+	const fns = new Function("S", "threadList", "threadOf", `${THREAD_SEARCH}${html.slice(html.indexOf("function searching()"), html.indexOf("function gistLine("))}${wc}; return { wordCount: wordCount, inSearch: inSearch };`)(
+		S, threads, (m: { thread: string }) => m.thread,
+	) as { wordCount: () => number; inSearch: (t: unknown) => boolean };
+	S.messages = [{ thread: "A", text: "PR 215", replies: [] }, { thread: "B", text: "other", replies: [] }];
+	assert.equal(fns.wordCount(), 2, "no search: every word");
+	S.search = "215";
+	assert.equal(fns.wordCount(), 1, "only the matching thread's");
+	(S.messages as unknown[]).push({ thread: "B", text: "more", replies: [{ text: "and more" }] });
+	assert.equal(fns.wordCount(), 1, "a new message in a thread out of view is no growth");
+	(S.messages as unknown[]).push({ thread: "A", text: "merged", replies: [] });
+	assert.equal(fns.wordCount(), 2, "one in a matching thread is");
+	S.outbox = [{ thread: "B", text: "queued" }];
+	assert.equal(fns.inSearch({ id: "B", messages: [{ text: "other", replies: [] }] }), true, "a thread with a queued message shows whatever the search");
+	assert.ok(html.includes('if (S.view === "open") {\n\t\tS.outbox.filter(function (q) { return !q.thread; })'), "a queued new thread shows under a search too");
+});
+
+test("page: a new thread sent from the composer clears the search first, so it shows; a reply leaves the search alone", () => {
+	const c = countdown({ searching: true });
+	c.enter();
+	c.wait(10_000);
+	assert.deepEqual(c.log, ["clear", "redraw", "send:new"]);
+	const r = countdown({ searching: true });
+	r.sendText(r.text, "T", true);
+	assert.deepEqual(r.log, ["send:T"], "a reply stays in its matching thread");
+	const off = countdown();
+	off.enter();
+	off.wait(10_000);
+	assert.deepEqual(off.log, ["send:new"], "no search: nothing to clear");
 });
 
 // Hire and Fire: the pilot can hire a new agent and fire idle ones from /katy.
@@ -2352,16 +2456,20 @@ test("page: a view in the frame opens a thread in the chat (brijOpenThread): eve
 	const html = page("n");
 	const start = html.indexOf("window.brijOpenThread = function (id) {");
 	const end = html.indexOf("};", start) + 2;
-	const S: Record<string, unknown> = { effort: "alpha", view: "resolved", replyTo: "m1" };
+	const S: Record<string, unknown> = { effort: "alpha", view: "resolved", replyTo: "m1", search: "215" };
 	const unfolded: string[] = [];
 	let rendered = 0;
 	let closed = false;
 	const Fold = { folded: () => true, set: (id: string, on: boolean) => { if (!on) unfolded.push(id); } };
 	const window: Record<string, (id: unknown) => void> = {};
 	const document = { body: { classList: { contains: () => true } }, querySelector: () => null };
-	new Function("window", "document", "S", "Fold", "sheet", "renderFeed", "setTimeout", html.slice(start, end))(window, document, S, Fold, (on: boolean) => { closed = !on; }, () => rendered++, (fn: () => void) => fn());
+	// With the page's own clearSearch: a search would hide the thread it opens.
+	const box = { value: "215" };
+	const clear = html.slice(html.indexOf("var searchFrom = null;"), html.indexOf("function renderSearchCount("));
+	new Function("window", "document", "S", "Fold", "sheet", "renderFeed", "setTimeout", "clearTimeout", "$", `${clear}${html.slice(start, end)}`)(window, document, S, Fold, (on: boolean) => { closed = !on; }, () => rendered++, (fn: () => void) => fn(), () => {}, (id: string) => (id === "tsearch" ? box : null));
 	window.brijOpenThread!("t-1");
 	assert.deepEqual([S.effort, S.view, S.replyTo, unfolded, rendered, closed], ["*", "open", null, ["t-1"], 1, true]);
+	assert.deepEqual([S.search, box.value], ["", ""], "the search is cleared, box and all, so the thread shows");
 	window.brijOpenThread!('x"]{}');
 	assert.equal(rendered, 1, "only a thread id");
 });
@@ -2451,8 +2559,10 @@ test("page: Sweep, a broom button in the Comms header, covers the threads in vie
 	const S: Record<string, unknown> = { view: "open" };
 	let ready = true;
 	const all = [{ id: "a", state: "open", effort: "x" }, { id: "b", state: "open", effort: "y" }, { id: "c", state: "resolved", effort: "x" }];
-	const f = new Function("S", "$", "threadList", "inEffort", "inView", "effortLabel", "filterEffort", "conversationReady", "stale", "SWEEP_MAX", "byActivity", "localStorage", "location", `${html.slice(start, end)}; return { renderSweep: renderSweep, sweepScope: sweepScope };`)(
+	let q = "";
+	const f = new Function("S", "$", "threadList", "inEffort", "inView", "effortLabel", "filterEffort", "conversationReady", "stale", "SWEEP_MAX", "byActivity", "localStorage", "location", "inSearch", "searching", `${html.slice(start, end)}; return { renderSweep: renderSweep, sweepScope: sweepScope };`)(
 		S, (id: string) => (id === "sweep" ? b : null), () => all, (t: { effort: string }) => t.effort === "x", (t: { state: string }, v: string) => (v === "resolved" ? t.state === "resolved" : t.state !== "resolved"), (k: string) => k, () => "x", () => ready, () => false, 60, () => 0, fakeStorage(), { port: "1" },
+		(t: { id: string }) => !q || t.id === q, () => Boolean(q),
 	) as { renderSweep: () => void; sweepScope: () => { id: string }[] };
 	f.renderSweep();
 	assert.deepEqual([b.disabled, b.title, b.attrs["aria-label"], b.className], [false, "1 open threads in x. Katy reviews the threads in view and proposes keep or close; you can push back before Katy cleans up", "Sweep: ask Katy to review the 1 open threads in x", "sweep"], "this tab under the Threads filter only");
@@ -2463,6 +2573,14 @@ test("page: Sweep, a broom button in the Comms header, covers the threads in vie
 	ready = false;
 	f.renderSweep();
 	assert.deepEqual([b.disabled, b.title, b.className], [true, "Sweep: Katy isn't serving the chat yet", "sweep"]);
+	// A search narrows the Sweep to the threads in view: the matching ones, and it says so.
+	ready = true;
+	q = "a";
+	f.renderSweep();
+	assert.deepEqual([f.sweepScope().map((t) => t.id), b.attrs["aria-label"]], [["a"], "Sweep: ask Katy to review the 1 matching open threads in x"], "only the matches");
+	q = "b";
+	f.renderSweep();
+	assert.deepEqual([f.sweepScope().length, b.disabled, b.title], [0, true, "Sweep: no threads in view"], "a match in another effort is not in view");
 });
 
 /** A localStorage for a page slice under test. */
@@ -2478,15 +2596,16 @@ function sweepPage(opts: { stale?: () => boolean } = {}) {
 	const end = html.indexOf('$("sweep").onclick = sweep;');
 	const b = { disabled: false, title: "", className: "sweep", attrs: {} as Record<string, string>, setAttribute(k: string, v: string) { this.attrs[k] = v; } };
 	const S: Record<string, unknown> = { view: "open" };
-	const st = { all: [] as { id: string; state: string; at: number }[], ready: true, sent: [] as string[][], storage: fakeStorage() };
+	const st = { all: [] as { id: string; state: string; at: number }[], ready: true, sent: [] as string[][], storage: fakeStorage(), cleared: 0 };
 	const api = (_path: string, body: { threads: string[] }) => {
 		st.sent.push(body.threads);
 		return Promise.resolve({ ok: true, body: { thread: "sw", threads: Math.min(body.threads.length, 60) } });
 	};
-	const f = new Function("S", "$", "threadList", "inEffort", "inView", "effortLabel", "filterEffort", "conversationReady", "stale", "SWEEP_MAX", "byActivity", "localStorage", "location", "api", "askEffort", "APPROVER", "renderFeed", "toast", "notify", "document", "setTimeout", "PARKED_SWEEP_WEIGHT",
+	const f = new Function("S", "$", "threadList", "inEffort", "inView", "effortLabel", "filterEffort", "conversationReady", "stale", "SWEEP_MAX", "byActivity", "localStorage", "location", "api", "askEffort", "APPROVER", "renderFeed", "toast", "notify", "document", "setTimeout", "PARKED_SWEEP_WEIGHT", "inSearch", "searching", "clearSearch",
 		`${html.slice(start, end)}; return { renderSweep: renderSweep, sweepLoad: sweepLoad, sweepScope: sweepScope, sweep: sweep };`)(
 		S, (id: string) => (id === "sweep" ? b : null), () => st.all, () => true, (t: { state: string }) => t.state !== "resolved", (k: string) => k, () => "x", () => st.ready, opts.stale ?? (() => false), 60,
 		(x: { at: number }, y: { at: number }) => x.at - y.at, st.storage, { port: "1" }, api, () => "x", "k", () => {}, () => {}, () => {}, { querySelector: () => ({ scrollIntoView() {} }) }, () => 0, 0.1,
+		() => true, () => false, () => { st.cleared++; },
 	) as { renderSweep: () => void; sweepLoad: (n: number) => string; sweepScope: () => { id: string }[]; sweep: () => void };
 	return { html, b, S, st, f };
 }
@@ -2524,6 +2643,7 @@ test("page: Sweep sends the threads in the feed's order, and a second Sweep send
 	f.sweep();
 	await new Promise((r) => setImmediate(r));
 	assert.deepEqual(st.sent[0]!.slice(0, 60), feed.slice(0, 60), "the first 60 the pilot sees");
+	assert.equal(st.cleared, 1, "its thread opens with the search cleared, so it shows");
 	// Nothing closed: the second Sweep leads with the 18 it didn't reach, then the swept ones in the feed's order.
 	f.sweep();
 	await new Promise((r) => setImmediate(r));
