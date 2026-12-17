@@ -74,7 +74,7 @@ textarea.locked{border-style:dashed;border-color:var(--warn);background:var(--ch
 .msg.queued{border-style:dotted;border-color:var(--warn)}
 #efforts{display:flex;gap:6px;padding:10px 12px 0;flex-wrap:wrap}#efforts[hidden]{display:none}#efforts button{display:inline-flex;gap:6px;align-items:center}#efforts button.on{background:var(--accent);color:#fff;border-color:var(--accent)}#efforts .cur{font-size:9px;color:var(--accent)}#efforts button.on .cur{color:#fff}#efforts .badge{background:#d9480f;color:#fff;border-radius:9px;padding:0 6px;font-size:11px}#efforts button.switch{border-style:dashed}#efforts button.switch:disabled{opacity:.7;cursor:progress}#efforts .where{flex-basis:100%;font-size:12px;color:var(--muted,#666)}
 #efforts .cur{display:inline-flex;align-items:center;flex:none;color:var(--accent);line-height:0}#efforts .cur svg{display:block}#efforts button.here{box-shadow:inset 0 0 0 1px var(--accent)}:is(#efforts,#focuspop) .where{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12px;color:var(--mute)}:is(#efforts,#focuspop) .where .branch{display:inline-flex;gap:4px;align-items:center;padding:1px 8px;border-radius:999px;background:var(--chip);color:var(--ink);font-size:12px}:is(#efforts,#focuspop) .where .branch code{font-weight:600}:is(#efforts,#focuspop) button.checkout{margin-left:auto}:is(#efforts,#focuspop) .checkoutbox{flex-basis:100%;display:flex;flex-direction:column;gap:6px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}:is(#efforts,#focuspop) .checkoutbox .say{margin:0;font-size:12.5px}:is(#efforts,#focuspop) .checkoutbox .acts{display:flex;gap:6px}:is(#efforts,#focuspop) .checkoutbox select{font:inherit;padding:3px 6px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink);max-width:100%}#viewsnote{padding:6px 12px 0}#viewsnote:empty{display:none}.hidden-note{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px;color:var(--mute)}button.linkish{border:0;background:none;padding:0;white-space:nowrap;color:var(--accent);text-decoration:underline;cursor:pointer;font-size:inherit}.state.failed{color:var(--bad)}button.parkedhead{display:flex;gap:6px;align-items:center;width:100%;margin:8px 0 4px;padding:6px 12px;border:1px dashed var(--line);border-radius:10px;background:none;color:var(--mute);font-size:12.5px;text-align:left;cursor:pointer}button.parkedhead:focus-visible{outline:2px solid var(--accent);outline-offset:2px}@media (pointer:coarse){button.parkedhead{min-height:44px}}
-#commshead{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;padding:8px 12px 6px;border-bottom:1px solid var(--line);background:var(--panel)}#commshead h2{margin:0;font-size:14px;font-weight:700;color:var(--ink)}#commshead .with{font-weight:400;color:var(--mute)}#commshead .hint{font-size:12px;color:var(--mute);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#commshead{align-items:center}#commshead .sweep{margin-left:auto;display:inline-flex;gap:6px;align-items:center;padding:3px 10px;font-size:12.5px}#commshead .sweep svg{flex:none}#commshead .sweep.near{border-color:var(--warn);color:var(--warn);font-weight:700}#commshead .sweep.over{border-color:var(--bad);color:var(--bad);font-weight:700}#commshead .sweep.near::after{content:"\2022"}#commshead .sweep.over::after{content:"!"}#commshead .sweep:focus-visible{outline:2px solid var(--accent);outline-offset:2px}@media (pointer:coarse){#commshead .sweep{min-height:44px;min-width:44px}}@media (max-width:600px){#commshead{padding:6px 10px 4px}#commshead .hint{display:none}}
+#commshead{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;padding:8px 12px 6px;border-bottom:1px solid var(--line);background:var(--panel)}#commshead h2{margin:0;font-size:14px;font-weight:700;color:var(--ink)}#commshead .with{font-weight:400;color:var(--mute)}#commshead .tsearch{display:inline-flex;gap:6px;align-items:center;flex:1 1 160px;min-width:0;max-width:340px}#commshead .tsearch input{flex:1 1 auto;min-width:0;font:inherit;font-size:12.5px;padding:3px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)}#commshead .tsearch input:focus-visible{outline:2px solid var(--accent);outline-offset:1px}#tsearchn{flex:none;font-size:12px;color:var(--mute);white-space:nowrap}mark{background:var(--warn);color:var(--on);border-radius:2px;padding:0 1px}button.line .snip{color:var(--mute);font-weight:400}#commshead{align-items:center}#commshead .sweep{margin-left:auto;display:inline-flex;gap:6px;align-items:center;padding:3px 10px;font-size:12.5px}#commshead .sweep svg{flex:none}#commshead .sweep.near{border-color:var(--warn);color:var(--warn);font-weight:700}#commshead .sweep.over{border-color:var(--bad);color:var(--bad);font-weight:700}#commshead .sweep.near::after{content:"\2022"}#commshead .sweep.over::after{content:"!"}#commshead .sweep:focus-visible{outline:2px solid var(--accent);outline-offset:2px}@media (pointer:coarse){#commshead .sweep{min-height:44px;min-width:44px}}@media (pointer:coarse){#commshead .tsearch input{min-height:40px}}@media (max-width:600px){#commshead{padding:6px 10px 4px}#commshead .tsearch{max-width:none}}
 #efforts{align-items:center}#efforts .lbl{font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--mute)}#efforts .viewpick{position:relative;display:flex;gap:6px;align-items:center;flex:none}#efforts .viewbtn{max-width:min(46vw,280px)}#efforts .viewbtn .name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}#efforts .viewbtn .caret{font-size:10px;color:var(--mute)}#efforts .viewmenu{position:absolute;left:0;top:100%;margin-top:4px;z-index:20;width:min(340px,calc(100vw - 24px));display:flex;flex-direction:column;gap:4px;padding:6px;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,.18)}#efforts .viewmenu[hidden]{display:none}#efforts .viewmenu input{font:inherit;font-size:16px;padding:6px 8px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}#efforts .opts{max-height:min(55vh,360px);overflow:auto;overscroll-behavior:contain}#efforts .opts .grp{padding:6px 8px 2px;font-size:11px;font-weight:600;color:var(--mute);text-transform:uppercase;letter-spacing:.04em}#efforts .opt{display:flex;gap:6px;align-items:center;min-height:34px;padding:4px 8px;border-radius:6px;cursor:pointer;font-size:13px}#efforts .opt .name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#efforts .opt:hover,#efforts .opt.active{background:var(--chip)}#efforts .opt.active{outline:2px solid var(--accent);outline-offset:-2px}#efforts .opt.on .name{font-weight:700}#efforts .opt .tag.branch-only{padding:0 6px;border:1px dashed var(--line);border-radius:999px;color:var(--mute);font-size:11px;white-space:nowrap}#efforts .opt.on .name::before{content:"\2713  "}#efforts .opts .none{padding:8px;font-size:12.5px;color:var(--mute)}#efforts .badge{white-space:nowrap}#efforts .where{flex:1 1 100%;min-width:0;flex-wrap:nowrap;white-space:nowrap}#efforts .where .branch{flex-shrink:0;max-width:55%;overflow:hidden}#efforts .where .branch code{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#efforts .where .about{min-width:0;overflow:hidden;text-overflow:ellipsis}#efforts .where button.checkout{flex:none}.newin{font-size:12px;color:var(--mute);padding:0 2px 4px}.newin[hidden]{display:none}.newin strong{color:var(--ink)}@media (max-width:600px){#efforts .viewbtn{max-width:calc(100vw - 80px)}}
 #views{display:flex;gap:6px;padding:10px 12px 0;flex-wrap:wrap}#views button.on{background:var(--accent);color:var(--on);border-color:var(--accent)}
 .thread{display:flex;flex-direction:column;gap:6px;padding:8px;border:1px solid var(--line);border-radius:12px}
@@ -414,6 +414,65 @@ function featLine(info) {
 }
 `;
 
+/**
+ * Thread search (the box in the Comms header): a thread matches when its title, any message or reply, any question's
+ * option (label or hint), its open Decides or its feat's name contains the query, case-insensitive, as plain text (so
+ * "215" finds "katy 215" and "PR 215"). Client-side over what the page already holds. markMatches puts each match in a
+ * <mark>, as text nodes, never HTML; matchSnippet is a short excerpt around the first match the row's gist doesn't show.
+ */
+export const THREAD_SEARCH = String.raw`
+function searchQuery(q) { return String(q || "").trim().toLowerCase(); }
+function threadHaystack(t, info, decisions) {
+	var out = [];
+	var add = function (s) { if (typeof s === "string" && s) out.push(s); };
+	var opts = function (o) { if (o && o.items) o.items.forEach(function (it) { add(it.label); add(it.hint); }); };
+	if (info) { add(info.title); if (info.feat) add(info.feat.name); }
+	t.messages.forEach(function (m) {
+		add(m.title);
+		add(m.text);
+		opts(m.options);
+		(m.replies || []).forEach(function (r) { add(r.text); opts(r.options); });
+	});
+	(decisions || []).forEach(function (d) { if (d.thread === t.id) { add(d.title); add(d.text); } });
+	return out;
+}
+function threadMatches(t, info, decisions, q) {
+	q = searchQuery(q);
+	if (!q) return true;
+	return threadHaystack(t, info, decisions).some(function (s) { return s.toLowerCase().indexOf(q) >= 0; });
+}
+function markMatches(text, q) {
+	var span = document.createElement("span");
+	text = String(text || "");
+	q = searchQuery(q);
+	var low = text.toLowerCase();
+	var at = 0;
+	var i = q ? low.indexOf(q) : -1;
+	while (i >= 0) {
+		if (i > at) span.appendChild(document.createTextNode(text.slice(at, i)));
+		var m = document.createElement("mark");
+		m.textContent = text.slice(i, i + q.length);
+		span.appendChild(m);
+		at = i + q.length;
+		i = low.indexOf(q, at);
+	}
+	if (at < text.length) span.appendChild(document.createTextNode(text.slice(at)));
+	return span;
+}
+function matchSnippet(t, info, decisions, q, shown) {
+	q = searchQuery(q);
+	if (!q || String(shown || "").toLowerCase().indexOf(q) >= 0) return "";
+	var hit = threadHaystack(t, info, decisions).filter(function (s) { return s.toLowerCase().indexOf(q) >= 0; })[0];
+	if (!hit) return "";
+	// Markdown's bold and code marks out (unless the query has them), so the excerpt reads as the card shows it.
+	var flat = hit.replace(/\*\*|\x60/g, "").replace(/\s+/g, " ");
+	var i = flat.toLowerCase().indexOf(q);
+	if (i < 0) { flat = hit.replace(/\s+/g, " "); i = flat.toLowerCase().indexOf(q); }
+	var from = Math.max(0, i - 16), to = Math.min(flat.length, i + q.length + 30);
+	return (from ? "\u2026" : "") + flat.slice(from, to).trim() + (to < flat.length ? "\u2026" : "");
+}
+`;
+
 export const TOAST_CSS = String.raw`
 #toasts{position:fixed;left:16px;bottom:16px;z-index:50;display:flex;flex-direction:column;gap:8px;align-items:flex-start;max-width:min(420px,calc(100vw - 32px));pointer-events:none}
 .toast{pointer-events:auto;display:flex;gap:8px;align-items:flex-start;padding:8px 12px;border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:8px;background:var(--panel);color:var(--ink);box-shadow:0 6px 24px rgba(0,0,0,.18);font-size:13px;line-height:1.4;overflow-wrap:anywhere;cursor:pointer;transition:opacity .3s,transform .3s}
@@ -506,7 +565,7 @@ const JS = String.raw`
 // Connection: "connecting", "connected", or "disconnected" (retrying with backoff). Messages typed while disconnected
 // wait in this browser's outbox (localStorage) and send, in order, once brij is back.
 var KEY = "brij-outbox-" + location.port;
-var S = { cool: {}, closed: {}, requesting: {}, helping: {}, asking: {}, threadMountActions: {}, threadMountActionsLoading: {}, actions: null, threadMenu: null, approvals: [], deciding: {}, brij: null, messages: [], threads: {}, newByEffort: {}, effort: null, effortFollow: undefined, switchSeen: undefined, switchAsking: false, view: "open", replyTo: null, lastSent: {}, inflight: {}, attach: {}, lastAck: null, decisions: [], conn: "connecting", attempt: 0, nextAt: 0, lastPing: 0, why: "", authLost: false, outbox: loadOutbox(), flushing: false, parkedOpen: false, parking: {} };
+var S = { search: "", cool: {}, closed: {}, requesting: {}, helping: {}, asking: {}, threadMountActions: {}, threadMountActionsLoading: {}, actions: null, threadMenu: null, approvals: [], deciding: {}, brij: null, messages: [], threads: {}, newByEffort: {}, effort: null, effortFollow: undefined, switchSeen: undefined, switchAsking: false, view: "open", replyTo: null, lastSent: {}, inflight: {}, attach: {}, lastAck: null, decisions: [], conn: "connecting", attempt: 0, nextAt: 0, lastPing: 0, why: "", authLost: false, outbox: loadOutbox(), flushing: false, parkedOpen: false, parking: {} };
 var es = null;
 var retryTimer = null;
 var $ = function (id) { return document.getElementById(id); };
@@ -2062,6 +2121,31 @@ function activeAt(t) {
 }
 function byActivity(a, b) { var x = activeAt(a), y = activeAt(b); return x < y ? -1 : x > y ? 1 : 0; }
 function firstLine(text) { return String(text || "").split("\n").map(function (l) { return l.replace(/^[#*\-\s]+|\*\*/g, "").trim(); }).filter(Boolean)[0] || "(an image)"; }
+// The search box (THREAD_SEARCH): what's typed in it, on, narrows every tab, its counts and the effort note to the
+// threads that contain it; a folded row marks the match in its gist, or adds the words around it when the gist hasn't it.
+function searching() { return searchQuery(S.search) !== ""; }
+function inSearch(t) { return threadMatches(t, S.threads[t.id], S.decisions, S.search); }
+function gistLine(t, text) {
+	var g = el("span", "gist", searching() ? "" : text);
+	if (!searching()) return g;
+	g.appendChild(markMatches(text, S.search));
+	var snip = matchSnippet(t, S.threads[t.id], S.decisions, S.search, text);
+	if (snip) { var s = markMatches(" \u2014 " + snip, S.search); s.className = "snip"; s.setAttribute("data-testid", "search-snippet"); g.appendChild(s); }
+	return g;
+}
+function setSearch(q) {
+	if (q === S.search) return;
+	S.search = q;
+	toBottomNext = true;
+	renderFeed();
+}
+function renderSearchCount(shown) {
+	var n = $("tsearchn");
+	if (!n) return;
+	if (!searching()) { n.hidden = true; n.textContent = ""; return; }
+	n.hidden = false;
+	n.textContent = shown + (shown === 1 ? " match" : " matches");
+}
 function foldedLine(t) {
 	var first = t.messages[0];
 	var lead = t.messages.filter(function (m) { return m.from === "pilot"; })[0] || first;
@@ -2080,7 +2164,7 @@ function foldedLine(t) {
 	if (kind) line.appendChild(kindChip(kind, kind === "decide" ? openDecides : 0));
 	
 	// A thread katy started with a title (katy:say --title) reads as its title, not its first line.
-	line.appendChild(el("span", "gist", first.title || firstLine(first.text)));
+	line.appendChild(gistLine(t, first.title || firstLine(first.text)));
 	if (lead.from === "pilot") line.appendChild(stateChip(lead));
 	// katy's note with nothing after it says it's katy's, not "0 replies".
 	if (first.from === "session" && !replies) line.appendChild(el("span", "n from", "from " + katyName()));
@@ -2180,12 +2264,15 @@ function renderViews(list) {
 	var views = [["open", "Open (" + open + (fresh ? ", " + fresh + " new" : "") + ")"], ["resolved", "Closed (" + done + ")"]];
 	var decs = list.filter(function (t) { return inView(t, "decisions"); }).length;
 	// The Away banner counts every effort's Decides; this tab, the selected effort's: say both when they differ.
-	var allDecs = threadList().filter(function (t) { return inView(t, "decisions"); }).length;
+	var allDecs = threadList().filter(inSearch).filter(function (t) { return inView(t, "decisions"); }).length;
 	// It stays while any effort has a Decide: with none here it says so, and opens on All.
 	if (decs) views.push(["decisions", "Decide (" + decs + (allDecs > decs ? " of " + allDecs + " in all efforts" : "") + ")"]);
 	else if (allDecs) views.push(["decisions", "Decide (0 here, " + allDecs + " in all)", "*"]);
+	// A search with no match here keeps the tab (at 0) rather than dropping the pilot on Open.
+	else if (S.view === "decisions" && searching()) views.push(["decisions", "Decide (0)"]);
 	else if (S.view === "decisions") S.view = "open";
 	if (aps) views.push(["approvals", "Approvals (" + aps + (S.approvals.length ? ", " + S.approvals.length + " waiting" : "") + ")"]);
+	else if (S.view === "approvals" && searching()) views.push(["approvals", "Approvals (0)"]);
 	else if (S.view === "approvals") S.view = "open";
 	views.forEach(function (v) {
 		var b = el("button", S.view === v[0] ? "on" : "", v[1]);
@@ -2210,7 +2297,7 @@ function renderViews(list) {
 }
 // What the effort filter hides from this tab, said under the tabs with Show all (so filtered threads never look
 // lost): its own line, out of the tab row, which scrolls sideways on a phone.
-function hiddenCount(view) { return threadList().filter(function (t) { return inView(t, view) && !inEffort(t); }).length; }
+function hiddenCount(view) { return threadList().filter(function (t) { return inView(t, view) && !inEffort(t) && inSearch(t); }).length; }
 function renderHidden(box) {
 	box.textContent = "";
 	if (S.view === "approvals") return;
@@ -2219,7 +2306,7 @@ function renderHidden(box) {
 	var f = filterEffort();
 	var line = el("div", "hidden-note");
 	line.setAttribute("data-testid", "effort-hidden");
-	line.appendChild(el("span", "", n + " more " + (S.view === "resolved" ? "closed " : S.view === "decisions" ? "Decide " : "") + "thread" + (n === 1 ? " is" : "s are") + (f === "hero" ? " in efforts" : " in other efforts or none") + ", not shown under " + effortLabel(f) + "."));
+	line.appendChild(el("span", "", n + " more " + (searching() ? "matching " : "") + (S.view === "resolved" ? "closed " : S.view === "decisions" ? "Decide " : "") + "thread" + (n === 1 ? " is" : "s are") + (f === "hero" ? " in efforts" : " in other efforts or none") + ", not shown under " + effortLabel(f) + "."));
 	var all = el("button", "linkish", "Show all");
 	all.type = "button";
 	all.setAttribute("data-testid", "show-all");
@@ -2443,7 +2530,7 @@ function renderFeed() {
 	sessionKept();
 	followEffort();
 	renderEfforts();
-	var list = threadList().filter(inEffort);
+	var list = threadList().filter(inEffort).filter(inSearch);
 	renderViews(list);
 	feed.textContent = "";
 	var shown = list.filter(function (t) { return inView(t, S.view); });
@@ -2451,6 +2538,7 @@ function renderFeed() {
 	// New threads keep their place by activity (newest last, like the rest), marked New (new ones pinned at the top
 	// were confusing; they go at the bottom, like the rest).
 	if (S.view === "approvals") shown.reverse();
+	renderSearchCount(shown.length);
 	// Parked threads (katy-rpc 1.26.68) leave the Open list for their own group at its bottom, collapsed until clicked.
 	var parked = S.view === "open" ? shown.filter(isParked) : [];
 	if (parked.length) shown = shown.filter(function (t) { return !isParked(t); });
@@ -2464,7 +2552,13 @@ function renderFeed() {
 		return;
 	}
 	syncComposer();
-	if (!shown.length && !parked.length && !(S.view === "open" && S.outbox.length)) {
+	if (!shown.length && !parked.length && searching()) {
+		var sv = S.view === "resolved" ? "closed" : S.view === "decisions" ? "Decide" : S.view === "approvals" ? "approval" : "open";
+		var se = el("div", "mute", "No " + sv + " threads match \u201c" + S.search.trim() + "\u201d" + (filtering() && filterEffort() !== "*" ? " under " + effortLabel(filterEffort()) : "") + ". Esc clears the search.");
+		se.id = "empty";
+		se.setAttribute("data-testid", "search-empty");
+		feed.appendChild(se);
+	} else if (!shown.length && !parked.length && !(S.view === "open" && S.outbox.length)) {
 		var e = el("div", "mute", S.view === "resolved" ? "No closed threads." : S.view === "approvals" ? "No approvals." : "No open threads. Say something to " + katyName() + ".");
 		e.id = "empty";
 		feed.appendChild(e);
@@ -2584,7 +2678,7 @@ function renderFeed() {
 		if (S.replyTo === t.id && t.state !== "resolved") box.appendChild(replyForm);
 		feed.appendChild(box);
 	}
-	if (S.view === "open") {
+	if (S.view === "open" && !searching()) {
 		S.outbox.filter(function (q) { return !q.thread; }).forEach(function (q) {
 			var box = el("div", "thread open");
 			box.appendChild(queuedCard(q));
@@ -3615,10 +3709,19 @@ $("text").value = loadDraft("main");
 grow($("text"));
 acceptImages($("text"), $("composer"), function () { return "main"; });
 renderAttach("main");
-// "/" anywhere but a box jumps to the composer.
+// The search box: each keystroke filters the threads; Esc clears it (and, empty, leaves it); "/" anywhere but a box
+// jumps to it, its text selected.
+$("tsearch").addEventListener("input", function () { setSearch($("tsearch").value); });
+$("tsearch").addEventListener("keydown", function (ev) {
+	if (ev.key !== "Escape") return;
+	ev.preventDefault();
+	ev.stopPropagation();
+	if ($("tsearch").value) { $("tsearch").value = ""; setSearch(""); }
+	else $("tsearch").blur();
+});
 document.addEventListener("keydown", function (ev) {
 	var t = ev.target && ev.target.tagName;
-	if (ev.key === "/" && t !== "TEXTAREA" && t !== "INPUT" && !ev.ctrlKey && !ev.metaKey && !ev.altKey) { ev.preventDefault(); $("text").focus(); }
+	if (ev.key === "/" && t !== "TEXTAREA" && t !== "INPUT" && t !== "SELECT" && !(ev.target && ev.target.isContentEditable) && !ev.ctrlKey && !ev.metaKey && !ev.altKey) { ev.preventDefault(); $("tsearch").focus(); $("tsearch").select(); }
 });
 function up() {
 	S.lastPing = Date.now();
@@ -3715,7 +3818,7 @@ export function page(nonce: string, approverKey = "", meta: { boot?: string; ver
 </main>
 <div id="grip" role="separator" aria-orientation="vertical" aria-label="Resize the chat (double-click resets)" title="Drag to resize the chat; double-click resets"></div>
 <aside id="panel" aria-labelledby="comms-title">
-<div id="commshead" data-testid="comms-head"><h2 id="comms-title">Comms <span class="with">with katy</span></h2><span class="hint" id="comms-hint">threads, Decides and approvals</span><button type="button" id="sweep" class="sweep" data-testid="sweep" disabled title="Sweep: Katy isn't serving the chat yet" aria-label="Sweep"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M21 3l-8.5 8.5"/><path d="M10 10l4 4-2.6 2.6a4.6 4.6 0 0 1-6.5 0l-1.5-1.5a4.6 4.6 0 0 1 0-6.5z"/><path d="M3.4 15.6 1.5 17.5M6 18.2 4.6 21M8.6 19.5 8 22.5"/></svg><span>Sweep</span></button></div>
+<div id="commshead" data-testid="comms-head"><h2 id="comms-title">Comms <span class="with">with katy</span></h2><span class="tsearch" role="search"><input type="search" id="tsearch" data-testid="thread-search" placeholder="Search threads (/)" aria-label="Search threads: titles, messages and Decide options" title="Filter the threads to those whose title, messages or Decide options contain this (/ to jump here, Esc to clear)" autocomplete="off" spellcheck="false"><span id="tsearchn" data-testid="search-count" aria-live="polite" hidden></span></span><button type="button" id="sweep" class="sweep" data-testid="sweep" disabled title="Sweep: Katy isn't serving the chat yet" aria-label="Sweep"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M21 3l-8.5 8.5"/><path d="M10 10l4 4-2.6 2.6a4.6 4.6 0 0 1-6.5 0l-1.5-1.5a4.6 4.6 0 0 1 0-6.5z"/><path d="M3.4 15.6 1.5 17.5M6 18.2 4.6 21M8.6 19.5 8 22.5"/></svg><span>Sweep</span></button></div>
 <div id="approvals" aria-live="assertive"></div>
 <div id="efforts" role="toolbar" aria-label="Efforts" data-testid="efforts" hidden></div>
 <div id="views" role="toolbar" aria-label="Threads"></div>
@@ -3726,7 +3829,7 @@ export function page(nonce: string, approverKey = "", meta: { boot?: string; ver
 </aside>
 </div>
 <div id="toasts" data-testid="toasts"></div>
-<script nonce="${nonce}">var APPROVER = ${JSON.stringify(approverKey)};var BOOT = ${JSON.stringify(meta.boot ?? "")};var VERSION = ${JSON.stringify(meta.version ?? "")};var HERO = ${JSON.stringify(meta.hero ?? "").replace(/</g, "\\u003c")};var SWEEP_MAX = ${SWEEP_MAX};var PARKED_SWEEP_WEIGHT = ${PARKED_SWEEP_WEIGHT};${RICH}${FEAT_LINE}${TOAST}${JS}</script>
+<script nonce="${nonce}">var APPROVER = ${JSON.stringify(approverKey)};var BOOT = ${JSON.stringify(meta.boot ?? "")};var VERSION = ${JSON.stringify(meta.version ?? "")};var HERO = ${JSON.stringify(meta.hero ?? "").replace(/</g, "\\u003c")};var SWEEP_MAX = ${SWEEP_MAX};var PARKED_SWEEP_WEIGHT = ${PARKED_SWEEP_WEIGHT};${RICH}${FEAT_LINE}${THREAD_SEARCH}${TOAST}${JS}</script>
 </body>
 </html>
 `;
