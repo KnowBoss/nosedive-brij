@@ -89,7 +89,7 @@ test("page: lost brij shows one full-width strip above the header, the header un
 test("page groups the chat into Open and Closed threads: reply within one, close it, reopen or delete it there", () => {
 	const html = page("n");
 	assert.ok(html.includes('id="views"'));
-	for (const text of ['"/api/reopen"', '"/api/delete"', '"Reply"', '"Wrap up"', '"Reopen"', '"Delete"', "Open (", "Closed (", '"No closed threads."', "thread: thread", "confirm("]) assert.ok(html.includes(text), text);
+	for (const text of ['"/api/reopen"', '"/api/delete"', '"Reply"', '"Wrap up"', '"Reopen"', '"Delete"', "Open (", "Closed (", '"No closed threads."', "thread: thread", "askPilot("]) assert.ok(html.includes(text), text);
 	for (const gone of ['"Resolve"', "Resolved (", '"No resolved threads."', '"resolved " +']) assert.ok(!html.includes(gone), `the page says closed, not resolved: ${gone}`);
 });
 
@@ -2010,7 +2010,7 @@ test("page's closed thread offers Reopen on its bar and Delete in its menu, afte
 	assert.ok(closed.includes('"Reopen"') && !closed.includes('"Delete"'), "no Delete button on the bar");
 	assert.ok(closed.includes("bar.appendChild(threadMenu(t.id, true));"), "the menu instead");
 	assert.ok(html.includes('dl.setAttribute("data-testid", "thread-delete");'));
-	assert.ok(html.includes('if (confirm("Delete this closed thread? It goes from the chat and the saved state for good.")) act("/api/delete", { thread: id });'), "asks first");
+	assert.ok(html.includes('askPilot({ title: "Delete this closed thread?", text: "It goes from the chat and the saved state for good.", yes: "Delete", danger: true }).then(function (yes) { if (yes) act("/api/delete", { thread: id }); });'), "asks first, in the page");
 });
 
 // A filled recommended option read as already picked.
@@ -2355,7 +2355,7 @@ test("/katy offers Hire with a suggested name, and Fire on idle cards while more
 	assert.equal(suggestName(["ada-voss"], () => 0), "ada-hart", "a taken pick is skipped");
 	// The script: through the parent's brijHire and brijFire only; standalone, the controls hide.
 	assert.ok(KATY_JS.includes('typeof window.parent.brijHire === "function"') && KATY_JS.includes("host.brijHire(name)") && KATY_JS.includes("host.brijFire(name)"));
-	assert.ok(KATY_JS.includes('if (!confirm("Fire " + name + "?'), "Fire asks first");
+	assert.ok(KATY_JS.includes('askPilot({ title: "Fire " + name + "?"') && KATY_JS.includes("if (!yes || busy) return;"), "Fire asks first, in the page");
 	assert.ok(!KATY_JS.includes("fetch(") && !KATY_JS.includes("APPROVER"), "no request of its own, no key");
 	assert.doesNotThrow(() => new Function(KATY_JS));
 	// brij's page: page-only posts with the approver key.
@@ -2378,7 +2378,7 @@ test("/katy's script: standalone it hides Hire and Fire; in brij's frame Hire ca
 		if (parent === undefined) win.parent = win;
 		const document = { getElementById: (id: string) => els[id] ?? null, querySelectorAll: () => [fire], activeElement: null as unknown };
 		let tick = () => {};
-		new Function("window", "document", "location", "setInterval", "confirm", KATY_JS)(win, document, location, (f: () => void) => (tick = f), (m: string) => (confirms.push(m), true));
+		new Function("window", "document", "location", "setInterval", "askPilot", KATY_JS)(win, document, location, (f: () => void) => (tick = f), (o: { title: string; text: string }) => (confirms.push(`${o.title} ${o.text}`), Promise.resolve(true)));
 		return { els, fire, document, tick: () => tick(), reloads: () => reloads, confirms };
 	};
 	const lone = run(undefined);
@@ -2435,7 +2435,7 @@ test("/katy's script doesn't reload while hidden (its tab, or brij's frame), eve
 			get visibilityState() { return opts.visibility; },
 			addEventListener: (e: string, f: () => void) => { on[e] = f; },
 		};
-		new Function("window", "document", "location", "setInterval", "confirm", KATY_JS)(win, document, location, (f: () => void, ms: number) => { tick = f; every = ms; }, () => true);
+		new Function("window", "document", "location", "setInterval", "askPilot", KATY_JS)(win, document, location, (f: () => void, ms: number) => { tick = f; every = ms; }, () => Promise.resolve(true));
 		return { tick: () => tick(), every: () => every, reloads: () => reloads, show: () => on.visibilitychange?.() };
 	};
 	const shown = { visibility: "visible", rects: 1 };
@@ -2554,7 +2554,7 @@ function findWorkFrame(parent: unknown) {
 	const win: Record<string, unknown> = { parent: parent && { ...(parent as object), location } };
 	if (parent === undefined) win.parent = win;
 	const document = { getElementById: (id: string) => els[id] ?? null, querySelectorAll: (q: string) => (q === "[data-fire]" ? [] : [els.findwork]), activeElement: null };
-	new Function("window", "document", "location", "setInterval", "confirm", KATY_JS)(win, document, location, (f: () => void) => { tick = f; }, () => true);
+	new Function("window", "document", "location", "setInterval", "askPilot", KATY_JS)(win, document, location, (f: () => void) => { tick = f; }, () => Promise.resolve(true));
 	return { els, tick: () => tick(), reloads: () => reloads };
 }
 const settle = () => new Promise((r) => setTimeout(r, 0));
@@ -3181,9 +3181,9 @@ function presenceSwitch(withSvg = true) {
 	const S: { brij: { presence: Record<string, unknown> | null } } = { brij: { presence: null } };
 	const window = { brijOpenThread: (id: string) => opened.push(id) };
 	const document = withSvg ? { createElementNS: (_ns: string, tag: string) => node(tag) } : undefined;
-	const f = new Function("S", "$", "el", "window", "api", "confirm", "APPROVER", "toast", "document", `${html.slice(start, end)}; return { render: renderPresence, label: stopLabel };`)(
+	const f = new Function("S", "$", "el", "window", "api", "askPilot", "APPROVER", "toast", "document", `${html.slice(start, end)}; return { render: renderPresence, label: stopLabel };`)(
 		S, () => box, (tag: string, cls?: string, text?: string) => node(tag, cls, text), window,
-		(path: string, body: unknown) => { posted.push([path, body]); return Promise.resolve({ body: {} }); }, (text: string) => { confirms.push(text); return true; }, "key", () => undefined, document,
+		(path: string, body: unknown) => { posted.push([path, body]); return Promise.resolve({ body: {} }); }, (o: { title: string; text: string }) => { confirms.push(`${o.title} ${o.text}`); return Promise.resolve(true); }, "key", () => undefined, document,
 	) as { render: () => void; label: () => { text: string; title: string; thread: string | null; state: string | null } };
 	const buttons = () => { f.render(); return box.kids; };
 	const button = (value: string) => buttons().find((k) => k.attrs["data-testid"] === "presence-" + value)!;
@@ -3196,7 +3196,7 @@ function presenceSwitch(withSvg = true) {
 
 // Ship / Tidy / Rest (katy#154): the presence switch shows an icon per state, each with its own colour and shape, a
 // tooltip with its name and meaning (katy's presence labels when it sends them, else the page's own), and an aria-label.
-test("page: the presence switch shows Ship, Tidy and Rest as icons with colours, tooltips and aria-labels; the stored values are unchanged", () => {
+test("page: the presence switch shows Ship, Tidy and Rest as icons with colours, tooltips and aria-labels; the stored values are unchanged", async () => {
 	const p = presenceSwitch();
 	p.S.brij.presence = { presence: "here", since: "x", by: "test-pilot" };
 	const all = p.buttons();
@@ -3217,6 +3217,7 @@ test("page: the presence switch shows Ship, Tidy and Rest as icons with colours,
 	// A click sets the stored value; Rest asks first, by its name.
 	p.button("away").onclick!();
 	p.button("stop").onclick!();
+	await new Promise((r) => setTimeout(r, 0));
 	assert.deepEqual(p.posted, [["/api/presence", { presence: "away", key: "key" }], ["/api/presence", { presence: "stop", key: "key" }]]);
 	assert.match(p.confirms[0]!, /^Rest\? katy winds its team down: .* until you choose Ship or Tidy\.$/);
 	// No SVG support: the buttons still carry their names for assistive tech and tooltips.
@@ -3241,7 +3242,7 @@ test("page: the presence switch takes katy's names and meanings when katy sends 
 
 // Rest winds down (katy-rpc 1.26.37): katy's `windDown` on the pilot's presence drives the Rest button: Winding down…,
 // then Safe to switch, beside its moon, each opening katy's Winding down thread; leaving Rest clears both.
-test("page: the Rest button shows Winding down… and Safe to switch from katy's windDown, each opening its thread; an older katy's Rest is as before", () => {
+test("page: the Rest button shows Winding down… and Safe to switch from katy's windDown, each opening its thread; an older katy's Rest is as before", async () => {
 	const p = presenceSwitch();
 	const { S, opened, posted } = p;
 
@@ -3277,6 +3278,7 @@ test("page: the Rest button shows Winding down… and Safe to switch from katy's
 	assert.deepEqual([p.words(b), b.className, b.attrs["aria-checked"]], ["", "stop", "false"]);
 	assert.deepEqual(p.f.label(), { text: "Rest", title: b.title, thread: null, state: null });
 	b.onclick!();
+	await new Promise((r) => setTimeout(r, 0));
 	assert.deepEqual(posted, [["/api/presence", { presence: "stop", key: "key" }]], "outside Rest, Rest still sets stop");
 
 	// A malformed windDown (no thread) is ignored.
