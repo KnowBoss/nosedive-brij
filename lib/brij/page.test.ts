@@ -502,7 +502,7 @@ test("page keeps the chat in a resizable right panel, with a URL-driven frame on
 	assert.ok(html.includes("Math.max(340, Math.min(window.innerWidth * 0.75, window.innerWidth - e.clientX))"), "between 340 px and 75%");
 	assert.ok(html.includes('grip.addEventListener("dblclick"'), "a double-click resets it");
 	assert.ok(html.includes("#panel{width:var(--panel-w,560px);min-width:340px;max-width:75vw;"), "560 px by default");
-	assert.ok(html.includes("@media (max-width:900px){#main,#grip{display:none}#panel{width:100%;max-width:none}}"), "below 900 px only the chat, and the Katy button");
+	assert.ok(html.includes("@media (max-width:900px){#main,#grip{display:none}#panel{width:100%;min-width:0;max-width:none}}"), "below 900 px only the chat, and the Katy button, with no 340 px floor: a 320 px screen fits");
 	// The Agents and open buttons are icons, and Agents sits in the top bar.
 	const header = html.match(/<header id="bar">[\s\S]*?<\/header>/)![0];
 	assert.match(header, /<button type="button" class="glyph" id="leftkaty" data-testid="left-katy" title="Katy: connecting\.\.\." aria-label="Katy \(connecting\.\.\.\)"><svg [^>]*aria-hidden="true"[^>]*>[\s\S]*?<\/svg><span class="dot" id="session" data-testid="katy-status"><\/span><\/button>/, "Katy is a people icon in the header, carrying katy's status dot");
@@ -521,6 +521,9 @@ test("page collapses threads to one line each, all at once or one by one, kept i
 	const html = page("n");
 	for (const text of ['"Collapse all"', '"Expand all"', 'data-testid", "fold-all"', 'data-testid", "thread-line"', '"brij-fold-all-"', '"brij-fold-"', "Fold.set(t.id, false)", "Fold.set(t.id, true)"]) assert.ok(html.includes(text), text);
 	assert.ok(html.includes('S.view !== "approvals" && Fold.folded(t.id)'), "approval records and pinned cards are left alone");
+	// On a phone the line has no room for its chips, gist, state, replies and time: it wraps, keeping at least 8em of
+	// gist, so the gist never shrinks to nothing and the time is never cut off at the right edge.
+	assert.ok(html.includes(".thread.folded>button.line{flex-wrap:wrap;row-gap:2px}.thread.folded>button.line .gist{flex:1 1 8em}"), "a narrow line wraps");
 });
 
 test("page: the fold-all toggle reads Collapse all while any thread in the tab is expanded, Expand all once none is", () => {
@@ -3470,15 +3473,20 @@ test("page: ticked by a link (a parked thread opened from elsewhere), the box sa
 	const v = parkedViews(S, threads);
 	const lb = v.box()!;
 	const cb = lb.childNodes[0]! as FakeEl & { checked: boolean };
-	assert.match(lb.title, /^Ticked when you opened a parked thread; untick to hide them again\. Hide the parked threads/);
+	// One wording, PARKED_WHY, for the tooltip, the aria-label and the touch line, so they can't drift apart.
+	const reason = "ticked when you opened a parked thread; untick it to hide them again";
+	assert.ok(page("n").includes(`var PARKED_WHY = "T${reason.slice(1)}";`), "the reason is written once");
+	assert.ok(lb.title.startsWith(`T${reason.slice(1)}. Hide the parked threads`), lb.title);
 	assert.equal(lb.attrs["data-by-link"], "1");
-	assert.equal(cb.attrs["aria-label"], "Include parked (1), ticked when you opened a parked thread; untick to hide them again");
+	assert.equal(cb.attrs["aria-label"], `Include parked (1), ${reason}`);
 	assert.equal(lb.textContent, "Include parked (1)", "the row stays as short as before: the why is on its tooltip and its label");
 	// A touch screen has no tooltip: the why is also a muted line under the tabs (out of the row, which scrolls sideways).
 	const why = v.why()!;
-	assert.deepEqual([why.className, why.textContent], ["hidden-note parkedwhy", "Include parked was ticked when you opened a parked thread; untick it to hide them again."]);
+	assert.deepEqual([why.className, why.textContent], ["hidden-note parkedwhy", `Include parked: ${reason}.`]);
 	const css = page("n").match(/<style>([\s\S]*?)<\/style>/)![1]!;
-	assert.ok(css.includes("@media (hover:hover){.hidden-note.parkedwhy,#viewsnote:has(>.parkedwhy:only-child){display:none}}"), "with a mouse the tooltip says it: no line, and no empty gap under the tabs");
+	// Two rules, not one selector list: a browser without :has() drops only the empty-gap guard, and the line stays
+	// hidden for a mouse there too.
+	assert.ok(css.includes("@media (hover:hover){.hidden-note.parkedwhy{display:none}#viewsnote:has(>.parkedwhy:only-child){display:none}}"), "with a mouse the tooltip says it: no line, and no empty gap under the tabs");
 	// The pilot's own untick, or tick, is theirs: the why goes.
 	cb.checked = false;
 	cb.onchange!();
