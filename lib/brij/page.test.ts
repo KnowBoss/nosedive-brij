@@ -650,7 +650,7 @@ test("page's thread Actions popover: two clicks to Where's this at?, Explain / h
 	assert.ok(html.includes('x.setAttribute("aria-describedby", h.id);') && html.includes('var h = el("span", "hint", hint);'), "each item's hint is a line of its own: on focus and on a phone, not hover only");
 	assert.ok(html.includes('ev.key === "ArrowDown" || ev.key === "ArrowUp"') && html.includes('ev.key !== "Escape" || ev.defaultPrevented || S.actions === null'), "arrows move, Esc closes and refocuses");
 	assert.ok(html.includes("@media (pointer:coarse){.tmenuwrap .menu button{min-height:44px}}"), "44 px items on touch");
-	assert.ok(html.includes("var first = actionsShown !== id;") && html.includes("requestAnimationFrame(function () { placeMenu(m, first); });"), "placed as the thread menu is: upward when there's no room below");
+	assert.ok(html.includes("var first = actionsShown !== id;") && html.includes("placeMenu(m, first);\n"), "placed as the thread menu is: upward when there's no room below");
 	for (const gone of ['"Close anyway"', '"close-anyway"', "startClose(", "S.closing", 'act("/api/resolve"']) assert.ok(!html.includes(gone), `no ${gone}`);
 	assert.ok(html.includes("var ASKED = {") && html.includes('" is checking where it\'s at\\u2026"'), "what katy is doing meanwhile");
 	assert.ok(html.includes('"snoozed until " + snoozeWhen(snoozed)'));
@@ -1917,17 +1917,22 @@ test("page's thread menu opens upward only where all of it can be seen, and scro
 	assert.ok(html.includes("requestAnimationFrame(function () { placeMenu(m, first); });"), "placed before it is painted");
 	assert.ok(html.includes("var first = menuShown !== id;") && html.includes("menuShown = null; renderFeed();"), "scrolled to only when it opens, not on each redraw");
 	assert.ok(html.includes(".tmenuwrap .menu.up{top:auto;bottom:calc(100% + 4px)}"));
-	const start = html.indexOf("function placeMenu(m, scroll) {");
+	const start = html.indexOf("var menuTop = 0;");
 	const end = html.indexOf("\n}\n", html.indexOf("function menuUp(feed, at, height, scrollTop) {")) + 3;
 	const fn = html.slice(start, end);
 	let feed = { top: 100, bottom: 700 };
 	let scrollTop = 0;
 	const $ = () => ({ getBoundingClientRect: () => feed, get scrollTop() { return scrollTop; } });
 	const place = new Function("$", `${fn}; return placeMenu;`)($) as (m: unknown, scroll: boolean) => void;
-	// The button is 24 px tall and the menu, measured where it first lands (below the button), is `height` tall.
+	// The button is 24 px tall and the menu, measured where it first lands (below the button), is `height` tall, or its
+	// max-height when that is less.
 	const menu = (btnTop: number, height: number, scroll = true) => {
 		const top = btnTop + 28;
-		const m = { isConnected: true, className: "menu", scrolled: null as unknown, parentNode: { getBoundingClientRect: () => ({ top: btnTop, bottom: btnTop + 24 }) }, getBoundingClientRect: () => ({ top, bottom: top + height }), scrollIntoView(o: unknown) { this.scrolled = o; } };
+		const wrap = { scrolled: null as unknown, getBoundingClientRect: () => ({ top: btnTop, bottom: btnTop + 24 }), scrollIntoView(o: unknown) { this.scrolled = o; } };
+		const m = {
+			isConnected: true, className: "menu", scrolled: null as unknown, scrollTop: 0, onscroll: null as null | (() => void), style: { maxHeight: "" }, parentNode: wrap,
+			getBoundingClientRect: () => ({ top, bottom: top + Math.min(height, parseFloat(m.style.maxHeight) || Infinity) }), scrollIntoView(o: unknown) { this.scrolled = o; },
+		};
 		place(m, scroll);
 		return m;
 	};
@@ -1948,6 +1953,79 @@ test("page's thread menu opens upward only where all of it can be seen, and scro
 	assert.equal(menu(250, 608).className, "menu", "more room below: down");
 	scrollTop = 0;
 	feed = { top: 100, bottom: 700 };
+});
+
+// In a short window (1280x640) the ~608 px Actions menu was taller than the ~340 px feed: its last items needed the feed
+// scrolled, and opening it scrolled its button away.
+test("page's thread menu is no taller than the feed less its button, scrolls inside itself, and keeps its button and its scroll in view", () => {
+	const html = page("n");
+	assert.ok(html.includes("box-shadow:0 6px 24px rgba(0,0,0,.18);overflow-y:auto;overscroll-behavior:contain}"), "it scrolls inside itself, not the feed past its end");
+	const start = html.indexOf("var menuTop = 0;");
+	const end = html.indexOf("\n}\n", html.indexOf("function menuUp(feed, at, height, scrollTop) {")) + 3;
+	const fn = html.slice(start, end);
+	let scrollTop = 0;
+	const feed = { top: 216, bottom: 556 };
+	const $ = () => ({ getBoundingClientRect: () => feed, get scrollTop() { return scrollTop; } });
+	const place = new Function("$", `${fn}; return placeMenu;`)($) as (m: unknown, scroll: boolean) => void;
+	const menu = (btnTop: number, height: number, scroll = true) => {
+		const top = btnTop + 28;
+		const wrap = { scrolled: null as unknown, getBoundingClientRect: () => ({ top: btnTop, bottom: btnTop + 24 }), scrollIntoView(o: unknown) { this.scrolled = o; } };
+		const m = {
+			isConnected: true, className: "menu", scrolled: null as unknown, scrollTop: 0, onscroll: null as null | (() => void), style: { maxHeight: "" }, parentNode: wrap,
+			getBoundingClientRect: () => ({ top, bottom: top + Math.min(height, parseFloat(m.style.maxHeight) || Infinity) }), scrollIntoView(o: unknown) { this.scrolled = o; },
+		};
+		place(m, scroll);
+		return m;
+	};
+	// The 340 px feed less the 24 px button, its 4 px gap and 4 px to spare: the menu and its button both fit in it.
+	const top = menu(473, 608);
+	assert.equal(top.style.maxHeight, "308px");
+	assert.ok(308 + 4 + 24 <= feed.bottom - feed.top, "button and menu fit in the feed together");
+	assert.deepEqual(top.parentNode.scrolled, { block: "nearest" }, "its button, if partly out of view, comes into view as it opens");
+	assert.equal(menu(473, 608, false).parentNode.scrolled, null, "not on a redraw: the pilot may scroll away");
+	assert.equal(menu(300, 72).style.maxHeight, "308px", "a short menu is as tall as it is");
+	// With the cap, the bottom thread's menu fits above its button once the feed scrolls up a little (the scroll-up
+	// branch of menuUp), rather than hanging below the feed's end.
+	scrollTop = 800;
+	assert.equal(menu(500, 608).className, "menu up");
+	scrollTop = 0;
+	// A redraw makes a new menu every few seconds: it keeps where the pilot scrolled it; a new opening starts at its top.
+	const first = menu(473, 608);
+	first.scrollTop = 150;
+	first.onscroll!();
+	assert.equal(menu(473, 608, false).scrollTop, 150, "a redraw keeps the menu's scroll");
+	assert.equal(menu(473, 608).scrollTop, 0, "opened again: at its top");
+});
+
+test("page's Actions menu takes the focus once placed, without scrolling the feed: its button stays in view", () => {
+	const html = page("n", "KEY");
+	assert.ok(!html.includes("live[actionsFocus].focus();"), "no plain focus that centres the item");
+	const dom = fakeDom();
+	const frames: (() => void)[] = [];
+	const log: string[] = [];
+	const S = { actions: "t1", brij: {}, parking: {}, threads: { t1: { state: "open" } } };
+	const deps = (focus: number): Record<string, unknown> => ({
+		S, el: dom.el, katyName: () => "Katy", openRecommendation: () => null, clock: () => "9:00", tomorrowAt9: () => new Date(), stale: () => false, threadAct() {}, askHelp() {}, requestClose() {},
+		Fold: { set() {} }, parkThread() {}, isParked: () => false,
+		requestAnimationFrame: (f: () => void) => frames.push(f), renderFeed() {}, refocusActions() {}, placeMenu: (_m: unknown, scroll: boolean) => log.push(`place ${scroll}`), actionsShown: null, actionsFocus: focus, document: dom.document,
+	});
+	const open = (focus: number) => {
+		const d = deps(focus);
+		const menu = new Function(...Object.keys(d), `${html.slice(html.indexOf("function actionsMenu(t, checking)"), html.indexOf("var actionsFocus = -1;"))}; return actionsMenu;`)(...Object.values(d)) as (t: unknown, checking: boolean) => FakeEl;
+		const m = menu({ id: "t1", state: "open", messages: [] }, false).childNodes[1]! as FakeEl & { isConnected: boolean };
+		m.isConnected = true;
+		for (const x of m.childNodes as (Omit<FakeEl, "focus"> & { focus: (o: unknown) => void; scrollIntoView?: (o: unknown) => void })[]) {
+			const key = x.attrs["data-action"];
+			x.focus = (o: unknown) => log.push(`focus ${key} ${JSON.stringify(o)}`);
+			x.scrollIntoView = (o: unknown) => log.push(`show ${key} ${JSON.stringify(o)}`);
+		}
+		log.length = 0;
+		frames.splice(0).forEach((f) => f());
+		return log.slice();
+	};
+	assert.deepEqual(open(0), ['focus status {"preventScroll":true}', "place true", 'show status {"block":"nearest"}'], "clicked open: the first item, after nothing scrolled");
+	assert.deepEqual(open(-2), ['focus drop {"preventScroll":true}', "place true", 'show drop {"block":"nearest"}'], "ArrowUp: the last item, the menu scrolled to it");
+	assert.deepEqual(open(-1), ["place true"], "a redraw (no focus asked for): placed only");
 });
 
 // A destructive action needs a confirm or undo: Delete no longer sits beside Reopen.

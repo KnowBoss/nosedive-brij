@@ -47,7 +47,7 @@ button.keep{border-color:var(--warn);color:var(--warn);font-variant-numeric:tabu
 .checking{color:var(--warn);font-style:italic}
 button.help{float:right;margin-left:6px;padding:0 7px;min-width:22px;line-height:18px;border-radius:999px;font-size:12px;font-weight:700}button.help:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.headrow{display:flex;gap:6px;align-items:flex-start}.headrow>button.line.head{flex:1}.headrow>button.help{float:none;margin:0}.threadmountactions{display:inline-flex;gap:6px}.threadmountactions:empty{display:none}.threadmountactions button{padding:0 8px;line-height:20px;font-size:12px}.settled a{color:var(--accent)}@media (pointer:coarse){button.help{min-width:44px;min-height:44px}}@media (pointer:coarse){.threadmountactions button{min-width:44px;min-height:44px}}
 .tmenuwrap{position:relative;display:inline-flex}
-.tmenuwrap .menu{position:absolute;z-index:10;right:0;top:calc(100% + 4px);min-width:220px;padding:4px;border:1px solid var(--line);border-radius:8px;background:var(--panel);box-shadow:0 6px 24px rgba(0,0,0,.18)}
+.tmenuwrap .menu{position:absolute;z-index:10;right:0;top:calc(100% + 4px);min-width:220px;padding:4px;border:1px solid var(--line);border-radius:8px;background:var(--panel);box-shadow:0 6px 24px rgba(0,0,0,.18);overflow-y:auto;overscroll-behavior:contain}
 .tmenuwrap .menu.up{top:auto;bottom:calc(100% + 4px)}
 .tmenuwrap .menu button{display:block;width:100%;text-align:left;border:0;border-radius:6px;padding:6px 8px;background:none;font-size:13px}
 .tmenuwrap .menu button:hover,.tmenuwrap .menu button:focus{background:var(--chip);outline:none}
@@ -3083,14 +3083,25 @@ function threadMenu(id) {
 }
 // The menu opens below its button, or above it when it doesn't fit below (the last thread's menu fell behind the
 // composer) but does above; when it opens, the feed scrolls just enough to show all of it, and not on each redraw
-// after, so the pilot can scroll away. Runs before the menu is painted.
+// after, so the pilot can scroll away. Runs before the menu is painted. Its button, if partly out of view, comes
+// into view first. The menu is no taller than the feed less its button, its 4 px gap and 4 px to spare, scrolling
+// inside itself past that (a short window's feed is shorter than the whole menu), so button and menu both fit in view
+// once placed. A redraw makes a new menu: it keeps where the pilot scrolled it, by wheel or by arrow keys (menuTop).
 var menuShown = null;
+var menuTop = 0;
 function placeMenu(m, scroll) {
 	if (!m.isConnected) return;
 	var f = $("feed");
+	if (scroll && m.parentNode.scrollIntoView) m.parentNode.scrollIntoView({ block: "nearest" });
+	var feed = f.getBoundingClientRect();
+	var at = m.parentNode.getBoundingClientRect();
+	m.style.maxHeight = feed.bottom - feed.top - (at.bottom - at.top) - 8 + "px";
 	var box = m.getBoundingClientRect();
-	if (menuUp(f.getBoundingClientRect(), m.parentNode.getBoundingClientRect(), box.bottom - box.top, f.scrollTop || 0)) m.className += " up";
+	if (menuUp(feed, at, box.bottom - box.top, f.scrollTop || 0)) m.className += " up";
 	if (scroll && m.scrollIntoView) m.scrollIntoView({ block: "nearest" });
+	if (scroll) menuTop = 0;
+	m.scrollTop = menuTop;
+	m.onscroll = function () { menuTop = m.scrollTop; };
 }
 // Upward only where all of it can be seen: the feed scrolls to show what hangs below its content, never what is cut
 // off above its top, so a menu taller than the room above the top thread's button was clipped by the feed. Down when
@@ -3217,13 +3228,17 @@ function actionsMenu(t, checking) {
 	wrap.appendChild(m);
 	var first = actionsShown !== id;
 	actionsShown = id;
-	requestAnimationFrame(function () { placeMenu(m, first); });
-	setTimeout(function () {
+	// The first (or, opened by ArrowUp, the last) item takes the focus without the scroll a plain focus makes (it centred
+	// the item, scrolling the button away); once the menu is placed, only the menu scrolls, to a last item.
+	requestAnimationFrame(function () {
+		if (!m.isConnected) return;
 		var live = items.filter(function (x) { return !x.disabled; });
-		if (actionsFocus === -2 && live.length) live[live.length - 1].focus();
-		else if (actionsFocus >= 0 && live[actionsFocus]) live[actionsFocus].focus();
+		var n = actionsFocus === -2 ? live[live.length - 1] : live[actionsFocus];
 		actionsFocus = -1;
-	}, 0);
+		if (n) n.focus({ preventScroll: true });
+		placeMenu(m, first);
+		if (n && n.scrollIntoView) n.scrollIntoView({ block: "nearest" });
+	});
 	return wrap;
 }
 var actionsFocus = -1;
