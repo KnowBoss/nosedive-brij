@@ -508,10 +508,13 @@ function matchSnippet(t, info, decisions, q, shown) {
 	if (!q || fold(shown).indexOf(q) >= 0) return "";
 	var hit = threadHaystack(t, info, decisions).filter(function (s) { return fold(s).indexOf(q) >= 0; })[0];
 	if (!hit) return "";
-	// Markdown's bold and code marks out (unless the query has them), so the excerpt reads as the card shows it.
+	// Markdown's bold and code marks out (unless the query has them), so the excerpt reads as the card shows it. The
+	// excerpt's whitespace is collapsed, so the query's is too (two spaces, a tab, an nbsp), or it wouldn't be found.
 	var flat = hit.replace(/\*\*|\x60/g, "").replace(/\s+/g, " ");
-	var r = matchRanges(flat, q)[0];
-	if (!r) { flat = hit.replace(/\s+/g, " "); r = matchRanges(flat, q)[0]; }
+	var fq = q.replace(/\s+/g, " ");
+	var r = matchRanges(flat, fq)[0];
+	if (!r) { flat = hit.replace(/\s+/g, " "); r = matchRanges(flat, fq)[0]; }
+	if (!r) return "";
 	var from = Math.max(0, r[0] - 16), to = Math.min(flat.length, r[1] + 30);
 	return (from ? "\u2026" : "") + flat.slice(from, to).trim() + (to < flat.length ? "\u2026" : "");
 }
@@ -2175,7 +2178,8 @@ function gistLine(t, text) {
 	if (!searching()) return g;
 	g.appendChild(markMatches(text, S.search));
 	var snip = matchSnippet(t, S.threads[t.id], S.decisions, S.search, text);
-	if (snip) { var s = markMatches(" \u2014 " + snip, S.search); s.className = "snip"; s.setAttribute("data-testid", "search-snippet"); g.appendChild(s); }
+	// The excerpt's whitespace is collapsed (matchSnippet), so its mark is found with the query's collapsed too.
+	if (snip) { var s = markMatches(" \u2014 " + snip, S.search.replace(/\s+/g, " ")); s.className = "snip"; s.setAttribute("data-testid", "search-snippet"); g.appendChild(s); }
 	return g;
 }
 // A search goes to the newest matches, as a tab switch does; clearing it puts the feed back where the pilot was before
@@ -2257,8 +2261,15 @@ function foldedLine(t) {
 	if (isNew(t)) line.insertBefore(askedBadge(), line.firstChild);
 	var tm = el("time", "", clock(lastAt));
 	line.appendChild(tm);
-	line.onclick = function () { var f = document.activeElement === line; Fold.set(t.id, false); seen(t.id); holdOn(t.id); renderFeed(); refocus(t.id, f); };
+	line.onclick = function () { var f = document.activeElement === line; Fold.set(t.id, false); seen(t.id); holdOn(t.id); renderFeed(); refocus(t.id, f); showMatch(t.id); };
 	return line;
+}
+// Under a search, a thread just opened scrolls its first marked match into view, so a long thread's match isn't left
+// below the fold; with no mark in its cards (the match in its title or an option's hint), it stays where it opened.
+function showMatch(id) {
+	if (!searching()) return;
+	var m = document.querySelector('[data-thread="' + id + '"] .msg .text mark');
+	if (m && m.scrollIntoView) m.scrollIntoView({ block: "center" });
 }
 // The Parked group's head under the open threads: "Parked (N)", a button that shows or hides them (collapsed on each load).
 // Katy may still ask in a parked thread (its words leave it parked): the head says so, New and Decide, even collapsed.
