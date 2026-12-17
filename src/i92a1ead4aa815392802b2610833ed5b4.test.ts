@@ -271,6 +271,36 @@ test("fixture: a failure removes only what it made, the version read and port in
 	}
 });
 
+test("fixture: katy is imported with the caller's session and tokens already gone from the env, and they come back after", async () => {
+	const cwd = outside();
+	// A katy that writes down, as it loads, the env it sees.
+	const katy = join(cwd, "katy-env");
+	const seen = join(cwd, "seen.json");
+	mkdirSync(join(katy, "lib", "katy"), { recursive: true });
+	writeFileSync(
+		join(katy, "lib", "katy", "commands.ts"),
+		`import { writeFileSync } from "node:fs";\nwriteFileSync(${JSON.stringify(seen)}, JSON.stringify(process.env));\nexport const BY_NAME = new Map();\nexport async function runCommand() {\n\treturn { ok: false, error: "boom" };\n}\n`,
+	);
+	writeFileSync(join(katy, "lib", "katy", "rpc-main.ts"), "");
+	const keys = ["KATY_SESSION", "KATY_TOKEN", "KATY_APP_PID", "KATY_STATE_PILOT", "BRIJ_DETACHED", "BRIJ_KATY_RPC", "GH_TOKEN", "GITHUB_TOKEN"];
+	const before = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+	for (const k of keys) process.env[k] = `caller-${k}`;
+	try {
+		const r = await runImpl(fixture, cwd, { threads: "1", messages: "1", into: join(cwd, "into"), katy });
+		assert.deepEqual([r.failed, r.json.code], [true, "failed"]);
+		const env = JSON.parse(readFileSync(seen, "utf8")) as Record<string, string>;
+		for (const k of keys) assert.equal(env[k], undefined, `${k} is gone when katy loads`);
+		assert.match(env.NOSEDIVE_HERO ?? "", /into[\\/]hero$/, "katy loads on the scratch hero");
+		for (const k of keys) assert.equal(process.env[k], `caller-${k}`, `${k} is back after`);
+	} finally {
+		for (const [k, v] of Object.entries(before)) {
+			if (v === undefined) delete process.env[k];
+			else process.env[k] = v;
+		}
+		rmSync(cwd, { recursive: true, force: true });
+	}
+});
+
 test("fixture: warns past 5,000 messages", async () => {
 	assert.equal(sizeWarning({ ...DEFAULTS, threads: 500, messages: 10 }), null, "5,000 exactly");
 	assert.match(sizeWarning({ ...DEFAULTS, threads: 500, messages: 10, long: 1 }) ?? "", /5001 messages is over 5000/);
