@@ -1315,7 +1315,7 @@ const viewRows = (p: ReturnType<typeof picker>) => p.dom.find("effort-options")!
 test("page's View menu filters the threads (No effort: untagged; All: every one), pins the focused effort with each New count, and never moves the checkout", () => {
 	const html = page("n");
 	assert.ok(html.includes('<div id="efforts" role="toolbar" aria-label="Efforts" data-testid="efforts" hidden></div>'), "the controls, hidden with no efforts");
-	assert.ok(html.includes("var list = threadList().filter(inEffort).filter(inSearch);"), "the chat and its tab counts show the filtered threads only");
+	assert.ok(html.includes("var list = threadList().filter(inEffort).filter(shownInSearch);"), "the chat and its tab counts show the filtered threads only");
 	assert.ok(html.includes("S.newByEffort = d.newByEffort || {};"), "from katy's newByEffort");
 	assert.ok(html.includes("else body.effort = selectedEffort();") && html.includes("else body.effort = q.effort || selectedEffort();"), "a new thread, sent or queued, carries its effort; a reply doesn't");
 	assert.ok(html.includes('<div class="newin" id="newin" data-testid="new-thread-in" aria-live="polite" hidden></div>'), "the composer says where a new thread goes");
@@ -1984,6 +1984,17 @@ test("page: thread search matches a message body, a reply, a card option's label
 	assert.equal(hit(searchThreads.body, "<b>"), false, "text, not markup");
 });
 
+// A cache keyed on a thread's counts and title kept an edited message matching its old text.
+test("page: thread search follows an edited message's text, its counts and title unchanged", () => {
+	const t = { id: "E", messages: [{ id: "e1", from: "pilot", title: "Plan", text: "Draft for PR 215", replies: [{ id: "e2", text: "ok" }] }] };
+	assert.equal(search.threadMatches(t, undefined, [], "215"), true, "before the edit: its old text");
+	t.messages[0]!.text = "Draft for PR 216";
+	assert.equal(search.threadMatches(t, undefined, [], "215"), false, "the old text no longer matches");
+	assert.equal(search.threadMatches(t, undefined, [], "216"), true, "the new text does");
+	t.messages[0]!.replies[0]!.text = "ok, 217";
+	assert.equal(search.threadMatches(t, undefined, [], "217"), true, "an edited reply too");
+});
+
 test("page: a folded thread under a search marks the match in its gist, or shows the words around a match its gist hasn't", () => {
 	const fold = (t: unknown, q: string) => decides({ decisions: [], closed: {}, threads: {}, search: q }).foldedLine(t).childNodes.find((n) => n.className === "gist")!;
 	const marks = (n: FakeEl): string[] => [...(n.tagName === "MARK" ? [n.textContent] : []), ...n.childNodes.flatMap(marks)];
@@ -2008,7 +2019,6 @@ test("page: a folded thread under a search marks the match in its gist, or shows
 test("page: a search with doubled whitespace, a tab or an nbsp finds its snippet and marks it, never throws", () => {
 	const fold = (t: unknown, q: string) => decides({ decisions: [], closed: {}, threads: {}, search: q }).foldedLine(t).childNodes.find((n) => n.className === "gist")!;
 	const marks = (n: FakeEl): string[] => [...(n.tagName === "MARK" ? [n.textContent] : []), ...n.childNodes.flatMap(marks)];
-	// Each its own thread id: the search cache keys a thread's folded text by its id and shape, not its words.
 	const t = (text: string) => ({ id: "W-" + JSON.stringify(text), messages: [{ id: "w1", from: "pilot", text: "Merge it", replies: [{ id: "w2", text }] }] });
 	for (const [q, text, why] of [
 		["PR  215", "The merge of PR  215 needs your approval.", "two spaces"],
@@ -2048,8 +2058,8 @@ test("page: the search box replaces the Comms subheader, counts its matches, say
 	assert.ok(!head.includes("threads, Decides and approvals"), "the subheader's words make room for it");
 	assert.ok(head.includes('<input type="search" id="tsearch" data-testid="thread-search" placeholder="Search threads (/)" aria-label="Search threads: titles, messages and Decide options"'), "a labelled search box in the header");
 	assert.ok(head.includes('<span id="tsearchn" data-testid="search-count" aria-live="polite" hidden></span>'), "its count, said politely");
-	assert.ok(html.includes("var list = threadList().filter(inEffort).filter(inSearch);"), "it narrows the effort-filtered threads, so groups and filters still apply");
-	assert.ok(html.includes("renderSearchCount(shown.length);"), "the count is the threads shown in this tab");
+	assert.ok(html.includes("var list = threadList().filter(inEffort).filter(shownInSearch);"), "it narrows the effort-filtered threads, so groups and filters still apply");
+	assert.ok(html.includes("renderSearchCount(shown.filter(inSearch).length);"), "the count is the matches shown in this tab");
 	assert.ok(html.includes('se.setAttribute("data-testid", "search-empty");') && html.includes('"No " + sv + " threads match \\u201c" + S.search.trim() + "\\u201d"'), "an empty result says so");
 	// The count, against a fake.
 	const count = { hidden: true, textContent: "" };
@@ -2157,9 +2167,9 @@ test("page: under a search, only words in matching threads count as growth, and 
 		for (const m of S.messages as { thread: string }[]) (by[m.thread] ??= { id: m.thread, messages: [] }).messages.push(m);
 		return Object.values(by);
 	};
-	const fns = new Function("S", "threadList", "threadOf", `${THREAD_SEARCH}${html.slice(html.indexOf("function searching()"), html.indexOf("function gistLine("))}${wc}; return { wordCount: wordCount, inSearch: inSearch };`)(
+	const fns = new Function("S", "threadList", "threadOf", `${THREAD_SEARCH}${html.slice(html.indexOf("function searching()"), html.indexOf("function gistLine("))}${wc}; return { wordCount: wordCount, inSearch: inSearch, shownInSearch: shownInSearch };`)(
 		S, threads, (m: { thread: string }) => m.thread,
-	) as { wordCount: () => number; inSearch: (t: unknown) => boolean };
+	) as { wordCount: () => number; inSearch: (t: unknown) => boolean; shownInSearch: (t: unknown) => boolean };
 	S.messages = [{ thread: "A", text: "PR 215", replies: [] }, { thread: "B", text: "other", replies: [] }];
 	assert.equal(fns.wordCount(), 2, "no search: every word");
 	S.search = "215";
@@ -2169,8 +2179,32 @@ test("page: under a search, only words in matching threads count as growth, and 
 	(S.messages as unknown[]).push({ thread: "A", text: "merged", replies: [] });
 	assert.equal(fns.wordCount(), 2, "one in a matching thread is");
 	S.outbox = [{ thread: "B", text: "queued" }];
-	assert.equal(fns.inSearch({ id: "B", messages: [{ text: "other", replies: [] }] }), true, "a thread with a queued message shows whatever the search");
+	assert.equal(fns.shownInSearch({ id: "B", messages: [{ text: "other", replies: [] }] }), true, "a thread with a queued message shows whatever the search");
+	assert.equal(fns.inSearch({ id: "B", messages: [{ text: "other", replies: [] }] }), false, "but it is no match");
 	assert.ok(html.includes('if (S.view === "open") {\n\t\tS.outbox.filter(function (q) { return !q.thread; })'), "a queued new thread shows under a search too");
+});
+
+test("page: under a search, a thread with a queued message and no match shows, but isn't in the match count, the effort note or a Sweep", () => {
+	const html = page("n");
+	const cut = (a: string, b: string) => html.slice(html.indexOf(a), html.indexOf(b));
+	const t = (id: string, effort: string, text: string) => ({ id, state: "open", effort, at: 0, messages: [{ id: id + "1", from: "pilot", text, replies: [] }] });
+	// A matches; B (here) and D (elsewhere) only have a queued message; C matches in another effort.
+	const all = [t("A", "x", "PR 215"), t("B", "x", "other"), t("C", "y", "215 elsewhere"), t("D", "y", "nothing")];
+	const S: Record<string, unknown> = { view: "open", search: "215", threads: {}, decisions: [], outbox: [{ thread: "B", text: "queued" }, { thread: "D", text: "queued" }] };
+	const inEffort = (x: { effort: string }) => x.effort === "x";
+	const inView = (x: { state: string }, v: string) => (v === "resolved" ? x.state === "resolved" : x.state !== "resolved");
+	const src = `${THREAD_SEARCH}${cut("function searching()", "function gistLine(")}${cut("function hiddenCount(view)", "function renderHidden(")}${cut("var SWEPT_MS", "// What the threads weigh")}`;
+	const f = new Function("S", "threadList", "inEffort", "inView", "byActivity", "localStorage", "location", `${src}; return { inSearch, shownInSearch, hiddenCount, sweepScope };`)(
+		S, () => all, inEffort, inView, () => 0, fakeStorage(), { port: "1" },
+	) as { inSearch: (t: unknown) => boolean; shownInSearch: (t: unknown) => boolean; hiddenCount: (v: string) => number; sweepScope: () => { id: string }[] };
+	const shown = all.filter(inEffort).filter(f.shownInSearch);
+	assert.deepEqual(shown.map((x) => x.id), ["A", "B"], "the queued thread shows beside the match");
+	assert.ok(html.includes("renderSearchCount(shown.filter(inSearch).length);"), "the box counts real matches only");
+	assert.equal(shown.filter(f.inSearch).length, 1, "one match, not two");
+	assert.equal(f.hiddenCount("open"), 1, "the note counts the match in another effort, not its queued thread");
+	assert.deepEqual(f.sweepScope().map((x) => x.id), ["A"], "a Sweep sends the match only");
+	S.search = "";
+	assert.deepEqual([all.filter(inEffort).filter(f.inSearch).length, f.hiddenCount("open"), f.sweepScope().length], [2, 2, 2], "no search: every thread counts");
 });
 
 test("page: a new thread sent from the composer clears the search first, so it shows; a reply leaves the search alone", () => {
