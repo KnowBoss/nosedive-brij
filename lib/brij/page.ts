@@ -3231,7 +3231,8 @@ document.addEventListener("keydown", function (ev) {
 });
 // The thread's quick actions, where Close was (Close got clicked just to ask where a thread stood; a picker offers, in
 // two clicks, how katy should engage with the thread). Close anyway and its countdown are gone (unused); Close is Wrap
-// up. Each item says what it does on a line of its own, so it reads on keyboard focus and on a phone, not only on hover.
+// up. Each item says what it does in its tooltip and, from a hidden span, as its accessible description (no longer on a
+// line of its own under the label: that made the menu too tall).
 // What the pilot asked katy in a thread that katy hasn't answered yet, said on its bar ("katy is explaining…").
 function askedNote(bar, id) {
 	var asked = (S.threads[id] && S.threads[id].asked) || S.asking[id] || (Object.keys(S.helping).some(function (k) { return k.indexOf(id + ":") === 0; }) ? "help" : null);
@@ -3296,8 +3297,9 @@ function actionsMenu(t, checking) {
 		x.setAttribute("data-action", key);
 		x.setAttribute("data-focus", "act:" + id + ":" + key);
 		x.title = hint;
-		var h = el("span", "hint", hint);
+		var h = el("span", "", hint);
 		h.id = "act-" + key + "-" + id;
+		h.hidden = true;
 		x.appendChild(h);
 		x.setAttribute("aria-describedby", h.id);
 		x.disabled = Boolean(off) || stale();
