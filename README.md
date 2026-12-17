@@ -271,7 +271,7 @@ own view in the left frame, and the name of the hero katy ships from follows Bri
   says so). A `--difit <url>` on `katy:agent` would be the portable source.
 - **The hero name**, the root `name` of the hero katy ships from (else the hero brij serves), links to **`/hero`**, the
   team's view of the hero, read from its files (no katy needed): the root's name, title and gist; its effort roots, each
-  with its branch, PR and who's on it (`meta.pilots`, or `meta.pilot`); the implementation repos in `.nosedive/repos` and
+  with its branch, PR and lead (`meta.lead`; else an older `meta.pilots` list, or the deprecated `meta.pilot`); the implementation repos in `.nosedive/repos` and
   the capes the root wears with their ref and commit; the `pilot` docs; the hero's `KATY.md`, rendered as the reader
   renders it; and the newest `katy:assessment` quality report, when there is one. On a phone the name moves to the sheet's
   top line.

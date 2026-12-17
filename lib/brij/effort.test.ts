@@ -69,12 +69,14 @@ test("chatView carries each thread's effort (null: the hero) and katy's newByEff
 		current: "brij-ui",
 		mode: "effort",
 		branch: "brij-ui",
-		efforts: [{ name: "brij-ui", stage: "implement", branch: "effort/brij-ui", heroPr: 12, pilot: "test-pilot" }],
+		efforts: [{ name: "brij-ui", stage: "implement", branch: "effort/brij-ui", heroPr: 12, lead: "test-pilot" }],
 	});
-	// katy's pilot and mine: mine: false marks an effort the pilot helps on (katy-rpc 1.26.65); only a boolean mine and a
-	// non-empty pilot are carried, so a row with no mine, or a non-boolean one, marks nothing.
+	// katy's lead and mine: mine: false marks an effort the pilot helps on (katy-rpc 1.26.65); only a boolean mine and a
+	// non-empty lead are carried (`lead` from katy-rpc 1.26.81, else `pilot`, its older name), so a row with no mine, or a non-boolean one, marks nothing.
 	const whose = effortsView({ efforts: [{ name: "a", pilot: "pilot-b", mine: false }, { name: "b", pilot: "pilot-a", mine: true }, { name: "c" }, { name: "d", pilot: "", mine: "false" }] }).efforts;
-	assert.deepEqual(whose.map((e) => [e.name, e.pilot, e.mine]), [["a", "pilot-b", false], ["b", "pilot-a", true], ["c", undefined, undefined], ["d", undefined, undefined]]);
+	assert.deepEqual(whose.map((e) => [e.name, e.lead, e.mine]), [["a", "pilot-b", false], ["b", "pilot-a", true], ["c", undefined, undefined], ["d", undefined, undefined]]);
+	const led = effortsView({ efforts: [{ name: "a", lead: "sam", mine: false }, { name: "b", lead: "sam", pilot: "alex", mine: false }, { name: "c", lead: "", pilot: "alex" }] }).efforts;
+	assert.deepEqual(led.map((e) => [e.name, e.lead]), [["a", "sam"], ["b", "sam"], ["c", "alex"]], "lead wins; an empty lead falls back to pilot");
 	assert.deepEqual(effortsView({ mode: "effort", effort: "a", efforts: [{ name: "a", stage: null, branch: "effort/a", heroPr: 12, heroPrUrl: "https://github.com/example/team/pull/12" }, { name: "b", heroPr: 3, heroPrUrl: null }, { name: "c", heroPr: 4, heroPrUrl: "javascript:alert(1)" }] }).efforts, [
 		{ name: "a", stage: null, branch: "effort/a", heroPr: 12, heroPrUrl: "https://github.com/example/team/pull/12" },
 		{ name: "b", stage: null, branch: null, heroPr: 3 },

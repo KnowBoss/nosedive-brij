@@ -2976,7 +2976,7 @@ test("page: Focus is in the header beside Katy (focus ⌖ <effort>, icon only on
 
 // Helping on another pilot's effort (katy-rpc 1.26.65): a handshake on the focus pill, its pilot named in the tooltip only.
 test("page: on another pilot's effort the focus pill shows a handshake, and only its tooltip names whose effort it is", () => {
-	const rows = [{ ...EFFORTS[0]!, pilot: "pilot-b", mine: false }, { ...EFFORTS[1]!, pilot: "pilot-a", mine: true }];
+	const rows = [{ ...EFFORTS[0]!, lead: "pilot-b", mine: false }, { ...EFFORTS[1]!, lead: "pilot-a", mine: true }];
 	const S: Record<string, unknown> = { brij: { efforts: { current: "audit-log", mode: "effort", branch: "nosedive/effort/audit-log", efforts: rows } }, threads: {}, newByEffort: {}, effort: null, focusOpen: false };
 	const p = picker(S);
 	p.renderEfforts();
@@ -3009,7 +3009,7 @@ test("page: on another pilot's effort the focus pill shows a handshake, and only
 	assert.equal(p.dom.$("focushelp")!.hidden, true);
 	assert.ok(!focus.title.includes("Helping"));
 	// The handshake shows whenever mine is false; a row with no mine, or a non-boolean one, marks nothing.
-	for (const row of [{ ...EFFORTS[0]!, pilot: "pilot-b" }, { ...EFFORTS[0]!, pilot: "pilot-b", mine: "false" }, { ...EFFORTS[0]!, pilot: "pilot-b", mine: 0 }] as { pilot: string; mine?: unknown }[]) {
+	for (const row of [{ ...EFFORTS[0]!, lead: "pilot-b" }, { ...EFFORTS[0]!, lead: "pilot-b", mine: "false" }, { ...EFFORTS[0]!, lead: "pilot-b", mine: 0 }] as { lead: string; mine?: unknown }[]) {
 		S.brij = { efforts: { current: "audit-log", mode: "effort", branch: "nosedive/effort/audit-log", efforts: [row] } };
 		p.renderEfforts();
 		assert.equal(p.dom.$("focushelp")!.hidden, true, `mine ${JSON.stringify(row.mine)}: nothing marked`);
@@ -3025,7 +3025,7 @@ test("page: on another pilot's effort the focus pill shows a handshake, and only
 
 // Another pilot's effort worked on the trunk (its branch is the trunk): katy's helper marker keeps it current, mode effort.
 test("page: helping on another pilot's effort that records to the trunk shows the handshake and the dialog's Helping line", () => {
-	const rows = [{ name: "shaping", stage: "design", branch: "main", heroPr: null, pilot: "pilot-b", mine: false }, { ...EFFORTS[0]!, pilot: "pilot-a", mine: true }];
+	const rows = [{ name: "shaping", stage: "design", branch: "main", heroPr: null, lead: "pilot-b", mine: false }, { ...EFFORTS[0]!, lead: "pilot-a", mine: true }];
 	const S: Record<string, unknown> = { brij: { efforts: { current: "shaping", mode: "effort", branch: "shaping", trunk: "main", efforts: rows } }, threads: {}, newByEffort: {}, effort: null, focusOpen: true };
 	const p = picker(S);
 	p.renderEfforts();
@@ -3040,9 +3040,9 @@ test("page: helping on another pilot's effort that records to the trunk shows th
 	assert.match(p.dom.$("focus")!.title, /^Helping on shaping: pilot-b's effort\./);
 });
 
-// A row with mine: false but no pilot still says it is someone else's: "another pilot".
+// A row with mine: false but no lead still says it is someone else's: "another pilot".
 test("page: another pilot's effort with no pilot named says 'another pilot' on the pill, in the dialog and in Focus on…", () => {
-	const rows = [{ ...EFFORTS[0]!, mine: false }, { ...EFFORTS[1]!, mine: false, pilot: "" }];
+	const rows = [{ ...EFFORTS[0]!, mine: false }, { ...EFFORTS[1]!, mine: false, lead: "" }];
 	const S: Record<string, unknown> = { brij: { efforts: { current: "audit-log", mode: "effort", branch: "nosedive/effort/audit-log", efforts: rows } }, threads: {}, newByEffort: {}, effort: null, focusOpen: true };
 	const p = picker(S);
 	p.renderEfforts();

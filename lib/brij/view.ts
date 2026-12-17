@@ -290,11 +290,11 @@ export type EffortsView = { current: string | null; mode: string; branch: string
  * (lib/brij/effort-age.ts): retired, its branch merged into the trunk and its root gone from it (or the branch deleted);
  * quiet, the days since its branch's last commit. `established` is katy's (katy-rpc 1.26.56): true when the trunk's roots
  * list the effort's root, false when its root is only on its effort branch (or a retire took it off); an older katy sends
- * none, and brij then marks nothing. `pilot` (its pilot's name) and `mine` (whether it is this pilot's) are katy's too:
+ * none, and brij then marks nothing. `lead` (its lead's name: katy's `lead`, else `pilot`, its name before katy-rpc 1.26.81) and `mine` (whether this pilot leads it) are katy's too:
  * `mine: false` is an effort the pilot helps on (katy-rpc 1.26.65 switches to it as its helper), and brij marks it
  * whenever `mine` is false; with no `mine`, or a non-boolean one, brij marks nothing.
  */
-export type EffortRow = { name: string; stage: string | null; branch: string | null; heroPr: number | null; heroPrUrl?: string | null; path?: string | null; established?: boolean; pilot?: string; mine?: boolean; retired?: boolean; quietDays?: number | null };
+export type EffortRow = { name: string; stage: string | null; branch: string | null; heroPr: number | null; heroPrUrl?: string | null; path?: string | null; established?: boolean; lead?: string; mine?: boolean; retired?: boolean; quietDays?: number | null };
 
 /** A hero PR's URL as katy records it (`…/pull/<n>` or `…/pullrequest/<n>`): katy's own case-sensitive pattern, so the two agree. */
 export const HERO_PR_URL = /^https:\/\/\S+\/(pull|pullrequest)\/([0-9]+)\/?$/;
@@ -312,6 +312,9 @@ export function heroPrRef(v: unknown): { heroPr: number | null; url: string | nu
 	return { heroPr, url: m && heroPr !== null ? s : null };
 }
 
+/** An effort row's lead: katy's `lead` (katy-rpc 1.26.81), else `pilot`, what an older katy calls it; "" for neither. */
+export const leadOf = (e: any): string => (typeof e?.lead === "string" && e.lead ? e.lead : typeof e?.pilot === "string" && e.pilot ? e.pilot : "");
+
 /** `katy:efforts`'s answer as the picker reads it. */
 export function effortsView(result: Record<string, any>): EffortsView {
 	const list = Array.isArray(result?.efforts) ? result.efforts : [];
@@ -321,7 +324,7 @@ export function effortsView(result: Record<string, any>): EffortsView {
 		mode: heroKey(String(result?.mode ?? HERO)),
 		branch: typeof result?.branch === "string" && result.branch ? result.branch : null,
 		...(typeof result?.trunk === "string" && result.trunk ? { trunk: result.trunk } : {}),
-		efforts: list.filter((e: any) => e && typeof e.name === "string").map((e: any) => ({ name: e.name, stage: typeof e.stage === "string" ? e.stage : null, branch: typeof e.branch === "string" ? e.branch : null, heroPr: Number.isInteger(e.heroPr) && e.heroPr > 0 ? e.heroPr : null, ...(heroPrRef(e.heroPrUrl).url ? { heroPrUrl: e.heroPrUrl.trim() } : {}), ...(typeof e.path === "string" ? { path: e.path } : {}), ...(typeof e.established === "boolean" ? { established: e.established } : {}), ...(typeof e.pilot === "string" && e.pilot ? { pilot: e.pilot } : {}), ...(typeof e.mine === "boolean" ? { mine: e.mine } : {}) })),
+		efforts: list.filter((e: any) => e && typeof e.name === "string").map((e: any) => ({ name: e.name, stage: typeof e.stage === "string" ? e.stage : null, branch: typeof e.branch === "string" ? e.branch : null, heroPr: Number.isInteger(e.heroPr) && e.heroPr > 0 ? e.heroPr : null, ...(heroPrRef(e.heroPrUrl).url ? { heroPrUrl: e.heroPrUrl.trim() } : {}), ...(typeof e.path === "string" ? { path: e.path } : {}), ...(typeof e.established === "boolean" ? { established: e.established } : {}), ...(leadOf(e) ? { lead: leadOf(e) } : {}), ...(typeof e.mine === "boolean" ? { mine: e.mine } : {}) })),
 	};
 }
 
