@@ -1534,11 +1534,12 @@ function renderWhere(put, info) {
 	}
 	put(row);
 }
-// The iteration Close iteration closes: the focused effort's, while its checkout records to \`<effort branch>.<n>\`.
+// The iteration Close iteration closes: the focused effort's, while its checkout records to \`<effort branch>.<n>\`. None on
+// another pilot's effort the pilot helps on: katy:push refuses a helper, so only its lead closes its iterations.
 function closeIterTarget(info) {
 	var cur = katyAt();
 	var it = info && info.iteration;
-	if (!it || cur === null || cur === "hero" || !(it.n >= 1) || !it.branch) return null;
+	if (!it || cur === null || cur === "hero" || !(it.n >= 1) || !it.branch || helpingOn(info, cur)) return null;
 	return { effort: cur, n: it.n, branch: it.branch };
 }
 var closeIterPanel = null;
@@ -1566,12 +1567,12 @@ function renderCloseIter(pop, info) {
 	say.appendChild(el("b", "", "Close iteration " + it.n + " of " + it.effort + ". "));
 	say.appendChild(el("span", "", "Katy merges the trunk into "));
 	say.appendChild(el("code", "", it.branch));
-	say.appendChild(el("span", "", ", compacts the effort's branch and opens its PR. Each push and the merge wait for your word in Katy's thread."));
+	say.appendChild(el("span", "", " and pushes it, compacts the effort's branch and opens its PR. The effort branch's force-push and the merge wait for your word in Katy's thread."));
 	p.appendChild(say);
 	var set = el("fieldset", "closeiternext");
 	set.appendChild(el("legend", "", "Once the PR merges"));
-	var nextBranch = it.branch.replace(/\.\d+$/, "") + "." + (it.n + 1);
-	[["iteration", "Start iteration " + (it.n + 1), "Katy cuts " + nextBranch + " from the trunk"], ["done", "The effort is done", "No next iteration: Katy retires " + it.effort]].forEach(function (o) {
+	// The next iteration's branch is katy's to name: the page says only its number.
+	[["iteration", "Start iteration " + (it.n + 1), "Katy cuts iteration " + (it.n + 1) + " from the trunk"], ["done", "The effort is done", "No next iteration: Katy retires " + it.effort]].forEach(function (o) {
 		var lab = el("label", "opt");
 		var r = el("input", "");
 		r.type = "radio";
@@ -1597,7 +1598,7 @@ function renderCloseIter(pop, info) {
 	go.setAttribute("data-testid", "close-iteration-go");
 	go.disabled = !ready || !S.closeIter.next || !!S.closeIterAsking;
 	go.title = !ready ? "katy isn't serving brij: ask katy in a thread" : !S.closeIter.next ? "Choose what follows the merge first" : "Starts a thread where Katy runs the close";
-	go.onclick = function () { if (!go.disabled) closeIteration(it.effort, S.closeIter.next); };
+	go.onclick = function () { if (!go.disabled) closeIteration(it, S.closeIter.next); };
 	// Esc cancels here first (the popover's own Esc closes it next); Enter on a choice asks, as the button does.
 	p.onkeydown = function (ev) {
 		if (ev.key === "Escape") { ev.stopPropagation(); if (ev.preventDefault) ev.preventDefault(); no.onclick(); return; }
@@ -1610,13 +1611,14 @@ function renderCloseIter(pop, info) {
 	closeIterPanel = p;
 	if (p.parentNode !== pop) pop.appendChild(p);
 }
-function closeIteration(effort, next) {
+function closeIteration(it, next) {
 	if (S.closeIterAsking || (next !== "iteration" && next !== "done")) return;
 	S.closeIterAsking = true;
 	closeCloseIter();
 	renderEfforts();
 	var idem = "ci" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-	api("/api/close-iteration", { effort: effort, next: next, idem: idem, key: APPROVER }).then(function (r) {
+	// The iteration the pilot saw: brij refuses (409 moved) if the checkout moved on since, never closing another one.
+	api("/api/close-iteration", { effort: it.effort, branch: it.branch, iteration: it.n, next: next, idem: idem, key: APPROVER }).then(function (r) {
 		S.closeIterAsking = false;
 		renderEfforts();
 		if (!r.ok) {
