@@ -69,7 +69,7 @@ function fakeDom(modal = true) {
 	return { doc, win, dialog, byTest, ...run };
 }
 
-test("askPilot: a modal dialog, labelled and described, the focus on its confirm; the confirm resolves true, focus back where it was", async () => {
+test("askPilot: a modal dialog, labelled and described, the focus on Cancel when destructive (on its confirm otherwise); the confirm resolves true, focus back where it was", async () => {
 	const d = fakeDom();
 	const opener = d.doc.createElement("button");
 	d.doc.body.appendChild(opener);
@@ -81,7 +81,7 @@ test("askPilot: a modal dialog, labelled and described, the focus on its confirm
 	assert.deepEqual([box.attrs["aria-labelledby"], box.attrs["aria-describedby"]], ["brijask-title", "brijask-text"]);
 	assert.deepEqual(box.children.map((c) => c.textContent || c.children.map((b) => b.textContent).join("|")), ["Delete this closed thread?", "It goes for good.", "Cancel|Delete"]);
 	assert.equal(d.byTest("ask-yes")!.className, "yes danger");
-	assert.equal(d.doc.activeElement, d.byTest("ask-yes"), "Enter confirms, as a native confirm's OK has the focus");
+	assert.equal(d.doc.activeElement, d.byTest("ask-no"), "a destructive ask (danger) starts on Cancel: a stray Enter never deletes");
 	d.byTest("ask-yes")!.fire("click");
 	assert.equal(await asked, true);
 	assert.deepEqual([d.dialog(), box.open, d.doc.activeElement], [null, false, opener], "gone, the focus back on what opened it");
@@ -91,6 +91,7 @@ test("askPilot: Esc, the dialog's cancel, Cancel and a click on the backdrop eac
 	for (const how of ["escape", "cancel", "no", "backdrop"] as const) {
 		const d = fakeDom();
 		const asked = d.askPilot({ title: "Fire ada-ash?" });
+		assert.equal(d.doc.activeElement, d.byTest("ask-yes"), "not destructive: Enter confirms, as a native confirm's OK has the focus");
 		const box = d.dialog()!;
 		let stopped = false;
 		if (how === "escape") box.fire("keydown", { key: "Escape", stopPropagation: () => { stopped = true; } });
@@ -132,4 +133,25 @@ test("askPilot: one at a time (a second ask cancels the first); with no showModa
 	framed.win.parent = { brijAsk: (o: unknown) => { parentAsks.push(o); return Promise.resolve(true); } };
 	assert.equal(await framed.askPilot({ title: "Fire ada-ash?" }), true);
 	assert.deepEqual([parentAsks, framed.dialog()], [[{ title: "Fire ada-ash?" }], null]);
+});
+
+test("/katy's Fire: while the pilot reads the question the frame never reloads under it; once answered it does again", async () => {
+	type El = { hidden?: boolean; value?: string; defaultValue?: string; textContent?: string; attrs: Record<string, string>; on: Record<string, (ev?: unknown) => void>; addEventListener: (e: string, f: (ev?: unknown) => void) => void; getAttribute: (k: string) => string | null };
+	const mk = (attrs: Record<string, string> = {}): El => ({ attrs, on: {}, addEventListener(e, f) { this.on[e] = f; }, getAttribute(k) { return this.attrs[k] ?? null; } });
+	const els: Record<string, El> = { hire: mk(), hirename: { ...mk(), value: "ada-voss", defaultValue: "ada-voss" }, hiresay: { ...mk(), textContent: "" }, standalone: { ...mk(), hidden: true } };
+	const fire = mk({ "data-fire": "ada-voss" });
+	let reloads = 0;
+	const location = { origin: "http://localhost:1", reload: () => reloads++ };
+	const host = { brijHire: () => Promise.resolve({ ok: true }), brijFire: () => Promise.resolve({ ok: false, error: "no" }), location };
+	const document = { getElementById: (id: string) => els[id] ?? null, querySelectorAll: () => [fire], activeElement: null as unknown };
+	let tick = () => {};
+	let answer: (yes: boolean) => void = () => {};
+	new Function("window", "document", "location", "setInterval", "askPilot", KATY_JS)({ parent: host }, document, location, (f: () => void) => (tick = f), () => new Promise<boolean>((r) => (answer = r)));
+	fire.on.click!();
+	tick();
+	assert.equal(reloads, 0, "the question is open: no reload");
+	answer(false);
+	await new Promise((r) => setTimeout(r, 0));
+	tick();
+	assert.equal(reloads, 1, "answered (Cancel): the reload runs again");
 });

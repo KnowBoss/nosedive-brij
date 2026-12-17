@@ -613,7 +613,7 @@ dialog.ask button:focus-visible{outline:2px solid var(--accent);outline-offset:2
  * Cancel, Esc or a click outside, in a modal dialog in the page. The browser's own confirm, alert and prompt dialogs are never
  * used: some embedded browsers (Claude Code's among them) block them. The dialog is modal (showModal: the rest of the
  * page is inert), its Tab stays on its own buttons, the focus starts on the confirm button (Enter confirms, as a native
- * confirm does) and goes back where it was once it closes. One at a time: a second ask first cancels the one open. In a
+ * confirm does; on Cancel for a destructive one, danger) and goes back where it was once it closes. One at a time: a second ask first cancels the one open. In a
  * frame (/katy), it opens on the brij page's own, as a toast does.
  */
 export const DIALOG = String.raw`
@@ -658,7 +658,8 @@ function brijAsk(o) {
 			if (d.parentNode) d.parentNode.removeChild(d);
 			// The focus goes back where it was; to the same control (by its test id) when a redraw replaced it meanwhile.
 			var tid = back && typeof back.getAttribute === "function" ? back.getAttribute("data-testid") : null;
-			if (back && !document.body.contains(back) && tid && typeof document.querySelector === "function") back = document.querySelector('[data-testid="' + tid + '"]');
+			// A test id a selector can't take (a quote in it) leaves the focus where it is: never an unsettled ask.
+			try { if (back && !document.body.contains(back) && tid && typeof document.querySelector === "function") back = document.querySelector('[data-testid="' + tid + '"]'); } catch (e) { back = null; }
 			if (back && typeof back.focus === "function" && document.body.contains(back)) back.focus();
 			resolve(answer);
 		};
@@ -681,7 +682,9 @@ function brijAsk(o) {
 		document.body.appendChild(d);
 		if (typeof d.showModal === "function") d.showModal();
 		else d.setAttribute("open", "");
-		yes.focus();
+		// The focus starts on the confirm button, so Enter confirms as a native confirm does; on a destructive ask (danger:
+		// Delete, Fire) on Cancel, so a stray Enter never deletes: Tab, then Enter, confirms.
+		(o.danger ? no : yes).focus();
 	});
 }
 window.brijAsk = brijAsk;
@@ -4296,6 +4299,7 @@ export const KATY_JS = String.raw`
 	// One key per page load: a second ask from this page is the same request, never a second thread.
 	var findIdem = "fw" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 	var busy = false;
+	var asking = false;
 	// PR watches (nosedive-katy#247): add and drop through brij's page too (brijWatchPr, brijUnwatchPr).
 	var wform = document.getElementById("watchform");
 	var wurl = document.getElementById("watchurl");
@@ -4310,7 +4314,7 @@ export const KATY_JS = String.raw`
 		if (find.parentNode) find.parentNode.title = find.title;
 	}
 	// Not while the pilot types or has typed a name, a request runs, or katy's refusal or Find work's word is showing.
-	function idle() { return !busy && !(input && (document.activeElement === input || input.value !== input.defaultValue)) && !(say && say.textContent) && !(findSay && findSay.textContent) && !(wurl && (document.activeElement === wurl || wurl.value)) && !(wthread && (document.activeElement === wthread || wthread.value)) && !(wsay && wsay.textContent); }
+	function idle() { return !busy && !asking && !(input && (document.activeElement === input || input.value !== input.defaultValue)) && !(say && say.textContent) && !(findSay && findSay.textContent) && !(wurl && (document.activeElement === wurl || wurl.value)) && !(wthread && (document.activeElement === wthread || wthread.value)) && !(wsay && wsay.textContent); }
 	// Nor while no one can see it: the tab is hidden, or brij's page hides this frame (another view in it, the phone's
 	// sheet closed). Each load asks katy for its status, which is costly, so a hidden frame asks nothing; a tick it
 	// skipped reloads it as soon as its tab shows again.
@@ -4372,7 +4376,10 @@ export const KATY_JS = String.raw`
 	fires.forEach(function (b) {
 		b.addEventListener("click", function () {
 			var name = b.getAttribute("data-fire");
+			// While the pilot reads the question the frame never reloads under it (idle): a native confirm paused the timer too.
+			asking = true;
 			askPilot({ title: "Fire " + name + "?", text: "It leaves katy's roster, so katy runs one subagent fewer at once. Hire it again any time.", yes: "Fire", danger: true }).then(function (yes) {
+				asking = false;
 				if (!yes || busy) return;
 				start();
 				host.brijFire(name).then(done, function () { done(null); });
@@ -4405,10 +4412,14 @@ export const KATY_JS = String.raw`
 	});
 	drops.forEach(function (b) {
 		b.addEventListener("click", function () {
-			if (!confirm("Stop watching this PR thread? Katy hears no more of its replies.")) return;
-			start();
-			var id = b.getAttribute("data-drop");
-			host.brijUnwatchPr(id).then(function (r) { watched(false)(r && r.ok ? { ok: true, dropped: id } : r); }, function () { watched(false)(null); });
+			asking = true;
+			askPilot({ title: "Stop watching this PR thread?", text: "Katy hears no more of its replies.", yes: "Stop watching", danger: true }).then(function (yes) {
+				asking = false;
+				if (!yes || busy) return;
+				start();
+				var id = b.getAttribute("data-drop");
+				host.brijUnwatchPr(id).then(function (r) { watched(false)(r && r.ok ? { ok: true, dropped: id } : r); }, function () { watched(false)(null); });
+			});
 		});
 	});
 })();
