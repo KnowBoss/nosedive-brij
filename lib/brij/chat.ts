@@ -4,7 +4,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
 import { BrijError } from "./hero.ts";
 import { HERO_SINCE, isHero } from "./hero-mode.ts";
-import { type Katy, type KatyLink, pilotOf } from "./katy.ts";
+import { isBusy, type Katy, type KatyLink, pilotOf } from "./katy.ts";
 import { type Pilot, pilotCommands } from "./pilot.ts";
 import { type ChatView, chatView } from "./view.ts";
 
@@ -90,7 +90,8 @@ export function chatFeed(deps: ChatDeps) {
 						deps.send("messages", view);
 					}
 				} catch (e) {
-					deps.err(`brij: couldn't read katy's conversation: ${(e as Error).message}`);
+					// Busy through its retries (katy's log lock held): this read is skipped quietly; katy's next `changed` reads again.
+					if (!isBusy(e)) deps.err(`brij: couldn't read katy's conversation: ${(e as Error).message}`);
 				}
 			} while (again);
 		} finally {

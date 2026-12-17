@@ -3,6 +3,7 @@
 // Kept as String.raw so the client's regexes stay as written; the client avoids backticks and "${".
 
 import { SWEEP_MAX } from "./chat.ts";
+import { BUSY_NOTE } from "./katy.ts";
 import { AGENT_NAME, findWorkWhy, prLabel, repoName, rosterFull, suggestName, type Pool, type PoolAgent, type PoolDoc } from "./agents.ts";
 import { brainHref, brainLabel, type BrainRow, type Brains, LEFTOVER_TITLE, ORPHANED_TITLE, size } from "./brains.ts";
 
@@ -485,7 +486,10 @@ function brijToast(text, kind) {
 	return t;
 }
 window.brijToast = brijToast;
+// Katy busy through brij's quiet retries (its log lock held): a soft note that fades, not an error to dismiss.
+var BUSY_NOTE = ${JSON.stringify(BUSY_NOTE)};
 function toast(text, kind) {
+	if (text === BUSY_NOTE) kind = "info";
 	try {
 		if (window.parent !== window && typeof window.parent.brijToast === "function") return window.parent.brijToast(text, kind);
 	} catch (e) {}
