@@ -347,3 +347,22 @@ test("the chat's feed: a busy katy (its log lock held) skips the read at once, n
 	await other.read();
 	assert.equal(errs.length, 1, "any other failure is still logged");
 });
+
+test("the chat's feed waits FEED_DEBOUNCE_MS (200 ms) after katy's change: a burst of changes is one conversation read", async () => {
+	const { chatFeed, FEED_DEBOUNCE_MS } = await import("./chat.ts");
+	assert.equal(FEED_DEBOUNCE_MS, 200);
+	let reads = 0;
+	const katy = { link: () => ({ state: "ready" }), call: async () => (reads++, { threads: [], items: [] }) } as unknown as Katy;
+	const feed = chatFeed({ katy, pilot: { user: "test-pilot", doc: null, device: "d" }, send: () => {}, err: () => {} });
+	// A sweep's burst: five changes 20 ms apart, well inside the window (the 30 ms it was read up to four times).
+	const start = Date.now();
+	for (let i = 0; i < 5; i++) {
+		feed.refresh();
+		await new Promise((r) => setTimeout(r, 20));
+	}
+	if (Date.now() - start < FEED_DEBOUNCE_MS) assert.equal(reads, 0, "still inside the window: nothing read yet");
+	await until(() => reads, (n) => n > 0, 2000, "the read");
+	await new Promise((r) => setTimeout(r, FEED_DEBOUNCE_MS + 50));
+	assert.equal(reads, 1, "the burst was one read");
+	feed.stop();
+});

@@ -63,6 +63,13 @@ export type ChatDeps = {
 	wrote?: () => void;
 };
 
+/**
+ * How long brij waits after katy's `changed` before it reads the conversation: a burst of events (a sweep writes
+ * several a second) is one read. Each read is a whole `thread` (megabytes on a busy hero), so a few events a burst
+ * saved outweigh the delay, which is well under katy's own pace.
+ */
+export const FEED_DEBOUNCE_MS = 200;
+
 /** The conversation as brij last read it from katy, kept current on katy's `changed` events. */
 export function chatFeed(deps: ChatDeps) {
 	let view: ChatView = { messages: [], threads: {}, lastAck: null, decisions: [], newByEffort: {} };
@@ -101,13 +108,13 @@ export function chatFeed(deps: ChatDeps) {
 			running = false;
 		}
 	};
-	/** Reads the conversation again soon (a burst of `changed` events is one read). */
+	/** Reads the conversation again soon (a burst of `changed` events within FEED_DEBOUNCE_MS is one read). */
 	const refresh = () => {
 		if (timer) return;
 		timer = setTimeout(() => {
 			timer = null;
 			void read();
-		}, 30);
+		}, FEED_DEBOUNCE_MS);
 	};
 	/** The conversation as katy has it now (one `thread` call), for an endpoint deciding on it; pushed to pages if it moved. */
 	const fresh = async (): Promise<ChatView> => {

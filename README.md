@@ -246,7 +246,7 @@ own view in the left frame, and the name of the hero katy ships from follows Bri
   name (rows with no repo last): one line per PR on one grid, its conventional-commit prefix as a muted tag (`fix(upload)`,
   `feat(api)!`), its title cut off with an ellipsis (the full title as a tooltip only when cut off), a trailing work item
   (`#4211`) as muted text (linked on Azure DevOps), its number as the link (`PR` when the URL gives none; the full title
-  as its tooltip and name, for keyboard and touch) and its state. It reloads its content in place every 10 s
+  as its tooltip and name, for keyboard and touch) and its state. It reloads its content in place every 30 s
   while visible. With no katy it says katy is not here and shows only what brij reads itself: the diffs, the checkout's
   branch and its worktrees. Nothing in katy names a worktree's difit yet, so brij finds them itself: each difit process
   this user runs, its working directory and the loopback port it listens on, from `/proc` (Linux only; elsewhere `/brij`

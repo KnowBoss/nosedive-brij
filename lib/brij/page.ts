@@ -3965,8 +3965,10 @@ button:focus-visible,summary:focus-visible,a:focus-visible{outline:2px solid var
 [hidden]{display:none!important}
 `;
 
-// /katy's script: Hire and Fire through brij's page (the frame's parent, same origin), and the 10 s reload; a doc's copy
-// button, and an expanded task kept open across reloads.
+/** How often `/katy` reloads itself while shown: each load reads katy:agents and katy:status (the latter costly). */
+export const KATY_RELOAD_MS = 60_000;
+// /katy's script: Hire and Fire through brij's page (the frame's parent, same origin), and the reload while shown; a
+// doc's copy button, and an expanded task kept open across reloads.
 export const KATY_JS = String.raw`
 (function () {
 	var copySay = document.getElementById("copysay");
@@ -4020,7 +4022,18 @@ export const KATY_JS = String.raw`
 		if (find.parentNode) find.parentNode.title = find.title;
 	}
 	// Not while the pilot types or has typed a name, a request runs, or katy's refusal or Find work's word is showing.
-	setInterval(function () { if (!busy && !(input && (document.activeElement === input || input.value !== input.defaultValue)) && !(say && say.textContent) && !(findSay && findSay.textContent)) location.reload(); }, 10000);
+	function idle() { return !busy && !(input && (document.activeElement === input || input.value !== input.defaultValue)) && !(say && say.textContent) && !(findSay && findSay.textContent); }
+	// Nor while no one can see it: the tab is hidden, or brij's page hides this frame (another view in it, the phone's
+	// sheet closed). Each load asks katy for its status, which is costly, so a hidden frame asks nothing; a tick it
+	// skipped reloads it as soon as its tab shows again.
+	function shown() {
+		if (document.visibilityState === "hidden") return false;
+		try { var f = window.frameElement; if (f && typeof f.getClientRects === "function" && !f.getClientRects().length) return false; } catch (e) {}
+		return true;
+	}
+	var missed = false;
+	setInterval(function () { if (!shown()) { missed = true; return; } if (idle()) location.reload(); }, ${KATY_RELOAD_MS});
+	if (typeof document.addEventListener === "function") document.addEventListener("visibilitychange", function () { if (missed && shown() && idle()) location.reload(); });
 	if (!host) {
 		if (form) form.hidden = true;
 		fires.forEach(function (b) { b.hidden = true; });
@@ -4155,8 +4168,8 @@ function brainsSection(brains: Brains | null, now: number): string {
  * Hire and Fire (hire a new agent, fire an idle one): a Hire form with a suggested first-last name, and Fire on each
  * idle card while more than one agent is left. They call brij's page (`brijHire`, `brijFire`), which holds the
  * approver key, so they work in brij's left frame (and its phone sheet), not standalone. The roster's length is how
- * many subagents katy runs at once. It reloads itself every 10 s, except while the pilot types a name or a request
- * runs. With every name busy it says
+ * many subagents katy runs at once. It reloads itself every 60 s (KATY_RELOAD_MS), except while the pilot types a name
+ * or a request runs, or while it is hidden (its tab, or brij's frame). With every name busy it says
  * "Roster full" (katy-rpc 1.26.38's `full`, else derived from the roster), worded by katy's `limit` (soft or hard).
  * Under the pool, katy's Brains (brainsSection).
  */
@@ -4197,7 +4210,7 @@ export function katyPage(pool: Pool = { agents: null, why: "brij hasn't read kat
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<noscript><meta http-equiv="refresh" content="10"></noscript>
+<noscript><meta http-equiv="refresh" content="${KATY_RELOAD_MS / 1000}"></noscript>
 <title>katy - Brij</title>
 <style>${KATY_CSS}</style>
 </head>
