@@ -200,6 +200,77 @@ test("fixture: npm run fixture refuses a flag it doesn't take", () => {
 	assert.match(JSON.parse(spawnSync(process.execPath, [main, "--bogus", "1"], { encoding: "utf8", cwd: tmpdir() }).stdout).error, /no --bogus: it takes --threads, .*--into, --katy/);
 });
 
+test("fixture: npm run fixture refuses a flag with no value, or another flag where its value goes", () => {
+	const main = fileURLToPath(new URL("../lib/brij/fixture-main.ts", import.meta.url));
+	const cwd = outside();
+	try {
+		for (const argv of [["--into"], ["--into", "--bogus"], ["--threads", "--seed", "1"], ["--seed", "1", "--katy"]]) {
+			const r = spawnSync(process.execPath, [main, ...argv], { encoding: "utf8", cwd });
+			assert.equal(r.status, 1, argv.join(" "));
+			const j = JSON.parse(r.stdout.trim());
+			assert.deepEqual([j.ok, j.code], [false, "invalid"], argv.join(" "));
+			assert.match(j.error, /takes a value/, argv.join(" "));
+		}
+		assert.deepEqual(readdirSync(cwd), [], "no dir named --bogus, nor anything else");
+	} finally {
+		rmSync(cwd, { recursive: true, force: true });
+	}
+});
+
+test("fixture: fails closed when git can't tell whether --into is in a repo", async () => {
+	const cwd = outside();
+	const repo = makeHero();
+	try {
+		// A repo git can't read (here a broken config; dubious ownership or permissions fail the same way): not "not a git repository".
+		writeFileSync(join(repo, ".git", "config"), "[core\nthis is not a config\n");
+		const err = spawnSync("git", ["-C", repo, "rev-parse", "--git-dir"], { encoding: "utf8", env: { ...gitEnv(), LC_ALL: "C" } });
+		assert.notEqual(err.status, 0, "git fails in it");
+		assert.doesNotMatch(err.stderr, /not a git repository/);
+		for (const into of [join(repo, "new"), join(repo, "kb", "new")]) {
+			const r = await runImpl(fixture, cwd, { threads: "1", into });
+			assert.deepEqual([r.failed, r.json.code], [true, "in-repo"], into);
+			assert.match(r.json.error, /git can't tell whether it is in a repo/);
+			assert.equal(existsSync(into), false, `${into} not made`);
+		}
+	} finally {
+		rmSync(repo, { recursive: true, force: true });
+		rmSync(cwd, { recursive: true, force: true });
+	}
+});
+
+test("fixture: a failure removes only what it made, the version read and port included", async () => {
+	const cwd = outside();
+	// A katy whose every command drops a file of someone else's in the --into dir, then fails (or succeeds, with no rpc.ts to read the version from).
+	const fakeKaty = (name: string, result: string, rpc: boolean) => {
+		const dir = join(cwd, name);
+		mkdirSync(join(dir, "lib", "katy"), { recursive: true });
+		writeFileSync(join(dir, "lib", "katy", "commands.ts"), `import { writeFileSync } from "node:fs";\nimport { dirname, join } from "node:path";\nexport const BY_NAME = new Map();\nexport async function runCommand(name, params, env) {\n\twriteFileSync(join(dirname(env.cwd), "theirs.txt"), "x");\n\treturn ${result};\n}\n`);
+		writeFileSync(join(dir, "lib", "katy", "rpc-main.ts"), "");
+		if (rpc) writeFileSync(join(dir, "lib", "katy", "rpc.ts"), `export const RPC_VERSION = "1.0.0";\n`);
+		return dir;
+	};
+	const failing = fakeKaty("katy-fails", `{ ok: false, error: "boom" }`, true);
+	const noRpc = fakeKaty("katy-no-rpc", `{ ok: true, id: "m1", thread: "t1" }`, false);
+	try {
+		// An --into dir that was there: what the fixture put in it goes, anything else stays.
+		for (const katy of [failing, noRpc]) {
+			const into = join(cwd, `into-${katy.split("/").at(-1)}`);
+			mkdirSync(into);
+			const r = await runImpl(fixture, cwd, { threads: "1", messages: "1", into, katy });
+			assert.equal(r.failed, true, JSON.stringify(r.json));
+			assert.deepEqual(readdirSync(into), ["theirs.txt"], katy);
+		}
+		// An --into dir the fixture made: it goes whole.
+		const made = join(cwd, "made");
+		const r = await runImpl(fixture, cwd, { threads: "1", messages: "1", into: made, katy: failing });
+		assert.deepEqual([r.failed, r.json.code], [true, "failed"]);
+		assert.match(r.json.error, /katy:connect failed: boom/);
+		assert.equal(existsSync(made), false, "the dir it made is gone");
+	} finally {
+		rmSync(cwd, { recursive: true, force: true });
+	}
+});
+
 test("fixture: warns past 5,000 messages", async () => {
 	assert.equal(sizeWarning({ ...DEFAULTS, threads: 500, messages: 10 }), null, "5,000 exactly");
 	assert.match(sizeWarning({ ...DEFAULTS, threads: 500, messages: 10, long: 1 }) ?? "", /5001 messages is over 5000/);

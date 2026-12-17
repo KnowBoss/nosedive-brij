@@ -404,7 +404,13 @@ npm run fixture -- --threads 300 --messages 10 --efforts 4 --questions 20 --seed
 
 It prints one line of JSON: `hero` (the scratch hero), `serve` (the command that runs brij on it, on a free `port`, with
 the scratch's own `NOSEDIVE_USER_DIR` and katy), `clean` (the command that removes it all) and `digest` (what the seed
-and flags made). Copy `serve` into a terminal and open the `url` it prints; stop it with Ctrl+C, then run `clean`.
+and flags made). The JSON escapes the quotes inside `serve`, so take it out with `jq -r` rather than copying it from the
+line, run it, and open the `url` it prints; stop it with Ctrl+C, then run `clean` (also from `jq -r .clean`):
+
+```sh
+npm run --silent fixture -- --threads 300 --seed 7 > fixture.json
+jq -r .serve fixture.json   # run the command this prints
+```
 
 | Flag | Default | What it adds |
 | --- | --- | --- |
@@ -418,7 +424,7 @@ and flags made). Copy `serve` into a terminal and open the `url` it prints; stop
 | `--efforts <n>` | 1 | Spreads the threads over the hero and `n - 1` efforts |
 | `--seed <n>` | 1 | The same seed and flags make the same conversation, times included |
 | `--into <dir>` | a new temp dir | A missing or empty dir outside any git checkout |
-| `--katy <dir>` | brij's pinned katy | A checkout of nosedive-katy to write and serve with |
+| `--katy <dir>` | the hero's katy cape, else brij's pinned katy | A checkout of nosedive-katy to write and serve with |
 
 It never writes into a real hero: only into a new temp dir, or `--into` a missing or empty dir that no git checkout
 holds. 3,000 messages take about 45 s; past 5,000 it warns on stderr before it writes. It refuses a flag it doesn't

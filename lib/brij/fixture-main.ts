@@ -12,7 +12,10 @@ for (let i = 0; i < argv.length; i++) {
 	const flag = /^--([a-z]+)$/.exec(argv[i]!)?.[1];
 	if (!flag) refuse(`brij: fixture takes --<flag> <value> pairs, not ${argv[i]}`);
 	if (!FLAGS.includes(flag!)) refuse(`brij: fixture has no --${flag}: it takes ${FLAGS.map((f) => `--${f}`).join(", ")}`);
-	args[flag!] = argv[i + 1] ?? true;
+	const value = argv[i + 1];
+	// A missing value, or the next flag where the value goes (`--into --bogus`), is refused, never taken as the value.
+	if (value === undefined || value.startsWith("--")) refuse(`brij: fixture --${flag} takes a value${value === undefined ? "" : `, not ${value}`}`);
+	args[flag!] = value!;
 	i++;
 }
 try {
