@@ -21,7 +21,7 @@ import type { PresenceLabels } from "./katy.ts";
 // ---- the hero's files
 
 /** A front matter block's lines, or "" with none. */
-const frontOf = (text: string | null) => (text ?? "").replace(/^\uFEFF/, "").replace(/\r\n/g, "\n").match(/^---\n([\s\S]*?)\n---(?:\n|$)/)?.[1] ?? "";
+export const frontOf = (text: string | null) => (text ?? "").replace(/^\uFEFF/, "").replace(/\r\n/g, "\n").match(/^---\n([\s\S]*?)\n---(?:\n|$)/)?.[1] ?? "";
 const unq = (v: string) => {
 	const t = v.trim();
 	if (t.length >= 2 && t.startsWith('"') && t.endsWith('"')) {
@@ -34,7 +34,7 @@ const unq = (v: string) => {
 	return t.length >= 2 && t.startsWith("'") && t.endsWith("'") ? t.slice(1, -1).replace(/''/g, "'") : t;
 };
 /** A top-level key's scalar (`name: x`). */
-const top = (fm: string, key: string): string | null => {
+export const top = (fm: string, key: string): string | null => {
 	const v = fm.match(new RegExp(`^${key}:[ \\t]*(.*)$`, "m"))?.[1];
 	return v !== undefined && v.trim() ? unq(v) : null;
 };
