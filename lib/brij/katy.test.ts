@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { BUSY_NOTE, BUSY_RETRY_MS, isBusy, type KatyLaunch, pilotOf, refusedWait, startKaty } from "./katy.ts";
+import { BUSY_BUDGET_MS, BUSY_NOTE, BUSY_RETRY_MS, BUSY_TICKS_NOTED, busyTicks, busyWait, isBusy, type KatyLaunch, pilotOf, refusedWait, startKaty } from "./katy.ts";
 import { BrijError, pidAlive } from "./hero.ts";
 import { gone, makeHero, SERVE_MAIN, until } from "./test-hero.ts";
 
@@ -146,9 +146,10 @@ test("refused rpc-running for longer than the retry window (another brij's rpc h
 /**
  * A stand-in katy:rpc that answers: its first `busy` calls are refused as katy refuses them while another process holds
  * its log lock (`busy`, 503), then `tell` is stored once per key (katy's idempotency), `fire` is refused 409 `busy` (an
- * agent at work: no lock, so no retry). Every request it got is a line in `log`.
+ * agent at work: no lock, so no retry). Every request it got is a line in `log`. With `refuseAfterMs`, each busy refusal
+ * comes that long after the call, as katy's writer waits on the lock before it refuses.
  */
-function answeringRpc(dir: string, busy: number): { launch: KatyLaunch; got: () => { method: string; params: Record<string, unknown> }[]; stored: () => string[] } {
+function answeringRpc(dir: string, busy: number, refuseAfterMs = 0): { launch: KatyLaunch; got: () => { method: string; params: Record<string, unknown> }[]; stored: () => string[] } {
 	const log = join(dir, "got.jsonl");
 	const store = join(dir, "stored.jsonl");
 	const stub = join(dir, "rpc-answers.mjs");
@@ -166,7 +167,8 @@ createInterface({ input: process.stdin }).on("line", (line) => {
 	if (m.method === "fire") return out({ id: m.id, ok: false, error: "ada-voss is busy until its subagent stops.", code: "busy", status: 409 });
 	if (refused < ${busy}) {
 		refused++;
-		return out({ id: m.id, ok: false, error: "Katy's log is locked by another process; try again.", code: "busy", status: 503 });
+		const no = () => out({ id: m.id, ok: false, error: "Katy's log is locked by another process; try again.", code: "busy", status: 503 });
+		return ${refuseAfterMs} ? void setTimeout(no, ${refuseAfterMs}) : no();
 	}
 	if (m.method === "tell") {
 		const duplicate = keys.has(m.params.key);
@@ -229,11 +231,80 @@ test("katy busy through every retry: one soft `busy` refusal (nothing written); 
 	}
 });
 
-test("the busy retries: 100, 250, 500, 1000 and 2000 ms, about 4 s before brij says katy is busy", () => {
+test("a busy refusal that took katy 10 s (a writer waiting on its lock) gets no retry: the soft note at once", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "brij-katy-"));
+	const rpc = answeringRpc(dir, 1000);
+	// A fake clock: the first try's refusal comes back 10 s after it went.
+	let t = 1_000_000;
+	const katy = startKaty(dir, { launch: rpc.launch, busyRetryMs: [5, 5, 5, 5, 5], now: () => ((t += 10_000), t - 10_000) });
+	try {
+		await assert.rejects(katy.call("tell", { text: "hello" }), (e: BrijError) => isBusy(e) && e.message === BUSY_NOTE);
+		assert.equal(rpc.got().filter((g) => g.method === "tell").length, 1, "one try: 10 s is past the 4.5 s budget");
+	} finally {
+		await katy.stop(0);
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("the busy budget counts each try's own time: a slow refusal uses it up, and brij stops retrying", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "brij-katy-"));
+	const rpc = answeringRpc(dir, 1000, 150);
+	const katy = startKaty(dir, { launch: rpc.launch, busyRetryMs: [5, 5, 5, 5, 5], busyBudgetMs: 400 });
+	try {
+		const start = Date.now();
+		await assert.rejects(katy.call("tell", { text: "hello" }), (e: BrijError) => isBusy(e));
+		const tries = rpc.got().filter((g) => g.method === "tell").length;
+		assert.ok(tries >= 2 && tries <= 3, `${tries} tries of 150 ms each in a 400 ms budget, not the six five retries allow`);
+		assert.ok(Date.now() - start < 1000, "it gave up near the budget");
+	} finally {
+		await katy.stop(0);
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("a poll's call (retry: false) is not retried: busy, it fails at once so the poll skips its tick", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "brij-katy-"));
+	const rpc = answeringRpc(dir, 1);
+	const katy = startKaty(dir, { launch: rpc.launch, busyRetryMs: [5, 5, 5] });
+	try {
+		await assert.rejects(katy.call("thread", { limit: 5 }, { retry: false }), (e: BrijError) => isBusy(e));
+		assert.equal(rpc.got().length, 1, "one try");
+		await katy.call("thread", { limit: 5 }, { retry: false });
+		assert.equal(rpc.got().length, 2, "the next tick reads");
+	} finally {
+		await katy.stop(0);
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("the busy retries: 100, 250, 500, 1000 and 2000 ms, each ±25%, within 4.5 s from the first try", () => {
 	assert.deepEqual(BUSY_RETRY_MS, [100, 250, 500, 1000, 2000]);
+	assert.equal(BUSY_BUDGET_MS, 4500);
+	assert.equal(busyWait(1000, () => 0), 750);
+	assert.equal(busyWait(1000, () => 0.5), 1000);
+	assert.equal(busyWait(1000, () => 1), 1250);
+	const seen = Array.from({ length: 200 }, () => busyWait(400));
+	assert.ok(seen.every((w) => w >= 300 && w <= 500), "within ±25%");
+	assert.ok(new Set(seen).size > 10, "and spread out");
 	assert.ok(isBusy(new BrijError("locked", "busy", 503)));
 	assert.ok(!isBusy(new BrijError("at work", "busy", 409)));
 	assert.ok(!isBusy(new BrijError("gone", "katy-gone", 503)));
+	assert.ok(!/log|lock|rpc|503/i.test(BUSY_NOTE), "the note names no katy internals");
+});
+
+test("a poll's busy ticks: quiet, but the 10th in a row logs one line, once until a tick goes through", () => {
+	const logged: string[] = [];
+	const ticks = busyTicks((l) => logged.push(l), "reads");
+	for (let i = 0; i < BUSY_TICKS_NOTED - 1; i++) ticks.busy();
+	assert.equal(logged.length, 0, "nine busy ticks say nothing");
+	ticks.busy();
+	assert.equal(logged.length, 1, "the tenth says so");
+	assert.match(logged[0]!, /busy for 10 reads in a row/);
+	for (let i = 0; i < 30; i++) ticks.busy();
+	assert.equal(logged.length, 1, "once: not every tick after");
+	ticks.ok();
+	for (let i = 0; i < BUSY_TICKS_NOTED; i++) ticks.busy();
+	assert.equal(logged.length, 2, "a new run, after one went through, says so again");
 });
 
 test("refusedWait: 1, 2, 4, then every 5 s for rpc-running; other refusals keep the long wait", () => {

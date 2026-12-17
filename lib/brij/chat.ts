@@ -4,7 +4,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
 import { BrijError } from "./hero.ts";
 import { HERO_SINCE, isHero } from "./hero-mode.ts";
-import { isBusy, type Katy, type KatyLink, pilotOf } from "./katy.ts";
+import { busyTicks, isBusy, type Katy, type KatyLink, pilotOf } from "./katy.ts";
 import { type Pilot, pilotCommands } from "./pilot.ts";
 import { type ChatView, chatView } from "./view.ts";
 
@@ -70,6 +70,7 @@ export function chatFeed(deps: ChatDeps) {
 	let running = false;
 	let again = false;
 	let timer: NodeJS.Timeout | null = null;
+	const busy = busyTicks(deps.err, "conversation reads");
 	const read = async () => {
 		if (running) {
 			again = true;
@@ -81,7 +82,9 @@ export function chatFeed(deps: ChatDeps) {
 				again = false;
 				if (deps.katy.link().state !== "ready") break;
 				try {
-					const result = await deps.katy.call("thread", { limit: 5000 });
+					// A poll: busy (katy's log lock held), it skips this tick at once, no retry; katy's next `changed` reads again.
+					const result = await deps.katy.call("thread", { limit: 5000 }, { retry: false });
+					busy.ok();
 					const next = chatView(result as never);
 					const text = JSON.stringify(next);
 					if (text !== json) {
@@ -90,8 +93,8 @@ export function chatFeed(deps: ChatDeps) {
 						deps.send("messages", view);
 					}
 				} catch (e) {
-					// Busy through its retries (katy's log lock held): this read is skipped quietly; katy's next `changed` reads again.
-					if (!isBusy(e)) deps.err(`brij: couldn't read katy's conversation: ${(e as Error).message}`);
+					if (isBusy(e)) busy.busy();
+					else deps.err(`brij: couldn't read katy's conversation: ${(e as Error).message}`);
 				}
 			} while (again);
 		} finally {
