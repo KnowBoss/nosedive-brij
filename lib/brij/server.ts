@@ -103,7 +103,7 @@ export type Served = {
 export const APPROVALS = [1, 26, 34] as const;
 
 /** The katy-rpc version that hears the pilot's Close iteration (`close-iteration-request`). */
-export const CLOSE_ITERATION = [1, 26, 83] as const;
+export const CLOSE_ITERATION = [1, 27, 1] as const;
 
 /**
  * Which iteration a Close iteration asks katy to close: the focused effort's, and only the one the page showed (its
