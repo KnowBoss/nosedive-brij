@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { FIND_WORK_AGENTS, findWorkIdle, findWorkWho, findWorkWhy, rosterFull, suggestName } from "./agents.ts";
 import { supports } from "./chat.ts";
+import { BUSY_NOTE } from "./katy.ts";
 import { FEAT_LINE, KATY_JS, katyPage, page, RICH, TOAST, TOAST_MS } from "./page.ts";
 
 // Ported from the earlier bridge cape's page tests with brij's names.
@@ -856,6 +857,22 @@ test("toasts: a view in the brij page's frame shows its toasts on the brij page'
 	toast("no such name", "error");
 	assert.deepEqual(seen, [["Hired ada-voss", undefined], ["no such name", "error"]]);
 	assert.equal(box(), undefined, "none of its own");
+});
+
+test("toasts: katy busy through brij's retries is one soft note that fades, though a caller asked for an error", (t) => {
+	t.mock.timers.enable({ apis: ["setTimeout"] });
+	const { toast, live } = toasts();
+	const a = toast(BUSY_NOTE, "error")!;
+	assert.equal(a.attrs["data-kind"], "info", "soft: polite, no dismiss button");
+	assert.ok(!a.children.some((c) => c.attrs["data-testid"] === "toast-dismiss"));
+	assert.equal(toast(BUSY_NOTE, "error"), a, "a second busy refusal is the same one note");
+	assert.equal(live().length, 1);
+	t.mock.timers.tick(TOAST_MS);
+	assert.deepEqual(live(), [], "and it fades");
+	assert.equal(toast("Katy's log is locked by another process; try again.", "error")!.attrs["data-kind"], "error", "only brij's own busy note is softened");
+	const seen: [string, string | undefined][] = [];
+	toasts((text, kind) => { seen.push([text, kind]); return null; }).toast(BUSY_NOTE, "error");
+	assert.deepEqual(seen, [[BUSY_NOTE, "info"]], "soft on the brij page's stack too");
 });
 
 test("the page carries the toast corner and routes every transient note through it; banners stay", () => {

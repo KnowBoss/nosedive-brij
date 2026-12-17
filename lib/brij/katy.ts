@@ -119,6 +119,20 @@ export function refusedWait(code: string | null, attempt: number): number | null
 	return code === "rpc-running" ? Math.min(5000, 1000 * 2 ** Math.min(Math.max(attempt - 1, 0), 3)) : null;
 }
 
+/**
+ * How long brij waits before each retry of a call katy refused as busy (its log lock held by another process: `busy`, 503):
+ * 100 ms, then 250, 500, 1000 and 2000, about 4 s in all. The retry is the same call with the same params, a write's key
+ * with them, so katy stores it once however many tries it took.
+ */
+export const BUSY_RETRY_MS = [100, 250, 500, 1000, 2000];
+/** What brij says when katy stayed busy through every retry: nothing was written, and trying again soon works. */
+export const BUSY_NOTE = "Katy is busy for a moment (its log is in use): nothing was sent; try again shortly";
+/** Whether katy refused a call only because its log lock was held (`busy`, 503): worth a quiet retry. A 409 `busy` (an agent at work) is not. */
+export function isBusy(e: unknown): boolean {
+	const b = e as BrijError | undefined;
+	return b?.code === "busy" && b.status === 503;
+}
+
 /** The katy commands that write the conversation: each gets a `key` (katy's idempotency key) when the caller gave none. */
 export const WRITES = new Set(["tell", "answer", "withdraw", "close", "reopen", "delete", "seen", "close-request", "help-request", "thread-request", "unsettle", "find-work", "proposal-approve", "proposal-decline", "push-request", "effort-switch", "hire", "fire", "approval", "approval-decide", "import", "presence"]);
 
@@ -159,7 +173,7 @@ type Pending = { method: string; params: Record<string, unknown>; resolve: (v: R
 /** katy-rpc 1.11.0's `effort-switch` event: how a switchover `effort-switch` started is going. */
 export type SwitchEvent = { thread: string; to: string; from: string | null; state: "preparing" | "ready" | "failed"; branch?: string; error?: string; code?: string };
 
-export function startKaty(main: string, opts: { launch?: KatyLaunch; onChange?: () => void; onApprovals?: (cards: Record<string, unknown>[], note?: string) => void; closeGraceMs?: number; onLink?: (link: KatyLink) => void; onEffort?: (e: { effort: string | null; branch: string | null; via?: string }) => void; onSwitch?: (e: SwitchEvent) => void; err?: (line: string) => void; waitMs?: number; refusedRetryMs?: number } = {}) {
+export function startKaty(main: string, opts: { launch?: KatyLaunch; onChange?: () => void; onApprovals?: (cards: Record<string, unknown>[], note?: string) => void; closeGraceMs?: number; onLink?: (link: KatyLink) => void; onEffort?: (e: { effort: string | null; branch: string | null; via?: string }) => void; onSwitch?: (e: SwitchEvent) => void; err?: (line: string) => void; waitMs?: number; refusedRetryMs?: number; busyRetryMs?: number[] } = {}) {
 	const launch = opts.launch ?? defaultLaunch();
 	const err = opts.err ?? (() => {});
 	const link: KatyLink = { state: "starting", why: null, presence: null, version: null, hero: null, pilot: null };
@@ -309,16 +323,34 @@ export function startKaty(main: string, opts: { launch?: KatyLaunch; onChange?: 
 			waiting.push(go);
 		});
 
-	/** Calls one katy command; a write gets a key of its own unless `params.key` names one. */
-	const call = async (method: string, params: Record<string, unknown> = {}): Promise<Record<string, any>> => {
+	const once = async (method: string, p: Record<string, unknown>): Promise<Record<string, any>> => {
 		await whenReady(opts.waitMs ?? 10_000);
-		const p = WRITES.has(method) && params.key === undefined ? { ...params, key: `brij-${randomUUID()}` } : params;
 		return new Promise((resolve, reject) => {
 			const id = ++next;
 			const pending: Pending = { method, params: p, resolve, reject, tries: 1 };
 			inflight.set(id, pending);
 			send(id, pending);
 		});
+	};
+
+	/**
+	 * Calls one katy command; a write gets a key of its own unless `params.key` names one. Refused busy (katy's log lock
+	 * held), it is tried again quietly after each of `BUSY_RETRY_MS`, with the same params and key; still busy after the
+	 * last, it fails `busy` with `BUSY_NOTE`.
+	 */
+	const call = async (method: string, params: Record<string, unknown> = {}): Promise<Record<string, any>> => {
+		const p = WRITES.has(method) && params.key === undefined ? { ...params, key: `brij-${randomUUID()}` } : params;
+		const waits = opts.busyRetryMs ?? BUSY_RETRY_MS;
+		for (let i = 0; ; i++) {
+			try {
+				return await once(method, p);
+			} catch (e) {
+				if (!isBusy(e)) throw e;
+				if (i >= waits.length) throw new BrijError(BUSY_NOTE, "busy", 503);
+				await new Promise((ok) => setTimeout(ok, waits[i]));
+				if (stopped) throw new BrijError("brij is stopping", "stopping", 503);
+			}
+		}
 	};
 
 	/**

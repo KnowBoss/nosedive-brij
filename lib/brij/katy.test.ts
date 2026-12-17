@@ -4,8 +4,8 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { type KatyLaunch, pilotOf, refusedWait, startKaty } from "./katy.ts";
-import { pidAlive } from "./hero.ts";
+import { BUSY_NOTE, BUSY_RETRY_MS, isBusy, type KatyLaunch, pilotOf, refusedWait, startKaty } from "./katy.ts";
+import { BrijError, pidAlive } from "./hero.ts";
 import { gone, makeHero, SERVE_MAIN, until } from "./test-hero.ts";
 
 // brij's katy:rpc behind a launcher's layers, as `npx -y nosedive@dev katy:rpc` runs it (node, then `sh -c`, then katy's
@@ -141,6 +141,99 @@ test("refused rpc-running for longer than the retry window (another brij's rpc h
 		await katy.stop(0);
 		rmSync(dir, { recursive: true, force: true });
 	}
+});
+
+/**
+ * A stand-in katy:rpc that answers: its first `busy` calls are refused as katy refuses them while another process holds
+ * its log lock (`busy`, 503), then `tell` is stored once per key (katy's idempotency), `fire` is refused 409 `busy` (an
+ * agent at work: no lock, so no retry). Every request it got is a line in `log`.
+ */
+function answeringRpc(dir: string, busy: number): { launch: KatyLaunch; got: () => { method: string; params: Record<string, unknown> }[]; stored: () => string[] } {
+	const log = join(dir, "got.jsonl");
+	const store = join(dir, "stored.jsonl");
+	const stub = join(dir, "rpc-answers.mjs");
+	writeFileSync(
+		stub,
+		`import { appendFileSync } from "node:fs";
+import { createInterface } from "node:readline";
+let refused = 0;
+const keys = new Set();
+const out = (m) => process.stdout.write(JSON.stringify(m) + "\\n");
+out({ event: "ready", protocol: "katy-rpc", version: "1.0.0", katy: { state: "disconnected" } });
+createInterface({ input: process.stdin }).on("line", (line) => {
+	const m = JSON.parse(line);
+	appendFileSync(${JSON.stringify(log)}, JSON.stringify({ method: m.method, params: m.params }) + "\\n");
+	if (m.method === "fire") return out({ id: m.id, ok: false, error: "ada-voss is busy until its subagent stops.", code: "busy", status: 409 });
+	if (refused < ${busy}) {
+		refused++;
+		return out({ id: m.id, ok: false, error: "Katy's log is locked by another process; try again.", code: "busy", status: 503 });
+	}
+	if (m.method === "tell") {
+		const duplicate = keys.has(m.params.key);
+		if (!duplicate) { keys.add(m.params.key); appendFileSync(${JSON.stringify(store)}, m.params.key + "\\n"); }
+		return out({ id: m.id, ok: true, result: { id: "m-1", ...(duplicate ? { duplicate: true } : {}) } });
+	}
+	out({ id: m.id, ok: true, result: { messages: [] } });
+});
+`,
+	);
+	const lines = (f: string) => (existsSync(f) ? readFileSync(f, "utf8").split("\n").filter(Boolean) : []);
+	return { launch: { command: process.execPath, args: [stub] }, got: () => lines(log).map((l) => JSON.parse(l)), stored: () => lines(store) };
+}
+
+test("katy busy (its log lock held), then free: brij retries quietly with the same key, and katy stores the write once", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "brij-katy-"));
+	const rpc = answeringRpc(dir, 3);
+	const katy = startKaty(dir, { launch: rpc.launch, busyRetryMs: [5, 5, 5, 5, 5] });
+	try {
+		const r = await katy.call("tell", { text: "hello", pilot: "test-pilot" });
+		assert.equal(r.id, "m-1", "the write went through: no error for the page to toast");
+		const tells = rpc.got().filter((g) => g.method === "tell");
+		assert.equal(tells.length, 4, "three busy refusals, then the one that took");
+		assert.match(String(tells[0]!.params.key), /^brij-/, "brij gave the write its key");
+		assert.ok(tells.every((g) => g.params.key === tells[0]!.params.key), "every retry reuses the first try's key");
+		assert.deepEqual(rpc.stored(), [tells[0]!.params.key], "one write stored");
+		// A caller's own key (the page's idem) is kept across retries too.
+		const dir2 = mkdtempSync(join(tmpdir(), "brij-katy-"));
+		const again = answeringRpc(dir2, 2);
+		const k2 = startKaty(dir2, { launch: again.launch, busyRetryMs: [5, 5] });
+		try {
+			await k2.call("tell", { text: "hi", key: "page-idem-1" });
+			assert.deepEqual(again.got().map((g) => g.params.key), ["page-idem-1", "page-idem-1", "page-idem-1"]);
+			assert.deepEqual(again.stored(), ["page-idem-1"]);
+		} finally {
+			await k2.stop(0);
+			rmSync(dir2, { recursive: true, force: true });
+		}
+	} finally {
+		await katy.stop(0);
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("katy busy through every retry: one soft `busy` refusal (nothing written); a 409 busy (an agent at work) is not retried", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "brij-katy-"));
+	const rpc = answeringRpc(dir, 1000);
+	const katy = startKaty(dir, { launch: rpc.launch, busyRetryMs: [5, 5, 5] });
+	try {
+		await assert.rejects(katy.call("tell", { text: "hello" }), (e: BrijError) => e.code === "busy" && e.status === 503 && e.message === BUSY_NOTE && isBusy(e));
+		const tells = rpc.got().filter((g) => g.method === "tell");
+		assert.equal(tells.length, 4, "the first try and three retries, then it gives up");
+		assert.equal(new Set(tells.map((g) => g.params.key)).size, 1, "one key throughout");
+		assert.deepEqual(rpc.stored(), [], "nothing written");
+		await assert.rejects(katy.call("fire", { name: "ada-voss" }), (e: BrijError) => e.code === "busy" && e.status === 409 && !isBusy(e));
+		assert.equal(rpc.got().filter((g) => g.method === "fire").length, 1, "a 409 busy is the answer, not a lock: no retry");
+	} finally {
+		await katy.stop(0);
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("the busy retries: 100, 250, 500, 1000 and 2000 ms, about 4 s before brij says katy is busy", () => {
+	assert.deepEqual(BUSY_RETRY_MS, [100, 250, 500, 1000, 2000]);
+	assert.ok(isBusy(new BrijError("locked", "busy", 503)));
+	assert.ok(!isBusy(new BrijError("at work", "busy", 409)));
+	assert.ok(!isBusy(new BrijError("gone", "katy-gone", 503)));
 });
 
 test("refusedWait: 1, 2, 4, then every 5 s for rpc-running; other refusals keep the long wait", () => {

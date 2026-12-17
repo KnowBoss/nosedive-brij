@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { body, chatFeed, chatRoute, imageRoute, katyView, pruneImages, supports, toKaty } from "./chat.ts";
 import { BrijError, brijDir, git, mainCheckout, pidAlive, readText, startTicks } from "./hero.ts";
 import { HERO, heroKey, isHero } from "./hero-mode.ts";
-import { type KatyLaunch, type SwitchEvent, startKaty } from "./katy.ts";
+import { isBusy, type KatyLaunch, type SwitchEvent, startKaty } from "./katy.ts";
 import { katyPage, page } from "./page.ts";
 import { checkoutFacts, heroFacts, heroName, heroPage, homeEffort, type HomeView, homePage, prRows, type PrRow } from "./home.ts";
 import { AGENT_NAME, EFFORT_NAME, FIND_WORK_AGENTS, findWorkIdle, findWorkWho, findWorkWhy, type Pool, poolView, repoName } from "./agents.ts";
@@ -437,7 +437,8 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 			// A switch katy runs on its own supersedes brij's ended one: never shown (or said) again once it is over.
 			if (katySwitching && switching && switching.state !== "preparing" && katySwitching.thread !== switching.thread) setSwitching(null);
 		} catch (e) {
-			err(`brij: couldn't read katy's efforts: ${(e as Error).message}`);
+			// Busy through its retries (katy's log lock held): this read is skipped quietly; the next poll or `effort` event reads again.
+			if (!isBusy(e)) err(`brij: couldn't read katy's efforts: ${(e as Error).message}`);
 		}
 		refresh();
 	};
