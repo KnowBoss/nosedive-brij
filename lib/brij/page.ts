@@ -462,20 +462,9 @@ function threadHaystack(t, info, decisions) {
 	(decisions || []).forEach(function (d) { if (d.thread === t.id) { add(d.title); add(d.text); } });
 	return out;
 }
-// Each thread's folded text, kept until its messages, replies, title, feat or open Decides change: a keystroke folds
-// only what changed since the last one.
-var searchCache = {};
-function searchText(t, info, decisions) {
-	var n = 0;
-	t.messages.forEach(function (m) { n += 1 + (m.replies || []).length; });
-	var ds = (decisions || []).filter(function (d) { return d.thread === t.id; });
-	var key = n + "|" + t.messages.length + "|" + ((info && info.title) || "") + "|" + ((info && info.feat && info.feat.name) || "") + "|" + ds.map(function (d) { return (d.id || "") + ":" + (d.title || "") + ":" + (d.text || ""); }).join(",");
-	var c = searchCache[t.id];
-	if (c && c.key === key) return c.low;
-	var low = threadHaystack(t, info, decisions).map(fold).join("\n");
-	searchCache[t.id] = { key: key, low: low };
-	return low;
-}
+// Each thread's folded text, folded afresh on every search: no cache, so an edited message is searched as it reads now
+// (3,000 messages fold in a few ms, behind the typing pause).
+function searchText(t, info, decisions) { return threadHaystack(t, info, decisions).map(fold).join("\n"); }
 function threadMatches(t, info, decisions, q) {
 	q = searchQuery(q);
 	if (!q) return true;
@@ -2171,8 +2160,11 @@ function firstLine(text) { return String(text || "").split("\n").map(function (l
 // The search box (THREAD_SEARCH): what's typed in it, on, narrows every tab, its counts and the effort note to the
 // threads that contain it; a folded row marks the match in its gist, or adds the words around it when the gist hasn't it.
 function searching() { return searchQuery(S.search) !== ""; }
-// A thread with a message of the pilot's still queued shows whatever the search, so the outbox never looks lost.
-function inSearch(t) { return threadMatches(t, S.threads[t.id], S.decisions, S.search) || S.outbox.some(function (q) { return q.thread === t.id; }); }
+// Whether a thread really matches the search: what the match count, the effort note and a Sweep go by.
+function inSearch(t) { return threadMatches(t, S.threads[t.id], S.decisions, S.search); }
+// Whether a thread shows under the search: a match, or a thread with a message of the pilot's still queued, so the
+// outbox never looks lost (shown, but not counted as a match nor swept).
+function shownInSearch(t) { return inSearch(t) || S.outbox.some(function (q) { return q.thread === t.id; }); }
 function gistLine(t, text) {
 	var g = el("span", "gist", searching() ? "" : text);
 	if (!searching()) return g;
@@ -2517,7 +2509,7 @@ function holdOn(id) { heldId = id; heldAt = Date.now(); }
 // Under a search only the words in matching threads count: a new message in a thread out of view isn't growth to follow.
 function wordCount() {
 	var ok = null;
-	if (searching()) { ok = {}; threadList().filter(inSearch).forEach(function (t) { ok[t.id] = true; }); }
+	if (searching()) { ok = {}; threadList().filter(shownInSearch).forEach(function (t) { ok[t.id] = true; }); }
 	return S.messages.reduce(function (n, m) { return ok && !ok[threadOf(m)] ? n : n + 1 + (m.replies || []).length; }, 0) + S.outbox.length;
 }
 // What a redraw does with the scroll: "bottom" (a tab switch; new words while the pilot is at the bottom, or still
@@ -2623,7 +2615,7 @@ function renderFeed() {
 	sessionKept();
 	followEffort();
 	renderEfforts();
-	var list = threadList().filter(inEffort).filter(inSearch);
+	var list = threadList().filter(inEffort).filter(shownInSearch);
 	renderViews(list);
 	feed.textContent = "";
 	var shown = list.filter(function (t) { return inView(t, S.view); });
@@ -2631,7 +2623,7 @@ function renderFeed() {
 	// New threads keep their place by activity (newest last, like the rest), marked New (new ones pinned at the top
 	// were confusing; they go at the bottom, like the rest).
 	if (S.view === "approvals") shown.reverse();
-	renderSearchCount(shown.length);
+	renderSearchCount(shown.filter(inSearch).length);
 	// Parked threads (katy-rpc 1.26.68) leave the Open list for their own group at its bottom, collapsed until clicked.
 	var parked = S.view === "open" ? shown.filter(isParked) : [];
 	if (parked.length) shown = shown.filter(function (t) { return !isParked(t); });
