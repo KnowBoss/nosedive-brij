@@ -2286,7 +2286,10 @@ function parkedHead(ts) {
 		h.appendChild(nb);
 	}
 	h.setAttribute("aria-label", "Parked (" + n + ")" + (decides ? ", " + decides + (decides === 1 ? " decision" : " decisions") : "") + (fresh ? ", " + fresh + " new" : ""));
-	h.onclick = function () { S.parkedOpen = !S.parkedOpen; renderFeed(); };
+	// The click holds the line where it is, as a thread's toggle does: expanded, its threads open under it in view (not
+	// pushed up off the top by the open threads' anchor); collapsed, the open threads come back up under it.
+	h.setAttribute("data-focus", "parked-group");
+	h.onclick = function () { S.parkedOpen = !S.parkedOpen; holdAt('[data-testid="parked-group"]'); renderFeed(); };
 	return h;
 }
 // An approval note's live line: what to do while it's pending, the outcome after.
@@ -2499,13 +2502,19 @@ function syncComposer() {
 var follow = true;
 var words = -1;
 var toBottomNext = false;
-var heldId = "";
+var heldKey = "";
 var heldAt = 0;
 var ourTop = -1;
 var scrolledAt = 0;
 var atBottomLast = true;
 var SCROLL_QUIET_MS = 1000;
-function holdOn(id) { heldId = id; heldAt = Date.now(); }
+// What the pilot just opened or closed (a thread, or the Parked line) stays put, its top kept in view, until they scroll.
+function holdOn(id) { holdAt('[data-thread="' + id + '"]'); }
+function holdAt(key) { heldKey = key; heldAt = Date.now(); }
+function heldAnchor(feed) {
+	var mine = heldKey && Date.now() - heldAt < 3000 ? feed.querySelector(heldKey) : null;
+	return mine ? { key: heldKey, off: Math.max(0, mine.getBoundingClientRect().top - feed.getBoundingClientRect().top) } : null;
+}
 // Under a search only the words in matching threads count: a new message in a thread out of view isn't growth to follow.
 function wordCount() {
 	var ok = null;
@@ -2525,7 +2534,7 @@ function feedScrolled() {
 	var feed = $("feed");
 	if (Math.abs(feed.scrollTop - ourTop) < 1) return; // where brij put it: not the pilot's scroll
 	scrolledAt = Date.now();
-	heldId = ""; // the pilot moved on from the thread they opened: it no longer pins the view
+	heldKey = ""; // the pilot moved on from what they opened: it no longer pins the view
 	follow = below(feed) < 80;
 	if (below(feed) < 2) newBelow(false);
 }
@@ -2601,10 +2610,7 @@ function renderFeed() {
 	var toBottom = toBottomNext;
 	var plan = scrollPlan(grew, follow, toBottom, below(feed), feed.clientHeight, Date.now() - scrolledAt < SCROLL_QUIET_MS);
 	toBottomNext = false;
-	var anchor = feedAnchor(feed);
-	// The thread the pilot just opened or closed is the one that stays put, its top kept in view, until they scroll.
-	var mine = heldId && Date.now() - heldAt < 3000 ? feed.querySelector('[data-thread="' + heldId + '"]') : null;
-	if (mine) anchor = { key: '[data-thread="' + heldId + '"]', off: Math.max(0, mine.getBoundingClientRect().top - feed.getBoundingClientRect().top) };
+	var anchor = heldAnchor(feed) || feedAnchor(feed);
 	// A thread's toggle (its line or head) with the keyboard focus keeps it through the redraw.
 	var ae = document.activeElement;
 	var focusT = ae && ae.matches && ae.matches('[data-testid="thread-line"], [data-testid="thread-head"]') && ae.closest("[data-thread]") ? ae.closest("[data-thread]").getAttribute("data-thread") : "";
@@ -2624,8 +2630,9 @@ function renderFeed() {
 	// were confusing; they go at the bottom, like the rest).
 	if (S.view === "approvals") shown.reverse();
 	renderSearchCount(shown.filter(inSearch).length);
-	// Parked threads (katy-rpc 1.26.68) leave the Open list for their own group at its top, collapsed until clicked (one
-	// line, so it is found without scrolling past every open thread; under a search it holds the parked ones that match).
+	// Parked threads (katy-rpc 1.26.68) leave the Open list for their own group at its top, collapsed until clicked: one
+	// line out of the way of the composer and the newest threads (on a long list, above the fold; under a search it
+	// holds the parked ones that match).
 	var parked = S.view === "open" ? shown.filter(isParked) : [];
 	if (parked.length) shown = shown.filter(function (t) { return !isParked(t); });
 	if (!conversationReady()) {
