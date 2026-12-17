@@ -35,6 +35,9 @@ test("watchesView keeps the well-formed watches; labels for a PR and its comment
 		{ id: A, title: `Thread ${A.slice(0, 8)}` },
 		{ id: T, title: "Older" },
 	]);
+	// Every open thread is offered, however many: an older one can still take the replies.
+	const many = Object.fromEntries(Array.from({ length: 250 }, (_, i) => [`01a2861c-0000-7000-8000-${String(i).padStart(12, "0")}`, { state: "open", title: `T${i}`, updatedAt: `2026-01-01T00:00:${String(i % 60).padStart(2, "0")}Z` }]));
+	assert.equal(threadChoices(many).length, 250);
 	const now = Date.parse("2026-12-17T10:00:00Z");
 	assert.deepEqual([untilWhen("2026-12-19T10:00:00Z", now), untilWhen("2026-12-17T13:00:00Z", now), untilWhen("2026-12-17T10:20:00Z", now), untilWhen("2026-12-17T09:00:00Z", now)], ["in 2 d", "in 3 h", "in 20 min", "now"]);
 });
@@ -54,8 +57,11 @@ test("/katy's PR watches: left out with no katy that has them; a list with Drop,
 	assert.match(empty, /<button type="submit" disabled data-off>Watch<\/button>/);
 	assert.match(katyPage(pool, now, "n", null, true, null, { rows: null, why: "katy didn't answer katy:watch-pr in 5 s" }, []), /Katy's PR watches: katy didn&#39;t answer katy:watch-pr in 5 s\./);
 	// The frame adds and drops through brij's page, which carries the approver key.
-	assert.match(html, /host\.brijWatchPr\(url, thread\)/);
-	assert.match(html, /host\.brijUnwatchPr\(b\.getAttribute\("data-drop"\)\)/);
+	assert.match(html, /host\.brijWatchPr\(url, thread\)\.then\(watched\(true\)/);
+	assert.match(html, /host\.brijUnwatchPr\(id\)\.then\(function \(r\) \{ watched\(false\)/);
+	// Only an add that went through clears the form; a Drop removes its row and leaves a draft as it is.
+	assert.match(html, /if \(adding\) \{ if \(wurl\) wurl\.value = ""; if \(wthread\) wthread\.value = ""; location\.reload\(\); return; \}/);
+	assert.match(html, /may or may not have reached Katy: check the list before trying again/);
 	const p = page("n", "k");
 	assert.ok(p.includes('window.brijWatchPr = function (url, thread) { return prWatch("/api/pr-watch", { url: String(url || ""), katyThread: String(thread || "") }') && p.includes("body.key = APPROVER;"));
 });

@@ -81,11 +81,10 @@ export function threadLabel(thread: string | null): string {
 	return `thread ${thread}`;
 }
 
-/** The open katy threads the add form offers, newest activity first (at most 200), each with its title or its short id. */
+/** Every open katy thread the add form offers (Chat (unsorted) aside), newest activity first, each with its title or its short id. */
 export function threadChoices(threads: Record<string, { state: string; title?: string; updatedAt?: string }>): ThreadChoice[] {
 	return Object.entries(threads)
 		.filter(([id, t]) => t.state === "open" && QUID.test(id) && id !== "00000000-0000-4000-8000-000000000c4a")
 		.sort(([, a], [, b]) => String(b.updatedAt ?? "").localeCompare(String(a.updatedAt ?? "")))
-		.slice(0, 200)
 		.map(([id, t]) => ({ id, title: (t.title ?? "").trim().slice(0, 120) || `Thread ${id.slice(0, 8)}` }));
 }
