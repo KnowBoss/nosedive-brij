@@ -1078,13 +1078,13 @@ function focusTip(info, name) {
 	var to = name === "hero" ? "" : e && e.branch && e.branch !== on ? e.branch : "";
 	return (name === "hero" ? "katy's focus: the hero, work on the hero's trunk, outside any effort; the main checkout is on " + on : "katy's focus: the main checkout is on " + on + (to ? " \u2192 " + to : "")) + ". Mechanical: katy:efforts reads it from the main checkout's git branch";
 }
-// Whose effort the pilot is helping on: the effort's pilot when katy:efforts says it isn't this pilot's (its row's
+// Whose effort the pilot is helping on: the effort's lead when katy:efforts says this pilot doesn't lead it (its row's
 // "mine: false"; katy-rpc 1.26.65 switches to another pilot's effort as its helper, "helper: true"), else null: shown
-// whenever "mine" is false, never with no "mine" (or a non-boolean one). The pilot is katy's "pilot" slug (katy sends no
+// whenever "mine" is false, never with no "mine" (or a non-boolean one). The lead is katy's "lead" slug (katy sends no
 // display name), or "another pilot" when a row has none.
 function helpingOn(info, name) {
 	var e = ((info && info.efforts) || []).filter(function (x) { return x.name === name; })[0];
-	return e && e.mine === false ? e.pilot || "another pilot" : null;
+	return e && e.mine === false ? e.lead || "another pilot" : null;
 }
 function focusIcon(info, name) {
 	var tip = focusTip(info, name);
@@ -1535,7 +1535,7 @@ function branchOnlyTag(e) {
 function checkoutTargets(info) {
 	var here = katyAt();
 	// Retired efforts are gone from the list; branch-only and stale ones (no commit in STALE_DAYS) say so.
-	var list = info.efforts.filter(function (e) { return e.name !== here && !e.retired; }).map(function (e) { return { key: e.name, branch: e.branch || e.name, label: e.name + (e.branch && e.branch !== e.name ? " (" + e.branch + ")" : "") + (branchOnly(e) ? " \u00b7 branch only" : "") + (e.mine === false ? " \u00b7 " + (e.pilot || "another pilot") + "'s" : "") + (staleDays(e) ? " \u00b7 stale, " + staleDays(e) + " days quiet" : "") }; });
+	var list = info.efforts.filter(function (e) { return e.name !== here && !e.retired; }).map(function (e) { return { key: e.name, branch: e.branch || e.name, label: e.name + (e.branch && e.branch !== e.name ? " (" + e.branch + ")" : "") + (branchOnly(e) ? " \u00b7 branch only" : "") + (e.mine === false ? " \u00b7 " + (e.lead || "another pilot") + "'s" : "") + (staleDays(e) ? " \u00b7 stale, " + staleDays(e) + " days quiet" : "") }; });
 	if (here !== "hero") list.push({ key: "hero", branch: info.trunk || "main", label: "Hero (no effort): the trunk, " + (info.trunk || "main") });
 	return list;
 }

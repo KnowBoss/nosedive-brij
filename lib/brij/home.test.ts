@@ -54,13 +54,13 @@ test("prUrl makes a hero PR's link from the hero's origin: GitHub (https, ssh) a
 	assert.equal(prUrl("git@github.com:example/team.git", null), null);
 });
 
-test("heroFacts reads the hero's files: root, efforts (pilots list or one pilot), repos apart from capes, pilots, KATY.md, the newest quality report", () => {
+test("heroFacts reads the hero's files: root, efforts (their lead, else an older pilots list or pilot), repos apart from capes, pilots, KATY.md, the newest quality report", () => {
 	const dir = richHero();
 	try {
 		assert.equal(heroName(dir), "team-test");
 		const f = heroFacts(dir, { current: "alpha", efforts: [{ name: "gamma", stage: "build", branch: "nosedive/effort/gamma", heroPr: 5 }] });
 		assert.deepEqual(f.root, { path: `kb/${ROOT}.md`, id: ROOT, name: "team-test", title: "Test hero", gist: "Everything the test team ships" });
-		assert.deepEqual(f.efforts.map((e) => [e.name, e.current, e.pilots, e.branch, e.heroPr, e.pr]), [
+		assert.deepEqual(f.efforts.map((e) => [e.name, e.current, e.leads, e.branch, e.heroPr, e.pr]), [
 			["alpha", true, ["ada-lovelace", "grace-hopper"], "nosedive/effort/alpha", 42, "https://github.com/example/team-test/pull/42"],
 			["beta", false, ["grace-hopper"], "nosedive/pilot/grace-hopper", null, null],
 			["gamma", false, [], "nosedive/effort/gamma", 5, "https://github.com/example/team-test/pull/5"],
@@ -70,6 +70,20 @@ test("heroFacts reads the hero's files: root, efforts (pilots list or one pilot)
 		assert.deepEqual(f.pilots, [{ name: "ada-lovelace", gist: "Ada, who writes the engines", path: `kb/${PILOT}.md` }]);
 		assert.ok(f.rules?.startsWith("# KATY"));
 		assert.deepEqual(f.quality, { path: `kb/${QUALITY}.md`, name: "quality-2026-12-01", gist: "Quality assessment 2026-11-17..2026-12-01 of web-app: 4 merged PRs", assessed: "2026-12-01" });
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("heroFacts reads an effort's lead as katy writes it (meta.lead), which wins over the deprecated meta.pilot", () => {
+	const dir = richHero();
+	try {
+		writeFileSync(join(dir, "efforts", "beta", `${EFFORT_B}.md`), `---\nkind: katy:effort\nid: ${EFFORT_B}\nname: beta\nmeta:\n  pilot: alex\n  lead: sam\n  hero-branch: nosedive/effort/beta\n---\n\n# Beta\n`);
+		const f = heroFacts(dir, { current: null, efforts: [] });
+		assert.deepEqual(f.efforts.find((e) => e.name === "beta")?.leads, ["sam"]);
+		writeFileSync(join(dir, "efforts", "beta", `${EFFORT_B}.md`), `---\nkind: katy:effort\nid: ${EFFORT_B}\nname: beta\nmeta:\n  lead: sam\n  hero-branch: nosedive/effort/beta\n---\n\n# Beta\n`);
+		const html = heroPage(heroFacts(dir, { current: null, efforts: [] }), "n0nce", { marked: "/vendor/marked.js?v=1", purify: "/vendor/purify.js?v=1" });
+		assert.ok(html.includes("<dt>lead</dt><dd>sam</dd>"), "labelled lead");
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
@@ -143,13 +157,13 @@ test("heroFacts on a bare hero: no efforts, no capes, no KATY.md, no quality rep
 	}
 });
 
-test("/hero's page: the root linking to the reader, each effort with branch, PR and who's on it, repos, capes with versions, pilots, KATY.md rendered, quality", () => {
+test("/hero's page: the root linking to the reader, each effort with branch, PR and its lead, repos, capes with versions, pilots, KATY.md rendered, quality", () => {
 	const dir = richHero();
 	try {
 		const html = heroPage(heroFacts(dir, { current: "alpha", efforts: [] }), "n0nce", { marked: "/vendor/marked.js?v=1", purify: "/vendor/purify.js?v=1" });
 		assert.ok(html.includes(`<a href="/read/kb/${ROOT}.md" data-left="1"><b>team-test</b></a>`), "the root, opening in the reader");
 		assert.ok(html.includes("Everything the test team ships"));
-		assert.ok(html.includes('id="effort-alpha"') && html.includes("<code>nosedive/effort/alpha</code>") && html.includes('href="https://github.com/example/team-test/pull/42"') && html.includes("ada-lovelace, grace-hopper") && html.includes('<span class="chip accent">focused</span>'));
+		assert.ok(html.includes('id="effort-alpha"') && html.includes("<code>nosedive/effort/alpha</code>") && html.includes('href="https://github.com/example/team-test/pull/42"') && html.includes("<dt>lead</dt><dd>ada-lovelace, grace-hopper</dd>") && html.includes('<span class="chip accent">focused</span>'));
 		assert.ok(html.includes("<b>web-app</b>") && html.includes("example/web-app"));
 		assert.ok(html.includes("<b>katy</b>") && html.includes(">main @ 0123456<"), "the cape with its ref and commit");
 		assert.ok(html.includes("Ada, who writes the engines"));

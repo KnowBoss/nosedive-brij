@@ -93,7 +93,7 @@ export function prUrl(origin: string | null, n: number | null): string | null {
 }
 
 export type HeroRoot = { path: string; id: string | null; name: string | null; title: string | null; gist: string | null };
-export type HeroEffort = { name: string; path: string | null; gist: string | null; pilots: string[]; branch: string | null; heroPr: number | null; pr: string | null; stage: string | null; current: boolean };
+export type HeroEffort = { name: string; path: string | null; gist: string | null; leads: string[]; branch: string | null; heroPr: number | null; pr: string | null; stage: string | null; current: boolean };
 export type HeroRepo = { id: string | null; name: string; gist: string | null; path: string; origin: string | null };
 export type HeroCape = HeroRepo & { ref: string | null; commit: string | null };
 export type HeroPilot = { name: string; gist: string | null; path: string };
@@ -175,12 +175,14 @@ export function heroFacts(main: string, katy: KatyEfforts = null): HeroFacts {
 		if (!isEffort(fm)) continue;
 		const name = top(fm, "name");
 		if (!name) continue;
-		const pilots = metaList(fm, "pilots");
+		// Its lead: katy's `meta.lead` (katy-rpc 1.26.81), else an older `pilots` list, else the deprecated `meta.pilot`.
+		const lead = meta(fm, "lead");
+		const leads = lead ? [lead] : metaList(fm, "pilots");
 		const one = meta(fm, "pilot");
-		if (!pilots.length && one) pilots.push(one);
+		if (!leads.length && one) leads.push(one);
 		// katy's effort meta: `hero-branch` (`branch` deprecated), `hero-pr` the PR's URL (a bare number deprecated).
 		const { heroPr, url } = heroPrRef(meta(fm, "hero-pr"));
-		efforts.push({ name, path, gist: top(fm, "gist"), pilots, branch: meta(fm, "hero-branch") ?? meta(fm, "branch"), heroPr, pr: url, stage: meta(fm, "stage"), current: false });
+		efforts.push({ name, path, gist: top(fm, "gist"), leads, branch: meta(fm, "hero-branch") ?? meta(fm, "branch"), heroPr, pr: url, stage: meta(fm, "stage"), current: false });
 	}
 	for (const k of katy?.efforts ?? []) {
 		const e = efforts.find((x) => x.name === k.name);
@@ -189,7 +191,7 @@ export function heroFacts(main: string, katy: KatyEfforts = null): HeroFacts {
 			e.heroPr ??= k.heroPr;
 			e.pr ??= k.heroPrUrl ?? null;
 			e.stage ??= k.stage;
-		} else efforts.push({ name: k.name, path: null, gist: null, pilots: [], branch: k.branch, heroPr: k.heroPr, pr: k.heroPrUrl ?? null, stage: k.stage, current: false });
+		} else efforts.push({ name: k.name, path: null, gist: null, leads: [], branch: k.branch, heroPr: k.heroPr, pr: k.heroPrUrl ?? null, stage: k.stage, current: false });
 	}
 	// No URL recorded: build one from the hero's origin and the number.
 	for (const e of efforts) e.pr ??= prUrl(heroOrigin, e.heroPr);
@@ -572,7 +574,7 @@ export function heroPage(f: HeroFacts, nonce = "", vendor: { marked: string | nu
 	const r = f.root;
 	parts.push(`<section data-testid="hero-root"><h2>The hero</h2>${r ? `<p class="row">${left(readHref(r.path), `<b>${esc(r.name ?? r.title ?? r.path)}</b>`)}${r.title && r.title !== r.name ? `<span class="mute">${esc(r.title)}</span>` : ""}</p>${r.gist ? `<p>${esc(r.gist)}</p>` : ""}` : `<p class="mute">brij found no hero root in .nosedive/config.yaml.</p>`}</section>`);
 	const eff = f.efforts.length
-		? `<ul class="rows">${f.efforts.map((e) => `<li id="effort-${esc(e.name)}" data-testid="hero-effort"><p class="row">${e.path ? left(readHref(e.path), `<b>${esc(e.name)}</b>`) : `<b>${esc(e.name)}</b>`}${e.current ? `<span class="chip accent">focused</span>` : ""}${e.stage ? `<span class="chip">${esc(e.stage)}</span>` : ""}</p><dl class="facts"><dt>branch</dt><dd>${e.branch ? `<code>${esc(e.branch)}</code>` : `<span class="mute">none</span>`}</dd><dt>PR</dt><dd>${e.pr ? ext(e.pr, esc(prLabel(e.pr))) : e.heroPr ? `#${e.heroPr}` : `<span class="mute">none yet</span>`}</dd><dt>on it</dt><dd>${e.pilots.length ? e.pilots.map(esc).join(", ") : `<span class="mute">nobody named</span>`}</dd>${e.gist ? `<dt>about</dt><dd>${esc(e.gist)}</dd>` : ""}</dl></li>`).join("")}</ul>`
+		? `<ul class="rows">${f.efforts.map((e) => `<li id="effort-${esc(e.name)}" data-testid="hero-effort"><p class="row">${e.path ? left(readHref(e.path), `<b>${esc(e.name)}</b>`) : `<b>${esc(e.name)}</b>`}${e.current ? `<span class="chip accent">focused</span>` : ""}${e.stage ? `<span class="chip">${esc(e.stage)}</span>` : ""}</p><dl class="facts"><dt>branch</dt><dd>${e.branch ? `<code>${esc(e.branch)}</code>` : `<span class="mute">none</span>`}</dd><dt>PR</dt><dd>${e.pr ? ext(e.pr, esc(prLabel(e.pr))) : e.heroPr ? `#${e.heroPr}` : `<span class="mute">none yet</span>`}</dd><dt>lead</dt><dd>${e.leads.length ? e.leads.map(esc).join(", ") : `<span class="mute">nobody named</span>`}</dd>${e.gist ? `<dt>about</dt><dd>${esc(e.gist)}</dd>` : ""}</dl></li>`).join("")}</ul>`
 		: `<p class="mute">No effort roots: everything is on the hero's trunk.</p>`;
 	parts.push(`<section id="efforts" data-testid="hero-efforts"><h2>Efforts</h2>${eff}</section>`);
 	const repo = (x: HeroRepo, version = "") => `<li class="row" data-testid="hero-repo">${left(readHref(x.path), `<b>${esc(x.name)}</b>`)}${version}${x.origin ? `<code class="mute" title="${esc(x.origin)}">${esc(repoName(x.origin))}</code>` : ""}${x.gist ? `<span class="grow mute">${esc(x.gist)}</span>` : ""}</li>`;
