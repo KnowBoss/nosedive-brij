@@ -1709,7 +1709,7 @@ function prWatch(path, body, said) {
 		notify((r.body && r.body.error) || "refused");
 		if (r.body && r.body.reload) { notify("this page is older than brij: reloading", "info"); setTimeout(function () { location.reload(); }, 800); }
 		return { ok: false, error: (r.body && r.body.error) || "refused" };
-	}).catch(function () { return { ok: false, error: "brij isn't answering: nothing was sent" }; });
+	}).catch(function () { return { ok: false, error: "brij isn't answering, so it may or may not have reached Katy: check the list before trying again" }; });
 }
 window.brijWatchPr = function (url, thread) { return prWatch("/api/pr-watch", { url: String(url || ""), katyThread: String(thread || "") }, function (b) { return b.existing ? "Katy already watches that PR thread." : "Katy watches that PR thread: its replies come to the thread you picked."; }); };
 window.brijUnwatchPr = function (id) { return prWatch("/api/pr-unwatch", { watch: String(id || "") }, function () { return "Katy stopped watching that PR thread."; }); };
@@ -4266,12 +4266,18 @@ export const KATY_JS = String.raw`
 		});
 	});
 	if (typeof host.brijWatchPr !== "function") return;
-	// A watch's add or drop: katy's refusal shows under the form; done, the frame reloads to list it as katy has it.
-	function watched(r) {
-		busy = false;
-		if (r && r.ok) { if (wurl) wurl.value = ""; if (wthread) wthread.value = ""; location.reload(); return; }
-		if (wsay) { wsay.className = "say err"; wsay.textContent = (r && r.error) || "brij isn't answering"; }
-		document.querySelectorAll("button").forEach(function (b) { if (b.getAttribute("data-off") === null) b.disabled = false; });
+	// A watch's add or drop: katy's refusal shows under the form; done, the frame reloads to list it as katy has it. Only
+	// an add that went through clears the form: a Drop leaves a draft being typed as it is.
+	function watched(adding) {
+		return function (r) {
+			busy = false;
+			if (r && r.ok) {
+				if (adding) { if (wurl) wurl.value = ""; if (wthread) wthread.value = ""; location.reload(); return; }
+				var row = document.querySelector('[data-watch="' + r.dropped + '"]');
+				if (row && row.parentNode) row.parentNode.removeChild(row);
+			} else if (wsay) { wsay.className = "say err"; wsay.textContent = (r && r.error) || "brij isn't answering, so it may or may not have reached Katy: check the list before trying again"; }
+			document.querySelectorAll("button").forEach(function (b) { if (b.getAttribute("data-off") === null) b.disabled = false; });
+		};
 	}
 	if (wform) wform.addEventListener("submit", function (ev) {
 		ev.preventDefault();
@@ -4281,13 +4287,14 @@ export const KATY_JS = String.raw`
 		if (!thread) { if (wsay) { wsay.className = "say err"; wsay.textContent = "Pick the katy thread its replies go to."; } return; }
 		start();
 		if (wsay) { wsay.className = "say"; wsay.textContent = "Katy is reading the PR…"; }
-		host.brijWatchPr(url, thread).then(watched, function () { watched(null); });
+		host.brijWatchPr(url, thread).then(watched(true), function () { watched(true)(null); });
 	});
 	drops.forEach(function (b) {
 		b.addEventListener("click", function () {
 			if (!confirm("Stop watching this PR thread? Katy hears no more of its replies.")) return;
 			start();
-			host.brijUnwatchPr(b.getAttribute("data-drop")).then(watched, function () { watched(null); });
+			var id = b.getAttribute("data-drop");
+			host.brijUnwatchPr(id).then(function (r) { watched(false)(r && r.ok ? { ok: true, dropped: id } : r); }, function () { watched(false)(null); });
 		});
 	});
 })();

@@ -1086,12 +1086,14 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 			const QUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 			let params: Record<string, unknown>;
 			if (adding) {
-				const given = typeof b.url === "string" ? b.url.trim() : "";
-				let ok = false;
+				const raw = typeof b.url === "string" ? b.url.trim() : "";
+				// The URL as a browser reads it (tabs and newlines inside dropped), never the raw text: katy checks its host and path.
+				let given = "";
 				try {
-					ok = given.length <= 2000 && new URL(given).protocol === "https:";
+					const u = new URL(raw);
+					if (raw.length <= 2000 && u.protocol === "https:") given = u.href;
 				} catch {}
-				if (!ok) return json(res, 400, { error: "paste a PR's or comment thread's https URL (GitHub or Azure DevOps)", code: "invalid" });
+				if (!given) return json(res, 400, { error: "paste a PR's or comment thread's https URL (GitHub or Azure DevOps)", code: "invalid" });
 				const thread = typeof b.katyThread === "string" && QUID.test(b.katyThread) ? b.katyThread.toLowerCase() : null;
 				if (!thread || feed.view().threads[thread]?.state !== "open") return json(res, 400, { error: "pick the open katy thread the replies go to", code: "invalid" });
 				params = { url: given, katyThread: thread };
