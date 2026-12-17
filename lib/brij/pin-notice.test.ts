@@ -84,6 +84,9 @@ test("rootPins reads the .cape links that pin a commit, by repo id; sameCommit t
 	const pins = rootPins(rootDoc({ katy: "a".repeat(40), brij: "b".repeat(40) }));
 	assert.deepEqual([...pins], [[KATY, { ref: "main", commit: "a".repeat(40) }], [BRIJ, { ref: "main", commit: "b".repeat(40) }]]);
 	assert.equal(rootPins("---\nlinks:\n  - kb/x.md:\n      rel: shaped.feat\n---\n").size, 0, "not a cape");
+	// A commit that is not a hex sha never reaches git's argv (a `-`-led one would be an option).
+	for (const bad of ["--output=/tmp/x", "-1", "HEAD", "main..HEAD", "abc", "ABCDEF1234", "a".repeat(41)]) assert.equal(rootPins(rootDoc({ katy: bad, brij: "b".repeat(40) })).has(KATY), false, bad);
+	assert.equal(rootPins(rootDoc({ katy: "abcdef1", brij: "b".repeat(40) })).get(KATY)?.commit, "abcdef1", "a short sha is a pin");
 	assert.ok(sameCommit("abcdef1234", "abcdef1") && !sameCommit("abcdef1", "abcdef2") && !sameCommit("abc", "abc"), "seven characters at least");
 });
 
@@ -222,9 +225,9 @@ function banner() {
 	const localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) };
 	const asked: unknown[] = [];
 	let redraws = 0;
-	const f = new Function("el", "localStorage", "location", "renderBanner", "stale", "conversationReady", "api", "askEffort", "APPROVER", "toast", "notify", `${html.slice(start, end)}; return { pinsLine: pinsLine, pinsDismissed: pinsDismissed };`)(
+	const f = new Function("el", "localStorage", "location", "renderBanner", "stale", "conversationReady", "api", "askEffort", "APPROVER", "toast", "notify", `${html.slice(start, end)}; return { pinsLine: pinsLine, pinsDismissed: pinsDismissed, pinsNameBrij: pinsNameBrij, pinsAskText: pinsAskText };`)(
 		fakeEl, localStorage, { port: "47870" }, () => redraws++, () => false, () => true, (path: string, body: unknown) => { asked.push([path, body]); return new Promise(() => {}); }, () => "hero", "key", () => {}, () => {},
-	) as { pinsLine: (b: unknown, p: unknown) => El | null; pinsDismissed: (p: unknown) => boolean };
+	) as { pinsLine: (b: unknown, p: unknown) => El | null; pinsDismissed: (p: unknown) => boolean; pinsNameBrij: (p: unknown) => boolean; pinsAskText: (b: unknown, p: unknown) => string };
 	return { html, f, store, asked, redraws: () => redraws };
 }
 
@@ -262,4 +265,23 @@ test("page: Dismiss hides the pins banner until a cape's trunk pin moves again, 
 	assert.deepEqual([f.pinsDismissed(KATY_ONLY), redraws(), store.get("brij-pins-dismissed-47870")], [true, 1, "katy@edec71cdedf99f51"]);
 	const moved = { ...KATY_ONLY, capes: [{ ...KATY_ONLY.capes[0], trunk: "1234567890abcdef" }] };
 	assert.equal(f.pinsDismissed(moved), false, "a newer pin shows it again");
+});
+
+test("page: the update line stays hidden while the pins name brij, dismissed or not", () => {
+	const { html, f } = banner();
+	assert.ok(html.includes("if (b && b.update && !pinsNameBrij(b.pins)) box.appendChild(updateLine(b, b.update));"), "renderBanner hides the update line on the pins, not on the shown line");
+	const brij = { ...KATY_ONLY, capes: [{ ...KATY_ONLY.capes[0], cape: "brij" }], current: ["katy"] };
+	byTest(f.pinsLine({}, brij)!, "pins-dismiss")!.onclick!();
+	assert.ok(f.pinsDismissed(brij), "dismissed");
+	assert.equal(f.pinsNameBrij(brij), true, "still names brij: the update line stays hidden");
+	assert.equal(f.pinsNameBrij(KATY_ONLY), false, "katy only: the update line shows");
+	assert.equal(f.pinsNameBrij(null), false);
+});
+
+test("page: Ask Katy to restart carries the branch caveat when the checkout is off the trunk's branch", () => {
+	const { f } = banner();
+	assert.doesNotMatch(f.pinsAskText({ port: 1 }, KATY_ONLY), /this checkout is on/, "on main: a plain git pull");
+	const off = f.pinsAskText({ port: 1 }, { ...KATY_ONLY, branch: "work" });
+	assert.match(off, /\(git pull, then npx -y nosedive@dev seed; this checkout is on work: bring origin\/main in, or pull on main\), then restart brij on port 1/);
+	assert.doesNotMatch(f.pinsAskText({ port: 1 }, { ...KATY_ONLY, branch: "work", steps: ["seed", "restart"], capes: [{ ...KATY_ONLY.capes[0], steps: ["seed", "restart"] }] }), /this checkout is on/, "no pull, no caveat");
 });

@@ -880,8 +880,8 @@ function renderBanner() {
 	if (b && b.preview) box.appendChild(previewLine(b.preview));
 	var pl = b && b.pins && !pinsDismissed(b.pins) ? pinsLine(b, b.pins) : null;
 	if (pl) box.appendChild(pl);
-	// The pins line says brij's restart already: the update line would say it twice.
-	if (b && b.update && !(pl && b.pins.capes.some(function (c) { return c.cape === "brij"; }))) box.appendChild(updateLine(b, b.update));
+	// The pins line says brij's restart already (and a dismissed one stays dismissed): the update line would say it twice.
+	if (b && b.update && !pinsNameBrij(b.pins)) box.appendChild(updateLine(b, b.update));
 }
 // A preview (a control in brij for the restart, and a banner that can be collapsed): brij run from a checkout says
 // which branch and commit it runs, not the hero's pin; it and the update line collapse to one line, kept collapsed
@@ -957,11 +957,18 @@ function pinsKey(p) { return p.capes.map(function (c) { return c.cape + "@" + c.
 function pinsDismissed(p) { try { return localStorage.getItem(PINS_KEY) === pinsKey(p); } catch (e) { return false; } }
 function dismissPins(p) { try { localStorage.setItem(PINS_KEY, pinsKey(p)); } catch (e) {} renderBanner(); }
 function capeName(c) { return c === "katy" ? "Katy" : c === "brij" ? "Brij" : c; }
+// Whether the pins name brij: then the update line stays hidden, shown or dismissed, for the same move of brij.
+function pinsNameBrij(p) { return Boolean(p && p.capes && p.capes.some(function (c) { return c.cape === "brij"; })); }
+// When the checkout is on a branch other than the trunk's, \`git pull\` doesn't bring the trunk in: what to say instead.
+function pullCaveat(p) {
+	var on = p.trunk.replace(/^origin\//, "");
+	return p.branch && p.branch !== on ? "this checkout is on " + p.branch + ": bring " + p.trunk + " in, or pull on " + on : "";
+}
 function pinsSteps(b, p) {
 	var steps = [];
 	if (p.steps.indexOf("pull") >= 0) {
-		var on = p.trunk.replace(/^origin\//, "");
-		steps.push({ cmd: "git pull", note: p.branch && p.branch !== on ? " (this checkout is on " + p.branch + ": bring " + p.trunk + " in, or pull on " + on + ")" : "" });
+		var caveat = pullCaveat(p);
+		steps.push({ cmd: "git pull", note: caveat ? " (" + caveat + ")" : "" });
 	}
 	if (p.steps.indexOf("seed") >= 0) steps.push({ cmd: "npx -y nosedive@dev seed", note: "" });
 	steps.push({ cmd: "npx -y nosedive@dev brij:restart", note: " (or Ask Katy to restart; brij starts its katy:rpc again)" });
@@ -969,7 +976,8 @@ function pinsSteps(b, p) {
 }
 function pinsAskText(b, p) {
 	var port = b.port || location.port;
-	var pre = p.steps.indexOf("pull") >= 0 || p.steps.indexOf("seed") >= 0 ? "bring this checkout to " + p.trunk + "'s pins (" + pinsSteps(b, p).slice(0, -1).map(function (s) { return s.cmd; }).join(", then ") + "), then " : "";
+	var caveat = p.steps.indexOf("pull") >= 0 ? pullCaveat(p) : "";
+	var pre = p.steps.indexOf("pull") >= 0 || p.steps.indexOf("seed") >= 0 ? "bring this checkout to " + p.trunk + "'s pins (" + pinsSteps(b, p).slice(0, -1).map(function (s) { return s.cmd; }).join(", then ") + (caveat ? "; " + caveat : "") + "), then " : "";
 	return "The hero's " + p.trunk + " pins " + p.capes.map(function (c) { return c.cape + " " + c.trunk.slice(0, 7) + " (running " + c.running.slice(0, 7) + ")"; }).join(" and ") + ": " + pre + "restart brij on port " + port + ", the same token, so my open page reloads.";
 }
 function pinsLine(b, p) {
