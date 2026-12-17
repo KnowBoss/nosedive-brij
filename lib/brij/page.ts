@@ -2263,7 +2263,7 @@ function showMatch(id) {
 	var m = document.querySelector('[data-thread="' + id + '"] .msg .text mark');
 	if (m && m.scrollIntoView) m.scrollIntoView({ block: "center" });
 }
-// The Parked group's head under the open threads: "Parked (N)", a button that shows or hides them (collapsed on each load).
+// The Parked group's head above the open threads: "Parked (N)", a button that shows or hides them (collapsed on each load).
 // Katy may still ask in a parked thread (its words leave it parked): the head says so, New and Decide, even collapsed.
 function parkedHead(ts) {
 	var n = ts.length;
@@ -2624,7 +2624,8 @@ function renderFeed() {
 	// were confusing; they go at the bottom, like the rest).
 	if (S.view === "approvals") shown.reverse();
 	renderSearchCount(shown.filter(inSearch).length);
-	// Parked threads (katy-rpc 1.26.68) leave the Open list for their own group at its bottom, collapsed until clicked.
+	// Parked threads (katy-rpc 1.26.68) leave the Open list for their own group at its top, collapsed until clicked (one
+	// line, so it is found without scrolling past every open thread; under a search it holds the parked ones that match).
 	var parked = S.view === "open" ? shown.filter(isParked) : [];
 	if (parked.length) shown = shown.filter(function (t) { return !isParked(t); });
 	if (!conversationReady()) {
@@ -2648,11 +2649,11 @@ function renderFeed() {
 		e.id = "empty";
 		feed.appendChild(e);
 	}
-	shown.forEach(drawThread);
 	if (parked.length) {
 		feed.appendChild(parkedHead(parked));
 		if (S.parkedOpen) parked.forEach(drawThread);
 	}
+	shown.forEach(drawThread);
 	function drawThread(t) {
 		if (S.view !== "approvals" && Fold.folded(t.id)) {
 			var fb = el("div", "thread folded " + t.state);
