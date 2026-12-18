@@ -2080,7 +2080,7 @@ function decides(S: Record<string, unknown>, over: { document?: Record<string, u
 	const deps: Record<string, unknown> = {
 		S, el: dom.el, document: { ...dom.document, createElement: (tag: string) => dom.el(tag), createTextNode: (text: string) => dom.el("#text", "", text), ...doc }, stale: () => false, APPROVER: "KEY", notify: () => {}, clock: (t: string) => t, katyName: () => "katy", settledNote: () => dom.el("span"),
 		api: (path: string, body: unknown) => { asked.push([path, body]); return new Promise(() => {}); },
-		activeAt: () => "2026-12-10T16:41:00.000Z", Fold: { since: () => null, set: () => {} }, stateChip: () => dom.el("span"), isNew: () => false, askedBadge: () => dom.el("span"), seen: () => {}, holdOn: () => {}, renderFeed: () => {}, refocus: () => {}, isParked: () => false, parkChip: () => dom.el("span", "parkchip", "Parked"),
+		activeAt: () => "2026-12-10T16:41:00.000Z", Fold: { since: () => null, set: () => {} }, stateChip: () => dom.el("span"), isNew: () => false, askedBadge: () => dom.el("span"), seen: () => {}, holdOn: () => {}, renderFeed: () => {}, refocus: () => {}, isParked: () => false, parkChip: () => dom.el("span", "parkchip", "Parked"), threadList: () => [],
 		...rest,
 	};
 	const fns = new Function(...Object.keys(deps), `${src}; return { optionsBox, foldedLine };`)(...Object.values(deps)) as { optionsBox: (o: unknown) => FakeEl; foldedLine: (t: unknown) => FakeEl };
@@ -3815,7 +3815,11 @@ test("page: a thread's title is katy's for the thread (a rename's) before its fi
 	assert.equal(f.threadName({ id: "t1", messages: [{ text: "first" }] }), "Renamed");
 	assert.equal(f.threadName({ id: "t2", messages: [{ text: "## **Which** way?\nmore" }] }), "Which way?");
 	assert.equal(f.threadName({ id: "t2", messages: [{ text: "" }] }), "(an image)");
+	// An untitled thread's first line, cut to its first 6 words; a word more while another open thread's reads the same.
+	assert.equal(f.threadName({ id: "t2", messages: [{ text: "Please check why the nightly build keeps failing on arm" }] }), "Please check why the nightly build…");
+	assert.equal(f.threadName({ id: "t1", messages: [{ text: "first" }] }), "Renamed", "a set title: never cut");
 	const html = page("n");
+	assert.ok(html.includes("openNames = null;\n\tvar list = threadList()"), "each redraw works the open threads' names out afresh");
 	assert.ok(html.includes('h.appendChild(el("span", "gist", threadName(t)));') && html.includes("line.appendChild(gistLine(t, threadName(t)));"), "the head and the folded line show the same name");
 	assert.ok(html.includes("hr.appendChild(S.editTitle === t.id ? renameForm(t) : threadHead(t));"), "the head turns into the form while renaming");
 });
