@@ -4893,9 +4893,10 @@ body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-ap
 section{padding:10px 16px}.mute{color:var(--mute)}a{color:var(--accent)}
 .agents{list-style:none;margin:0;padding:0;display:grid;gap:8px}
 .agent{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 12px}
-.agent .head{display:flex;gap:8px;align-items:baseline}.agent .name{font-weight:600}
+.agent .head{display:flex;flex-wrap:wrap;gap:8px;align-items:baseline}.agent .name{font-weight:600}
 .agent .st{font-size:12px;border-radius:9px;padding:0 7px;border:1px solid var(--line);color:var(--mute)}.agent .st.blocked{border-color:var(--warn);color:var(--warn)}
 .agent.busy .st{color:var(--on);background:var(--busy);border-color:var(--busy)}
+.agent.busy .st.waiting{display:inline-flex;min-width:0;max-width:100%;white-space:pre;color:var(--ink);background:none;border-style:dashed}.agent .st.waiting .what{overflow:hidden;text-overflow:ellipsis;min-width:0}
 .agent .when{margin-left:auto;font-size:12px;color:var(--mute)}
 .agent dl{display:grid;grid-template-columns:max-content 1fr;gap:2px 10px;margin:6px 0 0;font-size:13px}
 .agent dt{color:var(--mute)}.agent dd{margin:0;overflow-wrap:anywhere}.agent code{font-size:12px}
@@ -5249,6 +5250,36 @@ function poolTask(a: PoolAgent, now: number): string {
 	const note = !a.worktree && !a.pr ? `<p class="note mute" data-testid="katy-note">${t ? "Details arrive as it reports back." : "Katy hasn't said what it's on: details arrive as it reports back."}</p>` : "";
 	return task + note;
 }
+/**
+ * How long since `iso`, from `now`, short for a chip: "<1m", "4m", "3h", "2d" (or "" when it doesn't parse), rounded as
+ * `ago` rounds, so a chip and its row's "since 4 min ago" agree.
+ */
+export function shortAge(iso: string | null, now: number): string {
+	const t = iso ? Date.parse(iso) : NaN;
+	if (!Number.isFinite(t)) return "";
+	const m = Math.max(0, Math.round((now - t) / 60_000));
+	return m < 1 ? "<1m" : m < 60 ? `${m}m` : m < 48 * 60 ? `${Math.round(m / 60)}h` : `${Math.round(m / 1440)}d`;
+}
+/**
+ * A busy agent waiting on background work of its own (katy-rpc 1.27.5): a chip "waiting: <what> · <age>", its state in
+ * its text (the full `what` is in it, clipped only to the eye), and what and since when in its tooltip.
+ */
+function waitChip(a: PoolAgent, now: number): string {
+	const w = a.busy ? a.waiting : null;
+	if (!w) return "";
+	const age = shortAge(w.since, now);
+	const when = ago(w.since, now);
+	const tip = `Waiting on ${w.what}, since ${w.since}${when ? ` (${when})` : ""}: background work of its own; Katy counts it busy until that work ends`;
+	return `<span class="st waiting" data-testid="katy-waiting" title="${esc(tip)}">waiting: <span class="what">${esc(w.what)}</span>${age ? ` · ${esc(age)}` : ""}</span>`;
+}
+/** An idle agent whose wait went stale (katy's waiting timeout turned it idle): a quiet note, for as long as katy sends it. */
+function staleNote(a: PoolAgent, now: number): string {
+	const w = a.busy ? null : a.staleWait;
+	if (!w) return "";
+	const when = ago(w.at, now);
+	const tip = `It waited on ${w.what} since ${w.since}, until Katy's waiting timeout turned it idle${when ? ` ${when}` : ""}`;
+	return `<p class="note mute" data-testid="katy-stale-wait" title="${esc(tip)}">wait went stale: ${esc(w.what)}</p>`;
+}
 function poolAgent(a: PoolAgent, now: number, canFire = false): string {
 	const rows: string[] = [];
 	if (a.worktree) rows.push(`<dt>worktree</dt><dd><code>${esc(a.worktree)}</code></dd>`);
@@ -5258,7 +5289,7 @@ function poolAgent(a: PoolAgent, now: number, canFire = false): string {
 	if (a.feat) rows.push(`<dt>feat</dt><dd>${poolDoc(a.feat, "feat")}</dd>`);
 	if (a.dive) rows.push(`<dt>dive</dt><dd>${poolDoc(a.dive, "dive")}</dd>`);
 	const when = a.busy ? [a.since ? `since ${ago(a.since, now)}` : "", a.activeAt ? `active ${ago(a.activeAt, now)}` : ""].filter(Boolean).join(", ") : "";
-	return `<li class="agent ${a.busy ? "busy" : "idle"}" data-testid="katy-agent" data-agent="${esc(a.name)}" data-busy="${a.busy}"><div class="head"><span class="name">${esc(a.name)}</span><span class="st">${a.busy ? "busy" : "idle"}</span>${a.blocked ? `<span class="st blocked" data-testid="katy-blocked" title="Its approval card has waited since ${esc(ago(a.blocked.since, now))}: it waits for you; in Tidy katy fills a free slot meanwhile">blocked</span>` : ""}${!a.busy && canFire ? `<button type="button" class="fire" data-testid="katy-fire" data-fire="${esc(a.name)}" aria-label="Fire ${esc(a.name)}">Fire</button>` : ""}${when ? `<span class="when">${esc(when)}</span>` : ""}</div>${poolTask(a, now)}${rows.length ? `<dl>${rows.join("")}</dl>` : ""}</li>`;
+	return `<li class="agent ${a.busy ? "busy" : "idle"}" data-testid="katy-agent" data-agent="${esc(a.name)}" data-busy="${a.busy}"><div class="head"><span class="name">${esc(a.name)}</span><span class="st">${a.busy ? "busy" : "idle"}</span>${waitChip(a, now)}${a.blocked ? `<span class="st blocked" data-testid="katy-blocked" title="Its approval card has waited since ${esc(ago(a.blocked.since, now))}: it waits for you; in Tidy katy fills a free slot meanwhile">blocked</span>` : ""}${!a.busy && canFire ? `<button type="button" class="fire" data-testid="katy-fire" data-fire="${esc(a.name)}" aria-label="Fire ${esc(a.name)}">Fire</button>` : ""}${when ? `<span class="when">${esc(when)}</span>` : ""}</div>${staleNote(a, now)}${poolTask(a, now)}${rows.length ? `<dl>${rows.join("")}</dl>` : ""}</li>`;
 }
 
 /**

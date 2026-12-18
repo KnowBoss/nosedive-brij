@@ -3835,6 +3835,55 @@ test("/katy shows a blocked agent (its card waiting over 2 minutes); a roster wi
 	assert.match(html, /data-agent="ada-voss"[^]*?<span class="st blocked" data-testid="katy-blocked" title="Its approval card has waited since 3 min ago: it waits for you; in Tidy katy fills a free slot meanwhile">blocked<\/span>/);
 });
 
+// A busy agent waiting on background work of its own carries `waiting` (katy-rpc 1.27.5, nosedive-brij#153); an idle one
+// whose wait timed out carries `staleWait`. /katy shows a chip and a quiet note, their state in their text.
+test("/katy shows a waiting agent's chip with what and age, an idle one's stale wait as a note, and neither without them", async () => {
+	const { poolView } = await import("./agents.ts");
+	const now = Date.now();
+	const since = new Date(now - 4 * 60_000 - 5_000).toISOString();
+	const at = new Date(now - 30 * 60_000).toISOString();
+	const agents = poolView("/nowhere", {
+		roster: [
+			{ name: "ada-voss", busy: true, activeAt: null, worktree: { path: "/w/feat-a", branch: "a" }, waiting: { what: "CI on 1c4dcf6", since } },
+			{ name: "milo-hart", busy: true, activeAt: null, worktree: { path: "/w/feat-b", branch: "b" }, waiting: null },
+			{ name: "iris-quill", busy: false, activeAt: null, worktree: null, waiting: null, staleWait: { agent: "iris-quill", what: "VM <booting>", since, at } },
+			{ name: "otto-marsh", busy: false, activeAt: null, worktree: null },
+			// Malformed, or not as katy sends them: a wait on an idle agent, a stale wait on a busy one, a wait missing its since.
+			{ name: "nell-keane", busy: false, activeAt: null, worktree: null, waiting: { what: "CI", since } },
+			{ name: "felix-lund", busy: true, activeAt: null, worktree: { path: "/w/feat-f", branch: "f" }, staleWait: { what: "CI", since, at } },
+			{ name: "june-pryce", busy: true, activeAt: null, worktree: { path: "/w/feat-j", branch: "j" }, waiting: { what: "CI" } },
+		],
+	});
+	assert.deepEqual(agents.map((a) => a.waiting), [{ what: "CI on 1c4dcf6", since }, null, null, null, null, null, null]);
+	assert.deepEqual(agents.map((a) => a.staleWait), [null, null, { what: "VM <booting>", since, at }, null, null, null, null]);
+	const html = katyPage({ why: null, agents });
+	assert.equal(html.split('data-testid="katy-waiting"').length, 2, "one waiting chip");
+	assert.equal(html.split('data-testid="katy-stale-wait"').length, 2, "one stale-wait note");
+	const chip = /data-agent="ada-voss"[^]*?(<span class="st waiting" data-testid="katy-waiting" title="([^"]*)">(waiting: <span class="what">[^<]*<\/span>[^<]*)<\/span>)/.exec(html)!;
+	assert.ok(chip, "ada-voss's row has the chip");
+	// Readable without colour: its text says the state, what and age; its tooltip the full what and since when.
+	assert.equal(chip[3]!.replace(/<[^>]+>/g, ""), "waiting: CI on 1c4dcf6 · 4m");
+	assert.equal(chip[2], `Waiting on CI on 1c4dcf6, since ${since} (4 min ago): background work of its own; Katy counts it busy until that work ends`);
+	assert.match(html, /data-agent="iris-quill"[^]*?<p class="note mute" data-testid="katy-stale-wait" title="It waited on VM &lt;booting&gt; since [^"]+, until Katy&#39;s waiting timeout turned it idle 30 min ago">wait went stale: VM &lt;booting&gt;<\/p>/);
+	// An older katy (no waiting field): no chip, no note.
+	const old = katyPage({ why: null, agents: poolView("/nowhere", { roster: [{ name: "ada-voss", busy: true, activeAt: null, worktree: { path: "/w/a", branch: "a" } }] }) });
+	assert.doesNotMatch(old, /data-testid="katy-waiting"|data-testid="katy-stale-wait"/);
+});
+
+test("shortAge says a chip's age: <1m, minutes, hours, days, and nothing for a date that doesn't parse", async () => {
+	const { shortAge } = await import("./page.ts");
+	const now = Date.parse("2026-01-02T00:00:00Z");
+	assert.equal(shortAge(new Date(now - 20_000).toISOString(), now), "<1m");
+	assert.equal(shortAge(new Date(now - 40_000).toISOString(), now), "1m");
+	assert.equal(shortAge(new Date(now - 4 * 60_000).toISOString(), now), "4m");
+	assert.equal(shortAge(new Date(now - 4 * 60_000 - 20_000).toISOString(), now), "4m");
+	assert.equal(shortAge(new Date(now - 3 * 3_600_000 - 20 * 60_000).toISOString(), now), "3h");
+	assert.equal(shortAge(new Date(now - 3 * 86_400_000).toISOString(), now), "3d");
+	assert.equal(shortAge(new Date(now + 60_000).toISOString(), now), "<1m");
+	assert.equal(shortAge("not a date", now), "");
+	assert.equal(shortAge(null, now), "");
+});
+
 // Parked threads (katy-rpc 1.26.68): ideas or specs kept for later, out of the sweep's way.
 /** The page's own parkedInEffort: the one filter for the open parked threads in this effort. */
 const parkedInEffortSrc = (html: string) => /function parkedInEffort\(list\) \{[^\n]*\}/.exec(html)![0];
