@@ -17,6 +17,7 @@ import { heroDifits } from "./difit.ts";
 import { docRegistry, findVendor, resolveRead, VENDOR } from "./read.ts";
 import { brainMissing, readMissing, readPage, type ReadVendor } from "./reader.ts";
 import { type Brains, brainsView } from "./brains.ts";
+import { threadNames } from "./thread-name.ts";
 import { PR_WATCHES, threadChoices, type Watches, watchesView } from "./watches.ts";
 import { migrateBridgeChat } from "./migrate.ts";
 import { pilotCommands, resolvePilot } from "./pilot.ts";
@@ -891,7 +892,9 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 				// The pool (katy:agents) and the brains (katy:status, timed out) in one parallel load; the link read once after.
 				const [pool, brains, watches] = await Promise.all([readPool(), readBrains(), readWatches()]);
 				const link = katy.link();
-				return res.end(katyPage(pool, Date.now(), kn, katyView(link).katy, link.state === "ready", brains, watches, watches ? threadChoices(feed.view().threads) : []));
+				const chat = feed.view();
+				const names = watches ? threadNames(chat) : {};
+				return res.end(katyPage(pool, Date.now(), kn, katyView(link).katy, link.state === "ready", brains, watches, watches ? threadChoices(chat.threads, names) : [], names));
 			}
 			if (url.pathname === "/brij" || url.pathname === "/hero") {
 				// The header's two views, framable by brij's page only, standalone too. /home reloads its

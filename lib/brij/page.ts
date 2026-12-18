@@ -5,7 +5,8 @@
 import { PARKED_SWEEP_WEIGHT, SWEEP_MAX, TITLE_MAX } from "./chat.ts";
 import { AGENT_NAME, findWorkWhy, prLabel, repoName, rosterFull, suggestName, type Pool, type PoolAgent, type PoolDoc } from "./agents.ts";
 import { brainHref, brainLabel, type BrainRow, type Brains, LEFTOVER_TITLE, ORPHANED_TITLE, size } from "./brains.ts";
-import { type ThreadChoice, threadLabel, type WatchRow, type Watches, watchLabel } from "./watches.ts";
+import { THREAD_NAME } from "./thread-name.ts";
+import { type ThreadChoice, threadLabel, type WatchRow, type Watches, watchLabel, watchThreadName } from "./watches.ts";
 
 const CSS = String.raw`
 :root{--bg:#f7f7f5;--panel:#fff;--ink:#1d1f23;--mute:#666b75;--line:#e3e3df;--accent:#2a63cc;--ok:#17703d;--warn:#8a5a00;--bad:#c53030;--chip:#eef0f3;--mine:#e6f0ff;--new:#b33c00;--rest:#6b46c1;--on:#fff;color-scheme:light}
@@ -2488,7 +2489,7 @@ function activeAt(t) {
 	return at;
 }
 function byActivity(a, b) { var x = activeAt(a), y = activeAt(b); return x < y ? -1 : x > y ? 1 : 0; }
-function firstLine(text) { return String(text || "").split("\n").map(function (l) { return l.replace(/^[#*\-\s]+|\*\*/g, "").trim(); }).filter(Boolean)[0] || "(an image)"; }
+// firstLine, threadTitleOf and threadNameOf come from THREAD_NAME, the server's own (brij#157).
 // The search box (THREAD_SEARCH): what's typed in it, on, narrows every tab, its counts and the effort note to the
 // threads that contain it; a folded row marks the match in its gist, or adds the words around it when the gist hasn't it.
 function searching() { return searchQuery(S.search) !== ""; }
@@ -2552,10 +2553,9 @@ function renderSearchCount(shown, parked) {
 	n.textContent = shown + (shown === 1 ? " match" : " matches") + (parked ? ", " + parked + " parked " + (parked === 1 ? "also matches" : "also match") : "");
 }
 // A thread's title: the one katy lists for it (a rename's, katy-rpc 1.27.6), else the one its first message gave it.
-function threadTitle(t) {
-	var info = S.threads && S.threads[t.id];
-	return (info && info.title) || (t.messages[0] && t.messages[0].title) || "";
-}
+function threadTitle(t) { return threadTitleOf(S.threads && S.threads[t.id], t.messages[0]); }
+// A thread's name: its title, else its first message's first line (THREAD_NAME, as /katy's PR watches name it too).
+function threadName(t) { return threadNameOf(S.threads && S.threads[t.id], t.messages[0]); }
 function foldedLine(t) {
 	var first = t.messages[0];
 	var lead = t.messages.filter(function (m) { return m.from === "pilot"; })[0] || first;
@@ -2576,7 +2576,7 @@ function foldedLine(t) {
 	if (isParked(t)) line.appendChild(parkChip());
 
 	// A thread katy started with a title (katy:say --title) reads as its title, not its first line.
-	line.appendChild(gistLine(t, threadTitle(t) || firstLine(first.text)));
+	line.appendChild(gistLine(t, threadName(t)));
 	if (lead.from === "pilot") line.appendChild(stateChip(lead));
 	// katy's note with nothing after it says it's katy's, not "0 replies".
 	if (first.from === "session" && !replies) line.appendChild(el("span", "n from", "from " + katyName()));
@@ -2968,8 +2968,9 @@ function threadHead(t) {
 	h.setAttribute("data-testid", "thread-head");
 	h.setAttribute("aria-expanded", "true");
 	h.title = "Collapse this thread";
-	// A title (katy's) reads as the gist; an untitled thread's first line is right under it, so not again.
-	h.appendChild(el("span", "gist", threadTitle(t)));
+	// Its name heads it, as its collapsed line reads (brij#157): its title, else its first line, so an untitled thread's
+	// head is never blank.
+	h.appendChild(el("span", "gist", threadName(t)));
 	h.appendChild(el("span", "n", "\u25be"));
 	h.onclick = function (ev) { ev.stopPropagation(); var f = document.activeElement === h; stowThread(t.id); Fold.set(t.id, true); seen(t.id); holdOn(t.id); renderFeed(); refocus(t.id, f); };
 	return h;
@@ -3652,7 +3653,7 @@ function threadAct(id, kind, extra) {
 var UNSORTED_THREAD = "00000000-0000-4000-8000-000000000c4a";
 function startRename(t) {
 	S.editTitle = t.id;
-	S.editTitleText = (threadTitle(t) || firstLine((t.messages[0] && t.messages[0].text) || "")).slice(0, TITLE_MAX);
+	S.editTitleText = threadName(t).slice(0, TITLE_MAX);
 	renderFeed();
 }
 function focusRename(id) {
@@ -4425,7 +4426,7 @@ export function page(nonce: string, approverKey = "", meta: { boot?: string; ver
 </aside>
 </div>
 <div id="toasts" data-testid="toasts"></div>
-<script nonce="${nonce}">var APPROVER = ${JSON.stringify(approverKey)};var BOOT = ${JSON.stringify(meta.boot ?? "")};var VERSION = ${JSON.stringify(meta.version ?? "")};var HERO = ${JSON.stringify(meta.hero ?? "").replace(/</g, "\\u003c")};var SWEEP_MAX = ${SWEEP_MAX};var PARKED_SWEEP_WEIGHT = ${PARKED_SWEEP_WEIGHT};var TITLE_MAX = ${TITLE_MAX};${RICH}${FEAT_LINE}${THREAD_SEARCH}${TOAST}${DIALOG}${JS}</script>
+<script nonce="${nonce}">var APPROVER = ${JSON.stringify(approverKey)};var BOOT = ${JSON.stringify(meta.boot ?? "")};var VERSION = ${JSON.stringify(meta.version ?? "")};var HERO = ${JSON.stringify(meta.hero ?? "").replace(/</g, "\\u003c")};var SWEEP_MAX = ${SWEEP_MAX};var PARKED_SWEEP_WEIGHT = ${PARKED_SWEEP_WEIGHT};var TITLE_MAX = ${TITLE_MAX};${RICH}${FEAT_LINE}${THREAD_NAME}${THREAD_SEARCH}${TOAST}${DIALOG}${JS}</script>
 </body>
 </html>
 `;
@@ -4522,6 +4523,16 @@ export const KATY_JS = String.raw`
 	var host = null;
 	var framed = false;
 	try { framed = window.parent !== window && window.parent.location.origin === location.origin; if (framed && typeof window.parent.brijHire === "function") host = window.parent; } catch (e) {}
+	// A watch's katy thread (brij#157) opens in brij's chat, as /brij's Decides do; standalone, its link opens brij.
+	if (typeof document.addEventListener === "function") document.addEventListener("click", function (ev) {
+		var a = ev.target && ev.target.closest ? ev.target.closest("a[data-thread]") : null;
+		if (!a || !framed || ev.button !== 0 || ev.ctrlKey || ev.metaKey || ev.shiftKey) return;
+		var opener = null;
+		try { opener = window.parent.brijOpenThread; } catch (e) {}
+		if (typeof opener !== "function") return;
+		ev.preventDefault();
+		opener(a.getAttribute("data-thread"));
+	});
 	var form = document.getElementById("hire");
 	var input = document.getElementById("hirename");
 	var say = document.getElementById("hiresay");
@@ -4743,9 +4754,11 @@ export function untilWhen(iso: string | null, now: number): string {
  * thread; the comment thread; the katy thread its replies go to; who was asked; when katy last checked; when it expires;
  * the replies so far; the last check's error), with Drop; and a form to add one (a PR's or comment thread's URL, and the
  * open katy thread its replies go to). Both go through brij's page (`brijWatchPr`, `brijUnwatchPr`), as Hire does. Only
- * from a katy that has `watch-pr` (katy-rpc 1.27.0): `watches` is null otherwise, and the section is left out.
+ * from a katy that has `watch-pr` (katy-rpc 1.27.0): `watches` is null otherwise, and the section is left out. The katy
+ * thread reads by its name as the chat shows it (`names`, threadNames; brij#157), a link that opens it in the chat, its
+ * id only in the tooltip.
  */
-function watchesSection(watches: Watches | null, threads: ThreadChoice[], now: number): string {
+function watchesSection(watches: Watches | null, threads: ThreadChoice[], now: number, names: Record<string, string> = {}): string {
 	if (!watches) return "";
 	const head = `<h2>PR watches</h2><p class="mute lead">Katy turns each new reply on these PR comment threads into an item in its own thread.</p>`;
 	const options = threads.map((t) => `<option value="${esc(t.id)}">${esc(t.title)}</option>`).join("");
@@ -4754,7 +4767,7 @@ function watchesSection(watches: Watches | null, threads: ThreadChoice[], now: n
 	if (!watches.rows) return `<section data-testid="katy-watches">${head}<p class="mute" data-testid="katy-watches-why">Katy's PR watches: ${esc(watches.why)}.</p></section>`;
 	const row = (w: WatchRow) => {
 		const rows = [
-			`<dt>thread</dt><dd>${esc(w.katyThreadTitle ?? `Thread ${w.katyThread.slice(0, 8)}`)}</dd>`,
+			`<dt>thread</dt><dd><a href="/" data-thread="${esc(w.katyThread)}" data-testid="katy-watch-thread-link" title="Open in the chat (thread ${esc(w.katyThread)})">${esc(watchThreadName(w, names))}</a></dd>`,
 			w.asked ? `<dt>asked</dt><dd>${esc(w.asked)}</dd>` : "",
 			`<dt>checked</dt><dd>${esc(w.lastCheckedAt ? ago(w.lastCheckedAt, now) : "not yet")}${w.replies ? ` · ${w.replies} ${w.replies === 1 ? "reply" : "replies"}` : ""}</dd>`,
 			w.expiresAt ? `<dt>expires</dt><dd>${esc(untilWhen(w.expiresAt, now))}</dd>` : "",
@@ -4779,7 +4792,7 @@ function watchesSection(watches: Watches | null, threads: ThreadChoice[], now: n
  * "Roster full" (katy-rpc 1.26.38's `full`, else derived from the roster), worded by katy's `limit` (soft or hard).
  * Under the pool, katy's PR watches (watchesSection), then its Brains (brainsSection).
  */
-export function katyPage(pool: Pool = { agents: null, why: "brij hasn't read katy's agents yet" }, now = Date.now(), nonce = "", session: KatySession | null = null, serving = session !== null, brains: Brains | null = null, watches: Watches | null = null, threads: ThreadChoice[] = []): string {
+export function katyPage(pool: Pool = { agents: null, why: "brij hasn't read katy's agents yet" }, now = Date.now(), nonce = "", session: KatySession | null = null, serving = session !== null, brains: Brains | null = null, watches: Watches | null = null, threads: ThreadChoice[] = [], chatNames: Record<string, string> = {}): string {
 	let body: string;
 	// katy's session in full: the header shows it only as the Katy button's dot.
 	const state = session ? (SESSION_STATE[session.state] ?? session.state) : null;
@@ -4823,7 +4836,7 @@ export function katyPage(pool: Pool = { agents: null, why: "brij hasn't read kat
 <body>
 <div id="top"><h1>Katy's agents</h1>${who}</div>
 <section data-testid="katy-pool">${body}</section>
-${watchesSection(watches, threads, now)}
+${watchesSection(watches, threads, now, chatNames)}
 ${brainsSection(brains, now)}
 <span class="sr" id="copysay" role="status" aria-live="polite"></span>
 <script nonce="${esc(nonce)}">${DIALOG}${KATY_JS}</script>
