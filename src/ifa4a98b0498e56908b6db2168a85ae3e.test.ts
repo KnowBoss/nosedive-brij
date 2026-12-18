@@ -8,7 +8,7 @@ import { BrijError } from "../lib/brij/hero.ts";
 import { type Procs, procfs, readPresence, restart } from "../lib/brij/restart.ts";
 import { CAPE_DIR, holderFile, readHolder } from "../lib/brij/server.ts";
 import { gone, katyClient, katyLaunch, makeHero, mainLaunch, runImpl, until } from "../lib/brij/test-hero.ts";
-import { id95b6e83c6425d2ba88bf99672e30514 as restartImpl } from "./id95b6e83c6425d2ba88bf99672e30514.ts";
+import { ifa4a98b0498e56908b6db2168a85ae3e as restartImpl } from "./ifa4a98b0498e56908b6db2168a85ae3e.ts";
 
 type Fake = { cmd: string; cwd: string; env?: Record<string, string>; stubborn?: boolean; started?: number; ticks?: number };
 /** When the records these tests write say brij began serving; a fake process started a second before it. */
@@ -143,6 +143,7 @@ test("restart refuses a pid that is not this hero's brij, presence stop and a no
 		}
 		asHeld(hero, 900003);
 		await assert.rejects(restart(hero, { procs: t.procs, state: ready, presence: async () => "stop" }), { code: "stopped" });
+		await assert.rejects(restart(hero, { procs: t.procs, state: ready, presence: async () => "stop", dryRun: true }), { code: "stopped" });
 		const plain = mkdtempSync(join(tmpdir(), "not-brij-"));
 		await assert.rejects(restart(hero, { procs: t.procs, state: ready, presence: here, checkout: plain }), { code: "not-brij" });
 		rmSync(plain, { recursive: true });
@@ -211,16 +212,69 @@ test("a record that changes while the presence is read is not signalled", async 
 	}
 });
 
-test("presence stop refuses a restart even when brij is dead, and a presence katy can't give refuses too (fails closed)", async () => {
+const unknown = async () => Promise.reject(new BrijError("no katy", "presence-unknown", 503));
+const stopped = async () => "stop";
+
+test("in Rest a brij that is down always starts, without reading the presence (#155: never a dead end)", async () => {
 	const hero = makeHero();
 	try {
-		const t = table({ 900002: { cmd: "node rpc-main.ts --app brij", cwd: "/", env: mark(hero, 900001) } });
-		asHeld(hero, 900001); // brij is gone: the record is stale, its rpc an orphan
-		await assert.rejects(restart(hero, { procs: t.procs, state: ready, presence: async () => "stop" }), { code: "stopped" });
-		await assert.rejects(restart(hero, { procs: t.procs, state: ready, presence: async () => Promise.reject(new BrijError("no katy", "presence-unknown", 503)) }), { code: "presence-unknown" });
-		assert.deepEqual(t.log, []);
+		let asked = 0;
+		const rest = async () => (asked++, "stop");
+		// No record at all: brij starts.
+		const none = await restart(hero, { procs: table({}).procs, ...real, presence: rest });
+		assert.equal(none.connected, true);
+		await stop(hero);
 
-		// Through katy itself: one that can't start can't say, so restart refuses; the pilot's stop, set in an app, refuses.
+		// A stale record and the orphan rpc a killed brij left: it goes, and brij starts; a presence katy can't give doesn't block it.
+		for (const presence of [rest, unknown]) {
+			const t = table({ 900002: { cmd: "node rpc-main.ts --app brij", cwd: "/", env: mark(hero, 900001) } });
+			asHeld(hero, 900001);
+			const r = await restart(hero, { procs: t.procs, ...real, presence });
+			assert.deepEqual([r.connected, r.stopped, t.log, r.pilot], [true, [900002], ["SIGTERM 900002"], undefined]);
+			await stop(hero);
+		}
+		assert.equal(asked, 0, "a down brij's start doesn't wait on katy");
+	} finally {
+		await cleanup(hero);
+	}
+});
+
+test("in Rest an agent's restart of a running brij is refused and names the way out; a presence katy can't give refuses too (fails closed)", async () => {
+	const hero = makeHero();
+	const cwd = realpathSync(hero);
+	try {
+		const t = table({ 900001: { cmd: "node /x/lib/brij/serve-main.ts", cwd }, 900002: { cmd: "node rpc-main.ts --app brij", cwd, env: mark(hero, 900001) } });
+		asHeld(hero, 900001);
+		await assert.rejects(restart(hero, { procs: t.procs, state: ready, presence: stopped }), (e: BrijError) => e.code === "stopped" && /lifts Rest in brij/.test(e.message) && /nosedive brij:status/.test(e.message) && /nosedive brij:serve/.test(e.message));
+		await assert.rejects(restart(hero, { procs: t.procs, state: ready, presence: unknown }), { code: "presence-unknown" });
+		assert.deepEqual([t.log, Object.keys(t.rows).length], [[], 2]);
+	} finally {
+		await cleanup(hero);
+	}
+});
+
+test("in Rest the pilot's own restart (--pilot) of a running brij goes through, and says it was theirs", async () => {
+	const hero = makeHero();
+	const cwd = realpathSync(hero);
+	try {
+		let asked = 0;
+		const rest = async () => (asked++, "stop");
+		const t = table({ 900001: { cmd: "node /x/lib/brij/serve-main.ts", cwd }, 900002: { cmd: "node rpc-main.ts --app brij", cwd, env: mark(hero, 900001) } });
+		asHeld(hero, 900001);
+		const plan = await restart(hero, { procs: t.procs, state: ready, presence: rest, pilot: true, dryRun: true });
+		assert.deepEqual([plan.wouldStop, plan.pilot], [[900001, 900002], true]);
+		const r = await restart(hero, { procs: t.procs, ...real, presence: rest, pilot: true });
+		assert.deepEqual([r.connected, r.stopped, r.pilot, t.log], [true, [900001, 900002], true, ["SIGTERM 900001", "SIGTERM 900002"]]);
+		assert.equal(asked, 0, "the pilot's ask needs no presence");
+	} finally {
+		await cleanup(hero);
+	}
+});
+
+test("through katy: Rest set in an app starts a down brij, refuses an agent's restart of it running, and passes the pilot's", async () => {
+	const hero = makeHero();
+	try {
+		// One that can't start can't say, so a restart of a running brij refuses.
 		const broken = JSON.stringify([process.execPath, "-e", "console.error('katy: something broke'); process.exit(2)"]);
 		await withKaty(() => assert.rejects(readPresence(hero), (e: BrijError) => e.code === "presence-unknown" && /something broke/.test(e.message)), broken);
 		await withKaty(async () => {
@@ -229,8 +283,15 @@ test("presence stop refuses a restart even when brij is dead, and a presence kat
 			await app.call("presence", { presence: "stop" });
 			await app.close();
 			assert.equal(await readPresence(hero), "stop");
-			const r = await runImpl(restartImpl, hero);
-			assert.deepEqual([r.failed, r.json.code], [true, "stopped"]);
+			const run = (pilot = false) => restart(hero, { launch: (_c, port) => mainLaunch(port), pilot }) as Promise<Record<string, any>>;
+			const first = await run();
+			assert.deepEqual([first.connected, first.previous], [true, null]);
+			const refused = await runImpl(restartImpl, hero);
+			assert.deepEqual([refused.failed, refused.json.code, /lifts Rest in brij/.test(refused.json.error)], [true, "stopped", true]);
+			const plan = await runImpl(restartImpl, hero, { pilot: true, dryRun: true });
+			assert.deepEqual([plan.failed, plan.json.pilot, plan.json.wouldStop?.[0]], [false, true, first.pid]);
+			const second = await run(true);
+			assert.deepEqual([second.connected, second.pilot, second.previous.pid, second.port], [true, true, first.pid, first.port]);
 		});
 	} finally {
 		await cleanup(hero);

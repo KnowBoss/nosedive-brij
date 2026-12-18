@@ -75,7 +75,7 @@ Every command prints one line of JSON: `{"ok":true,...}`, or `{"ok":false,"error
 | --- | --- |
 | [`brij:serve [--port <n>] [--foreground]`](kb/01a25ba1-16dd-712e-a1a5-04b603b6699f.md) | Starts brij (detached, or in this process with `--foreground`) and prints its `url`; one already running is left alone and named |
 | [`brij:stop`](kb/01a25ba1-29dd-73a6-83bc-79fc700db339.md) | Stops the hero's brij |
-| [`brij:restart [--checkout <dir>] [--port <n>] [--dry-run]`](kb/01a26577-b13f-74d9-80f3-7d4157a8e0c6.md) | Stops brij and its `katy:rpc`, and starts them again on the same port and token |
+| [`brij:restart [--checkout <dir>] [--port <n>] [--dry-run] [--pilot]`](kb/01a26577-b13f-74d9-80f3-7d4157a8e0c6.md) | Stops brij and its `katy:rpc`, and starts them again on the same port and token; in Rest it only starts a brij that is down, unless the pilot asked (`--pilot`) |
 | [`brij:status`](kb/01a25ba1-2c9e-7b78-aead-6659a6de998d.md) | Whether brij runs, and its link |
 | [`brij:fixture [...]`](kb/01a2845b-019c-785e-948f-b3329046c33a.md) | Makes a scratch hero full of invented threads, and prints the command that serves brij on it |
 
