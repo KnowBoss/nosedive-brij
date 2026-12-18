@@ -609,10 +609,15 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 	// page marks no card "Katy reviewing…".
 	let approvalReview: boolean | null = null;
 	const approvalsView = () => ({ approvals: approvalCards.map((card) => shapeCard(card)), approvalReview });
+	// Whether katy has sent the cards since a page opened (nosedive-brij#180): a page that connects then gets them even when
+	// none wait, so its first list is the cards really waiting, and a later card is new to it (and notifies). Until then it
+	// gets katy's own first list, as before.
+	let approvalsKnown = false;
 	const katy = startKaty(main, {
 		launch: opts.katy,
 		err,
 		onApprovals: (cards, note, review) => {
+			approvalsKnown = true;
 			approvalCards = cards.filter((card) => card && typeof card === "object" && typeof card.id === "string");
 			approvalReview = review ?? null;
 			// katy's one-off word (brij restarted: the prompts waiting on its old key went back to the terminal) goes with them.
@@ -1098,6 +1103,8 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 		if (req.method === "GET" && url.pathname === "/api/events") {
 			res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" });
 			res.write("retry: 2000\n\n");
+			// The first page open: katy sends the cards afresh (its `hello` with approvals), so wait for that list.
+			if (clients.size === 0) approvalsKnown = false;
 			clients.add(res);
 			katy.setShowing(true);
 			// A page that (re)loads reads katy's efforts again: a failed first read, or a switch katy ran meanwhile, shows.
@@ -1109,7 +1116,7 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 			if (!stateJson) refresh();
 			res.write(`event: state\ndata: ${stateJson}\n\n`);
 			if (feed.json()) res.write(`event: messages\ndata: ${feed.json()}\n\n`);
-			if (approvalCards.length) res.write(`event: approvals\ndata: ${JSON.stringify(approvalsView())}\n\n`);
+			if (approvalCards.length || approvalsKnown) res.write(`event: approvals\ndata: ${JSON.stringify(approvalsView())}\n\n`);
 			return;
 		}
 		if (req.method === "GET" && url.pathname === "/api/ui") {
