@@ -4,6 +4,7 @@ import { FIND_WORK_AGENTS, findWorkIdle, findWorkWho, findWorkWhy, rosterFull, s
 import { supports } from "./chat.ts";
 import { BUSY_NOTE } from "./katy.ts";
 import { FEAT_LINE, KATY_JS, KATY_RELOAD_MS, katyPage, page, RICH, THREAD_SEARCH, TOAST, TOAST_MS } from "./page.ts";
+import { THREAD_NAME } from "./thread-name.ts";
 
 // Ported from the earlier bridge cape's page tests with brij's names.
 
@@ -964,8 +965,8 @@ test("/katy, the left frame's default, shows katy's agent pool: busy first with 
 
 test("page: katy's titled thread reads as its title, collapsed and expanded; katy's lone note says it's katy's, not 0 replies", () => {
 	const html = page("n");
-	assert.ok(html.includes('line.appendChild(gistLine(t, threadTitle(t) || firstLine(first.text)));'), "collapsed: the title");
-	assert.ok(html.includes('h.appendChild(el("span", "gist", threadTitle(t)));'), "expanded: the title heads it, as the gist line; an untitled thread's first line isn't repeated");
+	assert.ok(html.includes("line.appendChild(gistLine(t, threadName(t)));"), "collapsed: the title");
+	assert.ok(html.includes('h.appendChild(el("span", "gist", threadName(t)));'), "expanded: the same name heads it, so an untitled thread's head is never blank (brij#157)");
 	assert.ok(!html.includes(".msg>.title"), "no dead title CSS");
 	assert.ok(html.includes('if (first.from === "session" && !replies) line.appendChild(el("span", "n from", "from " + katyName()));'));
 });
@@ -2073,7 +2074,7 @@ function decides(S: Record<string, unknown>, over: { document?: Record<string, u
 	const { document: doc, ...rest } = over;
 	const html = page("n", "KEY");
 	const cut = (from: string, to: string) => html.slice(html.indexOf(from), html.indexOf(to, html.indexOf(from)));
-	const src = [THREAD_SEARCH, cut("function kindChip(k, n, answered) {", "function messageCard(m) {"), cut("function optionsBox(o) {", "// An answer katy settled"), cut("function firstLine(text) {", "// An approval note's live line")].join("\n");
+	const src = [THREAD_SEARCH, cut("function kindChip(k, n, answered) {", "function messageCard(m) {"), cut("function optionsBox(o) {", "// An answer katy settled"), THREAD_NAME, cut("// firstLine, threadTitleOf and threadNameOf come from THREAD_NAME", "// An approval note's live line")].join("\n");
 	const dom = fakeDom();
 	const asked: unknown[] = [];
 	const deps: Record<string, unknown> = {
@@ -3789,7 +3790,7 @@ function renamePage(S: Record<string, any>, answer: () => Promise<{ ok: boolean;
 	const drawn: number[] = [];
 	const list = Object.keys(S.threads).map((id) => ({ id, state: "open", messages: [{ text: `${id}'s first line\nmore` }] }));
 	const deps: Record<string, unknown> = {
-		S, el: dom.el, document: dom.document, stale: () => false, firstLine: (s: string) => s.split("\n")[0], threadList: () => list, TITLE_MAX: 120,
+		S, el: dom.el, document: dom.document, stale: () => false, threadList: () => list, TITLE_MAX: 120,
 		renderFeed: () => drawn.push(1), refocusActions() {}, setTimeout() {}, location: {}, APPROVER: "KEY",
 		api: (path: string, body: unknown) => { asked.push([path, body]); return answer(); },
 		toast: (x: string) => said.push(`toast:${x}`), notify: (x: string) => said.push(`notify:${x}`),
@@ -3798,8 +3799,8 @@ function renamePage(S: Record<string, any>, answer: () => Promise<{ ok: boolean;
 	const title = html.slice(start, html.indexOf("function foldedLine(t)", start));
 	const from = html.indexOf("// Rename (page-only, katy-rpc 1.27.6)");
 	const src = html.slice(from, html.indexOf("// Park or Unpark a thread (page-only)", from));
-	const f = new Function(...Object.keys(deps), `${title}\n${src}; return { threadTitle, startRename, renameForm, renameThread, cancelRename };`)(...Object.values(deps)) as {
-		threadTitle: (t: unknown) => string; startRename: (t: unknown) => void; renameForm: (t: unknown) => FakeEl & { maxLength?: number; onsubmit?: (ev: unknown) => void }; renameThread: (id: string, text: string) => void; cancelRename: () => void;
+	const f = new Function(...Object.keys(deps), `${THREAD_NAME}\n${title}\n${src}; return { threadTitle, threadName, startRename, renameForm, renameThread, cancelRename };`)(...Object.values(deps)) as {
+		threadTitle: (t: unknown) => string; threadName: (t: unknown) => string; startRename: (t: unknown) => void; renameForm: (t: unknown) => FakeEl & { maxLength?: number; onsubmit?: (ev: unknown) => void }; renameThread: (id: string, text: string) => void; cancelRename: () => void;
 	};
 	return { f, list, said, asked, drawn };
 }
@@ -3810,8 +3811,12 @@ test("page: a thread's title is katy's for the thread (a rename's) before its fi
 	assert.equal(f.threadTitle({ id: "t1", messages: [{ title: "Old" }] }), "Renamed");
 	assert.equal(f.threadTitle({ id: "t2", messages: [{ title: "Katy's" }] }), "Katy's");
 	assert.equal(f.threadTitle({ id: "t2", messages: [{ text: "untitled" }] }), "");
+	// Its name (brij#157): the title, else the first message's first line (katy's question, for a Decide's thread).
+	assert.equal(f.threadName({ id: "t1", messages: [{ text: "first" }] }), "Renamed");
+	assert.equal(f.threadName({ id: "t2", messages: [{ text: "## **Which** way?\nmore" }] }), "Which way?");
+	assert.equal(f.threadName({ id: "t2", messages: [{ text: "" }] }), "(an image)");
 	const html = page("n");
-	assert.ok(html.includes('h.appendChild(el("span", "gist", threadTitle(t)));') && html.includes("line.appendChild(gistLine(t, threadTitle(t) || firstLine(first.text)));"), "the head and the folded line show it");
+	assert.ok(html.includes('h.appendChild(el("span", "gist", threadName(t)));') && html.includes("line.appendChild(gistLine(t, threadName(t)));"), "the head and the folded line show the same name");
 	assert.ok(html.includes("hr.appendChild(S.editTitle === t.id ? renameForm(t) : threadHead(t));"), "the head turns into the form while renaming");
 });
 

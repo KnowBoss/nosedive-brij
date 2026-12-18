@@ -81,10 +81,24 @@ export function threadLabel(thread: string | null): string {
 	return `thread ${thread}`;
 }
 
-/** Every open katy thread the add form offers (Chat (unsorted) aside), newest activity first, each with its title or its short id. */
-export function threadChoices(threads: Record<string, { state: string; title?: string; updatedAt?: string }>): ThreadChoice[] {
+/** A thread named by its short id, when brij knows no name for it (no message of it in the chat, no title from katy). */
+export const shortThread = (id: string): string => `Thread ${id.slice(0, 8)}`;
+
+/**
+ * Every open katy thread the add form offers (Chat (unsorted) aside), newest activity first, each by its name as the
+ * chat shows it (`names`, threadNames: its title, else its first line), else its title, else its short id.
+ */
+export function threadChoices(threads: Record<string, { state: string; title?: string; updatedAt?: string }>, names: Record<string, string> = {}): ThreadChoice[] {
 	return Object.entries(threads)
 		.filter(([id, t]) => t.state === "open" && QUID.test(id) && id !== "00000000-0000-4000-8000-000000000c4a")
 		.sort(([, a], [, b]) => String(b.updatedAt ?? "").localeCompare(String(a.updatedAt ?? "")))
-		.map(([id, t]) => ({ id, title: (t.title ?? "").trim().slice(0, 120) || `Thread ${id.slice(0, 8)}` }));
+		.map(([id, t]) => ({ id, title: (names[id] ?? t.title ?? "").trim().slice(0, 120) || shortThread(id) }));
+}
+
+/**
+ * The katy thread a watch's replies go to, by name (brij#157): as the chat names it (`names`, threadNames), else the
+ * title katy sent with the watch, else its short id.
+ */
+export function watchThreadName(w: Pick<WatchRow, "katyThread" | "katyThreadTitle">, names: Record<string, string> = {}): string {
+	return (names[w.katyThread] ?? "").trim().slice(0, 200) || w.katyThreadTitle || shortThread(w.katyThread);
 }

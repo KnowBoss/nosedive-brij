@@ -4,7 +4,8 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { katyPage, page, untilWhen } from "./page.ts";
 import { call, katyClient, katyRpcAtLeast, until, withServer } from "./test-hero.ts";
-import { threadChoices, threadLabel, watchesView, watchLabel, type WatchRow } from "./watches.ts";
+import { firstLine, THREAD_NAME, threadNameOf, threadNames } from "./thread-name.ts";
+import { threadChoices, threadLabel, watchesView, watchLabel, watchThreadName, type WatchRow } from "./watches.ts";
 
 // /katy's PR watches (nosedive-katy#247): katy keeps and polls them (katy:watch-pr, katy-rpc 1.27.0); brij lists them and
 // lets the pilot add or drop one. No test reaches GitHub or Azure DevOps: katy's gh and az are off (KATY_PR_WATCH_RUN).
@@ -49,7 +50,7 @@ test("/katy's PR watches: left out with no katy that has them; a list with Drop,
 	const html = katyPage(pool, now, "n", null, true, null, { rows: [row({ lastError: "gh isn't logged in: run gh auth login", katyThreadTitle: "<b>Review</b>" })], why: null }, [{ id: T, title: "Review on widgets#42" }]);
 	assert.match(html, /<h2>PR watches<\/h2>/);
 	assert.match(html, /<a class="name" href="https:\/\/github.com\/acme\/widgets\/pull\/42#discussion_r1001" target="_blank" rel="noopener noreferrer"[^>]*>acme\/widgets#42<\/a><span class="tag">review r1001<\/span><button type="button" class="fire" data-testid="katy-watch-drop" data-drop="01a2861c-0000-7000-8000-00000000000a"/);
-	assert.match(html, /<dt>thread<\/dt><dd>&lt;b&gt;Review&lt;\/b&gt;<\/dd><dt>asked<\/dt><dd>octocat<\/dd><dt>checked<\/dt><dd>30 min ago · 1 reply<\/dd><dt>expires<\/dt><dd>in 48 h<\/dd><dt>error<\/dt><dd class="err">gh isn&#39;t logged in: run gh auth login<\/dd>/);
+	assert.match(html, /<dt>thread<\/dt><dd><a href="\/" data-thread="01a2861c-0000-7000-8000-0000000000b1" data-testid="katy-watch-thread-link" title="Open in the chat \(thread 01a2861c-0000-7000-8000-0000000000b1\)">&lt;b&gt;Review&lt;\/b&gt;<\/a><\/dd><dt>asked<\/dt><dd>octocat<\/dd><dt>checked<\/dt><dd>30 min ago · 1 reply<\/dd><dt>expires<\/dt><dd>in 48 h<\/dd><dt>error<\/dt><dd class="err">gh isn&#39;t logged in: run gh auth login<\/dd>/);
 	assert.match(html, /<select id="watchthread"[^>]*><option value="">Replies go to…<\/option><option value="01a2861c-0000-7000-8000-0000000000b1">Review on widgets#42<\/option><\/select><button type="submit">Watch<\/button>/);
 	const empty = katyPage(pool, now, "n", null, true, null, { rows: [], why: null }, []);
 	assert.match(empty, /Katy watches no PR threads\./);
@@ -64,6 +65,46 @@ test("/katy's PR watches: left out with no katy that has them; a list with Drop,
 	assert.match(html, /may or may not have reached Katy: check the list before trying again/);
 	const p = page("n", "k");
 	assert.ok(p.includes('window.brijWatchPr = function (url, thread) { return prWatch("/api/pr-watch", { url: String(url || ""), katyThread: String(thread || "") }') && p.includes("body.key = APPROVER;"));
+});
+
+test("/katy's PR watches name a watch's katy thread as the chat does, linked to open it there; the id only in its tooltip (brij#157)", () => {
+	const U = "01a2861c-0000-7000-8000-0000000000b2";
+	// One titled thread, one untitled that katy's question started, one brij has no message of.
+	const chat = {
+		messages: [
+			{ thread: T, title: "Old title", text: "hello" },
+			{ thread: U, text: "**Which** way for the release?\nA or B" },
+			{ thread: U, text: "A reply" },
+		],
+		threads: { [T]: { title: "Renamed review" }, [U]: {}, [A]: {} },
+	};
+	const names = threadNames(chat);
+	assert.deepEqual(names, { [T]: "Renamed review", [U]: "Which way for the release?" });
+	assert.equal(watchThreadName(row({ katyThread: U, katyThreadTitle: null }), names), "Which way for the release?", "untitled: its first line, not its id");
+	assert.equal(watchThreadName(row({ katyThread: A, katyThreadTitle: "Katy's title" }), names), "Katy's title", "brij has no message of it: katy's title");
+	assert.equal(watchThreadName(row({ katyThread: A, katyThreadTitle: null }), names), "Thread 01a2861c", "nothing known: its short id");
+	assert.deepEqual(threadChoices({ [U]: { state: "open" } }, names), [{ id: U, title: "Which way for the release?" }], "the add form's picker names it the same way");
+	const pool: Parameters<typeof katyPage>[0] = { agents: [], why: null };
+	const html = katyPage(pool, Date.parse("2026-12-17T10:30:00Z"), "n", null, true, null, { rows: [row({ katyThread: U, katyThreadTitle: null })], why: null }, [], names);
+	assert.ok(html.includes(`<a href="/" data-thread="${U}" data-testid="katy-watch-thread-link" title="Open in the chat (thread ${U})">Which way for the release?</a>`));
+	assert.ok(!html.includes(`>Thread ${U.slice(0, 8)}<`), "no bare id as its name");
+	// In brij's frame, its click opens the thread in the chat (brijOpenThread), as /brij's Decides do.
+	assert.ok(html.includes('ev.target.closest("a[data-thread]")') && html.includes('opener(a.getAttribute("data-thread"));'));
+});
+
+test("the chat's name for a thread is the server's: one source (THREAD_NAME), run on both sides", () => {
+	const client = new Function(`${THREAD_NAME}; return { firstLine, threadNameOf };`)() as { firstLine: typeof firstLine; threadNameOf: typeof threadNameOf };
+	const cases: [Parameters<typeof threadNameOf>[0], Parameters<typeof threadNameOf>[1]][] = [
+		[{ title: "Set" }, { title: "Old", text: "x" }],
+		[{}, { title: "Katy's", text: "x" }],
+		[{}, { text: "- **Bold** start\nnext" }],
+		[undefined, { text: "" }],
+		[undefined, undefined],
+	];
+	for (const [info, first] of cases) assert.equal(client.threadNameOf(info, first), threadNameOf(info, first));
+	assert.deepEqual(cases.map(([i, f]) => threadNameOf(i, f)), ["Set", "Katy's", "Bold start", "(an image)", ""]);
+	assert.equal(client.firstLine("# Head\nbody"), firstLine("# Head\nbody"));
+	assert.ok(page("n").includes(THREAD_NAME), "the page carries it");
 });
 
 type Served = { port: number; token: string };
@@ -107,6 +148,7 @@ test("PR watches over brij: page-only; /katy lists katy's watches and open threa
 		const shown = await until(async () => (await call(s.port, "GET", "/katy", auth(s))).body, (html) => html.includes(`<option value="${thread}">Review on widgets#42</option>`), 5000, "the thread in the picker");
 		assert.match(shown, /data-testid="katy-watch" data-watch="01a2861c-0000-7000-8000-00000000000a"/);
 		assert.match(shown, /acme\/widgets#42/);
+		assert.ok(shown.includes(`<a href="/" data-thread="${thread}" data-testid="katy-watch-thread-link" title="Open in the chat (thread ${thread})">Review on widgets#42</a>`), "its katy thread by name, linked");
 		assert.equal((await post(s, "/api/pr-watch", { url: "https://github.com/acme/widgets/pull/43", katyThread: thread })).status, 403, "the token alone can't add");
 		assert.equal((await post(s, "/api/pr-unwatch", { watch: A })).status, 403, "nor drop");
 		assert.equal((await page("/api/pr-watch", { url: "not a url", katyThread: thread })).status, 400);
