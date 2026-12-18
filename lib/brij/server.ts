@@ -9,7 +9,7 @@ import { body, chatFeed, chatRoute, imageRoute, katyView, pruneImages, supports,
 import { BrijError, brijDir, git, mainCheckout, pidAlive, readText, startTicks } from "./hero.ts";
 import { HERO, heroKey, isHero } from "./hero-mode.ts";
 import { busyTicks, isBusy, type KatyLaunch, NO_KATY_CAPE, type SwitchEvent, startKaty } from "./katy.ts";
-import { katyPage, page } from "./page.ts";
+import { brainsSection, katyEnd, katyFill, katyShell, KATY_SLOTS, type KatySlot, page, poolSection, watchesSection } from "./page.ts";
 import { servingOf } from "./pins.ts";
 import { checkoutFacts, heroFacts, heroName, heroPage, homeEffort, type HomeView, homePage, prRows, type PrRow } from "./home.ts";
 import { AGENT_NAME, EFFORT_NAME, FIND_WORK_AGENTS, findWorkIdle, findWorkWho, findWorkWhy, type Pool, poolView, repoName } from "./agents.ts";
@@ -75,7 +75,8 @@ export type ServeOpts = {
 	switchTimeoutMs?: number;
 	/**
 	 * How long `/katy` reuses katy:status's answer (its brains), in ms (default 60 s): a status read is costly (seconds,
-	 * and git work in katy), and brains change rarely. One read runs at a time; loads meanwhile share it.
+	 * and git work in katy), and brains change rarely. One read runs at a time; loads meanwhile share it. Up to ten times
+	 * as old, a load still shows the kept answer and reads it again in the background.
 	 */
 	statusCacheMs?: number;
 	/** How brij finds the hero's mounted pages (`<cape>:brij-mount`; default: runs the action); `off` mounts none. */
@@ -720,8 +721,12 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 	const katyTimeout = (what: string) => new Promise<never>((_, no) => setTimeout(() => no(new Error(`katy didn't answer ${what} in 5 s`)), 5000).unref());
 	// katy:status is costly (seconds of git work in katy on a big hero), so its answer is kept for statusCacheMs and one
 	// read runs at a time: a load while one runs waits on it (up to the 5 s timeout), and a read that outlasts a load's
-	// timeout still fills the cache for the next load. A failed read isn't kept.
+	// timeout still fills the cache for the next load. A failed read isn't kept. Past statusCacheMs, a load shows the kept
+	// answer still and reads again in the background for the next (nosedive-brij#164): /katy reloads itself every 60 s,
+	// so a kept answer as old as the reload made every other reload, and a click after a minute, wait on katy:status.
+	// Only a kept answer older than ten times statusCacheMs is waited on again.
 	const statusCacheMs = opts.statusCacheMs ?? 60_000;
+	const statusStaleMs = statusCacheMs * 10;
 	let brainsKept: { at: number; brains: Brains } | null = null;
 	let brainsRead: Promise<Brains> | null = null;
 	const readStatus = (): Promise<Brains> =>
@@ -738,7 +743,12 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 	const readBrains = async (): Promise<Brains | null> => {
 		const link = katy.link();
 		if (link.state === "missing" || link.state === "refused") return null;
-		if (brainsKept && Date.now() - brainsKept.at < statusCacheMs) return brainsKept.brains;
+		const age = brainsKept ? Date.now() - brainsKept.at : Infinity;
+		if (age < statusCacheMs) return brainsKept!.brains;
+		if (age < statusStaleMs) {
+			readStatus().catch(() => undefined);
+			return brainsKept!.brains;
+		}
 		try {
 			return await Promise.race([readStatus(), katyTimeout("katy:status")]);
 		} catch (e) {
@@ -889,12 +899,33 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 				// Its one script (Hire, Fire, the reload) carries this response's nonce; it posts nothing itself (brij's page does).
 				const kn = randomBytes(16).toString("base64");
 				res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-frame-options": "SAMEORIGIN", "referrer-policy": "no-referrer", "content-security-policy": `default-src 'none'; script-src 'nonce-${kn}'; style-src 'unsafe-inline'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'` });
-				// The pool (katy:agents) and the brains (katy:status, timed out) in one parallel load; the link read once after.
-				const [pool, brains, watches] = await Promise.all([readPool(), readBrains(), readWatches()]);
-				const link = katy.link();
-				const chat = feed.view();
-				const names = watches ? threadNames(chat) : {};
-				return res.end(katyPage(pool, Date.now(), kn, katyView(link).katy, link.state === "ready", brains, watches, watches ? threadChoices(chat.threads, names) : [], names));
+				// Streamed (nosedive-brij#164): the top and a placeholder per section go out at once, so the frame paints the
+				// moment it navigates; the pool (katy:agents), the PR watches and the brains (katy:status, the slow one) are
+				// read in parallel, each section sent as its read ends, and the page's script last.
+				res.write(katyShell(kn, katyView(katy.link()).katy));
+				const section = async (key: KatySlot): Promise<string> => {
+					if (key === "pool") {
+						const pool = await readPool();
+						return poolSection(pool, Date.now(), katy.link().state === "ready");
+					}
+					if (key === "brains") return brainsSection(await readBrains(), Date.now());
+					const watches = await readWatches();
+					const chat = feed.view();
+					const names = watches ? threadNames(chat) : {};
+					return watchesSection(watches, watches ? threadChoices(chat.threads, names) : [], Date.now(), names);
+				};
+				await Promise.all(
+					KATY_SLOTS.map(({ key }) =>
+						section(key).then(
+							(html) => void (res.destroyed || res.write(katyFill(kn, key, html))),
+							(e) => {
+								err(`brij: /katy couldn't show its ${key}: ${(e as Error).message}`);
+								if (!res.destroyed) res.write(katyFill(kn, key, `<section><p class="mute">brij couldn't show this section: see brij's log.</p></section>`));
+							},
+						),
+					),
+				);
+				return res.end(katyEnd(kn));
 			}
 			if (url.pathname === "/brij" || url.pathname === "/hero") {
 				// The header's two views, framable by brij's page only, standalone too. /home reloads its

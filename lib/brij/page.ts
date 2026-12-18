@@ -96,7 +96,9 @@ form#leftbar{display:flex;gap:6px;align-items:center;padding:6px 10px;border-top
 #lefturl{flex:1;min-width:0;padding:4px 8px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:12.5px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 #leftbar button{padding:3px 10px;font-size:12.5px}#leftbar button:disabled{opacity:.45;cursor:default}
 .glyph{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border-radius:7px;border:1px solid var(--line);background:var(--chip);color:var(--ink)}.glyph:hover{border-color:var(--accent);color:var(--accent)}.glyph svg{display:block}#leftbar .glyph{height:auto;align-self:stretch}
-#left{flex:1;width:100%;border:0;background:var(--bg)}
+#left{flex:1;width:100%;border:0;background:var(--bg)}#left.waiting{display:none}
+.leftload{flex:none;height:3px;overflow:hidden;background:var(--line);margin-bottom:-3px;position:relative;z-index:1}.leftload[hidden]{display:none}.leftload span{display:block;width:40%;height:100%;background:var(--accent);animation:leftload 1.1s ease-in-out infinite}@keyframes leftload{from{transform:translateX(-100%)}to{transform:translateX(250%)}}@media (prefers-reduced-motion:reduce){.leftload span{animation:none;width:100%;opacity:.6}}
+#leftwait{flex:1;display:flex;align-items:flex-start;justify-content:center;padding:48px 16px;background:var(--bg);color:var(--mute);font-size:14px}#leftwait[hidden]{display:none}#leftwait code{color:var(--ink)}
 #leftcontext{flex:none;margin:0;border:0;border-top:1px solid var(--line);background:var(--panel);font-size:12.5px}#leftcontext summary{cursor:pointer;list-style:none;padding:7px 12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#leftcontext summary::-webkit-details-marker{display:none}#leftcontext summary:before{content:"\25b8";display:inline-block;width:1.1em;color:var(--mute)}#leftcontext[open] summary:before{content:"\25be"}#leftcontext .contextbody{display:flex;flex-wrap:wrap;gap:8px 20px;padding:0 12px 10px}#leftcontext dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 10px;margin:0;min-width:0}#leftcontext dt{color:var(--mute)}#leftcontext dd{margin:0;min-width:0;overflow-wrap:anywhere}#leftcontext nav{display:flex;align-items:flex-start;gap:10px;flex-wrap:wrap}#leftcontext a{color:var(--accent)}
 #grip{flex:none;width:6px;cursor:col-resize;background:var(--line);touch-action:none}#grip:hover,#grip.drag{background:var(--accent)}
 #panel{width:var(--panel-w,560px);min-width:340px;max-width:75vw;flex:none;display:flex;flex-direction:column;min-height:0;background:var(--bg)}
@@ -4202,6 +4204,43 @@ function loadMountContext(href) {
 		renderMountContext(mount, j && j.context);
 	}).catch(function () { if (request === contextRequest) renderMountContext(null, null); });
 }
+// The frame's loading state (nosedive-brij#164), for every page it shows (/katy, /hero, /brij, the reader, a mount): from
+// the moment it navigates, a progress bar under the bar and "Loading <url>…" in place of the page it showed, the view
+// busy (aria-busy) and the load said politely. The placeholder goes as soon as the new page has painted anything (a
+// same-origin page's document is there with its body: /katy's top streams at once), the bar and busy on its load; a
+// cross-origin page shows on its load. A reload inside the frame (its own 60 s one) shows nothing: the page it reloads
+// keeps showing till the new one comes.
+var leftWait = null;
+function frameDoc() { try { return $("left").contentDocument; } catch (e) { return null; } }
+function leftShown() {
+	if (!leftWait) return;
+	clearInterval(leftWait.poll);
+	leftWait.poll = null;
+	$("leftwait").hidden = true;
+	$("left").classList.remove("waiting");
+}
+function leftLoading(u) {
+	if (leftWait) clearInterval(leftWait.poll);
+	var was = frameDoc();
+	$("leftwaiturl").textContent = u;
+	$("leftwait").hidden = false;
+	$("left").classList.add("waiting");
+	$("leftload").hidden = false;
+	$("main").setAttribute("aria-busy", "true");
+	$("leftsay").textContent = "Loading " + u;
+	leftWait = { url: u, poll: setInterval(function () {
+		var d = frameDoc();
+		if (d && d !== was && d.body && d.URL !== "about:blank") leftShown();
+	}, 50) };
+}
+function leftLoaded() {
+	if (!leftWait) return;
+	leftShown();
+	$("leftload").hidden = true;
+	$("main").removeAttribute("aria-busy");
+	$("leftsay").textContent = "Loaded " + leftWait.url;
+	leftWait = null;
+}
 // Back (the frame's own back button): a stack the page keeps of what the
 // frame showed, not the iframe's history (shared with the page's own, and unreadable once the frame leaves this origin).
 // Each new URL (the bar, a reader link, Agents) pushes the one before; a doc the frame lands on right after (a redirect)
@@ -4213,6 +4252,7 @@ function showLeft(u) {
 	keepLeft(u);
 	leftCur = u;
 	leftPending = true;
+	leftLoading(u);
 	$("left").src = u;
 	$("leftback").disabled = !leftBack.length;
 }
@@ -4235,6 +4275,7 @@ window.brijLeftAt = function (u) {
 };
 $("left").addEventListener("load", function () {
 	leftPending = false;
+	leftLoaded();
 	// A same-origin mount may navigate within itself without going through setLeft. Read its actual path after load,
 	// so the address bar, back stack and context all follow it. Cross-origin frames remain deliberately unreadable.
 	try {
@@ -4680,6 +4721,9 @@ export function page(nonce: string, approverKey = "", meta: { boot?: string; ver
 <div id="body">
 <main id="main" aria-label="View">
 <form id="leftbar" data-testid="left-bar"><button type="button" id="leftclose" data-testid="left-close" title="Back to the chat">Close</button><a id="lefthero" data-testid="left-hero" href="/hero" title="${esc(heroTip)}">${esc(heroName)}</a><a id="leftdash" data-testid="left-dash"></a><button type="button" id="leftback" data-testid="left-back" title="Back: what this frame showed before" aria-label="Back" disabled>\u2190</button><input id="lefturl" data-testid="left-url" aria-label="URL shown on the left" spellcheck="false"><button type="submit" data-testid="left-go">Go</button><a id="leftopen" class="glyph" data-testid="left-open" target="_blank" rel="noopener noreferrer" title="Open in a new tab" aria-label="Open in a new tab"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><path d="M15 3h6v6"/><path d="M10 14 21 3"/></svg></a></form>
+<div id="leftload" class="leftload" data-testid="left-loading-bar" hidden><span></span></div>
+<div id="leftwait" data-testid="left-wait" hidden><p>Loading <code id="leftwaiturl"></code>…</p></div>
+<span id="leftsay" class="sr" role="status" aria-live="polite" data-testid="left-say"></span>
 <iframe id="left" data-testid="left-frame" title="View" referrerpolicy="no-referrer"></iframe>
 <details id="leftcontext" data-testid="pane-context" hidden></details>
 </main>
@@ -4997,7 +5041,7 @@ function poolAgent(a: PoolAgent, now: number, canFire = false): string {
  * (katy hasn't moved it to the id yet) looks like any other. An older katy (no `brains`) gets a short note, as does one
  * that couldn't read them (`brainsError`); no katy, nothing.
  */
-function brainsSection(brains: Brains | null, now: number): string {
+export function brainsSection(brains: Brains | null, now: number): string {
 	if (!brains) return "";
 	const head = `<h2>Brains</h2>`;
 	if (!brains.rows) return `<section data-testid="katy-brains">${head}<p class="mute" data-testid="katy-brains-why">Katy's brains: ${esc(brains.why)}.</p></section>`;
@@ -5028,7 +5072,7 @@ export function untilWhen(iso: string | null, now: number): string {
  * thread reads by its name as the chat shows it (`names`, threadNames; brij#157), a link that opens it in the chat, its
  * id only in the tooltip.
  */
-function watchesSection(watches: Watches | null, threads: ThreadChoice[], now: number, names: Record<string, string> = {}): string {
+export function watchesSection(watches: Watches | null, threads: ThreadChoice[], now: number, names: Record<string, string> = {}): string {
 	if (!watches) return "";
 	const head = `<h2>PR watches</h2><p class="mute lead">Katy turns each new reply on these PR comment threads into an item in its own thread.</p>`;
 	const options = threads.map((t) => `<option value="${esc(t.id)}">${esc(t.title)}</option>`).join("");
@@ -5063,7 +5107,15 @@ function watchesSection(watches: Watches | null, threads: ThreadChoice[], now: n
  * Under the pool, katy's PR watches (watchesSection), then its Brains (brainsSection).
  */
 export function katyPage(pool: Pool = { agents: null, why: "brij hasn't read katy's agents yet" }, now = Date.now(), nonce = "", session: KatySession | null = null, serving = session !== null, brains: Brains | null = null, watches: Watches | null = null, threads: ThreadChoice[] = [], chatNames: Record<string, string> = {}): string {
-	let body: string;
+	return `${katyHead(session, now)}
+${poolSection(pool, now, serving)}
+${watchesSection(watches, threads, now, chatNames)}
+${brainsSection(brains, now)}
+${katyTail(nonce)}`;
+}
+
+/** `/katy`'s top: the document's head, then its title and katy's session, all it can show before katy answers. */
+function katyHead(session: KatySession | null, now: number, extraHead = ""): string {
 	// katy's session in full: the header shows it only as the Katy button's dot.
 	const state = session ? (SESSION_STATE[session.state] ?? session.state) : null;
 	const who = !session
@@ -5071,6 +5123,66 @@ export function katyPage(pool: Pool = { agents: null, why: "brij hasn't read kat
 		: !session.session
 			? `<p class="mute" data-testid="katy-session"><span class="st">no session</span> No katy session: messages wait for the next katy.</p>`
 			: `<p data-testid="katy-session"><span class="st ${esc(session.state)}">${esc(state ?? "")}</span> katy · ${esc(session.harness ?? "")} session <code>${esc(String(session.session).slice(0, 8))}</code>${session.since ? `, connected ${esc(ago(session.since, now))}` : ""}${session.mode ? ` (${esc(session.mode)} mode)` : ""}</p>`;
+	return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<noscript><meta http-equiv="refresh" content="${KATY_RELOAD_MS / 1000}"></noscript>
+<title>katy - Brij</title>
+<style>${KATY_CSS}${DIALOG_CSS}</style>${extraHead}
+</head>
+<body>
+<div id="top"><h1>Katy's agents</h1>${who}</div>`;
+}
+
+/** `/katy`'s end: the copy announcer and its one script (Hire, Fire, the reload), which runs once every section is in. */
+function katyTail(nonce: string): string {
+	return `<span class="sr" id="copysay" role="status" aria-live="polite"></span>
+<script nonce="${esc(nonce)}">${DIALOG}${KATY_JS}</script>
+</body>
+</html>
+`;
+}
+
+/** `/katy`'s three sections, each read from katy on its own: the pool (katy:agents), PR watches, Brains (katy:status). */
+export const KATY_SLOTS = [
+	{ key: "pool", label: "Katy's agents" },
+	{ key: "watches", label: "Katy's PR watches" },
+	{ key: "brains", label: "Katy's brains" },
+] as const;
+export type KatySlot = (typeof KATY_SLOTS)[number]["key"];
+
+/**
+ * `/katy` streamed (nosedive-brij#164): its top and a placeholder per section go out at once, so the frame paints the
+ * moment it navigates; each section follows as katy answers its read, in whatever order they come, each a hidden
+ * `fill-<key>` block and one line of script (this response's nonce) that moves it into its placeholder, which drops
+ * `aria-busy`. The page's own script (Hire, Fire, the reload) comes last, once every section is in. Without script, the
+ * blocks show as they come, below the placeholders. katyPage is the same page in one piece.
+ */
+export function katyShell(nonce: string, session: KatySession | null, now = Date.now()): string {
+	// The placeholders' text fades in only after a moment, so a quick read (a reload, katy warm) doesn't flash it.
+	const head = `<style>.slot[aria-busy=true] .loading{opacity:0;animation:slotin .2s .3s forwards}@keyframes slotin{to{opacity:1}}@media (prefers-reduced-motion:reduce){.slot[aria-busy=true] .loading{animation:none;opacity:1}}</style><noscript><style>.slot{display:none}.fill[hidden]{display:block!important}</style></noscript>`;
+	const slots = KATY_SLOTS.map((s) => `<div class="slot" id="slot-${s.key}" data-testid="katy-slot-${s.key}" aria-busy="true"><section><p class="mute loading" data-testid="katy-loading">Reading ${esc(s.label)}…</p></section></div>`).join("\n");
+	// brijFill: one section's block into its placeholder, then the placeholder no longer busy.
+	const fill = `function brijFill(k){var f=document.getElementById("fill-"+k),s=document.getElementById("slot-"+k);if(!f||!s)return;s.textContent="";while(f.firstChild)s.appendChild(f.firstChild);f.parentNode.removeChild(f);s.removeAttribute("aria-busy");}`;
+	return `${katyHead(session, now, head)}
+${slots}
+<script nonce="${esc(nonce)}">${fill}</script>
+`;
+}
+
+/** One `/katy` section as it arrives: its HTML in a hidden block, and the line that moves it into its placeholder. */
+export function katyFill(nonce: string, key: KatySlot, html: string): string {
+	return `<div class="fill" id="fill-${key}" hidden>${html}</div><script nonce="${esc(nonce)}">brijFill(${JSON.stringify(key)})</script>\n`;
+}
+
+/** The streamed page's end: as katyPage's (katyTail). */
+export const katyEnd = katyTail;
+
+/** `/katy`'s pool: katy's session's roster (katy:agents), with Find work, Hire, Fire and Roster full. */
+export function poolSection(pool: Pool, now: number, serving: boolean): string {
+	let body: string;
 	const names = pool.agents?.map((a) => a.name) ?? [];
 	const hire = pool.agents
 		? `<form class="hire" id="hire" data-testid="katy-hire" novalidate><label for="hirename">Hire an agent</label><input id="hirename" name="name" value="${esc(suggestName(names))}" placeholder="first-last, or empty for katy to pick" pattern="${AGENT_NAME.source}" autocomplete="off" spellcheck="false" aria-describedby="hiresay"><button type="submit">Hire</button><span class="say" id="hiresay" role="status"></span></form><p class="mute" id="standalone" hidden>Open this in brij's left frame to hire or fire.</p>`
@@ -5094,23 +5206,5 @@ export function katyPage(pool: Pool = { agents: null, why: "brij hasn't read kat
 				: `<p class="full" data-testid="katy-full" role="status">Roster full: hire one or wait. Every agent is busy, so katy starts no new subagent until one is free.</p>`;
 		body = `${find}${hire}${full}<p class="mute" data-testid="katy-limit">${n} ${n === 1 ? "agent" : "agents"}, ${busy} busy: katy runs up to ${n} at once (hiring adds one, firing takes one off).</p><ul class="agents">${pool.agents.map((a) => poolAgent(a, now, n > 1)).join("")}</ul>`;
 	}
-	return `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<noscript><meta http-equiv="refresh" content="${KATY_RELOAD_MS / 1000}"></noscript>
-<title>katy - Brij</title>
-<style>${KATY_CSS}${DIALOG_CSS}</style>
-</head>
-<body>
-<div id="top"><h1>Katy's agents</h1>${who}</div>
-<section data-testid="katy-pool">${body}</section>
-${watchesSection(watches, threads, now, chatNames)}
-${brainsSection(brains, now)}
-<span class="sr" id="copysay" role="status" aria-live="polite"></span>
-<script nonce="${esc(nonce)}">${DIALOG}${KATY_JS}</script>
-</body>
-</html>
-`;
+	return `<section data-testid="katy-pool">${body}</section>`;
 }
