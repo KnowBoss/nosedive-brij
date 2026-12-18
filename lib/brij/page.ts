@@ -151,7 +151,7 @@ button:disabled{opacity:.5;cursor:default}
 .approval .hint{font-size:13px;margin:2px 0;overflow-wrap:anywhere}
 .approval .risk{font-size:11px;padding:1px 6px;border-radius:9px;border:1px solid var(--line);white-space:nowrap}.approval .risk.low{color:var(--ok);border-color:var(--ok)}.approval .risk.mid{color:var(--warn);border-color:var(--warn)}.approval .risk.high{color:var(--bad);border-color:var(--bad)}
 .approval .rec{display:flex;gap:6px;align-items:baseline;flex-wrap:wrap;font-size:13px;margin:3px 0 1px;min-width:0}.approval .rec[hidden]{display:none}
-.approval .recchip{font-size:11px;font-weight:600;font-style:italic;padding:1px 7px;border-radius:9px;border:1px dashed;background:none;white-space:nowrap;cursor:default}.approval .recchip.approve{color:var(--ok);border-color:var(--ok)}.approval .recchip.deny{color:var(--bad);border-color:var(--bad)}.approval .recchip.ask{color:var(--warn);border-color:var(--warn)}.approval .recchip.unverified{color:var(--mute);border-color:var(--mute);font-weight:400}
+.approval .recchip{font-size:11px;font-weight:600;font-style:italic;padding:1px 7px;border-radius:9px;border:1px dashed;background:none;white-space:nowrap;cursor:default}.approval .recchip.approve{color:var(--ok);border-color:var(--ok)}.approval .recchip.deny{color:var(--bad);border-color:var(--bad)}.approval .recchip.ask{color:var(--warn);border-color:var(--warn)}.approval .recchip.unverified{color:var(--mute);border-color:var(--mute);font-weight:400}.approval .recchip.reviewing{color:var(--mute);border-color:var(--line);font-weight:400}
 .approval .recwhy{flex:1 1 20ch;min-width:0;overflow-wrap:anywhere}.approval .recrule{font-size:12px;color:var(--mute);overflow-wrap:anywhere}
 button.link{padding:0;border:0;background:none;color:var(--accent);font-size:12px;text-decoration:underline}
 .approval pre{margin:4px 0 2px;padding:6px 8px;background:var(--chip);border-radius:6px;overflow-x:hidden;overflow-y:auto;max-height:30vh;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
@@ -734,7 +734,7 @@ const JS = String.raw`
 // Connection: "connecting", "connected", or "disconnected" (retrying with backoff). Messages typed while disconnected
 // wait in this browser's outbox (localStorage) and send, in order, once brij is back.
 var KEY = "brij-outbox-" + location.port;
-var S = { search: "", cool: {}, closed: {}, requesting: {}, helping: {}, asking: {}, threadMountActions: {}, threadMountActionsLoading: {}, actions: null, threadMenu: null, approvals: [], deciding: {}, brij: null, messages: [], threads: {}, newByEffort: {}, effort: null, effortFollow: undefined, switchSeen: undefined, switchAsking: false, view: loadView(), replyTo: null, tabs: loadTabs(), tabTrail: [], tabBack: {}, lastReply: null, lastSent: {}, inflight: {}, attach: {}, lastAck: null, decisions: [], conn: "connecting", attempt: 0, nextAt: 0, lastPing: 0, why: "", authLost: false, outbox: loadOutbox(), flushing: false, includeParked: loadIncludeParked(), parkedByLink: loadParkedByLink(), parking: {}, editTitle: null, editTitleText: "", renaming: {} };
+var S = { search: "", cool: {}, closed: {}, requesting: {}, helping: {}, asking: {}, threadMountActions: {}, threadMountActionsLoading: {}, actions: null, threadMenu: null, approvals: [], deciding: {}, decided: {}, approvalReview: false, brij: null, messages: [], threads: {}, newByEffort: {}, effort: null, effortFollow: undefined, switchSeen: undefined, switchAsking: false, view: loadView(), replyTo: null, tabs: loadTabs(), tabTrail: [], tabBack: {}, lastReply: null, lastSent: {}, inflight: {}, attach: {}, lastAck: null, decisions: [], conn: "connecting", attempt: 0, nextAt: 0, lastPing: 0, why: "", authLost: false, outbox: loadOutbox(), flushing: false, includeParked: loadIncludeParked(), parkedByLink: loadParkedByLink(), parking: {}, editTitle: null, editTitleText: "", renaming: {} };
 var es = null;
 var retryTimer = null;
 var $ = function (id) { return document.getElementById(id); };
@@ -2007,6 +2007,16 @@ window.brijWatchPr = function (url, thread) {
 		if (r.ok && !thread && r.body && r.body.katyThread) window.brijOpenThread(r.body.katyThread);
 		return r;
 	});
+};
+// /katy's "Katy reviews approval cards" (nosedive-katy#292): the pilot's switch, carrying the approver key as Hire does.
+// Resolves { ok, on, error }; a toast says what happened.
+window.brijApprovalReview = function (on) {
+	return api("/api/approval-review", { on: Boolean(on), key: APPROVER }).then(function (r) {
+		if (r.ok) { toast(r.body.on ? "Katy reviews approval cards." : "Katy no longer reviews approval cards.", "info"); return { ok: true, on: r.body.on }; }
+		notify((r.body && r.body.error) || "refused");
+		if (r.body && r.body.reload) { notify("this page is older than brij: reloading", "info"); setTimeout(function () { location.reload(); }, 800); }
+		return { ok: false, error: (r.body && r.body.error) || "refused" };
+	}).catch(function () { return { ok: false, error: "brij isn't answering, so it may or may not have reached Katy" }; });
 };
 window.brijUnwatchPr = function (id) { return prWatch("/api/pr-unwatch", { watch: String(id || "") }, function () { return "Katy stopped watching that PR thread."; }); };
 // /katy's Find work for idle agents (brij#58): katy's find-work for the effort the Focus chip shows (the hero for none), to
@@ -3540,7 +3550,7 @@ function decide(a, decision, buttons) {
 	buttons.forEach(function (b) { b.disabled = true; });
 	api("/api/decide", { id: a.id, decision: decision, key: APPROVER }).then(function (r) {
 		delete S.deciding[a.id];
-		if (r.ok) { S.approvals = S.approvals.filter(function (x) { return x.id !== a.id; }); renderApprovals(); renderFeed(); notify((decision === "approve" ? "Approved: " : "Denied: ") + (a.summary || a.label || "the command"), "info"); return; }
+		if (r.ok) { S.decided[a.id] = true; S.approvals = S.approvals.filter(function (x) { return x.id !== a.id; }); renderApprovals(); renderFeed(); notify((decision === "approve" ? "Approved: " : "Denied: ") + (a.summary || a.label || "the command"), "info"); return; }
 		if (r.body && r.body.reload) { notify("this page is older than brij: reloading to decide", "info"); setTimeout(function () { location.reload(); }, 800); return; }
 		notify((r.body && r.body.error) || "not decided");
 		buttons.forEach(function (b) { b.disabled = false; });
@@ -3679,7 +3689,10 @@ var RECS = { approve: ["✓", "approve", "Approve"], deny: ["✕", "deny", "Deny
 // Own keys only: "toString" or "__proto__" from the wire is no recommendation.
 function recOf(a) { return typeof a.recommendation === "string" && Object.prototype.hasOwnProperty.call(RECS, a.recommendation) ? RECS[a.recommendation] : null; }
 function recUnverified(a) { return a.recommendedBy !== "katy"; }
-function recKey(a) { return recOf(a) ? [a.recommendation, a.reason || "", a.rule || "", recUnverified(a) ? "unverified" : "katy"].join("\n") : ""; }
+// Approval review on (katy-rpc 1.28.12) and no recommendation yet: "Katy reviewing…", so the pilot knows advice is on
+// its way. Off, or an older katy (no approvalReview): nothing, as before.
+function reviewing(a) { return S.approvalReview === true && !recOf(a); }
+function recKey(a) { return recOf(a) ? [a.recommendation, a.reason || "", a.rule || "", recUnverified(a) ? "unverified" : "katy"].join("\n") : reviewing(a) ? "reviewing" : ""; }
 function fillRec(rec, a) {
 	var key = recKey(a);
 	if (rec.getAttribute("data-key") === key) return;
@@ -3687,6 +3700,13 @@ function fillRec(rec, a) {
 	rec.textContent = "";
 	rec.hidden = !key;
 	if (!key) return;
+	if (key === "reviewing") {
+		var wait = el("span", "recchip reviewing", "Katy reviewing…");
+		wait.title = "Katy is reviewing this card and will recommend approve, deny or ask (advice only: your Approve or Deny decides)";
+		wait.setAttribute("data-testid", "approval-rec-reviewing");
+		rec.appendChild(wait);
+		return;
+	}
 	var r = recOf(a);
 	var unverified = recUnverified(a);
 	var chip = el("span", "recchip " + a.recommendation + (unverified ? " unverified" : ""), (unverified ? "Unverified: " : "Katy: ") + r[0] + " " + r[1]);
@@ -3721,7 +3741,15 @@ function renderApprovals() {
 		c.left.textContent = leftText(a);
 		box.appendChild(c.card);
 	});
-	Object.keys(cards).forEach(function (id) { if (!ids[id]) { cards[id].card.remove(); delete cards[id]; } });
+	Object.keys(cards).forEach(function (id) {
+		if (ids[id]) return;
+		// A card gone at its expiry that Katy never reviewed, with approval review on: say so, so a card that went
+		// without Katy's advice doesn't pass unnoticed (one the pilot decided here, or ended early, says nothing).
+		var gone = cards[id].a;
+		if (S.approvalReview === true && !recOf(gone) && !S.decided[id] && Date.parse(gone.expiresAt) <= Date.now() + 2000) notify("Expired before Katy reviewed it: " + (gone.summary || gone.label || "an approval card"), "info");
+		cards[id].card.remove();
+		delete cards[id];
+	});
 	document.title = S.approvals.length ? "(" + S.approvals.length + ") approve? - Brij" : "Brij";
 }
 // The close countdown (each close counts down from 10, its button turned to Keep, which or Esc cancels it): like the
@@ -4744,7 +4772,7 @@ function connect() {
 	src.onopen = function () { if (es === src) { up(); renderHeader(); } };
 	src.addEventListener("state", function (ev) { if (es !== src) return; S.brij = JSON.parse(ev.data).brij; up(); liveRender(); });
 	src.addEventListener("messages", function (ev) { if (es !== src) return; var d = JSON.parse(ev.data); var before = {}; threadList().forEach(function (t) { before[t.id] = t.state; }); S.messages = d.messages; if (!heardWords) announceNew(); S.threads = d.threads || {}; S.newByEffort = d.newByEffort || {}; S.lastAck = d.lastAck; S.decisions = d.decisions || []; sessionClosed(before); up(); liveRender(); showClosed(); });
-	src.addEventListener("approvals", function (ev) { if (es !== src) return; var d = JSON.parse(ev.data); S.approvals = d.approvals || []; up(); renderApprovals(); liveFeed(); if (d.note) toast(d.note, "error"); });
+	src.addEventListener("approvals", function (ev) { if (es !== src) return; var d = JSON.parse(ev.data); S.approvals = d.approvals || []; S.approvalReview = d.approvalReview === true; up(); renderApprovals(); liveFeed(); if (d.note) toast(d.note, "error"); });
 	// Katy's roster changed (nosedive-brij#169): /katy, when the left frame shows it, redraws its pool from it in place.
 	src.addEventListener("roster", function (ev) {
 		if (es !== src) return;
@@ -5065,6 +5093,27 @@ export const KATY_JS = String.raw`
 	if (!host || typeof host.brijWatchPr !== "function") {
 		if (wform) wform.hidden = true;
 		drops.forEach(function (b) { b.hidden = true; });
+	}
+	// "Katy reviews approval cards" (nosedive-katy#292): switched through brij's page (brijApprovalReview), which holds
+	// the approver key; standalone, or a page older than this view, it only shows the setting.
+	var rtoggle = document.getElementById("reviewtoggle");
+	var rsay = document.getElementById("reviewsay");
+	if (rtoggle) {
+		if (!host || typeof host.brijApprovalReview !== "function") {
+			rtoggle.disabled = true;
+			rtoggle.title = framed ? "Reload brij to switch this here: its page is older than this view" : "Open this in brij's left frame to switch it";
+		} else rtoggle.addEventListener("change", function () {
+			var want = rtoggle.checked;
+			rtoggle.disabled = true;
+			busy = true;
+			host.brijApprovalReview(want).then(function (r) {
+				busy = false;
+				rtoggle.disabled = false;
+				var on = r && r.ok ? r.on : !want;
+				rtoggle.checked = on;
+				if (rsay) rsay.textContent = rsay.getAttribute(on ? "data-on" : "data-off") || "";
+			}, function () { busy = false; rtoggle.disabled = false; rtoggle.checked = !want; });
+		});
 	}
 	// Katy's roster changed (nosedive-brij#169): brij's page hands over the pool section as brij drew it (its roster
 	// event), and it replaces this one in place, no reload: the scroll, the tasks expanded, the focus and the words under

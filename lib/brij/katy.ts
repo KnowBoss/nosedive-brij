@@ -200,7 +200,7 @@ type Pending = { method: string; params: Record<string, unknown>; resolve: (v: R
 /** katy-rpc 1.11.0's `effort-switch` event: how a switchover `effort-switch` started is going. */
 export type SwitchEvent = { thread: string; to: string; from: string | null; state: "preparing" | "ready" | "failed"; branch?: string; error?: string; code?: string };
 
-export function startKaty(main: string, opts: { launch?: KatyLaunch; onChange?: () => void; onApprovals?: (cards: Record<string, unknown>[], note?: string) => void; closeGraceMs?: number; onLink?: (link: KatyLink) => void; onEffort?: (e: { effort: string | null; branch: string | null; via?: string }) => void; onSwitch?: (e: SwitchEvent) => void; err?: (line: string) => void; waitMs?: number; refusedRetryMs?: number; busyRetryMs?: number[]; busyBudgetMs?: number; random?: () => number; now?: () => number } = {}) {
+export function startKaty(main: string, opts: { launch?: KatyLaunch; onChange?: () => void; onApprovals?: (cards: Record<string, unknown>[], note?: string, review?: boolean) => void; closeGraceMs?: number; onLink?: (link: KatyLink) => void; onEffort?: (e: { effort: string | null; branch: string | null; via?: string }) => void; onSwitch?: (e: SwitchEvent) => void; err?: (line: string) => void; waitMs?: number; refusedRetryMs?: number; busyRetryMs?: number[]; busyBudgetMs?: number; random?: () => number; now?: () => number } = {}) {
 	const launch = opts.launch ?? defaultLaunch();
 	const err = opts.err ?? (() => {});
 	const link: KatyLink = { state: "starting", why: null, presence: null, version: null, hero: null, pilot: null };
@@ -265,8 +265,8 @@ export function startKaty(main: string, opts: { launch?: KatyLaunch; onChange?: 
 				if (opts.onApprovals) proc.stdin!.write(`${JSON.stringify({ id: ++next, method: "hello", params: { version: String(m.version ?? PROTOCOL), approvals: showing } })}\n`);
 				opts.onChange?.();
 			} else if (m.event === "approvals") {
-				// katy-rpc 1.26.34: the pending approval cards changed.
-				if (Array.isArray(m.approvals)) opts.onApprovals?.(m.approvals, typeof m.note === "string" ? m.note : undefined);
+				// katy-rpc 1.26.34: the pending approval cards changed; 1.28.12 adds the pilot's approval review setting.
+				if (Array.isArray(m.approvals)) opts.onApprovals?.(m.approvals, typeof m.note === "string" ? m.note : undefined, typeof m.approvalReview === "boolean" ? m.approvalReview : undefined);
 			} else if (m.event === "changed") {
 				if (m.katy) setLink({ presence: m.katy });
 				opts.onChange?.();
