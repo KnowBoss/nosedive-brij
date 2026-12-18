@@ -1353,7 +1353,8 @@ test("page's approval card shows katy's recommendation under the call: a chip (g
 	assert.ok(html.includes("card.appendChild(row);\n\t\tcard.appendChild(rec);\n\t\treturn { card: card, left: left, rec: rec, a: a, stale: true };"));
 	const dom = fakeDom();
 	const src = html.slice(html.indexOf("var RECS = "), html.indexOf("function renderApprovals()"));
-	const fillRec = new Function("el", `${src}; return fillRec;`)(dom.el) as (rec: FakeEl, a: Record<string, unknown>) => void;
+	const RS = { approvalReview: false };
+	const fillRec = new Function("el", "S", `${src}; return { fillRec, recOf };`)(dom.el, RS).fillRec as (rec: FakeEl, a: Record<string, unknown>) => void;
 	const show = (a: Record<string, unknown>) => {
 		const rec = dom.el("div", "rec");
 		fillRec(rec, a);
@@ -1382,7 +1383,7 @@ test("page's approval card shows katy's recommendation under the call: a chip (g
 
 	// Live: the approvals event again with katy's recommendation fills the card on screen in place; it is never rebuilt.
 	const render = html.slice(html.indexOf("function renderApprovals()"), html.indexOf("// The close countdown"));
-	const S = { approvals: [] as Record<string, unknown>[] };
+	const S = { approvals: [] as Record<string, unknown>[], approvalReview: false, decided: {} as Record<string, boolean> };
 	const box = dom.el("div");
 	let built = 0;
 	const card = (a: Record<string, unknown>) => {
@@ -1392,7 +1393,9 @@ test("page's approval card shows katy's recommendation under the call: a chip (g
 		return { card: Object.assign(dom.el("div", "approval"), { remove: () => {} }), left: dom.el("span", "left"), rec, a };
 	};
 	const doc = { title: "" };
-	const run = new Function("S", "$", "approvalCard", "fillRec", "stale", "sheet", "leftText", "document", `var cards = {}; ${render}; return function () { renderApprovals(); return cards; };`)(S, () => box, card, fillRec, () => false, () => {}, () => "5 min left", doc) as () => Record<string, { rec: FakeEl }>;
+	const notes: string[] = [];
+	const recOf = (x: Record<string, unknown>) => typeof x.recommendation === "string" && ["approve", "deny", "ask"].includes(x.recommendation);
+	const run = new Function("S", "$", "approvalCard", "fillRec", "stale", "sheet", "leftText", "document", "recOf", "notify", `var cards = {}; ${render}; return function () { renderApprovals(); return cards; };`)(S, () => box, card, fillRec, () => false, () => {}, () => "5 min left", doc, recOf, (t: string) => notes.push(t)) as () => Record<string, { rec: FakeEl }>;
 	const a = { id: "c1", summary: "run `git push origin main`", expiresAt: new Date(Date.now() + 60_000).toISOString() };
 	S.approvals = [a];
 	const first = run().c1!.rec;
@@ -1402,6 +1405,37 @@ test("page's approval card shows katy's recommendation under the call: a chip (g
 	assert.equal(second, first, "the same card");
 	assert.equal(built, 1, "not rebuilt");
 	assert.deepEqual([second.hidden, second.textContent], [false, "Katy: ✕ denyPushes to main; you asked for a PR.rule: Bash(git push:*)"]);
+
+	// Approval review on (katy-rpc 1.28.12): a card with no recommendation yet shows "Katy reviewing…", replaced in place
+	// once katy recommends; off (or an older katy), nothing, as before.
+	RS.approvalReview = true;
+	const waiting = dom.el("div", "rec");
+	fillRec(waiting, {});
+	assert.deepEqual([waiting.hidden, waiting.childNodes[0]?.className, waiting.textContent], [false, "recchip reviewing", "Katy reviewing…"]);
+	fillRec(waiting, { recommendation: "ask", reason: "Not asked for.", recommendedBy: "katy" });
+	assert.equal(waiting.textContent, "Katy: ? askNot asked for.");
+	RS.approvalReview = false;
+	assert.equal(show({}).hidden, true);
+	assert.ok(css.includes(".approval .recchip.reviewing{color:var(--mute)"));
+	// A card gone at its expiry with no recommendation, review on: a toast says so; recommended, decided here, still
+	// in time, or review off: nothing.
+	S.approvalReview = true;
+	const gone = (over: Record<string, unknown>, decided = false) => {
+		const b = { id: `g${notes.length}${built}`, summary: "run `npm publish`", expiresAt: new Date(Date.now() - 1_000).toISOString(), ...over };
+		S.approvals = [b];
+		run();
+		if (decided) S.decided[b.id] = true;
+		S.approvals = [];
+		run();
+	};
+	gone({});
+	assert.deepEqual(notes, ["Expired before Katy reviewed it: run `npm publish`"]);
+	gone({ recommendation: "deny", reason: "x", recommendedBy: "katy" });
+	gone({}, true);
+	gone({ expiresAt: new Date(Date.now() + 60_000).toISOString() });
+	S.approvalReview = false;
+	gone({});
+	assert.equal(notes.length, 1);
 });
 
 // Threads by effort: the effort picker filters the chat's threads by the effort katy tagged each with.
