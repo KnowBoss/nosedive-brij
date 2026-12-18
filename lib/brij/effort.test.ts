@@ -234,8 +234,8 @@ test("Switch asks katy: a Switching thread with katy's stand-by, then ready, and
  * A stand-in katy:rpc at katy-rpc `version`: it answers effort-switch with a thread and a preparing event, and then, per
  * `after`, says nothing more ("silent") or exits ("exit"), as a katy:rpc that crashed mid-switch would.
  */
-function standIn(version: string, after: "silent" | "exit" | "ready", opts: { log?: string; mode?: "effort" | "main" | "hero" | "none"; switching?: { to: string; thread: string }; switchingLater?: boolean; switchingFor?: number } = {}) {
-	const dir = tempDir("brij-standin-");
+function standIn(t: { after: (fn: () => void) => unknown }, version: string, after: "silent" | "exit" | "ready", opts: { log?: string; mode?: "effort" | "main" | "hero" | "none"; switching?: { to: string; thread: string }; switchingLater?: boolean; switchingFor?: number } = {}) {
+	const dir = tempDir("brij-standin-", t);
 	const file = join(dir, "katy-standin.mjs");
 	writeFileSync(file, `
 import { createInterface } from "node:readline";
@@ -275,7 +275,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
 }
 const ready = (s: Served) => until(() => state(s), (v) => Boolean(v.brij.conversation.ready && v.brij.efforts), 8000, "katy's efforts");
 
-test("/api/effort-switch is page-only: the token alone (a session's curl) can't switch the pilot's effort", async () => {
+test("/api/effort-switch is page-only: the token alone (a session's curl) can't switch the pilot's effort", async (t) => {
 	await withServer(
 		async (s) => {
 			await ready(s);
@@ -283,11 +283,11 @@ test("/api/effort-switch is page-only: the token alone (a session's curl) can't 
 			assert.equal(curl.status, 403, JSON.stringify(curl.body));
 			assert.equal((await state(s)).brij.switching, null, "nothing was asked of katy");
 		},
-		{ katy: standIn("1.11.0", "silent") },
+		{ katy: standIn(t, "1.11.0", "silent") },
 	);
 });
 
-test("a katy without effort-switch events (katy-rpc 1.10.0, main before the switchover) fails the switch at once: never stuck Switching", async () => {
+test("a katy without effort-switch events (katy-rpc 1.10.0, main before the switchover) fails the switch at once: never stuck Switching", async (t) => {
 	await withServer(
 		async (s) => {
 			await ready(s);
@@ -296,11 +296,11 @@ test("a katy without effort-switch events (katy-rpc 1.10.0, main before the swit
 			assert.match(r.body.error, /katy-rpc 1\.10\.0 can't run the switchover .*1\.11\.0/);
 			assert.equal((await state(s)).brij.switching, null);
 		},
-		{ katy: standIn("1.10.0", "silent") },
+		{ katy: standIn(t, "1.10.0", "silent") },
 	);
 });
 
-test("a switch katy never ends fails after switchTimeoutMs, and the picker is free again", async () => {
+test("a switch katy never ends fails after switchTimeoutMs, and the picker is free again", async (t) => {
 	await withServer(
 		async (s) => {
 			await ready(s);
@@ -312,11 +312,11 @@ test("a switch katy never ends fails after switchTimeoutMs, and the picker is fr
 			const again = await ask("/api/effort-switch", { to: "katy-core", idem: "w2" });
 			assert.equal(again.status, 200, "no 409 once it timed out");
 		},
-		{ katy: standIn("1.11.0", "silent"), switchTimeoutMs: 400 },
+		{ katy: standIn(t, "1.11.0", "silent"), switchTimeoutMs: 400 },
 	);
 });
 
-test("katy:rpc stopping mid-switch fails the switch: no Switching forever, no 409 until brij restarts", async () => {
+test("katy:rpc stopping mid-switch fails the switch: no Switching forever, no 409 until brij restarts", async (t) => {
 	await withServer(
 		async (s) => {
 			await ready(s);
@@ -330,7 +330,7 @@ test("katy:rpc stopping mid-switch fails the switch: no Switching forever, no 40
 			const again = await ask("/api/effort-switch", { to: "katy-core", idem: "x2" });
 			assert.notEqual(again.status, 409, JSON.stringify(again.body));
 		},
-		{ katy: standIn("1.11.0", "exit") },
+		{ katy: standIn(t, "1.11.0", "exit") },
 	);
 });
 
@@ -347,7 +347,7 @@ test("Switch forwards the pilot, from (the effort, the hero, or nothing on a bra
 				const sent = JSON.parse(readFileSync(log, "utf8").trim().split("\n")[0]!);
 				assert.deepEqual([sent.to, sent.from, sent.pilot, sent.via, typeof sent.key], ["katy-core", from, (await state(s)).brij.pilot, "brij", "string"], `${version} ${mode}`);
 			},
-			{ katy: standIn(version, "silent", { log, mode }) },
+			{ katy: standIn(t, version, "silent", { log, mode }) },
 		);
 	}
 });
@@ -368,7 +368,7 @@ test("Focus on the hero sends katy the name it knows: hero to katy-rpc 1.26.22 a
 					const st = await until(() => state(s), (v) => Boolean(v.brij.switching), 8000, "the switch");
 					assert.equal(st.brij.switching.to, "hero");
 				},
-				{ katy: standIn(version, "silent", { log, mode: "effort" }) },
+				{ katy: standIn(t, version, "silent", { log, mode: "effort" }) },
 			);
 		}
 	}
@@ -386,28 +386,28 @@ test("with no katy:rpc, Switch answers 503 no-katy, saying what to run", async (
 	);
 });
 
-test("a switch katy had in flight when brij started shows as Switching, from katy:efforts", async () => {
+test("a switch katy had in flight when brij started shows as Switching, from katy:efforts", async (t) => {
 	await withServer(
 		async (s) => {
 			const st = await until(() => state(s), (v) => Boolean(v.brij.efforts), 8000, "the efforts");
 			assert.deepEqual([st.brij.switching?.state, st.brij.switching?.to, st.brij.switching?.thread], ["preparing", "katy-core", "tk"]);
 		},
-		{ katy: standIn("1.11.0", "silent", { switching: { to: "katy-core", thread: "tk" } }) },
+		{ katy: standIn(t, "1.11.0", "silent", { switching: { to: "katy-core", thread: "tk" } }) },
 	);
 });
 
-test("a switch katy's session starts while brij runs shows as Switching once the conversation changes", async () => {
+test("a switch katy's session starts while brij runs shows as Switching once the conversation changes", async (t) => {
 	await withServer(
 		async (s) => {
 			await until(() => state(s), (v) => Boolean(v.brij.efforts), 8000, "the efforts");
 			const st = await until(() => state(s), (v) => v.brij.switching?.state === "preparing", 6000, "katy's own switch");
 			assert.deepEqual([st.brij.switching.to, st.brij.switching.thread], ["katy-core", "tk2"]);
 		},
-		{ katy: standIn("1.11.0", "silent", { switching: { to: "katy-core", thread: "tk2" }, switchingLater: true }) },
+		{ katy: standIn(t, "1.11.0", "silent", { switching: { to: "katy-core", thread: "tk2" }, switchingLater: true }) },
 	);
 });
 
-test("after katy's own switch ends, brij's older ended switch isn't shown (or said) again", async () => {
+test("after katy's own switch ends, brij's older ended switch isn't shown (or said) again", async (t) => {
 	await withServer(
 		async (s) => {
 			await until(() => state(s), (v) => Boolean(v.brij.efforts), 8000, "the efforts");
@@ -417,6 +417,6 @@ test("after katy's own switch ends, brij's older ended switch isn't shown (or sa
 			const after = await until(() => state(s), (v) => v.brij.switching?.thread !== "tk3", 10000, "katy's own switch over");
 			assert.equal(after.brij.switching, null, `brij's old ending is not shown again: ${JSON.stringify(after.brij.switching)}`);
 		},
-		{ katy: standIn("1.11.0", "ready", { switching: { to: "brij-ui", thread: "tk3" }, switchingLater: true, switchingFor: 1500 }) },
+		{ katy: standIn(t, "1.11.0", "ready", { switching: { to: "brij-ui", thread: "tk3" }, switchingLater: true, switchingFor: 1500 }) },
 	);
 });

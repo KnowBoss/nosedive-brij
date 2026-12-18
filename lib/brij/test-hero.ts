@@ -169,9 +169,22 @@ export async function withServer(fn: (s: Awaited<ReturnType<typeof serve>>, t: R
 	try {
 		await fn(s, t, dir);
 	} finally {
+		// brij's katy:rpc finishes what's in flight after brij stops, writing into the hero: it goes before the hero does.
+		const rpc = rpcHolder(dir);
 		s.stop("test over");
 		await s.done;
-		rmSync(dir, { recursive: true, force: true });
+		if (rpc) await gone(rpc);
+		dropTemp(dir);
+	}
+}
+
+/** The pid holding the hero's brij katy:rpc slot (`.nosedive/local/katy/rpc/brij.json`), or null: none, or a stand-in. */
+function rpcHolder(hero: string): number | null {
+	try {
+		const { pid } = JSON.parse(readFileSync(join(hero, ".nosedive", "local", "katy", "rpc", "brij.json"), "utf8")) as { pid?: unknown };
+		return typeof pid === "number" ? pid : null;
+	} catch {
+		return null;
 	}
 }
 
