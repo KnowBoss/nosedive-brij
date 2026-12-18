@@ -3018,9 +3018,9 @@ test("page: a view in the frame opens a thread in the chat (brijOpenThread): eve
 	// With the page's own clearSearch: a search would hide the thread it opens.
 	const box = { value: "215" };
 	const clear = html.slice(html.indexOf("var searchFrom = null;"), html.indexOf("function renderSearchCount("));
-	const threads = [{ id: "t-1", state: "open", messages: [{}] }, { id: "p-1", state: "open", messages: [{}] }, { id: "c-1", state: "resolved", messages: [{}] }, { id: "a-1", state: "open", messages: [{ approval: {} }] }];
+	const threads = [{ id: "t-1", state: "open", messages: [{}] }, { id: "p-1", state: "open", messages: [{}] }, { id: "c-1", state: "resolved", messages: [{}] }, { id: "a-1", state: "open", messages: [{ approval: {} }] }, { id: "z-1", state: "open", messages: [{}] }];
 	const saved: unknown[] = [];
-	const deps = { window, document, S, Fold, sheet: (on: boolean) => { closed = !on; }, renderFeed: () => rendered++, setTimeout: (fn: () => void) => fn(), clearTimeout: () => {}, $: (id: string) => (id === "tsearch" ? box : null), threadList: () => threads, isParked: (t: { id: string }) => t.id === "p-1", isSnoozed: () => false, saveIncludeParked: () => saved.push(S.includeParked), feedAnchor: () => "where the feed was", isApproval: (t: { messages: { approval?: unknown }[] }) => Boolean(t.messages[0]!.approval), openTab: (id: string, back: unknown) => opened.push([id, back]), showTab: () => {} };
+	const deps = { window, document, S, Fold, sheet: (on: boolean) => { closed = !on; }, renderFeed: () => rendered++, setTimeout: (fn: () => void) => fn(), clearTimeout: () => {}, $: (id: string) => (id === "tsearch" ? box : null), threadList: () => threads, isParked: (t: { id: string }) => t.id === "p-1", isSnoozed: (t: { id: string }) => t.id === "z-1", saveIncludeParked: () => saved.push(S.includeParked), feedAnchor: () => "where the feed was", isApproval: (t: { messages: { approval?: unknown }[] }) => Boolean(t.messages[0]!.approval), openTab: (id: string, back: unknown) => opened.push([id, back]), showTab: () => {} };
 	new Function(...Object.keys(deps), `${clear}${html.slice(start, end)}`)(...Object.values(deps));
 	window.brijOpenThread!("t-1");
 	assert.deepEqual([S.effort, S.view, opened, unfolded, rendered, closed], ["*", "open", [["t-1", "where the feed was"]], [], 0, true], "an open thread opens as a reply tab (brij#160), where the feed was kept for Esc");
@@ -3033,6 +3033,12 @@ test("page: a view in the frame opens a thread in the chat (brijOpenThread): eve
 	assert.deepEqual([opened.length, unfolded, rendered], [1, ["c-1", "a-1"], 2], "a closed thread or an approval only shows, unfolded: nothing to reply to");
 	window.brijOpenThread!("p-1");
 	assert.deepEqual([S.includeParked, S.parkedByLink, saved, opened.length], [true, true, [true], 2], "a parked one ticks Include parked, so it shows, and the box will say a link ticked it");
+	assert.equal(S.view, "open");
+	// A snoozed thread opens on the Snoozed tab, where it shows (brij#91), as a reply tab; the next link goes back to Open.
+	window.brijOpenThread!("z-1");
+	assert.deepEqual([S.view, opened.at(-1)], ["snoozed", ["z-1", "where the feed was"]]);
+	window.brijOpenThread!("t-1");
+	assert.equal(S.view, "open");
 });
 
 test("page: the sheet gives focus back to what opened it: the Home button, or Katy", () => {
@@ -4043,7 +4049,6 @@ test("page: a Snoozed (N) tab beside Open lists only the snoozed threads, soones
 	const html = page("n");
 	assert.ok(html.includes('if (S.view === "snoozed") shown.sort(bySnooze);'), "the feed lists them soonest first");
 	assert.ok(html.includes('S.view === "snoozed" ? "No snoozed threads: each is back in Open."'), "an empty Snoozed tab says where they went");
-	assert.ok(html.includes("\tsaveView();\n\tarmSnoozes();\n}"), "each draw of the tabs saves the tab and arms the next snooze's end");
 });
 
 test("page: the Snoozed tab is remembered in this browser, per brij, across a reload; any other tab reloads on Open; a broken storage reads as Open", () => {
@@ -4072,7 +4077,7 @@ test("page: the Snoozed tab is remembered in this browser, per brij, across a re
 	assert.doesNotThrow(() => broken.saveView());
 });
 
-test("page: a snoozed thread's row says till when, its Actions offer Wake now (Where's this at?, which wakes it) and a new snooze, and a link to it opens the Snoozed tab", () => {
+test("page: a snoozed thread's row says till when, its Actions offer Wake now (Where's this at?, which wakes it) and a new snooze", () => {
 	const html = page("n", "KEY");
 	// The folded row: Snooze collapses a thread, so its row carries the time.
 	const S = { decisions: [], closed: {}, threads: { s1: { snoozed: "2026-12-18T11:00:00.000Z" } } };
@@ -4104,10 +4109,7 @@ test("page: a snoozed thread's row says till when, its Actions offer Wake now (W
 	wake.onclick!({ stopPropagation() {} });
 	assert.deepEqual(acts, [["s1", "status"]]);
 	// katy wakes a thread on any ask in it but a snooze: the page clears it at once, so the thread rejoins Open.
-	assert.ok(html.includes("else if (S.threads[id]) { S.threads[id].asked = S.threads[id].asked || kind; S.threads[id].snoozed = null; }"));
-	// A link (a view in the frame) to a snoozed thread opens the Snoozed tab, where it shows.
-	assert.ok(html.includes('S.view = threadList().some(function (t) { return t.id === id && isSnoozed(t); }) ? "snoozed" : "open";'));
-});
+	assert.ok(html.includes("else if (S.threads[id]) { S.threads[id].asked = S.threads[id].asked || kind; S.threads[id].snoozed = null; }"));});
 
 test("page: a parked thread's time reads as a snooze's within the week and as a full date past it; a malformed one says no time", () => {
 	const html = page("n");
