@@ -2068,12 +2068,15 @@ function cardBadge(n) {
 	link.href = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><circle cx="16" cy="16" r="15" fill="#d93025"/><text x="16" y="22" font-family="sans-serif" font-size="' + (label.length > 1 ? 15 : 18) + '" font-weight="700" fill="#fff" text-anchor="middle">' + label + "</text></svg>");
 }
 var cardsSeen = null;
-// The cards not seen before in this page; the first list only marks what is already waiting.
+// The cards not seen before in this page; the first list only marks what is already waiting. Only the ids waiting now
+// are kept (a card's id is never reused), so a long-lived page doesn't grow with every card it ever saw.
 function freshCards(list) {
 	var first = cardsSeen === null;
-	cardsSeen = cardsSeen || {};
+	var before = cardsSeen || {};
+	var now = {};
 	var fresh = [];
-	list.forEach(function (a) { if (a && a.id && !cardsSeen[a.id]) { cardsSeen[a.id] = true; if (!first) fresh.push(a); } });
+	list.forEach(function (a) { if (a && a.id) { if (!before[a.id] && !now[a.id] && !first) fresh.push(a); now[a.id] = true; } });
+	cardsSeen = now;
 	return fresh;
 }
 function cardsArrived(list) {
@@ -3676,6 +3679,12 @@ function whatLine(a) {
 	}
 	return what;
 }
+// What happens when a card ends unanswered: from a katy that keeps the ask (katy-rpc 1.28.19), a hook's card stops its
+// agent and becomes a Decide; else the terminal prompt open alongside it is still there.
+function cardEndText(a) {
+	if (S.brij && S.brij.keepsExpired && a.via === "hook") return "Unanswered by " + clock(a.expiresAt) + ", its agent is told to stop and report, and Katy keeps the ask as an Allow or Deny for you";
+	return "The terminal prompt is open alongside this card; the card ends at " + clock(a.expiresAt);
+}
 function approvalCard(a) {
 	var card = el("div", "approval");
 	card.setAttribute("role", "alertdialog");
@@ -3693,7 +3702,7 @@ function approvalCard(a) {
 	}
 	var acts = el("span", "acts");
 	var left = el("span", "left", leftText(a));
-	left.title = "The terminal prompt is open alongside this card; the card ends at " + clock(a.expiresAt);
+	left.title = cardEndText(a);
 	acts.appendChild(left);
 	// katy-rpc 1.26.48: katy's recommendation, under the call; filled in place when it lands (renderApprovals).
 	var rec = el("div", "rec");

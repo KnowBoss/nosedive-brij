@@ -28,7 +28,14 @@ test("alertsSection: the wait row from a katy that has it; the sound off and its
 test("the page: a new card notifies (once granted, while brij isn't in front), badges the tab, and chimes only when the pilot turned the sound on", () => {
 	const p = page("n", "k");
 	assert.ok(p.includes("cardsArrived(S.approvals);"), "each approvals event looks for new cards");
-	assert.ok(p.includes("if (!first) fresh.push(a);"), "cards already waiting when the page loads are only badged");
+	// freshCards, run: the first list only marks; a new id is fresh once; only the ids waiting now are kept.
+	const fresh = new Function(`${p.slice(p.indexOf("var cardsSeen = null;"), p.indexOf("function cardsArrived("))}; return { freshCards, seen: () => cardsSeen };`)() as { freshCards: (l: { id: string }[]) => { id: string }[]; seen: () => Record<string, true> };
+	const ids = (l: { id: string }[]) => l.map((a) => a.id);
+	assert.deepEqual(ids(fresh.freshCards([{ id: "a" }])), [], "already waiting at load");
+	assert.deepEqual(ids(fresh.freshCards([{ id: "a" }, { id: "b" }])), ["b"]);
+	assert.deepEqual(ids(fresh.freshCards([{ id: "b" }])), []);
+	assert.deepEqual(Object.keys(fresh.seen()), ["b"], "a gone card's id is dropped");
+	assert.deepEqual(ids(fresh.freshCards([{ id: "b" }, { id: "c" }, { id: "c" }])), ["c"]);
 	assert.ok(p.includes('if (notifyState() !== "granted") return;'), "no notification without the pilot's grant");
 	assert.ok(!/Notification\.requestPermission/.test(p), "the main page never asks for notifications");
 	assert.ok(p.includes("if (cardSoundOn()) cardChime();"), "the sound only when on");
@@ -38,6 +45,16 @@ test("the page: a new card notifies (once granted, while brij isn't in front), b
 	assert.ok(p.includes('document.title = S.approvals.length ? "(" + S.approvals.length + ") approve? - Brij" : "Brij";'), "and its title");
 	assert.ok(p.includes('window.brijApproveWait = function (seconds) {') && p.includes('api("/api/approve-wait", { seconds: Number(seconds), key: APPROVER })'));
 	assert.ok(p.includes("window.brijCardSound = function (on) {") && p.includes("window.brijCardChime = function () { return cardChime(); };"));
+});
+
+test("the page: from a katy that keeps an unanswered ask (1.28.19), a hook card's time left says the agent stops and the ask becomes a Decide", () => {
+	const p = page("n", "k");
+	const end = (brij: Record<string, unknown> | null, via: string) => new Function("S", "clock", `${p.slice(p.indexOf("function cardEndText("), p.indexOf("function approvalCard("))}; return cardEndText;`)({ brij }, () => "10:05")({ via, expiresAt: "x" }) as string;
+	assert.equal(end({ keepsExpired: true }, "hook"), "Unanswered by 10:05, its agent is told to stop and report, and Katy keeps the ask as an Allow or Deny for you");
+	assert.match(end({ keepsExpired: true }, "command"), /^The terminal prompt is open alongside this card/, "a command's card has no hook to stop");
+	assert.match(end({}, "hook"), /^The terminal prompt is open alongside this card; the card ends at 10:05$/, "an older katy");
+	assert.match(end(null, "hook"), /^The terminal prompt/);
+	assert.ok(p.includes("left.title = cardEndText(a);"));
 });
 
 test("/katy's script: the wait set through brij's page, the sound kept by it, and notifications asked for only on the pilot's click", () => {
