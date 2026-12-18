@@ -4896,7 +4896,7 @@ section{padding:10px 16px}.mute{color:var(--mute)}a{color:var(--accent)}
 .agent .head{display:flex;flex-wrap:wrap;gap:8px;align-items:baseline}.agent .name{font-weight:600}
 .agent .st{font-size:12px;border-radius:9px;padding:0 7px;border:1px solid var(--line);color:var(--mute)}.agent .st.blocked{border-color:var(--warn);color:var(--warn)}
 .agent.busy .st{color:var(--on);background:var(--busy);border-color:var(--busy)}
-.agent.busy .st.waiting{display:inline-flex;min-width:0;max-width:100%;white-space:pre;color:var(--ink);background:none;border-style:dashed}.agent .st.waiting .what{overflow:hidden;text-overflow:ellipsis;min-width:0}
+.agent.busy .st.waiting{min-width:0;max-width:100%;overflow-wrap:anywhere;color:var(--ink);background:none;border-style:dashed}.agent .st.waiting .age{white-space:nowrap}
 .agent .when{margin-left:auto;font-size:12px;color:var(--mute)}
 .agent dl{display:grid;grid-template-columns:max-content 1fr;gap:2px 10px;margin:6px 0 0;font-size:13px}
 .agent dt{color:var(--mute)}.agent dd{margin:0;overflow-wrap:anywhere}.agent code{font-size:12px}
@@ -5212,12 +5212,20 @@ export const KATY_JS = String.raw`
 `;
 
 const esc = (v: string) => v.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+/**
+ * How long since `iso`, from `now`, in one unit: minutes under an hour, hours under two days, else days, each rounded; null
+ * when it doesn't parse. `ago` and `shortAge` both word it, so a chip and its row agree.
+ */
+function age(iso: string | null, now: number): { n: number; unit: "min" | "h" | "d" } | null {
+	const t = iso ? Date.parse(iso) : NaN;
+	if (!Number.isFinite(t)) return null;
+	const m = Math.max(0, Math.round((now - t) / 60_000));
+	return m < 60 ? { n: m, unit: "min" } : m < 48 * 60 ? { n: Math.round(m / 60), unit: "h" } : { n: Math.round(m / 1440), unit: "d" };
+}
 /** How long ago `iso` was, from `now`: "just now", "12 min ago", "3 h ago", "2 d ago" (the frame's clock may be elsewhere). */
 export function ago(iso: string | null, now: number): string {
-	const t = iso ? Date.parse(iso) : NaN;
-	if (!Number.isFinite(t)) return "";
-	const m = Math.max(0, Math.round((now - t) / 60_000));
-	return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 48 * 60 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`;
+	const a = age(iso, now);
+	return !a ? "" : a.n < 1 ? "just now" : `${a.n} ${a.unit} ago`;
 }
 /** katy's session as brij's state carries it (chat.ts katyView): its state, and who holds it. */
 export type KatySession = { state: string; session?: string; harness?: string; host?: string; since?: string; mode?: string };
@@ -5250,35 +5258,45 @@ function poolTask(a: PoolAgent, now: number): string {
 	const note = !a.worktree && !a.pr ? `<p class="note mute" data-testid="katy-note">${t ? "Details arrive as it reports back." : "Katy hasn't said what it's on: details arrive as it reports back."}</p>` : "";
 	return task + note;
 }
-/**
- * How long since `iso`, from `now`, short for a chip: "<1m", "4m", "3h", "2d" (or "" when it doesn't parse), rounded as
- * `ago` rounds, so a chip and its row's "since 4 min ago" agree.
- */
+/** How long since `iso`, from `now`, short for a chip: "<1m", "4m", "3h", "2d" (or "" when it doesn't parse), as `ago` counts. */
 export function shortAge(iso: string | null, now: number): string {
-	const t = iso ? Date.parse(iso) : NaN;
+	const a = age(iso, now);
+	return !a ? "" : a.n < 1 ? "<1m" : `${a.n}${a.unit === "min" ? "m" : a.unit}`;
+}
+/** A moment as a `<time>`, "2026-12-18 22:36 UTC" (the frame's clock may be elsewhere), or "" when it doesn't parse. */
+function utcTime(iso: string): string {
+	const t = Date.parse(iso);
 	if (!Number.isFinite(t)) return "";
-	const m = Math.max(0, Math.round((now - t) / 60_000));
-	return m < 1 ? "<1m" : m < 60 ? `${m}m` : m < 48 * 60 ? `${Math.round(m / 60)}h` : `${Math.round(m / 1440)}d`;
+	const d = new Date(t).toISOString();
+	return `<time datetime="${esc(d)}">${d.slice(0, 10)} ${d.slice(11, 16)} UTC</time>`;
 }
 /**
- * A busy agent waiting on background work of its own (katy-rpc 1.27.5): a chip "waiting: <what> · <age>", its state in
- * its text (the full `what` is in it, clipped only to the eye), and what and since when in its tooltip.
+ * A busy agent waiting on background work of its own (katy-rpc 1.27.5; poolView keeps `waiting` on busy agents only): a
+ * chip "waiting: <what> · <age>" that wraps rather than clips, and, hidden to the eye but in its accessible name, since
+ * when; the tooltip says the same for the mouse.
  */
 function waitChip(a: PoolAgent, now: number): string {
-	const w = a.busy ? a.waiting : null;
+	const w = a.waiting;
 	if (!w) return "";
-	const age = shortAge(w.since, now);
+	const short = shortAge(w.since, now);
 	const when = ago(w.since, now);
+	const since = utcTime(w.since);
 	const tip = `Waiting on ${w.what}, since ${w.since}${when ? ` (${when})` : ""}: background work of its own; Katy counts it busy until that work ends`;
-	return `<span class="st waiting" data-testid="katy-waiting" title="${esc(tip)}">waiting: <span class="what">${esc(w.what)}</span>${age ? ` · ${esc(age)}` : ""}</span>`;
+	return `<span class="st waiting" data-testid="katy-waiting" title="${esc(tip)}">waiting: ${esc(w.what)}${short ? ` <span class="age">· ${esc(short)}</span>` : ""}${since ? `<span class="sr">, since ${since}</span>` : ""}</span>`;
 }
-/** An idle agent whose wait went stale (katy's waiting timeout turned it idle): a quiet note, for as long as katy sends it. */
+/**
+ * An idle agent whose wait went stale (katy's waiting timeout turned it idle; poolView keeps `staleWait` on idle agents
+ * only): a quiet note, for as long as katy sends it, with when the wait began and went stale in its accessible name.
+ */
 function staleNote(a: PoolAgent, now: number): string {
-	const w = a.busy ? null : a.staleWait;
+	const w = a.staleWait;
 	if (!w) return "";
 	const when = ago(w.at, now);
+	const since = utcTime(w.since);
+	const at = utcTime(w.at);
 	const tip = `It waited on ${w.what} since ${w.since}, until Katy's waiting timeout turned it idle${when ? ` ${when}` : ""}`;
-	return `<p class="note mute" data-testid="katy-stale-wait" title="${esc(tip)}">wait went stale: ${esc(w.what)}</p>`;
+	const sr = since || at ? `<span class="sr">${since ? `, waiting since ${since}` : ""}${at ? `, stale since ${at}` : ""}</span>` : "";
+	return `<p class="note mute" data-testid="katy-stale-wait" title="${esc(tip)}">wait went stale: ${esc(w.what)}${sr}</p>`;
 }
 function poolAgent(a: PoolAgent, now: number, canFire = false): string {
 	const rows: string[] = [];
