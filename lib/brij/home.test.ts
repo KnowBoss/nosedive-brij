@@ -241,8 +241,9 @@ test("/home with katy away: the last read Decides marked stale, or unknown when 
 	assert.ok(stale.includes('data-testid="home-decides-count">2</span>') && stale.includes('data-testid="home-decides-stale"') && stale.includes("as brij last read them, 5 min ago"), "the last count, and when brij read it");
 	assert.ok(stale.includes('data-thread="t-1"'), "each still opens its thread");
 	assert.ok(stale.includes('data-testid="home-waiting-count">3</span>') && stale.includes('data-testid="home-waiting-stale"'), "2 stale Decides and 1 diff, marked stale (previews are katy's: not here)");
-	const none = homePage({ ...KATY_HOME, katy: away, decisions: [], decidesFrom: { state: "stale", at: "2026-12-10T15:55:00Z" } }, now, "n");
-	assert.ok(none.includes("there were none of the open Decides as brij last read them") && !none.includes('data-testid="home-waiting-stale"'), "none last time: said so, the total not marked");
+	const none = homePage({ ...KATY_HOME, katy: away, decisions: [], diffs: [], decidesFrom: { state: "stale", at: "2026-12-10T15:55:00Z" } }, now, "n");
+	assert.ok(none.includes("there were none of the open Decides as brij last read them"), "none last time: said so");
+	assert.ok(none.includes('data-testid="home-waiting-count">0</span> <span class="chip warn" data-testid="home-waiting-stale"'), "a total of 0 is marked stale too: never a bare 0 while katy is away (moot)");
 	const unknown = homePage({ ...KATY_HOME, katy: away, decisions: [], decidesFrom: { state: "unknown" } }, now, "n");
 	assert.ok(unknown.includes('data-testid="home-decides-unknown"') && unknown.includes(`data-testid="home-decides-count" title="Unknown until brij reads katy's conversation">?</span>`), "the Decides: unknown, never 0");
 	assert.ok(unknown.includes(`data-testid="home-waiting-count" title="The Decides are unknown until brij reads katy's conversation">1+</span>`), "at least the 1 diff");
