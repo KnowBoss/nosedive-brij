@@ -381,7 +381,7 @@ test("page cools a send down: the box locks with a countdown, a second Enter or 
 	assert.ok(html.includes('$("composer").addEventListener("submit", function (ev) { ev.preventDefault(); sendText($("text"), S.replyTo, true); $("text").focus({ preventScroll: true }); });'), "the composer's Send sends at once, to its tab's thread, the keyboard left in the box");
 	assert.ok(html.includes('if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); sendText($("text"), S.replyTo, false, ev.repeat); }'), "the composer's Enter counts down, a repeat flagged");
 	assert.ok(html.includes('id="send" type="submit" title="Send now, no countdown"'));
-	assert.ok(html.includes('if (ev.key === "Escape" && composerEsc()) ev.preventDefault();') && html.includes("if (S.cool[key]) { cancelCool(key); return true; }"), "Esc in the composer cancels first");
+	assert.ok(html.includes('if (ev.key === "Escape" && (ev.repeat || composerEsc())) ev.preventDefault();') && html.includes("if (S.cool[key]) { cancelCool(key); return true; }"), "Esc in the composer cancels first");
 	assert.ok(html.includes("deliver(c.text, c.pics, c.thread);"), "the countdown's end sends, images included");
 	assert.ok(html.includes("it's about to send: Esc to edit it first"), "no attaching to a locked box");
 });
@@ -402,7 +402,7 @@ function countdown(o: { searching?: boolean } = {}) {
 	const deps: Record<string, unknown> = {
 		S, $: (id: string) => boxes[id], el: dom.el, Date: { now: () => clock.t }, setInterval: () => 0,
 		boxKey: (t: string | null) => t || "main", attached: () => [], setAttached: () => {}, cmdKnown: () => true, commands: () => [], CMD: {}, renderCmds: () => {}, notify: () => {},
-		saveDraft: () => {}, renderAttach: () => {}, grow: () => {}, closeTab: (id: string) => log.push(`close:${id}`),
+		saveDraft: () => {}, renderAttach: () => {}, grow: () => {}, closeTab: (id: string) => log.push(`close:${id}`), replyable: (id: string) => id !== "closed",
 		deliver: (text: string, _pics: unknown, thread: string | null) => { sent.push(text); log.push(`send:${thread ?? "new"}`); },
 		searching: () => on, clearSearch: () => { on = false; log.push("clear"); }, renderFeed: () => log.push("redraw"), toBottomNext: false,
 	};
@@ -2778,7 +2778,7 @@ test("page: a view in the frame opens a thread in the chat (brijOpenThread): eve
 	const clear = html.slice(html.indexOf("var searchFrom = null;"), html.indexOf("function renderSearchCount("));
 	const threads = [{ id: "t-1", state: "open", messages: [{}] }, { id: "p-1", state: "open", messages: [{}] }, { id: "c-1", state: "resolved", messages: [{}] }, { id: "a-1", state: "open", messages: [{ approval: {} }] }];
 	const saved: unknown[] = [];
-	const deps = { window, document, S, Fold, sheet: (on: boolean) => { closed = !on; }, renderFeed: () => rendered++, setTimeout: (fn: () => void) => fn(), clearTimeout: () => {}, $: (id: string) => (id === "tsearch" ? box : null), threadList: () => threads, isParked: (t: { id: string }) => t.id === "p-1", saveIncludeParked: () => saved.push(S.includeParked), feedAnchor: () => "where the feed was", isApproval: (t: { messages: { approval?: unknown }[] }) => Boolean(t.messages[0]!.approval), openTab: (id: string, back: unknown) => opened.push([id, back]) };
+	const deps = { window, document, S, Fold, sheet: (on: boolean) => { closed = !on; }, renderFeed: () => rendered++, setTimeout: (fn: () => void) => fn(), clearTimeout: () => {}, $: (id: string) => (id === "tsearch" ? box : null), threadList: () => threads, isParked: (t: { id: string }) => t.id === "p-1", saveIncludeParked: () => saved.push(S.includeParked), feedAnchor: () => "where the feed was", isApproval: (t: { messages: { approval?: unknown }[] }) => Boolean(t.messages[0]!.approval), openTab: (id: string, back: unknown) => opened.push([id, back]), showTab: () => {} };
 	new Function(...Object.keys(deps), `${clear}${html.slice(start, end)}`)(...Object.values(deps));
 	window.brijOpenThread!("t-1");
 	assert.deepEqual([S.effort, S.view, opened, unfolded, rendered, closed], ["*", "open", [["t-1", "where the feed was"]], [], 0, true], "an open thread opens as a reply tab (brij#160), where the feed was kept for Esc");
@@ -4007,7 +4007,7 @@ function composerTabs() {
 	const S = {
 		tabs: [] as string[], tabTrail: [] as string[], tabBack: {} as Record<string, unknown>, lastReply: null as string | null, replyTo: null as string | null, cool: {} as Record<string, unknown>,
 		messages: [{ id: "a", title: "Fix the flaky test", text: "Fix it" }, { id: "b", text: "**Pick** the cache size\nmore" }],
-		threads: { a: { title: "Fix the flaky test" } } as Record<string, { title?: string }>,
+		threads: { a: { title: "Fix the flaky test" } } as Record<string, { title?: string; state?: string }>,
 	};
 	const deps: Record<string, unknown> = {
 		S, el: dom.el, document: doc, location: { port: "4000" }, localStorage,
@@ -4022,6 +4022,7 @@ function composerTabs() {
 		setScroll: (_f: unknown, top: number) => log.push(`scroll:${top}`), below: () => 0, follow: true, syncBelow: () => {},
 		escUndo: (t: string | null) => { if (!pending.has(t ?? "")) return false; log.push(`undo:${t ?? "new"}`); return true; },
 		cancelCool: (k: string) => { delete S.cool[k]; log.push(`cancel:${k}`); },
+		threadState: (id: string) => S.threads[id]?.state ?? "open", notify: (m: string) => log.push(`note:${m}`),
 	};
 	const fns = new Function(...Object.keys(deps), `${THREAD_NAME}\n${src}; return { openTab, showTab, pickTab, closeTab, composerEsc, renderTabs, renderTabNames, loadTabs };`)(...Object.values(deps)) as {
 		openTab: (id: string, back?: unknown) => void; showTab: (id: string | null) => void; pickTab: (id: string | null, focus: boolean) => void; closeTab: (id: string, snap?: boolean) => void;
@@ -4154,4 +4155,27 @@ test("page: a [title](brij:thread/<id>) link in the chat opens its thread throug
 	const q = dom.el("div");
 	run(undefined)(q, "[Fix the flaky test](brij:thread/abc)");
 	assert.deepEqual([q.childNodes.length, q.textContent], [1, "Fix the flaky test"], "no opener (outside brij's chat): the title, as text");
+});
+
+// Moot fixes on PR 163: a reply never goes to a thread that closed meanwhile, and a closed thread takes its tab with it.
+test("page: a reply whose thread closed during its countdown isn't sent, its text kept as the draft (brij#160)", () => {
+	const c = countdown();
+	c.sendText(c.text, "closed", false);
+	c.wait(10_000);
+	assert.deepEqual([c.sent, c.log, c.S.cool.closed], [[], [], undefined], "nothing sent, its tab left open, the countdown over");
+	assert.equal(c.text.value, "hello", "the text stays where the pilot typed it");
+});
+
+test("page: a reply tab whose thread closes closes too, its draft kept; a tab picked again re-anchors Esc's way back (brij#160)", () => {
+	const t = composerTabs();
+	t.openTab("b");
+	t.openTab("a");
+	t.drafts.set("a", "half a reply");
+	t.S.threads.a = { title: "Fix the flaky test", state: "resolved" };
+	t.renderTabNames();
+	assert.deepEqual([t.S.tabs, t.S.replyTo, t.drafts.get("a")], [["b"], "b", "half a reply"], "back to the tab before, the draft kept for a reopen");
+	assert.ok(t.log.some((l) => l.startsWith("note:That thread closed")), "and the pilot is told");
+	t.S.threads.a = { title: "Fix the flaky test" };
+	t.openTab("a");
+	assert.equal(t.text.value, "half a reply", "reopened, Reply finds the draft");
 });
