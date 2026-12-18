@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { katyPage, page, untilWhen } from "./page.ts";
 import { call, katyClient, katyRpcAtLeast, until, withServer } from "./test-hero.ts";
-import { firstLine, shortLine, THREAD_NAME, threadFullNameOf, threadNameOf, threadNames } from "./thread-name.ts";
+import { firstLine, openForName, shortLine, THREAD_NAME, threadFullNameOf, threadNameOf, threadNames } from "./thread-name.ts";
 import { threadChoices, threadLabel, watchesView, watchLabel, watchThreadName, type WatchRow } from "./watches.ts";
 
 // /katy's PR watches (nosedive-katy#247): katy keeps and polls them (katy:watch-pr, katy-rpc 1.27.0); brij lists them and
@@ -117,6 +117,11 @@ test("an untitled thread's name is its first line's first 6 words, a word more w
 	// Another open thread that starts the same: a word more each, until they part.
 	assert.equal(shortLine(long, ["Can you look at why the docs site is slow"]), "Can you look at why the nightly…");
 	assert.equal(shortLine("Can you look at why the docs site is slow", [long]), "Can you look at why the docs…");
+	// A long shared start is one pass, not a cut per word: 20000 shared words name apart at once.
+	const shared = Array.from({ length: 20000 }, (_, i) => `w${i}`).join(" ");
+	const started = Date.now();
+	assert.equal(shortLine(`${shared} alpha beta`, [`${shared} gamma delta`]), `${shared} alpha…`);
+	assert.ok(Date.now() - started < 1000, "linear in the shared words");
 	// The same first line: all of it, no ellipsis (nothing more to add).
 	assert.equal(shortLine(long, [long]), long);
 	// A set title that its few words read as: a word more too.
@@ -134,6 +139,7 @@ test("an untitled thread's name is its first line's first 6 words, a word more w
 		threads: { [P]: { state: "open" }, [Q]: { state: "open" }, [R]: { state: "resolved" } },
 	});
 	assert.deepEqual(names, { [P]: "Can you look at why the nightly…", [Q]: "Can you look at why the docs…", [R]: "Can you look at why the tests…" });
+	assert.deepEqual([openForName("open"), openForName(undefined), openForName("resolved"), openForName("deleted")], [true, true, false, false], "one rule for open, the page's and the server's");
 	// The page runs the same source.
 	const client = new Function(`${THREAD_NAME}; return { shortLine, threadNameOf };`)() as { shortLine: typeof shortLine; threadNameOf: typeof threadNameOf };
 	assert.equal(client.shortLine(long, ["Can you look at why the docs site is slow"]), shortLine(long, ["Can you look at why the docs site is slow"]));
