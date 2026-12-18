@@ -9,7 +9,7 @@ import { body, chatFeed, chatRoute, imageRoute, katyView, pruneImages, supports,
 import { BrijError, brijDir, git, mainCheckout, pidAlive, readText, startTicks } from "./hero.ts";
 import { HERO, heroKey, isHero } from "./hero-mode.ts";
 import { busyTicks, isBusy, type KatyLaunch, NO_KATY_CAPE, type SwitchEvent, startKaty } from "./katy.ts";
-import { brainsSection, katyEnd, katyFill, katyShell, KATY_SLOTS, type KatySlot, page, poolSection, watchesSection } from "./page.ts";
+import { brainsSection, katyClose, katyFill, katyScript, katyShell, type KatySlot, page, poolSection, watchesSection } from "./page.ts";
 import { servingOf } from "./pins.ts";
 import { checkoutFacts, heroFacts, heroName, heroPage, homeEffort, type HomeView, homePage, prRows, type PrRow } from "./home.ts";
 import { AGENT_NAME, EFFORT_NAME, FIND_WORK_AGENTS, findWorkIdle, findWorkWho, findWorkWhy, type Pool, poolView, repoName } from "./agents.ts";
@@ -901,31 +901,42 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 				res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-frame-options": "SAMEORIGIN", "referrer-policy": "no-referrer", "content-security-policy": `default-src 'none'; script-src 'nonce-${kn}'; style-src 'unsafe-inline'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'` });
 				// Streamed (nosedive-brij#164): the top and a placeholder per section go out at once, so the frame paints the
 				// moment it navigates; the pool (katy:agents), the PR watches and the brains (katy:status, the slow one) are
-				// read in parallel, each section sent as its read ends, and the page's script last.
+				// read in parallel, each section sent as its read ends. The page's script, which wires the pool's and the
+				// watches' controls, follows once those two are in, so they never sit there dead while katy:status runs.
 				res.write(katyShell(kn, katyView(katy.link()).katy));
 				const section = async (key: KatySlot): Promise<string> => {
-					if (key === "pool") {
-						const pool = await readPool();
-						return poolSection(pool, Date.now(), katy.link().state === "ready");
+					switch (key) {
+						case "pool":
+							return poolSection(await readPool(), Date.now(), katy.link().state === "ready");
+						case "watches": {
+							const watches = await readWatches();
+							const chat = feed.view();
+							const names = watches ? threadNames(chat) : {};
+							return watchesSection(watches, watches ? threadChoices(chat.threads, names) : [], Date.now(), names);
+						}
+						case "brains": {
+							const brains = await readBrains();
+							const kept = brainsKept;
+							// A kept answer past statusCacheMs (read again in the background) says how old it is.
+							const stale = kept && brains === kept.brains && Date.now() - kept.at >= statusCacheMs ? kept.at : null;
+							return brainsSection(brains, Date.now(), stale);
+						}
+						default:
+							return key satisfies never;
 					}
-					if (key === "brains") return brainsSection(await readBrains(), Date.now());
-					const watches = await readWatches();
-					const chat = feed.view();
-					const names = watches ? threadNames(chat) : {};
-					return watchesSection(watches, watches ? threadChoices(chat.threads, names) : [], Date.now(), names);
 				};
-				await Promise.all(
-					KATY_SLOTS.map(({ key }) =>
-						section(key).then(
-							(html) => void (res.destroyed || res.write(katyFill(kn, key, html))),
-							(e) => {
-								err(`brij: /katy couldn't show its ${key}: ${(e as Error).message}`);
-								if (!res.destroyed) res.write(katyFill(kn, key, `<section><p class="mute">brij couldn't show this section: see brij's log.</p></section>`));
-							},
-						),
-					),
-				);
-				return res.end(katyEnd(kn));
+				const fill = (key: KatySlot) =>
+					section(key)
+						.catch((e) => {
+							err(`brij: /katy couldn't show its ${key}: ${(e as Error).message}`);
+							return `<section><p class="mute">brij couldn't show this section: see brij's log.</p></section>`;
+						})
+						.then((html) => void (res.destroyed || res.write(katyFill(kn, key, html))));
+				const brains = fill("brains");
+				await Promise.all([fill("pool"), fill("watches")]);
+				if (!res.destroyed) res.write(katyScript(kn));
+				await brains;
+				return res.end(katyClose());
 			}
 			if (url.pathname === "/brij" || url.pathname === "/hero") {
 				// The header's two views, framable by brij's page only, standalone too. /home reloads its

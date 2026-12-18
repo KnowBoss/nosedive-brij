@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { FIND_WORK_AGENTS, findWorkIdle, findWorkWho, findWorkWhy, rosterFull, suggestName } from "./agents.ts";
 import { supports } from "./chat.ts";
 import { BUSY_NOTE } from "./katy.ts";
-import { brainsSection, FEAT_LINE, KATY_JS, KATY_RELOAD_MS, KATY_SLOTS, katyEnd, katyFill, katyPage, katyShell, page, poolSection, RICH, THREAD_SEARCH, TOAST, TOAST_MS } from "./page.ts";
+import { brainsSection, FEAT_LINE, KATY_JS, KATY_RELOAD_MS, KATY_SLOTS, katyClose, katyFill, katyScript, katyPage, katyShell, page, poolSection, RICH, THREAD_SEARCH, TOAST, TOAST_MS } from "./page.ts";
 import { THREAD_NAME } from "./thread-name.ts";
 
 // Ported from the earlier bridge cape's page tests with brij's names.
@@ -388,10 +388,11 @@ test("page shows the frame loading from the moment it navigates: a bar, a placeh
 		return (els[id] = n);
 	};
 	const ticks: (() => void)[] = [];
-	const f = new Function("$", "setInterval", "clearInterval", `${html.slice(start, end)}; return { loading: leftLoading, loaded: leftLoaded };`)(
+	const f = new Function("$", "setInterval", "clearInterval", "location", `${html.slice(start, end)}; return { loading: leftLoading, loaded: leftLoaded };`)(
 		$,
 		(fn: () => void) => ticks.push(fn) - 1,
 		(i: number) => { if (i !== undefined && i !== null) ticks[i] = () => {}; },
+		{ href: "http://localhost:4000/", origin: "http://localhost:4000" },
 	) as { loading: (u: string) => void; loaded: () => void };
 	const old = { body: {}, URL: "http://localhost/brij" };
 	$("left").contentDocument = old;
@@ -410,6 +411,22 @@ test("page shows the frame loading from the moment it navigates: a bar, a placeh
 	$("leftsay").textContent = "";
 	f.loaded();
 	assert.equal($("leftsay").textContent, "", "a load the page didn't start (the frame's own reload) says nothing");
+	// A pasted link's token is never shown or said.
+	f.loading("/katy?t=dummy-token-123&x=1");
+	assert.deepEqual([$("leftwaiturl").textContent, $("leftsay").textContent], ["/katy?x=1", "Loading /katy?x=1"]);
+	f.loaded();
+	assert.equal($("leftsay").textContent, "Loaded /katy?x=1");
+	f.loading("https://example.com/p?t=dummy-token-123");
+	assert.ok(!$("leftsay").textContent!.includes("dummy-token-123") && !$("leftwaiturl").textContent!.includes("dummy-token-123"));
+	f.loaded();
+	// A jump to a fragment of the page the frame shows: no new document and no load, so no loading state.
+	(($("left") as unknown) as { contentWindow: unknown }).contentWindow = { location: { origin: "http://localhost:4000", pathname: "/read/kb/a.md", search: "" } };
+	$("leftsay").textContent = "";
+	f.loading("/read/kb/a.md#usage");
+	assert.deepEqual([$("leftwait").hidden, $("leftload").hidden, $("main").attrs["aria-busy"], $("leftsay").textContent], [true, true, undefined, ""], "a fragment jump: nothing shown");
+	f.loading("/read/kb/b.md#usage");
+	assert.equal($("leftwait").hidden, false, "another page's fragment is a new document: loading");
+	f.loaded();
 	// A cross-origin page: its document can't be read, so the placeholder stays until its load.
 	Object.defineProperty($("left"), "contentDocument", { get() { throw new Error("cross-origin"); }, configurable: true });
 	f.loading("https://example.com/");
@@ -419,7 +436,7 @@ test("page shows the frame loading from the moment it navigates: a bar, a placeh
 	assert.deepEqual([$("leftwait").hidden, $("leftload").hidden, $("left").classes.has("waiting")], [true, true, false]);
 });
 
-test("/katy streamed: its top and a busy placeholder per section first, each section moved in as it comes, the page's script last", () => {
+test("/katy streamed: its top and a busy placeholder per section first, each section moved in as it comes, then the page's script and close", () => {
 	const shell = katyShell("n1", null, 0);
 	assert.ok(shell.startsWith("<!doctype html>") && shell.includes("<h1>Katy's agents</h1>") && !shell.includes("</body>"), "the top, the document left open");
 	for (const s of KATY_SLOTS) assert.ok(shell.includes(`<div class="slot" id="slot-${s.key}" data-testid="katy-slot-${s.key}" aria-busy="true"><section><p class="mute loading" data-testid="katy-loading">Reading ${s.label.replace("'", "&#39;")}…</p></section></div>`), s.key);
@@ -430,7 +447,12 @@ test("/katy streamed: its top and a busy placeholder per section first, each sec
 	assert.deepEqual(scripts(shell).map((m) => m[1]), [' nonce="n1"'], "brijFill, under this response's nonce");
 	const fill = katyFill("n1", "brains", "<section>B</section>");
 	assert.equal(fill, '<div class="fill" id="fill-brains" hidden><section>B</section></div><script nonce="n1">brijFill("brains")</script>\n');
-	assert.ok(katyEnd("n1").includes('<script nonce="n1">') && katyEnd("n1").trimEnd().endsWith("</html>"));
+	assert.ok(katyScript("n1").includes('<script nonce="n1">') && katyScript("n1").includes('id="copysay"') && !katyScript("n1").includes("</body>"));
+	assert.equal(katyClose(), "</body>\n</html>\n");
+	// A kept brains answer shown while brij reads it again says how old it is; a fresh one says nothing.
+	const rows = { rows: [], why: null } as unknown as Parameters<typeof brainsSection>[0];
+	assert.ok(brainsSection(rows, 5 * 60_000, 0).includes('<p class="mute lead" data-testid="katy-brains-age">As Katy listed them 5 min ago; brij is reading them again for the next load.</p>'));
+	assert.ok(!brainsSection(rows, 5 * 60_000).includes("katy-brains-age"));
 	// brijFill against a fake document: the block's nodes go into the placeholder, which is busy no more.
 	const fillJs = scripts(shell)[0]![2]!;
 	const kids = ["<section>B</section>"];
