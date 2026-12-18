@@ -441,7 +441,7 @@ test("/katy streamed: its top and a busy placeholder per section first, each sec
 	new Function("document", `${fillJs}; brijFill("brains"); brijFill("pool");`)(doc);
 	assert.deepEqual([slot.textContent, slot.got, slot.busy, removed === block], ["", ["<section>B</section>"], false, true], "filled, the block gone, not busy; a key with no block is left alone");
 	// The sections are katyPage's own.
-	const pool = { agents: [{ name: "ada-voss", busy: false, worktree: null, branch: null, repo: null, pr: null, feat: null, dive: null, since: null, activeAt: null }] } as unknown as Parameters<typeof katyPage>[0];
+	const pool = { agents: [{ name: "ada-voss", busy: false, worktree: null, branch: null, repo: null, pr: null, feat: null, dive: null, since: null, activeAt: null }] } as unknown as NonNullable<Parameters<typeof katyPage>[0]>;
 	const whole = katyPage(pool, 0, "n1", null, true, { rows: [], why: null } as unknown as Parameters<typeof katyPage>[5]);
 	assert.ok(whole.includes(poolSection(pool, 0, true)) && whole.includes(brainsSection({ rows: [], why: null } as unknown as Parameters<typeof brainsSection>[0], 0)));
 });
