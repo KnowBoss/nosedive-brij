@@ -4081,6 +4081,12 @@ test("page: a snoozed thread's row says till when, its Actions offer Wake now (W
 	assert.equal(chip.textContent, "snoozed until when 2026-12-18T11:00:00.000Z");
 	const plain = decides(S).foldedLine({ id: "t1", state: "open", messages: [{ id: "m2", from: "pilot", text: "Hi", at: "2026-12-18T09:00:00.000Z", replies: [] }] });
 	assert.equal(plain.childNodes.find((c) => c.attrs["data-testid"] === "thread-snoozed"), undefined, "a thread not snoozed: no time");
+	// Another day's snooze names its weekday once (clock already says it).
+	const times = new Function(`${html.slice(html.indexOf("function clock(iso) {"), html.indexOf("function when(iso) {"))}${html.slice(html.indexOf("function snoozeWhen(iso)"), html.indexOf("// When a thread was parked"))}; return { clock, snoozeWhen };`)() as { clock: (iso: string) => string; snoozeWhen: (iso: string) => string };
+	const later = new Date(Date.now() + 3 * 24 * 3600000).toISOString();
+	const day = new Date(later).toLocaleDateString([], { weekday: "short" });
+	assert.equal(times.snoozeWhen(later), times.clock(later));
+	assert.equal(times.snoozeWhen(later).split(day).length, 2, `"${times.snoozeWhen(later)}" names ${day} once`);
 	// Actions: Wake now before the snoozes, which change the snooze; it asks Where's this at?.
 	const dom = fakeDom();
 	const acts: unknown[] = [];
