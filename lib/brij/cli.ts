@@ -158,7 +158,7 @@ export const restartAction = (args: Args, ctx: Ctx) =>
 		if (seconds !== undefined && (typeof seconds !== "string" || !/^\d+$/.test(seconds) || Number(seconds) < 1)) throw new BrijError(`brij: --timeout takes whole seconds, not ${String(seconds)}`, "invalid");
 		const checkout = args.checkout;
 		if (checkout !== undefined && (typeof checkout !== "string" || !checkout)) throw new BrijError("brij: --checkout takes a directory", "invalid");
-		return restart(heroDir(ctx.cwd), { checkout, port: portOf(args), timeoutSeconds: seconds === undefined ? undefined : Number(seconds), dryRun: args.dryRun === true });
+		return restart(heroDir(ctx.cwd), { checkout, port: portOf(args), timeoutSeconds: seconds === undefined ? undefined : Number(seconds), dryRun: args.dryRun === true, pilot: args.pilot === true });
 	}, ctx);
 export const statusAction = (_args: Args, ctx: Ctx) => cli(async () => status(heroDir(ctx.cwd)), ctx);
 export async function foregroundAction(args: Args, ctx: Ctx): Promise<void> {

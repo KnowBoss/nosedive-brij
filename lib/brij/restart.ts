@@ -241,7 +241,18 @@ export async function readPresence(main: string, timeoutMs = 30_000): Promise<st
 	});
 }
 
-export type RestartOpts = { checkout?: string; port?: number; timeoutSeconds?: number; dryRun?: boolean; graceMs?: number; procs?: Procs; state?: (port: number) => Promise<State | null>; presence?: () => Promise<string>; launch?: (checkout: string | null, port?: number) => Launch };
+/**
+ * Why a restart in Rest is refused, and the ways out: only a running brij is held (#155), so the pilot can reach it to
+ * lift Rest; a brij that is down always starts.
+ */
+export const REST_REFUSAL =
+	"brij: the pilot's presence is Rest (stop), which holds back an agent's restart of a running brij. The pilot lifts Rest in brij (Ship or Tidy; `nosedive brij:status` prints its link), or asks for the restart themselves. A brij that is down starts in Rest: `nosedive brij:serve` or `nosedive brij:restart`";
+
+/**
+ * `pilot`: the pilot asked for this restart themselves (`--pilot`, which katy passes only on the pilot's own word, such
+ * as "join brij" or "restart brij"); it passes in Rest. Without it, Rest holds back the restart of a running brij.
+ */
+export type RestartOpts = { checkout?: string; port?: number; timeoutSeconds?: number; dryRun?: boolean; pilot?: boolean; graceMs?: number; procs?: Procs; state?: (port: number) => Promise<State | null>; presence?: () => Promise<string>; launch?: (checkout: string | null, port?: number) => Launch };
 
 export async function restart(main: string, opts: RestartOpts = {}): Promise<Record<string, unknown>> {
 	const procs = opts.procs ?? procfs;
@@ -259,8 +270,10 @@ export async function restart(main: string, opts: RestartOpts = {}): Promise<Rec
 	const port = opts.port ?? held?.port;
 
 	if (running && !isHeroBrij(procs, held, main)) throw new BrijError(`brij: pid ${held.pid} in brij's record is not a brij of this hero (its command line, working directory or start time isn't), so it is left alone. If it is this hero's brij, \`brij:stop\` stops it; then \`brij:serve\` starts brij again`, "not-brij", 409);
-	// Read from katy itself, whether brij runs or not: a presence that can't be read refuses (fails closed).
-	if ((await (opts.presence ?? (() => readPresence(main, timeoutMs)))()) === "stop") throw new BrijError("brij: the pilot's presence is stop, which holds back every restart; it waits for the pilot to lift it", "stopped", 409);
+	// Rest holds back an agent's restart of a running brij, read from katy itself: a presence that can't be read refuses
+	// (fails closed). A brij that is down always starts, since the pilot leaves Rest only in brij; the pilot's own ask passes.
+	if (running && !opts.pilot && (await (opts.presence ?? (() => readPresence(main, timeoutMs)))()) === "stop") throw new BrijError(REST_REFUSAL, "stopped", 409);
+	const asked = opts.pilot ? { pilot: true } : {};
 
 	// What goes: brij and what it started; a dead brij's record is stale, but the rpc it left behind (a brij that was killed) still holds katy's slot.
 	const previous = held ? { pid: held.pid, port: held.port, checkout: held.checkout ?? null, ...(running ? {} : { stale: true }) } : null;
@@ -271,12 +284,12 @@ export async function restart(main: string, opts: RestartOpts = {}): Promise<Rec
 	const shown = source !== null && real(git(source, "rev-parse", "--show-toplevel").out || "/nonexistent") === real(source) ? source : null;
 	const dirty = shown !== null && git(shown, "status", "--porcelain").out !== "";
 	const where = { checkout: target, branch: shown && (git(shown, "rev-parse", "--abbrev-ref", "HEAD").out || null), sha: shown && (git(shown, "rev-parse", "HEAD").out || null), ...(dirty ? { dirty: true } : {}) };
-	if (opts.dryRun) return { dryRun: true, previous, wouldStop: doomed, port: port ?? null, ...where };
+	if (opts.dryRun) return { dryRun: true, previous, wouldStop: doomed, port: port ?? null, ...where, ...asked };
 
 	const stopped: number[] = [];
 	if (held) {
 		if (running) {
-			// Reading the presence took a while: the pid is signalled only if the record and the process are still that brij.
+			// Reading the presence may have taken a while: the pid is signalled only if the record and the process are still that brij.
 			const now = readHolder(main);
 			if (procs.alive(held.pid) && (now?.pid !== held.pid || !isHeroBrij(procs, held, main))) throw new BrijError(`brij: pid ${held.pid} changed while restart read the presence (brij's record or the process is no longer the brij it was); nothing was signalled`, "changed", 409);
 			procs.signal(held.pid, "SIGTERM");
@@ -328,6 +341,6 @@ export async function restart(main: string, opts: RestartOpts = {}): Promise<Rec
 		await sleep(250);
 	}
 	if (rpc !== "ready") throw new BrijError(`brij: it runs again (pid ${started.pid}, port ${newPort}) but its katy:rpc is ${rpc ?? "not answering"}${rpc === "missing" ? " (the hero has no katy cape)" : ` after ${Math.round(timeoutMs / 1000)} s`}`, "not-connected", 500);
-	return { url: link(main, newPort), port: newPort, pid: started.pid, previous, stopped, ...where, connected: true };
+	return { url: link(main, newPort), port: newPort, pid: started.pid, previous, stopped, ...where, connected: true, ...asked };
 }
 
