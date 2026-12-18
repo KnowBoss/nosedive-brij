@@ -39,7 +39,7 @@ header .sep{color:var(--mute);margin:0 -6px}#heroname{min-width:0;max-width:28ch
 #presence button.here{color:var(--ok)}#presence button.away{color:var(--accent)}#presence button.stop{color:var(--rest)}
 #presence button.on.here{background:var(--ok);color:var(--on)}#presence button.on.away{background:var(--accent);color:var(--on)}#presence button.on.stop{background:var(--rest);color:var(--on);font-weight:700}#presence button.on.stop.safe{background:var(--ok)}.bannerline.stopped button.link{margin-left:8px;background:none;border:0;color:inherit;text-decoration:underline;cursor:pointer;font:inherit;padding:0}
 .bannerline.stopped{background:var(--rest);color:var(--on);margin:-8px -16px;padding:10px 16px;font-size:15px}.bannerline.away{color:var(--accent)}
-.kind{display:inline-block;flex:none;font-size:11px;font-weight:700;border-radius:999px;padding:0 7px;margin-left:6px;vertical-align:1px;color:var(--on)}button.line .kind{margin-left:0}.kind.decide{background:var(--bad)}.kind.look{background:var(--accent)}.kind.fyi{background:var(--mute)}
+.kind{display:inline-block;flex:none;font-size:11px;font-weight:700;border-radius:999px;padding:0 7px;margin-left:6px;vertical-align:1px;color:var(--on)}button.line .kind{margin-left:0}.kind.decide{background:var(--bad)}.kind.look{background:var(--accent)}.kind.fyi{background:var(--mute)}.kind.answered{background:none;color:var(--mute);font-weight:400;border:1px solid var(--line)}
 .conn:empty{display:none}
 #banner:empty{display:none}#banner{display:flex;flex-direction:column;gap:4px;padding:8px 16px;background:var(--panel);border-bottom:1px solid var(--line)}
 .bannerline{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.bannerline.new{color:var(--accent)}.bannerline.update{color:var(--warn)}.bannerline.preview{color:var(--ink)}.bannerline.preview b{color:var(--warn)}.bannerline button.fold{margin-left:auto}@media (pointer:coarse){.bannerline button{min-height:44px}}
@@ -105,6 +105,8 @@ body.dragging iframe{pointer-events:none}body.dragging{user-select:none;cursor:c
 @media (max-width:900px){header{display:flex;gap:8px;padding:6px 10px}#hl{flex:1 1 0}#dashtitle{display:none!important}header #conn{display:none}#connstrip{padding:5px 10px}#home .brand,header .sep,#heroname{display:none}#presence button{padding:3px 8px}#views{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin;padding-bottom:4px}#views>*{flex:none}body.sheet #main{display:flex;position:fixed;inset:0;z-index:40;background:var(--bg)}body.sheet #leftclose{display:inline-flex}body.sheet #lefthero,body.sheet #leftdash{display:inline-block;flex:none;max-width:40%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;font-size:13px;color:var(--accent)}}
 #feed{flex:1;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:10px}
 .box{flex:1;display:flex;flex-direction:column;gap:6px;min-width:0}
+/* In the column a textarea sizes by its height (grow), not by flex: flex:1 there ignored it, so the box never grew. */
+.box>textarea{flex:none}
 .attach{display:flex;gap:8px;flex-wrap:wrap}.attach:empty{display:none}
 .thumb{position:relative;display:inline-flex}.thumb img{height:56px;max-width:120px;object-fit:cover;border-radius:6px;border:1px solid var(--line)}
 .thumb button{position:absolute;top:-7px;right:-7px;padding:0 6px;line-height:18px;border-radius:50%}
@@ -130,7 +132,7 @@ form.drop{outline:2px dashed var(--accent);outline-offset:-4px}
 .state.heard{color:var(--accent)}.state.answered{color:var(--ok)}.state.late{background:var(--warn);color:var(--on)}
 .reply{margin:6px 0 0;padding:6px 10px;border-left:3px solid var(--ok);background:var(--panel);border-radius:6px;overflow-wrap:anywhere}
 form{display:flex;gap:8px;align-items:flex-end;padding:12px;background:var(--panel);border-top:1px solid var(--line)}
-textarea{flex:1;min-height:44px;max-height:30vh;resize:none;overflow-y:auto;padding:8px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:inherit}
+textarea{flex:1;min-height:44px;max-height:40vh;resize:none;overflow-y:auto;padding:8px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:inherit}
 button{font:inherit;padding:5px 12px;border-radius:7px;border:1px solid var(--line);background:var(--chip);color:var(--ink);cursor:pointer}
 button:hover{border-color:var(--accent)}button.primary{background:var(--accent);color:var(--on);border-color:var(--accent)}
 button:disabled{opacity:.5;cursor:default}
@@ -1987,10 +1989,21 @@ function saveDraft(key, text) {
 function loadDraft(key) {
 	try { return localStorage.getItem(draftKey(key)) || ""; } catch (e) { return ""; }
 }
-// The box grows with what's typed, up to its max height.
+// The box grows with what's in it (typed, pasted or put back), up to GROW_LINES lines or 40% of the window, whichever is
+// smaller, then scrolls inside; emptied (sent), it shrinks back. Every fill that sets .value calls it.
+var GROW_LINES = 10;
+function growCap(box) {
+	var cs = getComputedStyle(box);
+	var px = function (k) { return parseFloat(cs[k]) || 0; };
+	var line = px("lineHeight") || px("fontSize") * 1.45 || 20;
+	return Math.min(line * GROW_LINES + px("paddingTop") + px("paddingBottom") + px("borderTopWidth") + px("borderBottomWidth"), window.innerHeight * 0.4);
+}
 function grow(box) {
 	box.style.height = "auto";
-	box.style.height = box.scrollHeight + 2 + "px";
+	var want = box.scrollHeight + 2;
+	var cap = growCap(box);
+	box.style.height = Math.min(want, cap) + "px";
+	box.style.overflowY = want > cap ? "auto" : "hidden";
 }
 function boxKey(thread) { return thread || "main"; }
 // Attachments: images pasted or dropped into a box, uploaded at once (POST /api/image), shown as thumbnails until sent.
@@ -2167,8 +2180,15 @@ function typing() {
 	lastActive = Date.now();
 	api("/api/active", {}).catch(function () { lastActive = 0; });
 }
-// What katy's message asks of the pilot (katy:say/ask --kind): Decide, Look or FYI.
-function kindChip(k, n) {
+// What katy's message asks of the pilot (katy:say/ask --kind): Decide, Look or FYI. A Decide the pilot has answered
+// (view.ts's rule, the one Waiting on you counts by) drops its chip for a quiet mark that keeps the choice:
+// "Answered: <option>", or "Answered" when katy took the pilot's word for it.
+function kindChip(k, n, answered) {
+	if (k === "decide" && answered) {
+		var a = el("span", "kind answered", "Answered" + (answered.choice ? ": " + answered.choice : ""));
+		a.setAttribute("data-testid", "kind-answered");
+		return a;
+	}
 	var c = el("span", "kind " + k, k === "decide" ? (n > 1 ? n + " decisions" : "Decide") : k === "look" ? "Look" : "FYI");
 	c.setAttribute("data-testid", "kind-" + k);
 	return c;
@@ -2180,7 +2200,7 @@ function messageCard(m) {
 	if (m.approval) card.className += " approvalnote";
 	if (m.from === "session") {
 		var mw = el("div", "who", name + (m.proposal ? " proposes" : ""));
-		if (m.kind) mw.appendChild(kindChip(m.kind));
+		if (m.kind) mw.appendChild(kindChip(m.kind, 0, m.answered));
 		if (!m.approval) mw.appendChild(helpButton(threadOf(m), m.id, m.options ? "question" : "message"));
 		card.appendChild(mw);
 		card.setAttribute("data-word", m.id);
@@ -2215,7 +2235,7 @@ function messageCard(m) {
 		r.setAttribute("data-word", rp.id);
 		var who = el("div", "who", name + (rp.proposal ? " proposes " : " "));
 		who.appendChild(when(rp.at));
-		if (rp.kind) who.appendChild(kindChip(rp.kind));
+		if (rp.kind) who.appendChild(kindChip(rp.kind, 0, rp.answered));
 		if (!m.approval) who.appendChild(helpButton(threadOf(m), rp.id, rp.options ? "question" : "message"));
 		r.appendChild(who);
 		r.appendChild(rich(rp.text));
@@ -2545,9 +2565,10 @@ function foldedLine(t) {
 	line.setAttribute("data-testid", "thread-line");
 	line.title = "Expand this thread";
 	line.setAttribute("aria-expanded", "false");
-	// The kind of katy's latest message that asks something of the pilot: Decide first, then Look.
+	// The kind of katy's latest message that asks something of the pilot: Decide first, then Look. An answered Decide asks nothing.
 	var kinds = [];
-	t.messages.forEach(function (m) { if (m.kind) kinds.push(m.kind); (m.replies || []).forEach(function (r) { if (r.kind) kinds.push(r.kind); }); });
+	function asks(x) { if (x.kind && !(x.kind === "decide" && x.answered)) kinds.push(x.kind); }
+	t.messages.forEach(function (m) { asks(m); (m.replies || []).forEach(asks); });
 	// Several open Decides in the thread: the chip says how many (brij#101).
 	var openDecides = (S.decisions || []).filter(function (d) { return d.thread === t.id; }).length;
 	var kind = kinds.indexOf("decide") >= 0 && openDecides ? "decide" : kinds.length ? kinds[kinds.length - 1] : null;
@@ -4252,6 +4273,7 @@ function renderCmds() {
 }
 function pickCmd(name) {
 	$("text").value = "/katy:" + name;
+	grow($("text"));
 	saveDraft("main", $("text").value);
 	CMD.err = "";
 	$("text").focus();
@@ -4278,6 +4300,8 @@ $("text").addEventListener("keydown", function (ev) {
 $("text").addEventListener("input", function () { saveDraft("main", $("text").value); grow($("text")); typing(); });
 $("text").value = loadDraft("main");
 grow($("text"));
+// The cap follows the window: a resize (or a phone's keyboard) re-fits both boxes.
+window.addEventListener("resize", function () { grow($("text")); if (replyText.parentNode) grow(replyText); });
 acceptImages($("text"), $("composer"), function () { return "main"; });
 renderAttach("main");
 // The search box: typing filters the threads after a short pause (not mid-composition); Esc clears it (and, empty, leaves it); "/" anywhere but a box
