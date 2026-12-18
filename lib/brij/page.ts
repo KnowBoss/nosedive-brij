@@ -6,7 +6,7 @@ import { PARKED_SWEEP_WEIGHT, SWEEP_MAX, TITLE_MAX } from "./chat.ts";
 import { AGENT_NAME, findWorkWhy, prLabel, repoName, rosterFull, suggestName, type Pool, type PoolAgent, type PoolDoc } from "./agents.ts";
 import { brainHref, brainLabel, type BrainRow, type Brains, LEFTOVER_TITLE, ORPHANED_TITLE, size } from "./brains.ts";
 import { THREAD_NAME } from "./thread-name.ts";
-import { type ThreadChoice, threadLabel, type WatchRow, type Watches, watchLabel, watchThreadName } from "./watches.ts";
+import { NO_THREAD_YET, type ThreadChoice, threadLabel, type WatchRow, type Watches, watchLabel, watchThreadName } from "./watches.ts";
 
 const CSS = String.raw`
 :root{--bg:#f7f7f5;--panel:#fff;--ink:#1d1f23;--mute:#666b75;--line:#e3e3df;--accent:#2a63cc;--ok:#17703d;--warn:#8a5a00;--bad:#c53030;--chip:#eef0f3;--mine:#e6f0ff;--new:#b33c00;--rest:#6b46c1;--on:#fff;color-scheme:light}
@@ -1948,13 +1948,25 @@ window.brijFire = function (name) { return roster("/api/fire", String(name || ""
 function prWatch(path, body, said) {
 	body.key = APPROVER;
 	return api(path, body).then(function (r) {
-		if (r.ok) { toast(said(r.body), "info"); return { ok: true }; }
+		if (r.ok) { toast(said(r.body), "info"); return { ok: true, body: r.body }; }
 		notify((r.body && r.body.error) || "refused");
 		if (r.body && r.body.reload) { notify("this page is older than brij: reloading", "info"); setTimeout(function () { location.reload(); }, 800); }
 		return { ok: false, error: (r.body && r.body.error) || "refused" };
 	}).catch(function () { return { ok: false, error: "brij isn't answering, so it may or may not have reached Katy: check the list before trying again" }; });
 }
-window.brijWatchPr = function (url, thread) { return prWatch("/api/pr-watch", { url: String(url || ""), katyThread: String(thread || "") }, function (b) { return b.existing ? "Katy already watches that PR thread." : "Katy watches that PR thread: its replies come to the thread you picked."; }); };
+// No thread (New thread, katy-rpc 1.28.0) sends none: the toast names the thread katy's answer has, and opens it in the
+// chat; a new watch has none until its first reply, which finds the PR's own thread or starts one.
+window.brijWatchPr = function (url, thread) {
+	var body = { url: String(url || "") };
+	if (thread) body.katyThread = String(thread);
+	return prWatch("/api/pr-watch", body, function (b) {
+		var lead = b.existing ? "Katy already watches that PR thread" : "Katy watches that PR thread";
+		return b.katyThread ? lead + ": its replies go to “" + (b.katyThreadName || "a katy thread") + "”." : lead + ": its replies go to a new thread, on its first reply (or the PR's own open thread).";
+	}).then(function (r) {
+		if (r.ok && !thread && r.body && r.body.katyThread) window.brijOpenThread(r.body.katyThread);
+		return r;
+	});
+};
 window.brijUnwatchPr = function (id) { return prWatch("/api/pr-unwatch", { watch: String(id || "") }, function () { return "Katy stopped watching that PR thread."; }); };
 // /katy's Find work for idle agents (brij#58): katy's find-work for the effort the Focus chip shows (the hero for none), to
 // fill the idle roster slots; the thread katy answers in opens in the chat. Resolves { ok, error, effort, thread }.
@@ -4965,7 +4977,7 @@ export const KATY_JS = String.raw`
 	}
 	wirePool();
 	// Not while the pilot types or has typed a name, a request runs, or katy's refusal or Find work's word is showing.
-	function idle() { return !busy && !asking && !(input && (document.activeElement === input || input.value !== input.defaultValue)) && !(say && say.textContent) && !(findSay && findSay.textContent) && !(wurl && (document.activeElement === wurl || wurl.value)) && !(wthread && (document.activeElement === wthread || wthread.value)) && !(wsay && wsay.textContent); }
+	function idle() { return !busy && !asking && !(input && (document.activeElement === input || input.value !== input.defaultValue)) && !(say && say.textContent) && !(findSay && findSay.textContent) && !(wurl && (document.activeElement === wurl || wurl.value)) && !(wthread && (document.activeElement === wthread || wthread.selectedIndex > 0)) && !(wsay && wsay.textContent); }
 	// Nor while no one can see it: the tab is hidden, or brij's page hides this frame (another view in it, the phone's
 	// sheet closed). Each load asks katy for its status, which is costly, so a hidden frame asks nothing; a tick it
 	// skipped reloads it as soon as its tab shows again.
@@ -5041,7 +5053,7 @@ export const KATY_JS = String.raw`
 		return function (r) {
 			busy = false;
 			if (r && r.ok) {
-				if (adding) { if (wurl) wurl.value = ""; if (wthread) wthread.value = ""; location.reload(); return; }
+				if (adding) { if (wurl) wurl.value = ""; if (wthread) wthread.selectedIndex = 0; location.reload(); return; }
 				var row = document.querySelector('[data-watch="' + r.dropped + '"]');
 				if (row && row.parentNode) row.parentNode.removeChild(row);
 			} else if (wsay) { wsay.className = "say err"; wsay.textContent = (r && r.error) || "brij isn't answering, so it may or may not have reached Katy: check the list before trying again"; }
@@ -5056,7 +5068,8 @@ export const KATY_JS = String.raw`
 		if (!thread) { if (wsay) { wsay.className = "say err"; wsay.textContent = "Pick the katy thread its replies go to."; } return; }
 		start();
 		if (wsay) { wsay.className = "say"; wsay.textContent = "Katy is reading the PR…"; }
-		host.brijWatchPr(url, thread).then(watched(true), function () { watched(true)(null); });
+		// New thread (katy-rpc 1.28.0) sends no thread: katy finds the PR's own or starts one.
+		host.brijWatchPr(url, thread === "new" ? "" : thread).then(watched(true), function () { watched(true)(null); });
 	});
 	drops.forEach(function (b) {
 		b.addEventListener("click", function () {
@@ -5163,18 +5176,27 @@ export function untilWhen(iso: string | null, now: number): string {
  * open katy thread its replies go to). Both go through brij's page (`brijWatchPr`, `brijUnwatchPr`), as Hire does. Only
  * from a katy that has `watch-pr` (katy-rpc 1.27.0): `watches` is null otherwise, and the section is left out. The katy
  * thread reads by its name as the chat shows it (`names`, threadNames; brij#157), a link that opens it in the chat, its
- * id only in the tooltip.
+ * id only in the tooltip. With `newThread` (a katy at katy-rpc 1.28.0, PR_WATCH_NEW_THREAD) the picker offers New thread
+ * first, sending no thread: katy finds the PR's own thread or starts one on the first reply. So the form works with no
+ * open thread too; before it, it is off until one is open. A watch with no thread yet says where its first reply goes.
  */
-export function watchesSection(watches: Watches | null, threads: ThreadChoice[], now: number, names: Record<string, string> = {}): string {
+export function watchesSection(watches: Watches | null, threads: ThreadChoice[], now: number, names: Record<string, string> = {}, newThread = false): string {
 	if (!watches) return "";
 	const head = `<h2>PR watches</h2><p class="mute lead">Katy turns each new reply on these PR comment threads into an item in its own thread.</p>`;
 	const options = threads.map((t) => `<option value="${esc(t.id)}">${esc(t.title)}</option>`).join("");
-	const none = !threads.length;
-	const form = `<form class="watch" id="watchform" data-testid="katy-watch-add" novalidate><label for="watchurl">Watch a PR thread</label><input id="watchurl" name="url" type="url" inputmode="url" placeholder="PR or comment URL (GitHub or Azure DevOps)" autocomplete="off" spellcheck="false" aria-describedby="watchsay"${none ? " disabled" : ""}><select id="watchthread" name="thread" aria-label="The katy thread its replies go to" data-testid="katy-watch-thread"${none ? " disabled" : ""}><option value="">Replies go to…</option>${options}</select><button type="submit"${none ? " disabled data-off" : ""}>Watch</button><span class="say" id="watchsay" role="status"></span>${none ? `<span class="say mute" data-testid="katy-watch-nothread">No open katy thread to send replies to: start one in the chat first.</span>` : ""}</form>`;
+	// The first option is the select's default: New thread when katy can start one (katy-rpc 1.28.0), else a prompt to pick.
+	const first = newThread ? `<option value="new" selected data-testid="katy-watch-newthread">New thread</option>` : `<option value="" selected>Replies go to…</option>`;
+	const none = !threads.length && !newThread;
+	const note = !threads.length
+		? `<span class="say mute" data-testid="katy-watch-nothread">${newThread ? "No open katy thread: the replies go to a new one." : "No open katy thread to send replies to: start one in the chat first."}</span>`
+		: "";
+	const form = `<form class="watch" id="watchform" data-testid="katy-watch-add" novalidate><label for="watchurl">Watch a PR thread</label><input id="watchurl" name="url" type="url" inputmode="url" placeholder="PR or comment URL (GitHub or Azure DevOps)" autocomplete="off" spellcheck="false" aria-describedby="watchsay"${none ? " disabled" : ""}><select id="watchthread" name="thread" aria-label="The katy thread its replies go to" data-testid="katy-watch-thread"${none ? " disabled" : ""}>${first}${options}</select><button type="submit"${none ? " disabled data-off" : ""}>Watch</button><span class="say" id="watchsay" role="status"></span>${note}</form>`;
 	if (!watches.rows) return `<section data-testid="katy-watches">${head}<p class="mute" data-testid="katy-watches-why">Katy's PR watches: ${esc(watches.why)}.</p></section>`;
 	const row = (w: WatchRow) => {
 		const rows = [
-			`<dt>thread</dt><dd><a href="/" data-thread="${esc(w.katyThread)}" data-testid="katy-watch-thread-link" title="Open in the chat (thread ${esc(w.katyThread)})">${esc(watchThreadName(w, names))}</a></dd>`,
+			w.katyThread
+				? `<dt>thread</dt><dd><a href="/" data-thread="${esc(w.katyThread)}" data-testid="katy-watch-thread-link" title="Open in the chat (thread ${esc(w.katyThread)})">${esc(watchThreadName({ katyThread: w.katyThread, katyThreadTitle: w.katyThreadTitle }, names))}</a></dd>`
+				: `<dt>thread</dt><dd class="mute" data-testid="katy-watch-thread-none">none yet: ${esc(NO_THREAD_YET)}</dd>`,
 			w.asked ? `<dt>asked</dt><dd>${esc(w.asked)}</dd>` : "",
 			`<dt>checked</dt><dd>${esc(w.lastCheckedAt ? ago(w.lastCheckedAt, now) : "not yet")}${w.replies ? ` · ${w.replies} ${w.replies === 1 ? "reply" : "replies"}` : ""}</dd>`,
 			w.expiresAt ? `<dt>expires</dt><dd>${esc(untilWhen(w.expiresAt, now))}</dd>` : "",
@@ -5200,10 +5222,10 @@ export function watchesSection(watches: Watches | null, threads: ThreadChoice[],
  * "Roster full" (katy-rpc 1.26.38's `full`, else derived from the roster), worded by katy's `limit` (soft or hard).
  * Under the pool, katy's PR watches (watchesSection), then its Brains (brainsSection).
  */
-export function katyPage(pool: Pool = { agents: null, why: "brij hasn't read katy's agents yet" }, now = Date.now(), nonce = "", session: KatySession | null = null, serving = session !== null, brains: Brains | null = null, watches: Watches | null = null, threads: ThreadChoice[] = [], chatNames: Record<string, string> = {}): string {
+export function katyPage(pool: Pool = { agents: null, why: "brij hasn't read katy's agents yet" }, now = Date.now(), nonce = "", session: KatySession | null = null, serving = session !== null, brains: Brains | null = null, watches: Watches | null = null, threads: ThreadChoice[] = [], chatNames: Record<string, string> = {}, newThread = false): string {
 	return `${katyHead(session, now)}
 ${poolSection(pool, now, serving)}
-${watchesSection(watches, threads, now, chatNames)}
+${watchesSection(watches, threads, now, chatNames, newThread)}
 ${brainsSection(brains, now)}
 ${katyTail(nonce)}`;
 }
