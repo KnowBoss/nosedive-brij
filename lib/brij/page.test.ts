@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { FIND_WORK_AGENTS, findWorkIdle, findWorkWho, findWorkWhy, rosterFull, suggestName } from "./agents.ts";
 import { supports } from "./chat.ts";
 import { BUSY_NOTE } from "./katy.ts";
-import { FEAT_LINE, KATY_JS, KATY_RELOAD_MS, katyPage, page, RICH, THREAD_SEARCH, TOAST, TOAST_MS } from "./page.ts";
+import { brainsSection, FEAT_LINE, KATY_JS, KATY_RELOAD_MS, KATY_SLOTS, katyEnd, katyFill, katyPage, katyShell, page, poolSection, RICH, THREAD_SEARCH, TOAST, TOAST_MS } from "./page.ts";
 import { THREAD_NAME } from "./thread-name.ts";
 
 // Ported from the earlier bridge cape's page tests with brij's names.
@@ -349,7 +349,7 @@ test("page's left frame has a Back button: a page-kept stack of what the frame s
 	const els: Record<string, { disabled?: boolean; src?: string; value?: string; href?: string; on?: Record<string, () => void>; addEventListener?: (e: string, f: () => void) => void }> = {};
 	const $ = (id: string) => (els[id] ??= { on: {}, addEventListener(e, f) { this.on![e] = f; } });
 	const win: Record<string, (u: string) => void> = {};
-	const f = new Function("$", "window", "heroMd", "keepLeft", `${html.slice(start, end)}; $("leftback").onclick = function () { if (leftBack.length) showLeft(leftBack.pop()); }; return { setLeft: setLeft, back: $("leftback").onclick };`)($, win, () => null, (u: string) => ($("lefturl").value = u)) as { setLeft: (u: string) => void; back: () => void };
+	const f = new Function("$", "window", "heroMd", "keepLeft", "leftLoading", "leftLoaded", `${html.slice(start, end)}; $("leftback").onclick = function () { if (leftBack.length) showLeft(leftBack.pop()); }; return { setLeft: setLeft, back: $("leftback").onclick };`)($, win, () => null, (u: string) => ($("lefturl").value = u), () => {}, () => {}) as { setLeft: (u: string) => void; back: () => void };
 	const load = () => $("left").on!.load!();
 	f.setLeft("/katy");
 	load();
@@ -368,6 +368,82 @@ test("page's left frame has a Back button: a page-kept stack of what the frame s
 	load();
 	f.back();
 	assert.deepEqual([$("left").src, $("leftback").disabled], ["/katy", true], "back to the start, then disabled");
+});
+
+// nosedive-brij#164: the frame said /katy for seconds while it still showed the page before, with no sign of loading.
+test("page shows the frame loading from the moment it navigates: a bar, a placeholder over the old page, busy and said politely, cleared as the page comes", () => {
+	const html = page("n");
+	const css = html.match(/<style>([\s\S]*?)<\/style>/)![1]!;
+	assert.ok(/id="leftbar"[\s\S]*<div id="leftload" class="leftload" data-testid="left-loading-bar" hidden>[\s\S]*<div id="leftwait" data-testid="left-wait" hidden><p>Loading <code id="leftwaiturl"><\/code>…<\/p><\/div>[\s\S]*<iframe id="left"/.test(html), "the bar under the address bar, the placeholder where the frame shows");
+	assert.ok(html.includes('<span id="leftsay" class="sr" role="status" aria-live="polite" data-testid="left-say"></span>'), "a polite live region");
+	assert.ok(css.includes("#left.waiting{display:none}") && css.includes("@media (prefers-reduced-motion:reduce){.leftload span{animation:none"), "the old page hidden; the bar still under reduced motion");
+	assert.ok(html.includes("leftLoading(u);\n\t$(\"left\").src = u;") && html.includes("leftPending = false;\n\tleftLoaded();"), "every navigation of the frame (setLeft, Back) starts it; the frame's load ends it");
+	const start = html.indexOf("var leftWait = null;");
+	const end = html.indexOf("// Back (the frame's own back button)", start);
+	type Node = { hidden?: boolean; textContent?: string; attrs: Record<string, string>; classes: Set<string>; setAttribute(k: string, v: string): void; removeAttribute(k: string): void; classList: { add(c: string): void; remove(c: string): void }; contentDocument?: unknown };
+	const els: Record<string, Node> = {};
+	const $ = (id: string): Node => {
+		if (els[id]) return els[id]!;
+		const n: Node = { hidden: true, textContent: "", attrs: {}, classes: new Set(), setAttribute(k, v) { this.attrs[k] = v; }, removeAttribute(k) { delete this.attrs[k]; }, classList: { add: (c) => void n.classes.add(c), remove: (c) => void n.classes.delete(c) } };
+		return (els[id] = n);
+	};
+	const ticks: (() => void)[] = [];
+	const f = new Function("$", "setInterval", "clearInterval", `${html.slice(start, end)}; return { loading: leftLoading, loaded: leftLoaded };`)(
+		$,
+		(fn: () => void) => ticks.push(fn) - 1,
+		(i: number) => { if (i !== undefined && i !== null) ticks[i] = () => {}; },
+	) as { loading: (u: string) => void; loaded: () => void };
+	const old = { body: {}, URL: "http://localhost/brij" };
+	$("left").contentDocument = old;
+	f.loading("/katy");
+	assert.deepEqual([$("leftload").hidden, $("leftwait").hidden, $("leftwaiturl").textContent, $("left").classes.has("waiting"), $("main").attrs["aria-busy"], $("leftsay").textContent], [false, false, "/katy", true, "true", "Loading /katy"], "at once: the bar, the placeholder naming the URL in place of the old page, busy, said");
+	ticks.forEach((t) => t());
+	assert.equal($("leftwait").hidden, false, "the old page still in the frame: the placeholder stays");
+	$("left").contentDocument = { body: null, URL: "http://localhost/katy" };
+	ticks.forEach((t) => t());
+	assert.equal($("leftwait").hidden, false, "the new document has no body yet: still the placeholder");
+	$("left").contentDocument = { body: {}, URL: "http://localhost/katy" };
+	ticks.forEach((t) => t());
+	assert.deepEqual([$("leftwait").hidden, $("left").classes.has("waiting"), $("leftload").hidden, $("main").attrs["aria-busy"]], [true, false, false, "true"], "the new page painted (its top streamed): it shows, the bar and busy stay till it loads");
+	f.loaded();
+	assert.deepEqual([$("leftload").hidden, $("main").attrs["aria-busy"], $("leftsay").textContent], [true, undefined, "Loaded /katy"], "loaded: no bar, not busy, said");
+	$("leftsay").textContent = "";
+	f.loaded();
+	assert.equal($("leftsay").textContent, "", "a load the page didn't start (the frame's own reload) says nothing");
+	// A cross-origin page: its document can't be read, so the placeholder stays until its load.
+	Object.defineProperty($("left"), "contentDocument", { get() { throw new Error("cross-origin"); }, configurable: true });
+	f.loading("https://example.com/");
+	ticks.forEach((t) => t());
+	assert.equal($("leftwait").hidden, false);
+	f.loaded();
+	assert.deepEqual([$("leftwait").hidden, $("leftload").hidden, $("left").classes.has("waiting")], [true, true, false]);
+});
+
+test("/katy streamed: its top and a busy placeholder per section first, each section moved in as it comes, the page's script last", () => {
+	const shell = katyShell("n1", null, 0);
+	assert.ok(shell.startsWith("<!doctype html>") && shell.includes("<h1>Katy's agents</h1>") && !shell.includes("</body>"), "the top, the document left open");
+	for (const s of KATY_SLOTS) assert.ok(shell.includes(`<div class="slot" id="slot-${s.key}" data-testid="katy-slot-${s.key}" aria-busy="true"><section><p class="mute loading" data-testid="katy-loading">Reading ${s.label.replace("'", "&#39;")}…</p></section></div>`), s.key);
+	assert.ok(shell.indexOf("slot-pool") < shell.indexOf("slot-watches") && shell.indexOf("slot-watches") < shell.indexOf("slot-brains"), "in the page's order");
+	assert.ok(shell.includes("<noscript><style>.slot{display:none}.fill[hidden]{display:block!important}</style></noscript>"), "without script the sections show as they come");
+	assert.ok(shell.includes("@media (prefers-reduced-motion:reduce){.slot[aria-busy=true] .loading{animation:none;opacity:1}}"));
+	const scripts = (html: string) => [...html.matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/g)];
+	assert.deepEqual(scripts(shell).map((m) => m[1]), [' nonce="n1"'], "brijFill, under this response's nonce");
+	const fill = katyFill("n1", "brains", "<section>B</section>");
+	assert.equal(fill, '<div class="fill" id="fill-brains" hidden><section>B</section></div><script nonce="n1">brijFill("brains")</script>\n');
+	assert.ok(katyEnd("n1").includes('<script nonce="n1">') && katyEnd("n1").trimEnd().endsWith("</html>"));
+	// brijFill against a fake document: the block's nodes go into the placeholder, which is busy no more.
+	const fillJs = scripts(shell)[0]![2]!;
+	const kids = ["<section>B</section>"];
+	const block = { get firstChild() { return kids[0] ?? null; }, parentNode: { removeChild: (n: unknown) => void (removed = n) } };
+	let removed: unknown = null;
+	const slot = { textContent: "Reading…", got: [] as string[], busy: true, appendChild(k: string) { kids.shift(); this.got.push(k); }, removeAttribute(a: string) { if (a === "aria-busy") this.busy = false; } };
+	const doc = { getElementById: (id: string) => (id === "fill-brains" ? block : id === "slot-brains" ? slot : null) };
+	new Function("document", `${fillJs}; brijFill("brains"); brijFill("pool");`)(doc);
+	assert.deepEqual([slot.textContent, slot.got, slot.busy, removed === block], ["", ["<section>B</section>"], false, true], "filled, the block gone, not busy; a key with no block is left alone");
+	// The sections are katyPage's own.
+	const pool = { agents: [{ name: "ada-voss", busy: false, worktree: null, branch: null, repo: null, pr: null, feat: null, dive: null, since: null, activeAt: null }] } as unknown as Parameters<typeof katyPage>[0];
+	const whole = katyPage(pool, 0, "n1", null, true, { rows: [], why: null } as unknown as Parameters<typeof katyPage>[5]);
+	assert.ok(whole.includes(poolSection(pool, 0, true)) && whole.includes(brainsSection({ rows: [], why: null } as unknown as Parameters<typeof brainsSection>[0], 0)));
 });
 
 test("page cools a send down: the box locks with a countdown, a second Enter or Send sends now, Esc unlocks, then it sends", () => {

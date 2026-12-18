@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -55,7 +56,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
 		}
 		return top;
 	};
-	return { launch: { command: process.execPath, args: [file] }, calls, most };
+	return { launch: { command: process.execPath, args: [file] }, calls, most, logFile: log };
 }
 const auth = (s: { token: string }) => ({ "x-brij-token": s.token });
 const state = async (s: { port: number; token: string }) => JSON.parse((await call(s.port, "GET", "/api/state", auth(s))).body);
@@ -109,9 +110,72 @@ test("/katy keeps katy:status's answer for statusCacheMs and shares one read: th
 			assert.equal(katy.calls("status"), 1, "a load within statusCacheMs: the kept answer");
 			assert.equal(katy.calls("agents"), 4, "the pool is read on every load still (cheap)");
 			await wait(1100);
-			await call(s.port, "GET", "/katy", cookie);
-			assert.equal(katy.calls("status"), 2, "past statusCacheMs: read again");
+			// nosedive-brij#164: past statusCacheMs the load doesn't wait on katy:status (300 ms here) again: it shows the
+			// kept answer and reads it in the background for the next.
+			const t0 = Date.now();
+			const stale = await call(s.port, "GET", "/katy", cookie);
+			assert.ok(Date.now() - t0 < 250, `past statusCacheMs, the kept answer at once (${Date.now() - t0} ms)`);
+			assert.ok(stale.body.includes("Katy keeps no brains yet."), "the kept brains shown");
+			await until(() => katy.calls("status"), (n) => n === 2, 3000, "past statusCacheMs: read again, in the background");
 		},
 		{ katy: katy.launch, syncMs: false, statusCacheMs: 1000 },
+	);
+});
+
+test("/katy waits on katy:status again only once its kept answer is ten times statusCacheMs old", async () => {
+	const katy = countingKaty({ statusMs: 400 });
+	await withServer(
+		async (s) => {
+			const cookie = { cookie: `brij_t_${s.port}=${s.token}` };
+			await until(() => state(s), (v) => v.brij.conversation.ready, 8000, "katy serving");
+			await call(s.port, "GET", "/katy", cookie);
+			await wait(1100);
+			const t0 = Date.now();
+			await call(s.port, "GET", "/katy", cookie);
+			assert.ok(Date.now() - t0 >= 350, `a kept answer that old is read again before the page ends (${Date.now() - t0} ms)`);
+			assert.equal(katy.calls("status"), 2);
+		},
+		{ katy: katy.launch, syncMs: false, statusCacheMs: 100 },
+	);
+});
+
+/** GET `path` and note when each chunk came, in ms from the request: the streamed page's progress. */
+function timedGet(port: number, path: string, headers: Record<string, string>): Promise<{ status: number; chunks: { at: number; text: string }[] }> {
+	return new Promise((done, fail) => {
+		const t0 = Date.now();
+		const req = request({ host: "127.0.0.1", port, method: "GET", path, headers: { host: `localhost:${port}`, ...headers } }, (res) => {
+			const chunks: { at: number; text: string }[] = [];
+			res.on("data", (d) => chunks.push({ at: Date.now() - t0, text: String(d) }));
+			res.on("end", () => done({ status: res.statusCode ?? 0, chunks }));
+		});
+		req.on("error", fail);
+		req.end();
+	});
+}
+
+test("/katy streams: its top and placeholders at once, katy's reads in parallel, each section as its read ends, the slow status last", async () => {
+	const katy = countingKaty({ statusMs: 1200 });
+	await withServer(
+		async (s) => {
+			const cookie = { cookie: `brij_t_${s.port}=${s.token}` };
+			await until(() => state(s), (v) => v.brij.conversation.ready, 8000, "katy serving");
+			const r = await timedGet(s.port, "/katy", cookie);
+			assert.equal(r.status, 200);
+			const when = (needle: string) => r.chunks.find((c) => c.text.includes(needle))?.at ?? Infinity;
+			const shell = when('id="slot-brains"');
+			const pool = when('id="fill-pool"');
+			const brains = when('id="fill-brains"');
+			const script = when("brijHire");
+			assert.ok(shell < 300, `the top and placeholders before katy answers anything (${shell} ms)`);
+			assert.ok(pool < 600, `the pool as soon as katy:agents answers, not after katy:status (${pool} ms)`);
+			assert.ok(brains >= 1100 && brains < 3000, `the brains when katy:status answers (${brains} ms)`);
+			assert.ok(script >= brains, "the page's script once every section is in");
+			const body = r.chunks.map((c) => c.text).join("");
+			assert.ok(body.indexOf('id="slot-pool"') < body.indexOf('id="fill-pool"') && body.trimEnd().endsWith("</html>"));
+			// The reads went out together: katy:status started before katy:agents ended.
+			const log = readFileSync(katy.logFile, "utf8").split("\n");
+			assert.ok(log.indexOf("status start") < log.indexOf("agents end"), log.join(", "));
+		},
+		{ katy: katy.launch, syncMs: false },
 	);
 });
