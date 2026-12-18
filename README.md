@@ -15,11 +15,12 @@ katy, and a katy in hook mode talks to the pilot through it.
 - **Permission prompts as cards.** With katy's permission hook installed, a prompt the harness (Claude Code) raises,
   for the main session or any subagent, shows as a card you Approve or Deny, often with Katy's own advisory
   recommendation and reason. It routes prompts; it is not a security boundary (the harness's `deny` rules are).
-- **Presence that sets the team's pace.** Ship (you're watching: build and land), Tidy (you're away: low-risk work
-  only, asks wait for you) or Rest (wind down: no new agents, pushes, merges or PRs); acting on the page brings you
-  back from Tidy to Ship.
+- **Presence that sets the team's pace.** Ship (you're watching: build and land), Tidy (you're away: asks wait for
+  you, and a katy that sends its presence labels keeps its team to low-risk work; an older one carries on within your
+  rules) or Rest (wind down: no new agents, pushes, merges or PRs); acting on the page brings you back from Tidy to Ship.
 - **Your agents and their PRs at a glance.** `/katy` shows who is busy, in which worktree, with which PR, and the PR
-  comment threads Katy watches for replies (with a katy at katy-rpc 1.27.0); `/brij` shows the open PRs by repo and the diffs waiting for review.
+  comment threads Katy watches for replies (with a katy at katy-rpc 1.27.0 or later); `/brij` shows the open PRs by
+  repo and the diffs waiting for review.
 - **A browser tab, not a terminal.** It works in a narrow window too, and a message you send
   while no katy runs waits for the next one.
 
@@ -39,7 +40,7 @@ nosedive brij:serve
 ## A typical flow
 
 The pilot picks Katy's recommendation on an open Decide, Katy answers in the same thread, and the pilot opens `/katy`
-down to the PR watches (13 s, no sound; click the picture to play it):
+down to the PR watches (13 s, no sound; the picture links to the clip, a webm that GitHub opens on its own page):
 
 [![The flow: pick a Decide's option, Katy answers, open /katy and its PR watches](docs/screenshots/flow.png)](docs/screenshots/flow.webm)
 
@@ -106,5 +107,5 @@ stand-in, so no real GitHub is asked:
 npm run screenshots -- <demo hero checkout> [--katy <nosedive-katy checkout>] [--clip]
 ```
 
-`--katy` takes a katy with PR watches (katy-rpc 1.27.0) for `/katy`'s; `--clip` also records `flow.webm` and its poster
+`--katy` takes a katy with PR watches (katy-rpc 1.27.0 or later) for `/katy`'s; `--clip` also records `flow.webm` and its poster
 through ffmpeg with libvpx-vp9.
