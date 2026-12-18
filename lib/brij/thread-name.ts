@@ -23,9 +23,17 @@ export function shortLine(line: string, others?: readonly string[] | null): stri
 	function cut(w: string[], n: number): string { return w.length > n ? w.slice(0, n).join(" ").replace(/[.,;:!?]+$/, "") + "…" : w.join(" "); }
 	var words = String(line || "").split(/\s+/).filter(Boolean);
 	var theirs = (others || []).map(function (o) { return String(o || "").split(/\s+/).filter(Boolean); });
+	// Below the longest run of first words another line shares, the two read the same: start there, so a long shared
+	// start costs one pass, not a cut per word; the loop then adds the word or two a cut's dropped punctuation needs.
 	var n = 6;
+	theirs.forEach(function (w) { var k = 0; while (k < w.length && k < words.length && w[k] === words[k]) k++; if (k > n) n = k; });
 	while (n < words.length && theirs.some(function (w) { return cut(w, n) === cut(words, n); })) n++;
 	return cut(words, n);
+}
+
+/** Whether a thread counts as open for its name's uniqueness: the one rule the page and the server both go by. */
+export function openForName(state: string | null | undefined): boolean {
+	return state !== "resolved" && state !== "deleted";
 }
 
 /** A thread's set title: katy's (a rename's, katy-rpc 1.27.6), else its first message's; "" for an untitled thread. */
@@ -47,7 +55,7 @@ export function threadNameOf(info: NameInfo, first: NameFirst, others?: readonly
 }
 
 /** The functions above as the page's script: the same source, so the chat and the server can't name a thread apart. */
-export const THREAD_NAME = [firstLine, shortLine, threadTitleOf, threadFullNameOf, threadNameOf].map(String).join("\n");
+export const THREAD_NAME = [firstLine, shortLine, openForName, threadTitleOf, threadFullNameOf, threadNameOf].map(String).join("\n");
 
 /**
  * Every thread in the chat by its name, from the chat's view: the first message of each thread is its first. A derived
@@ -58,7 +66,7 @@ export function threadNames(view: { messages: { thread: string; title?: string; 
 	for (const m of view.messages) if (!first.has(m.thread)) first.set(m.thread, m);
 	const ids = [...new Set([...first.keys(), ...Object.keys(view.threads)])];
 	const open = new Map<string, string>();
-	for (const id of ids) if (view.threads[id]?.state !== "resolved" && first.has(id)) open.set(id, threadFullNameOf(view.threads[id], first.get(id)));
+	for (const id of ids) if (openForName(view.threads[id]?.state) && first.has(id)) open.set(id, threadFullNameOf(view.threads[id], first.get(id)));
 	const out: Record<string, string> = {};
 	for (const id of ids) {
 		const others = [...open].filter(([k]) => k !== id).map(([, v]) => v);

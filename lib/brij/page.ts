@@ -2489,8 +2489,8 @@ function activeAt(t) {
 	return at;
 }
 function byActivity(a, b) { var x = activeAt(a), y = activeAt(b); return x < y ? -1 : x > y ? 1 : 0; }
-// firstLine, threadTitleOf and threadNameOf come from THREAD_NAME, the server's own (brij#157), with shortLine and
-// threadFullNameOf.
+// firstLine, threadTitleOf and threadNameOf come from THREAD_NAME, the server's own (brij#157), with shortLine,
+// openForName and threadFullNameOf.
 // The search box (THREAD_SEARCH): what's typed in it, on, narrows every tab, its counts and the effort note to the
 // threads that contain it; a folded row marks the match in its gist, or adds the words around it when the gist hasn't it.
 function searching() { return searchQuery(S.search) !== ""; }
@@ -2561,7 +2561,7 @@ var openNames = null;
 function othersOf(id) {
 	if (!openNames) {
 		openNames = {};
-		threadList().forEach(function (x) { if (x.state !== "resolved") openNames[x.id] = threadFullNameOf(S.threads && S.threads[x.id], x.messages[0]); });
+		threadList().forEach(function (x) { if (openForName(x.state)) openNames[x.id] = threadFullNameOf(S.threads && S.threads[x.id], x.messages[0]); });
 	}
 	return Object.keys(openNames).filter(function (k) { return k !== id; }).map(function (k) { return openNames[k]; });
 }
