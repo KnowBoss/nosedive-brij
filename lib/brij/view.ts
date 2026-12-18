@@ -325,7 +325,43 @@ export function chatView(result: KatyThreadResult): ChatView {
  * The efforts as the picker shows them: main and each effort root with its stage and PR, katy's current one (null:
  * main), and the branch the main checkout is on (the bar under the picker: effort, branch, PR).
  */
-export type EffortsView = { current: string | null; mode: string; branch: string | null; trunk?: string | null; iteration?: { n: number; branch: string } | null; efforts: EffortRow[] };
+export type EffortsView = { current: string | null; mode: string; branch: string | null; trunk?: string | null; iteration?: { n: number; branch: string } | null; efforts: EffortRow[]; heroPrState?: HeroPrState | null };
+
+/**
+ * The katy-rpc version from which an effort's merged PR leaves `heroPr` at an iteration's close and katy sends `lastPr`
+ * (katy's `efforts` rows and `pr`): brij reads `lastPr` and the open PR's state only from a katy at least this new.
+ */
+export const EFFORT_LAST_PR = [1, 28, 17] as const;
+
+/** An effort's last merged PR, as katy sends it (`lastPr`, katy-rpc 1.28.17): its number, URL and the iteration it closed. */
+export type LastPr = { number: number; url: string; iteration: number | null };
+
+/** The current effort's open PR as `katy:pr` reads it on the host: its number and whether it is a draft. */
+export type HeroPrState = { effort: string; number: number; state: "draft" | "open" };
+
+/** katy's `lastPr` when it is one (a merged PR, its URL katy's pattern, its number the URL's), else null. */
+export function lastPrOf(v: unknown): LastPr | null {
+	const o = v as Record<string, unknown> | null;
+	if (!o || typeof o !== "object" || o.state !== "merged" || typeof o.url !== "string") return null;
+	const r = heroPrRef(o.url);
+	if (!r.url || r.heroPr === null || (o.number !== undefined && o.number !== r.heroPr)) return null;
+	const i = o.iteration;
+	return { number: r.heroPr, url: r.url, iteration: typeof i === "number" && Number.isSafeInteger(i) && i > 0 ? i : null };
+}
+
+/**
+ * `katy:pr`'s answer for the current effort (katy-rpc 1.28.17): its open PR's number and state (draft or open), when the
+ * host has one open for the effort katy names and it is the effort's `heroPr`; else null.
+ */
+export function heroPrStateOf(r: Record<string, any> | null | undefined, efforts: EffortsView | null): HeroPrState | null {
+	if (!r || !efforts || efforts.mode !== "effort" || !efforts.current || r.effort !== efforts.current) return null;
+	const pr = r.pr;
+	const n = Number(pr?.id);
+	if (!pr || pr.status !== "open" || !Number.isSafeInteger(n) || n < 1) return null;
+	const row = efforts.efforts.find((e) => e.name === efforts.current);
+	if (!row || row.heroPr !== n) return null;
+	return { effort: efforts.current, number: n, state: pr.draft === true ? "draft" : "open" };
+}
 /**
  * One effort as brij shows it; `path` is its root (as katy read it), `retired` and `quietDays` are brij's own read of git
  * (lib/brij/effort-age.ts): retired, its branch merged into the trunk and its root gone from it (or the branch deleted);
@@ -335,7 +371,7 @@ export type EffortsView = { current: string | null; mode: string; branch: string
  * `mine: false` is an effort the pilot helps on (katy-rpc 1.26.65 switches to it as its helper), and brij marks it
  * whenever `mine` is false; with no `mine`, or a non-boolean one, brij marks nothing.
  */
-export type EffortRow = { name: string; stage: string | null; branch: string | null; heroPr: number | null; heroPrUrl?: string | null; path?: string | null; established?: boolean; lead?: string; mine?: boolean; retired?: boolean; quietDays?: number | null };
+export type EffortRow = { name: string; stage: string | null; branch: string | null; heroPr: number | null; heroPrUrl?: string | null; lastPr?: LastPr; path?: string | null; established?: boolean; lead?: string; mine?: boolean; retired?: boolean; quietDays?: number | null };
 
 /** A hero PR's URL as katy records it (`…/pull/<n>` or `…/pullrequest/<n>`): katy's own case-sensitive pattern, so the two agree. */
 export const HERO_PR_URL = /^https:\/\/\S+\/(pull|pullrequest)\/([0-9]+)\/?$/;
@@ -363,8 +399,11 @@ function iterationOf(result: Record<string, any>): { n: number; branch: string }
 	return { n: i.n, branch: i.branch };
 }
 
-/** `katy:efforts`'s answer as the picker reads it. */
-export function effortsView(result: Record<string, any>): EffortsView {
+/**
+ * `katy:efforts`'s answer as the picker reads it. `lastPr`: whether katy sends each row's last merged PR (katy-rpc
+ * 1.28.17, EFFORT_LAST_PR); an older katy's rows get none.
+ */
+export function effortsView(result: Record<string, any>, lastPr = false): EffortsView {
 	const list = Array.isArray(result?.efforts) ? result.efforts : [];
 	return {
 		current: typeof result?.effort === "string" && result.effort ? result.effort : null,
@@ -375,7 +414,7 @@ export function effortsView(result: Record<string, any>): EffortsView {
 		// The iteration of the current effort the checkout records to (`<effort branch>.<n>`, katy-rpc 1.26.61's `iteration`):
 		// the Focus popover offers Close iteration on it. Anything malformed reads as none.
 		...(iterationOf(result) ? { iteration: iterationOf(result) } : {}),
-		efforts: list.filter((e: any) => e && typeof e.name === "string").map((e: any) => ({ name: e.name, stage: typeof e.stage === "string" ? e.stage : null, branch: typeof e.branch === "string" ? e.branch : null, heroPr: Number.isInteger(e.heroPr) && e.heroPr > 0 ? e.heroPr : null, ...(heroPrRef(e.heroPrUrl).url ? { heroPrUrl: e.heroPrUrl.trim() } : {}), ...(typeof e.path === "string" ? { path: e.path } : {}), ...(typeof e.established === "boolean" ? { established: e.established } : {}), ...(leadOf(e) ? { lead: leadOf(e) } : {}), ...(typeof e.mine === "boolean" ? { mine: e.mine } : {}) })),
+		efforts: list.filter((e: any) => e && typeof e.name === "string").map((e: any) => ({ name: e.name, stage: typeof e.stage === "string" ? e.stage : null, branch: typeof e.branch === "string" ? e.branch : null, heroPr: Number.isInteger(e.heroPr) && e.heroPr > 0 ? e.heroPr : null, ...(heroPrRef(e.heroPrUrl).url ? { heroPrUrl: e.heroPrUrl.trim() } : {}), ...(lastPr && lastPrOf(e.lastPr) ? { lastPr: lastPrOf(e.lastPr)! } : {}), ...(typeof e.path === "string" ? { path: e.path } : {}), ...(typeof e.established === "boolean" ? { established: e.established } : {}), ...(leadOf(e) ? { lead: leadOf(e) } : {}), ...(typeof e.mine === "boolean" ? { mine: e.mine } : {}) })),
 	};
 }
 

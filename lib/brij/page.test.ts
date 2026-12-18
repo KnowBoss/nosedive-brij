@@ -1552,6 +1552,28 @@ test("page's View menu filters the threads (No effort: untagged; All: every one)
 	assert.equal(p.filterEffort(), "reader-search");
 });
 
+// katy#301 / brij#177: the Focus popover links the effort's PR with its state, and after an iteration's close (katy-rpc
+// 1.28.17) says there is no PR for the new iteration yet, linking the last merged one.
+test("page's Focus links the effort's PR with its state, and with none says no PR yet for the iteration, the last merged one linked", () => {
+	const url = "https://github.com/example/team-test/pull/12";
+	const where = (efforts: Record<string, unknown>) => {
+		const p = picker({ brij: { efforts: { current: "reader-search", mode: "effort", branch: "nosedive/effort/reader-search.3", ...efforts } }, threads: {}, effort: null });
+		p.renderEfforts();
+		return p.dom;
+	};
+	const open = where({ efforts: [{ ...EFFORTS[1]!, heroPrUrl: url }], heroPrState: { effort: "reader-search", number: 12, state: "draft" } });
+	assert.match(open.find("effort-where")!.textContent, /effort reader-search · PR #12 \(draft\)Focus on…$/);
+	const link = open.find("effort-pr") as unknown as { tagName: string; href: string; target: string; rel: string };
+	assert.deepEqual([link.tagName, link.href, link.target, link.rel], ["A", url, "_blank", "noopener noreferrer"], "a link to the PR, in a new tab");
+	assert.match(where({ efforts: [{ ...EFFORTS[1]!, heroPrUrl: url }], heroPrState: { effort: "reader-search", number: 7, state: "open" } }).find("effort-where")!.textContent, /PR #12Focus on…$/, "a state read for another PR isn't this one's");
+	const last = { number: 11, url: "https://github.com/example/team-test/pull/11", iteration: 2 };
+	const closed = where({ iteration: { n: 3, branch: "nosedive/effort/reader-search.3" }, efforts: [{ ...EFFORTS[1]!, heroPr: null, lastPr: last }] });
+	assert.match(closed.find("effort-where")!.textContent, /effort reader-search · no PR yet for iteration 3 · last PR #11 \(merged\)Focus on…Close iteration 3…$/);
+	assert.equal((closed.find("effort-last-pr") as unknown as { href: string }).href, last.url, "the last merged PR linked");
+	assert.match(where({ efforts: [{ ...EFFORTS[1]!, heroPr: null, lastPr: last }] }).find("effort-no-pr")!.textContent, /^no PR yet for iteration 3$/, "no checkout iteration: the one after the last merged PR's");
+	assert.match(where({ efforts: [{ ...EFFORTS[1]!, heroPr: null }] }).find("effort-where")!.textContent, /effort reader-search · no PR yetFocus on…$/, "an older katy: no PR yet, as before");
+});
+
 // Batch 2: "new threads go where you're looking": the effort in view; under All, the focused one; under Hero (no
 // effort), no effort (#63).
 test("page sends a new thread to the effort in view, no effort under Hero (no effort), the focused one under All, and the composer says which", () => {

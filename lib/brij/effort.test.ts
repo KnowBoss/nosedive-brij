@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { call, tempDir, until, withServer } from "./test-hero.ts";
 import { toKaty } from "./chat.ts";
 import { heroKey, isHero } from "./hero-mode.ts";
-import { chatView, effortsView } from "./view.ts";
+import { chatView, EFFORT_LAST_PR, effortsView, heroPrStateOf, lastPrOf } from "./view.ts";
 import { closeIterationAsk } from "./server.ts";
 
 // Threads by effort (katy-rpc 1.3.0): katy tags each thread with an effort (null: main)
@@ -93,6 +93,20 @@ test("chatView carries each thread's effort (null: the hero) and katy's newByEff
 	}
 	assert.deepEqual(chatView({ threads: [], items: [], newByEffort: { main: 2, "brij-ui": 1 } }).newByEffort, { hero: 2, "brij-ui": 1 }, "an older katy's main count");
 	assert.deepEqual(chatView({ threads: [], items: [], newByEffort: { hero: 3 } }).newByEffort, { hero: 3 });
+});
+
+test("effortsView reads each row's lastPr only from a katy at katy-rpc 1.28.17 (brij#177), and heroPrStateOf the effort's open PR's state from katy:pr", () => {
+	assert.deepEqual(EFFORT_LAST_PR, [1, 28, 17]);
+	const url = "https://github.com/example/team/pull/11";
+	const katy = { mode: "effort", effort: "a", efforts: [{ name: "a", heroPr: null, lastPr: { number: 11, url, state: "merged", iteration: 2 } }, { name: "b", heroPr: 5, lastPr: { number: 4, url: "javascript:alert(1)", state: "merged", iteration: 1 } }, { name: "c", heroPr: null, lastPr: { number: 9, url, state: "merged" } }, { name: "d", heroPr: null, lastPr: { number: 11, url, state: "open", iteration: 1 } }] };
+	assert.deepEqual(effortsView(katy, true).efforts.map((e) => [e.name, e.lastPr ?? null]), [["a", { number: 11, url, iteration: 2 }], ["b", null], ["c", null], ["d", null]], "a merged PR's own URL and number only");
+	assert.ok(effortsView(katy).efforts.every((e) => !("lastPr" in e)), "an older katy: none read");
+	assert.deepEqual(lastPrOf({ url, state: "merged", iteration: 0 }), { number: 11, url, iteration: null }, "no number given: the URL's; a bad iteration: none");
+	const view = effortsView({ mode: "effort", effort: "a", efforts: [{ name: "a", heroPr: 12 }] }, true);
+	assert.deepEqual(heroPrStateOf({ effort: "a", pr: { status: "open", id: "12", draft: true } }, view), { effort: "a", number: 12, state: "draft" });
+	assert.deepEqual(heroPrStateOf({ effort: "a", pr: { status: "open", id: "12", draft: false } }, view), { effort: "a", number: 12, state: "open" });
+	for (const r of [{ effort: "b", pr: { status: "open", id: "12" } }, { effort: "a", pr: { status: "open", id: "13" } }, { effort: "a", pr: { status: "none" } }, { effort: "a" }, null]) assert.equal(heroPrStateOf(r, view), null, JSON.stringify(r));
+	assert.equal(heroPrStateOf({ effort: "a", pr: { status: "open", id: "12" } }, { ...view, mode: "hero" }), null, "the hero: no effort's PR");
 });
 
 test("Close iteration's request (katy-rpc 1.27.1) shows as the pilot's message starting its thread: katy's title, else what follows the merge", () => {

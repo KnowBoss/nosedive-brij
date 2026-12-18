@@ -8,7 +8,7 @@ import { parseWorktrees, readFile } from "./read.ts";
 import type { MountRow } from "./mount.ts";
 import { cacheKey, commitUrl, mirrorOf, type Pin, pinOf, prSearchUrl } from "./pins.ts";
 import { READ_HREF } from "./reader.ts";
-import { type EffortsView, heroPrRef } from "./view.ts";
+import { type EffortsView, heroPrRef, type LastPr } from "./view.ts";
 import type { PresenceLabels } from "./katy.ts";
 
 // The header's two targets (the word "bridge" became an icon reminiscent of a spaceship's bridge
@@ -94,7 +94,7 @@ export function prUrl(origin: string | null, n: number | null): string | null {
 }
 
 export type HeroRoot = { path: string; id: string | null; name: string | null; title: string | null; gist: string | null };
-export type HeroEffort = { name: string; path: string | null; gist: string | null; leads: string[]; branch: string | null; heroPr: number | null; pr: string | null; stage: string | null; current: boolean };
+export type HeroEffort = { name: string; path: string | null; gist: string | null; leads: string[]; branch: string | null; heroPr: number | null; pr: string | null; stage: string | null; current: boolean; lastPr?: LastPr };
 export type HeroRepo = { id: string | null; name: string; gist: string | null; path: string; origin: string | null };
 /**
  * A cape the hero wears: its link's ref and pinned commit, where that pin is on the ref in the cape's cached mirror (null:
@@ -117,7 +117,7 @@ export type HeroFacts = {
 };
 
 /** What katy's `efforts` says on top of the files: the current effort, and efforts on branches the checkout lacks. */
-export type KatyEfforts = { current: string | null; efforts: { name: string; stage: string | null; branch: string | null; heroPr: number | null; heroPrUrl?: string | null }[] } | null;
+export type KatyEfforts = { current: string | null; efforts: { name: string; stage: string | null; branch: string | null; heroPr: number | null; heroPrUrl?: string | null; lastPr?: LastPr }[] } | null;
 
 const isEffort = (fm: string) => /^kind:\s*(?:(?:katy|bridge):)?effort\s*$/m.test(fm);
 const mdFiles = (dir: string) => {
@@ -200,7 +200,8 @@ export function heroFacts(main: string, katy: KatyEfforts = null, opts: { servin
 			e.heroPr ??= k.heroPr;
 			e.pr ??= k.heroPrUrl ?? null;
 			e.stage ??= k.stage;
-		} else efforts.push({ name: k.name, path: null, gist: null, leads: [], branch: k.branch, heroPr: k.heroPr, pr: k.heroPrUrl ?? null, stage: k.stage, current: false });
+			if (k.lastPr) e.lastPr = k.lastPr;
+		} else efforts.push({ name: k.name, path: null, gist: null, leads: [], branch: k.branch, heroPr: k.heroPr, pr: k.heroPrUrl ?? null, stage: k.stage, current: false, ...(k.lastPr ? { lastPr: k.lastPr } : {}) });
 	}
 	// No URL recorded: build one from the hero's origin and the number.
 	for (const e of efforts) e.pr ??= prUrl(heroOrigin, e.heroPr);
@@ -389,10 +390,29 @@ export function prRows(raw: Record<string, unknown> | null): PrRow[] {
 /**
  * /brij's effort bar from katy's efforts answer: the current effort (in effort mode) with its PR's link, katy's
  * `heroPrUrl` as recorded when it has one, else built from the hero's origin and the number; and the hero PR's row.
+ * With no PR, `lastPr` is the effort's last merged one (katy-rpc 1.28.17) and `iteration` the one it is on: the
+ * checkout's, else the one after the last merged PR's.
  */
 export function homeEffort(efforts: EffortsView, origin: string | null, prs: PrRow[] | null): NonNullable<HomeView["effort"]> {
 	const cur = efforts.mode === "effort" && efforts.current ? efforts.efforts.find((e) => e.name === efforts.current) ?? null : null;
-	return { mode: efforts.mode, name: cur?.name ?? null, branch: efforts.branch, heroPr: cur?.heroPr ?? null, prUrl: cur?.heroPrUrl ?? prUrl(origin, cur?.heroPr ?? null), pr: prs?.find((r) => r.kind === "hero") ?? null };
+	const last = cur?.lastPr ?? null;
+	return { mode: efforts.mode, name: cur?.name ?? null, branch: efforts.branch, heroPr: cur?.heroPr ?? null, prUrl: cur?.heroPrUrl ?? prUrl(origin, cur?.heroPr ?? null), pr: prs?.find((r) => r.kind === "hero") ?? null, lastPr: last, iteration: cur ? (efforts.iteration?.n ?? (last?.iteration ? last.iteration + 1 : null)) : null };
+}
+
+/**
+ * An effort's PR as /brij's Focus says it: the open PR linked with its state (draft or open), else, once an iteration's
+ * close moved the merged one out, "No PR yet for iteration <n>" with the last merged PR linked, else "no PR yet".
+ */
+export function effortPrHtml(e: Pick<NonNullable<HomeView["effort"]>, "pr" | "prUrl" | "heroPr" | "lastPr" | "iteration">): string {
+	const open = e.pr && e.pr.status === "open" ? e.pr : null;
+	const url = open?.url ?? e.prUrl;
+	const label = url ? prLabel(url) : e.heroPr ? `#${e.heroPr}` : null;
+	if (label) {
+		const state = open ? (open.draft ? "draft" : "open") : null;
+		return `${url ? ext(url, `PR ${esc(label)}`) : `<span>PR ${esc(label)}</span>`}${state ? `<span class="chip${state === "open" ? " accent" : ""}" data-testid="effort-pr-state">${state}</span>` : ""}`;
+	}
+	const none = `<span class="mute" data-testid="effort-no-pr">No PR yet${e.lastPr ? ` for ${e.iteration ? `iteration ${e.iteration}` : "this iteration"}` : ""}</span>`;
+	return e.lastPr ? `${none}<span class="mute">last:</span>${ext(e.lastPr.url, `PR ${esc(prLabel(e.lastPr.url))}`)}<span class="chip" data-testid="effort-pr-state">merged</span>` : none;
 }
 
 /** What `/brij` shows: katy's word where katy serves brij, else brij's own (the checkout's branch, the worktrees). */
@@ -400,7 +420,7 @@ export type HomeView = {
 	/** Whether katy serves brij (its rpc is ready); `why` says why not. */
 	katy: { serving: boolean; why: string | null; state: string | null; session: string | null; harness: string | null; since: string | null };
 	presence: { presence: string; since: string | null; by: string | null; labels?: PresenceLabels } | null;
-	effort: { mode: string; name: string | null; branch: string | null; pr: PrRow | null; heroPr: number | null; prUrl: string | null } | null;
+	effort: { mode: string; name: string | null; branch: string | null; pr: PrRow | null; heroPr: number | null; prUrl: string | null; lastPr?: LastPr | null; iteration?: number | null } | null;
 	decisions: { thread: string; title: string | null; text: string; at: string; effort: string | null }[];
 	/**
 	 * Where `decisions` come from (brij#119): katy's word now (`live`); brij's last read of it while katy isn't serving brij
@@ -533,9 +553,7 @@ export function homePage(v: HomeView, now = Date.now(), nonce = ""): string {
 		else if (isHero(e.mode)) eff = `<p class="row"><span class="chip">${HERO_LABEL}</span><span class="mute">Focus on the hero: ${HERO_MEANS}, no PR in context.</span> ${left("/hero#efforts", "Efforts")}</p>`;
 		else if (!e.name) eff = `<p class="row"><span class="chip">no effort</span><span class="mute">The checkout is on ${e.branch ? `<code>${esc(e.branch)}</code>` : "a detached HEAD"}, which records to no effort: no PR in context.</span> ${left("/hero#efforts", "Efforts")}</p>`;
 		else {
-			const pr = e.pr?.url ?? e.prUrl;
-			const label = pr ? prLabel(pr) : e.heroPr ? `#${e.heroPr}` : null;
-			eff = `<p class="row"><span>Effort</span>${left(`/hero#effort-${encodeURIComponent(e.name)}`, `<b>${esc(e.name)}</b>`, ` title="This effort on /hero"`)}${e.branch ? `<code>${esc(e.branch)}</code>` : ""}${pr ? ext(pr, `PR ${esc(label!)}`) : label ? `<span>PR ${esc(label)}</span>` : `<span class="mute">no PR yet</span>`}${e.pr?.draft ? `<span class="chip">draft</span>` : ""}</p>`;
+			eff = `<p class="row"><span>Effort</span>${left(`/hero#effort-${encodeURIComponent(e.name)}`, `<b>${esc(e.name)}</b>`, ` title="This effort on /hero"`)}${e.branch ? `<code>${esc(e.branch)}</code>` : ""}${effortPrHtml(e)}</p>`;
 		}
 		parts.push(`<section data-testid="home-effort"><h2>Focus</h2>${eff}</section>`);
 		// The agents.
@@ -641,7 +659,7 @@ export function heroPage(f: HeroFacts, nonce = "", vendor: { marked: string | nu
 	const r = f.root;
 	parts.push(`<section data-testid="hero-root"><h2>The hero</h2>${r ? `<p class="row">${left(readHref(r.path), `<b>${esc(r.name ?? r.title ?? r.path)}</b>`)}${r.title && r.title !== r.name ? `<span class="mute">${esc(r.title)}</span>` : ""}</p>${r.gist ? `<p>${esc(r.gist)}</p>` : ""}` : `<p class="mute">brij found no hero root in .nosedive/config.yaml.</p>`}</section>`);
 	const eff = f.efforts.length
-		? `<ul class="rows">${f.efforts.map((e) => `<li id="effort-${esc(e.name)}" data-testid="hero-effort"><p class="row">${e.path ? left(readHref(e.path), `<b>${esc(e.name)}</b>`) : `<b>${esc(e.name)}</b>`}${e.current ? `<span class="chip accent">focused</span>` : ""}${e.stage ? `<span class="chip">${esc(e.stage)}</span>` : ""}</p><dl class="facts"><dt>branch</dt><dd>${e.branch ? `<code>${esc(e.branch)}</code>` : `<span class="mute">none</span>`}</dd><dt>PR</dt><dd>${e.pr ? ext(e.pr, esc(prLabel(e.pr))) : e.heroPr ? `#${e.heroPr}` : `<span class="mute">none yet</span>`}</dd><dt>lead</dt><dd>${e.leads.length ? e.leads.map(esc).join(", ") : `<span class="mute">nobody named</span>`}</dd>${e.gist ? `<dt>about</dt><dd>${esc(e.gist)}</dd>` : ""}</dl></li>`).join("")}</ul>`
+		? `<ul class="rows">${f.efforts.map((e) => `<li id="effort-${esc(e.name)}" data-testid="hero-effort"><p class="row">${e.path ? left(readHref(e.path), `<b>${esc(e.name)}</b>`) : `<b>${esc(e.name)}</b>`}${e.current ? `<span class="chip accent">focused</span>` : ""}${e.stage ? `<span class="chip">${esc(e.stage)}</span>` : ""}</p><dl class="facts"><dt>branch</dt><dd>${e.branch ? `<code>${esc(e.branch)}</code>` : `<span class="mute">none</span>`}</dd><dt>PR</dt><dd>${e.pr ? ext(e.pr, esc(prLabel(e.pr))) : e.heroPr ? `#${e.heroPr}` : e.lastPr ? `<span class="mute">none yet${e.lastPr.iteration ? ` for iteration ${e.lastPr.iteration + 1}` : ""}; last</span> ${ext(e.lastPr.url, esc(prLabel(e.lastPr.url)))} <span class="chip">merged</span>` : `<span class="mute">none yet</span>`}</dd><dt>lead</dt><dd>${e.leads.length ? e.leads.map(esc).join(", ") : `<span class="mute">nobody named</span>`}</dd>${e.gist ? `<dt>about</dt><dd>${esc(e.gist)}</dd>` : ""}</dl></li>`).join("")}</ul>`
 		: `<p class="mute">No effort roots: everything is on the hero's trunk.</p>`;
 	parts.push(`<section id="efforts" data-testid="hero-efforts"><h2>Efforts</h2>${eff}</section>`);
 	const repo = (x: HeroRepo, version = "") => `<li class="row" data-testid="hero-repo">${left(readHref(x.path), `<b>${esc(x.name)}</b>`)}${version}${x.origin ? `<code class="mute" title="${esc(x.origin)}">${esc(repoName(x.origin))}</code>` : ""}${x.gist ? `<span class="grow mute">${esc(x.gist)}</span>` : ""}</li>`;

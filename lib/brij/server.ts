@@ -24,7 +24,7 @@ import { migrateBridgeChat } from "./migrate.ts";
 import { pilotCommands, resolvePilot } from "./pilot.ts";
 import { describeTaken, freePortNear, windowsReserved } from "./port.ts";
 import { deviceUi, patchUi } from "./ui.ts";
-import { type EffortsView, effortsView } from "./view.ts";
+import { EFFORT_LAST_PR, type EffortsView, effortsView, heroPrStateOf } from "./view.ts";
 import { ageEfforts } from "./effort-age.ts";
 import { buildDir, manifestBuilds, newestBuilds, type PinWatchOpts, watchPins } from "./pin-notice.ts";
 import { type ActionThread, type DiscoverOpts, type Found, type HeaderCentre, OWNED, dayIn, discoverMounts, nosediveCommand, guard as mountGuard, pilotZone, readHeader, readMountContext, readThreadActions, serveMount, under } from "./mount.ts";
@@ -507,11 +507,34 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 		recordSeen = at;
 		if (at !== null) effortsSoon();
 	};
+	// The current effort's open PR, draft or open (katy:pr, cached by katy for 5 minutes), for the Focus popover: read after
+	// each efforts read from a katy at katy-rpc 1.28.17 (EFFORT_LAST_PR), one at a time; a failed read shows no state.
+	let prStateRun: Promise<void> | null = null;
+	const readHeroPrState = () =>
+		(prStateRun ??= katy
+			.call("pr", {})
+			.then(
+				(r) => {
+					if (!efforts) return;
+					const { heroPrState: _was, ...rest } = efforts;
+					const state = heroPrStateOf(r, efforts);
+					efforts = state ? { ...rest, heroPrState: state } : rest;
+					refresh();
+				},
+				() => undefined,
+			)
+			.finally(() => (prStateRun = null)));
 	const readEfforts = async (poll: boolean) => {
 		try {
 			const r = await katy.call("efforts", {}, { retry: !poll });
 			if (poll) effortsBusy.ok();
-			efforts = ageEfforts(main, effortsView(r));
+			const lastPr = supports(katy.link().version, ...EFFORT_LAST_PR);
+			const next = ageEfforts(main, effortsView(r, lastPr));
+			// The open PR's state read last stays while it is still the effort's PR, until katy:pr says again.
+			const was = efforts?.heroPrState ?? null;
+			const row = next.efforts.find((e) => e.name === next.current);
+			efforts = was && was.effort === next.current && row?.heroPr === was.number ? { ...next, heroPrState: was } : next;
+			if (lastPr && next.mode === "effort" && row?.heroPr) void readHeroPrState();
 			const sw = r?.switching;
 			katySwitching = sw && typeof sw.to === "string" ? { to: heroKey(sw.to), ...(typeof sw.thread === "string" ? { thread: sw.thread } : {}), ...(typeof sw.since === "string" ? { since: sw.since } : {}) } : null;
 			// A switch katy runs on its own supersedes brij's ended one: never shown (or said) again once it is over.
