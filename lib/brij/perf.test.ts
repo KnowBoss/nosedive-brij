@@ -115,7 +115,7 @@ test("/katy keeps katy:status's answer for statusCacheMs and shares one read: th
 			const t0 = Date.now();
 			const stale = await call(s.port, "GET", "/katy", cookie);
 			assert.ok(Date.now() - t0 < 250, `past statusCacheMs, the kept answer at once (${Date.now() - t0} ms)`);
-			assert.ok(stale.body.includes("Katy keeps no brains yet."), "the kept brains shown");
+			assert.ok(stale.body.includes("Katy keeps no brains yet.") && stale.body.includes("katy-brains-age"), "the kept brains shown, saying how old they are");
 			await until(() => katy.calls("status"), (n) => n === 2, 3000, "past statusCacheMs: read again, in the background");
 		},
 		{ katy: katy.launch, syncMs: false, statusCacheMs: 1000 },
@@ -161,7 +161,8 @@ test("/katy streams: its top and placeholders at once, katy's reads in parallel,
 			await until(() => state(s), (v) => v.brij.conversation.ready, 8000, "katy serving");
 			const r = await timedGet(s.port, "/katy", cookie);
 			assert.equal(r.status, 200);
-			const when = (needle: string) => r.chunks.find((c) => c.text.includes(needle))?.at ?? Infinity;
+			// When the text so far first held `needle`: a marker split across chunks is still found, at the chunk that completes it.
+			const when = (needle: string) => { let so = ""; for (const c of r.chunks) if ((so += c.text).includes(needle)) return c.at; return Infinity; };
 			const shell = when('id="slot-brains"');
 			const pool = when('id="fill-pool"');
 			const brains = when('id="fill-brains"');
@@ -169,7 +170,7 @@ test("/katy streams: its top and placeholders at once, katy's reads in parallel,
 			assert.ok(shell < 300, `the top and placeholders before katy answers anything (${shell} ms)`);
 			assert.ok(pool < 600, `the pool as soon as katy:agents answers, not after katy:status (${pool} ms)`);
 			assert.ok(brains >= 1100 && brains < 3000, `the brains when katy:status answers (${brains} ms)`);
-			assert.ok(script >= brains, "the page's script once every section is in");
+			assert.ok(script >= pool && script < brains, `the page's script once the pool and watches are in, before the brains (${script} ms)`);
 			const body = r.chunks.map((c) => c.text).join("");
 			assert.ok(body.indexOf('id="slot-pool"') < body.indexOf('id="fill-pool"') && body.trimEnd().endsWith("</html>"));
 			// The reads went out together: katy:status started before katy:agents ended.

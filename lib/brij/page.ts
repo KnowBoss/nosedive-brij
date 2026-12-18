@@ -4209,9 +4209,23 @@ function loadMountContext(href) {
 // busy (aria-busy) and the load said politely. The placeholder goes as soon as the new page has painted anything (a
 // same-origin page's document is there with its body: /katy's top streams at once), the bar and busy on its load; a
 // cross-origin page shows on its load. A reload inside the frame (its own 60 s one) shows nothing: the page it reloads
-// keeps showing till the new one comes.
+// keeps showing till the new one comes, and so does a jump to a fragment of the page it shows (no new document, and no
+// load to end it). The URL shown and said never carries brij's token (a pasted link's ?t=).
 var leftWait = null;
 function frameDoc() { try { return $("left").contentDocument; } catch (e) { return null; } }
+function shownUrl(u) {
+	try {
+		var p = new URL(u, location.href);
+		p.searchParams.delete("t");
+		return p.origin === location.origin ? p.pathname + p.search + p.hash : p.href;
+	} catch (e) { return String(u).replace(/([?&])t=[^&#]*&?/, "$1").replace(/[?&]$/, ""); }
+}
+function sameDocument(u) {
+	try {
+		var at = $("left").contentWindow.location, to = new URL(u, location.href);
+		return Boolean(to.hash) && to.origin === at.origin && to.pathname === at.pathname && to.search === at.search;
+	} catch (e) { return false; }
+}
 function leftShown() {
 	if (!leftWait) return;
 	clearInterval(leftWait.poll);
@@ -4220,8 +4234,10 @@ function leftShown() {
 	$("left").classList.remove("waiting");
 }
 function leftLoading(u) {
+	if (sameDocument(u)) return;
 	if (leftWait) clearInterval(leftWait.poll);
 	var was = frameDoc();
+	u = shownUrl(u);
 	$("leftwaiturl").textContent = u;
 	$("leftwait").hidden = false;
 	$("left").classList.add("waiting");
@@ -5041,9 +5057,11 @@ function poolAgent(a: PoolAgent, now: number, canFire = false): string {
  * (katy hasn't moved it to the id yet) looks like any other. An older katy (no `brains`) gets a short note, as does one
  * that couldn't read them (`brainsError`); no katy, nothing.
  */
-export function brainsSection(brains: Brains | null, now: number): string {
+export function brainsSection(brains: Brains | null, now: number, staleSince: number | null = null): string {
 	if (!brains) return "";
-	const head = `<h2>Brains</h2>`;
+	// A kept answer shown while brij reads katy:status again (nosedive-brij#164) says how old it is.
+	const age = staleSince === null ? "" : `<p class="mute lead" data-testid="katy-brains-age">As Katy listed them ${esc(ago(new Date(staleSince).toISOString(), now))}; brij is reading them again for the next load.</p>`;
+	const head = `<h2>Brains</h2>${age}`;
 	if (!brains.rows) return `<section data-testid="katy-brains">${head}<p class="mute" data-testid="katy-brains-why">Katy's brains: ${esc(brains.why)}.</p></section>`;
 	if (!brains.rows.length) return `<section data-testid="katy-brains">${head}<p class="mute">Katy keeps no brains yet.</p></section>`;
 	const row = (b: BrainRow) => {
@@ -5136,11 +5154,22 @@ function katyHead(session: KatySession | null, now: number, extraHead = ""): str
 <div id="top"><h1>Katy's agents</h1>${who}</div>`;
 }
 
-/** `/katy`'s end: the copy announcer and its one script (Hire, Fire, the reload), which runs once every section is in. */
+/** `/katy`'s end: the copy announcer and its one script (Hire, Fire, the reload), then the document's close. */
 function katyTail(nonce: string): string {
+	return `${katyScript(nonce)}${katyClose()}`;
+}
+/**
+ * The copy announcer and `/katy`'s one script. It wires the pool's and the PR watches' controls (Copy, Hire, Fire, Find
+ * work, Watch, Drop), so the streamed page sends it once those two sections are in, before the brains (links only).
+ */
+export function katyScript(nonce: string): string {
 	return `<span class="sr" id="copysay" role="status" aria-live="polite"></span>
 <script nonce="${esc(nonce)}">${DIALOG}${KATY_JS}</script>
-</body>
+`;
+}
+/** The document's close. */
+export function katyClose(): string {
+	return `</body>
 </html>
 `;
 }
@@ -5157,8 +5186,9 @@ export type KatySlot = (typeof KATY_SLOTS)[number]["key"];
  * `/katy` streamed (nosedive-brij#164): its top and a placeholder per section go out at once, so the frame paints the
  * moment it navigates; each section follows as katy answers its read, in whatever order they come, each a hidden
  * `fill-<key>` block and one line of script (this response's nonce) that moves it into its placeholder, which drops
- * `aria-busy`. The page's own script (Hire, Fire, the reload) comes last, once every section is in. Without script, the
- * blocks show as they come, below the placeholders. katyPage is the same page in one piece.
+ * `aria-busy`. The page's own script (katyScript: Hire, Fire, the reload) follows as soon as the pool and the PR watches,
+ * whose controls it wires, are in; then katyClose once the brains are. Without script, the blocks show as they come,
+ * below the placeholders. katyPage is the same page in one piece.
  */
 export function katyShell(nonce: string, session: KatySession | null, now = Date.now()): string {
 	// The placeholders' text fades in only after a moment, so a quick read (a reload, katy warm) doesn't flash it.
@@ -5176,9 +5206,6 @@ ${slots}
 export function katyFill(nonce: string, key: KatySlot, html: string): string {
 	return `<div class="fill" id="fill-${key}" hidden>${html}</div><script nonce="${esc(nonce)}">brijFill(${JSON.stringify(key)})</script>\n`;
 }
-
-/** The streamed page's end: as katyPage's (katyTail). */
-export const katyEnd = katyTail;
 
 /** `/katy`'s pool: katy's session's roster (katy:agents), with Find work, Hire, Fire and Roster full. */
 export function poolSection(pool: Pool, now: number, serving: boolean): string {
