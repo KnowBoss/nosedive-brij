@@ -28,7 +28,8 @@ export function rosterFile(where: "local" | "katy" | "worktrees", name: string |
 /**
  * Coalesces pokes into reads: the first poke reads `ms` later, the pokes meanwhile (and while the read runs) fold into it
  * or into one more read `ms` after it. A read nobody is there for (`wanted` false) is skipped. A pool the same as the last
- * one sent or `seen` (a /katy load) isn't sent again.
+ * one sent isn't sent again: only the last broadcast counts, never what one page loaded, since every other open page
+ * shows the last broadcast (or older) and still needs the change.
  */
 export function rosterFeed<T>(opts: { read: () => Promise<T>; send: (pool: T) => void; wanted: () => boolean; ms?: number }) {
 	const ms = opts.ms ?? ROSTER_COALESCE_MS;
@@ -72,8 +73,6 @@ export function rosterFeed<T>(opts: { read: () => Promise<T>; send: (pool: T) =>
 			}
 			arm();
 		},
-		/** A /katy load read the pool itself: what its page shows, so the same pool isn't sent again. */
-		seen: (pool: T) => void (last = JSON.stringify(pool)),
 		stop: () => {
 			stopped = true;
 			if (timer) clearTimeout(timer);

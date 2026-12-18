@@ -460,8 +460,16 @@ test("/katy streamed: its top and a busy placeholder per section first, each sec
 	let removed: unknown = null;
 	const slot = { textContent: "Reading…", got: [] as string[], busy: true, appendChild(k: string) { kids.shift(); this.got.push(k); }, removeAttribute(a: string) { if (a === "aria-busy") this.busy = false; } };
 	const doc = { getElementById: (id: string) => (id === "fill-brains" ? block : id === "slot-brains" ? slot : null) };
-	new Function("document", `${fillJs}; brijFill("brains"); brijFill("pool");`)(doc);
+	const win: Record<string, unknown> = {};
+	new Function("document", "window", `${fillJs}; brijFill("brains"); brijFill("pool");`)(doc, win);
 	assert.deepEqual([slot.textContent, slot.got, slot.busy, removed === block], ["", ["<section>B</section>"], false, true], "filled, the block gone, not busy; a key with no block is left alone");
+	// nosedive-brij#169: a roster event before the page's script is kept for it; one before the pool's own section isn't.
+	const early: Record<string, unknown> = {};
+	const poolKids = ["<section>P</section>"];
+	const poolBlock = { get firstChild() { return poolKids[0] ?? null; }, parentNode: { removeChild() {} } };
+	const poolSlot = { textContent: "", appendChild() { poolKids.shift(); }, removeAttribute() {} };
+	new Function("document", "window", `${fillJs}; window.brijRoster("<pool older>"); brijFill("pool"); window.brijRoster("<pool newer>");`)({ getElementById: (id: string) => (id === "fill-pool" ? poolBlock : id === "slot-pool" ? poolSlot : null) }, early);
+	assert.equal(early.brijRosterEarly, "<pool newer>", "an event after the pool's section is kept; the one before it, older than the section, was dropped");
 	// The sections are katyPage's own.
 	const pool = { agents: [{ name: "ada-voss", busy: false, worktree: null, branch: null, repo: null, pr: null, feat: null, dive: null, since: null, activeAt: null }] } as unknown as NonNullable<Parameters<typeof katyPage>[0]>;
 	const whole = katyPage(pool, 0, "n1", null, true, { rows: [], why: null } as unknown as Parameters<typeof katyPage>[5]);
@@ -2826,16 +2834,16 @@ function poolTree(busy: string, idle: string) {
 	return poolEl("SECTION", { "data-testid": "katy-pool" }, [
 		poolEl("BUTTON", { id: "findwork" }, [], { disabled: false }),
 		poolEl("SPAN", { id: "findsay" }),
-		poolEl("FORM", { id: "hire" }, [poolEl("INPUT", { id: "hirename", pattern: "^[a-z][a-z0-9]*(-[a-z0-9]+)+$" }, [], { value: "cy-moss", defaultValue: "cy-moss" }), poolEl("SPAN", { id: "hiresay" })]),
+		poolEl("FORM", { id: "hire" }, [poolEl("INPUT", { id: "hirename", pattern: "^[a-z][a-z0-9]*(-[a-z0-9]+)+$" }, [], { value: "cy-moss", defaultValue: "cy-moss" }), poolEl("BUTTON", { id: "hiresubmit" }), poolEl("SPAN", { id: "hiresay" })]),
 		poolEl("LI", { "data-agent": busy }, [poolEl("DETAILS", { "data-task": busy }, [summary], { open: false }), poolEl("BUTTON", { "data-copy": "01a25ba0-0000-7000-8000-0000000000f1" })]),
 		poolEl("LI", { "data-agent": idle }, [poolEl("BUTTON", { "data-fire": idle })]),
 	]);
 }
-function rosterFrame() {
+function rosterFrame(early?: { html: string; tree: () => PoolEl }) {
 	const body = poolEl("BODY", {}, [poolTree("milo-hart", "ada-voss"), poolEl("SECTION", { "data-testid": "katy-brains" })]);
 	const store: Record<string, string> = {};
 	const sessionStorage = { getItem: (k: string) => store[k] ?? null, setItem: (k: string, v: string) => void (store[k] = v) };
-	const parsed: Record<string, PoolEl> = {};
+	const parsed: Record<string, PoolEl> = early ? { [early.html]: early.tree() } : {};
 	const timers: (() => void)[] = [];
 	const scrolls: [number, number][] = [];
 	const document = {
@@ -2850,6 +2858,7 @@ function rosterFrame() {
 	const location = { origin: "http://localhost:1", reload() {} };
 	const win: Record<string, unknown> = { scrollX: 0, scrollY: 420, scrollTo: (x: number, y: number) => scrolls.push([x, y]) };
 	win.parent = { location, brijHire: () => Promise.resolve({ ok: true }), brijFire: () => Promise.resolve({ ok: true }), brijFindWork: () => Promise.resolve({ ok: true, effort: "hero" }) };
+	if (early) win.brijRosterEarly = early.html;
 	new Function("window", "document", "location", "setInterval", "askPilot", "sessionStorage", "setTimeout", "navigator", KATY_JS)(win, document, location, () => 0, () => Promise.resolve(true), sessionStorage, (f: () => void) => (timers.push(f), timers.length), {});
 	/** brij's page hands /katy a new pool (`html` stands for the section brij drew). */
 	const roster = (html: string, tree: PoolEl) => {
@@ -2904,10 +2913,24 @@ test("/katy holds a pool redraw while the pilot is in Hire or has typed a name t
 	assert.equal(f.timers.length, 0);
 });
 
+test("/katy puts the focus back on Hire's button after a redraw, and draws a roster event that came before its script", () => {
+	const f = rosterFrame();
+	f.document.activeElement = f.document.getElementById("hiresubmit");
+	const fresh = poolTree("milo-hart", "ada-voss");
+	f.roster("<pool 2>", fresh);
+	assert.equal(f.pool(), fresh);
+	assert.deepEqual(fresh.querySelector("#hiresubmit")!.focused, { preventScroll: true }, "Hire's button keeps the keyboard's place");
+	// The streamed page's shell kept an event that came after the pool's section but before the script.
+	const kept = poolTree("milo-hart", "bo-reed");
+	const g = rosterFrame({ html: "<pool kept>", tree: () => kept });
+	assert.equal(g.pool(), kept, "drawn as the script starts");
+	assert.equal(g.win.brijRosterEarly, null, "and taken");
+});
+
 test("brij's page hands a roster event to /katy in its left frame, and to nothing else", () => {
 	const p = page("n", "KEY");
 	const on = p.slice(p.indexOf('src.addEventListener("roster"'), p.indexOf('src.addEventListener("ping"'));
-	assert.ok(on.includes('w = $("left").contentWindow; if (!w || typeof w.brijRoster !== "function") return;'), "only a frame showing /katy (a cross-origin view throws, and is left)");
+	assert.ok(on.includes('w = $("left").contentWindow; if (!w || w.location.pathname !== "/katy" || typeof w.brijRoster !== "function") return;'), "only a frame showing /katy, not another same-origin page that has a brijRoster (a cross-origin view throws, and is left)");
 	assert.ok(on.includes("w.brijRoster(JSON.parse(ev.data).html);"));
 	assert.ok(on.includes("if (es !== src) return;"), "a stream it replaced says nothing");
 	assert.ok(KATY_JS.includes("window.brijRoster = function (html) {") && KATY_JS.indexOf("window.brijRoster") < KATY_JS.indexOf("if (!host) return;"), "/katy takes it");

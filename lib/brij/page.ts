@@ -4666,7 +4666,7 @@ function connect() {
 		if (es !== src) return;
 		up();
 		var w = null;
-		try { w = $("left").contentWindow; if (!w || typeof w.brijRoster !== "function") return; } catch (e) { return; }
+		try { w = $("left").contentWindow; if (!w || w.location.pathname !== "/katy" || typeof w.brijRoster !== "function") return; } catch (e) { return; }
 		try { w.brijRoster(JSON.parse(ev.data).html); } catch (e) {}
 	});
 	src.addEventListener("ping", function () { if (es !== src) return; up(); renderHeader(); });
@@ -5029,6 +5029,10 @@ export const KATY_JS = String.raw`
 		nextPool = html;
 		if (!poolWait) redrawPool();
 	};
+	// A roster event the streamed page kept before this script ran (katyShell's brijRoster): drawn now.
+	var early = window.brijRosterEarly;
+	window.brijRosterEarly = null;
+	if (typeof early === "string") window.brijRoster(early);
 	if (!host) return;
 	if (typeof host.brijWatchPr !== "function") return;
 	// A watch's add or drop: katy's refusal shows under the form; done, the frame reloads to list it as katy has it. Only
@@ -5266,8 +5270,10 @@ export function katyShell(nonce: string, session: KatySession | null, now = Date
 	// The placeholders' text fades in only after a moment, so a quick read (a reload, katy warm) doesn't flash it.
 	const head = `<style>.slot[aria-busy=true] .loading{opacity:0;animation:slotin .2s .3s forwards}@keyframes slotin{to{opacity:1}}@media (prefers-reduced-motion:reduce){.slot[aria-busy=true] .loading{animation:none;opacity:1}}</style><noscript><style>.slot{display:none}.fill[hidden]{display:block!important}</style></noscript>`;
 	const slots = KATY_SLOTS.map((s) => `<div class="slot" id="slot-${s.key}" data-testid="katy-slot-${s.key}" aria-busy="true"><section><p class="mute loading" data-testid="katy-loading">Reading ${esc(s.label)}…</p></section></div>`).join("\n");
-	// brijFill: one section's block into its placeholder, then the placeholder no longer busy.
-	const fill = `function brijFill(k){var f=document.getElementById("fill-"+k),s=document.getElementById("slot-"+k);if(!f||!s)return;s.textContent="";while(f.firstChild)s.appendChild(f.firstChild);f.parentNode.removeChild(f);s.removeAttribute("aria-busy");}`;
+	// brijFill: one section's block into its placeholder, then the placeholder no longer busy. brijRoster, until the page's
+	// script replaces it: a roster event (nosedive-brij#169) that comes before the script is kept for it to draw, unless
+	// the pool section is filled after it, which is then as new.
+	const fill = `window.brijRosterEarly=null;window.brijRoster=function(h){window.brijRosterEarly=h;};function brijFill(k){var f=document.getElementById("fill-"+k),s=document.getElementById("slot-"+k);if(!f||!s)return;s.textContent="";while(f.firstChild)s.appendChild(f.firstChild);f.parentNode.removeChild(f);s.removeAttribute("aria-busy");if(k==="pool")window.brijRosterEarly=null;}`;
 	return `${katyHead(session, now, head)}
 ${slots}
 <script nonce="${esc(nonce)}">${fill}</script>
@@ -5284,7 +5290,7 @@ export function poolSection(pool: Pool, now: number, serving: boolean): string {
 	let body: string;
 	const names = pool.agents?.map((a) => a.name) ?? [];
 	const hire = pool.agents
-		? `<form class="hire" id="hire" data-testid="katy-hire" novalidate><label for="hirename">Hire an agent</label><input id="hirename" name="name" value="${esc(suggestName(names))}" placeholder="first-last, or empty for katy to pick" pattern="${AGENT_NAME.source}" autocomplete="off" spellcheck="false" aria-describedby="hiresay"><button type="submit">Hire</button><span class="say" id="hiresay" role="status"></span></form><p class="mute" id="standalone" hidden>Open this in brij's left frame to hire or fire.</p>`
+		? `<form class="hire" id="hire" data-testid="katy-hire" novalidate><label for="hirename">Hire an agent</label><input id="hirename" name="name" value="${esc(suggestName(names))}" placeholder="first-last, or empty for katy to pick" pattern="${AGENT_NAME.source}" autocomplete="off" spellcheck="false" aria-describedby="hiresay"><button type="submit" id="hiresubmit">Hire</button><span class="say" id="hiresay" role="status"></span></form><p class="mute" id="standalone" hidden>Open this in brij's left frame to hire or fire.</p>`
 		: "";
 	// Find work for idle agents (brij#58): on only while katy serves brij and a roster slot is free; else off, saying why.
 	const off = findWorkWhy(serving, pool);

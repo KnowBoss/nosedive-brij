@@ -922,11 +922,8 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 				res.write(katyShell(kn, katyView(katy.link()).katy));
 				const section = async (key: KatySlot): Promise<string> => {
 					switch (key) {
-						case "pool": {
-							const pool = await readPool();
-							if (pool.agents) rosterLive.seen(pool);
-							return poolSection(pool, Date.now(), katy.link().state === "ready");
-						}
+						case "pool":
+							return poolSection(await readPool(), Date.now(), katy.link().state === "ready");
 						case "watches": {
 							const watches = await readWatches();
 							const chat = feed.view();
