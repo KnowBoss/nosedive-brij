@@ -3805,11 +3805,9 @@ function askedNote(bar, id) {
 	bar.appendChild(ex);
 }
 var ASKED = { help: " is explaining\u2026", status: " is checking where it's at\u2026", proceed: " is going ahead\u2026", drop: " is dropping it\u2026" };
-function snoozeWhen(iso) {
-	var d = new Date(iso);
-	var t = new Date();
-	return (d.toDateString() === t.toDateString() ? "" : d.toLocaleDateString([], { weekday: "short" }) + " ") + clock(iso);
-}
+// A snooze's end: its time today, else its day and time, as clock says it (which already names another day's weekday,
+// so it isn't said twice: "Sat, Dec 19 1:04 PM", not "Sat Sat, Dec 19 …").
+function snoozeWhen(iso) { return clock(iso); }
 // When a thread was parked: as a snooze's time within the week, a full date past it; "" for a time that won't parse.
 function parkedWhen(iso, now) {
 	var d = new Date(iso);
