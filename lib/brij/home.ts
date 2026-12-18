@@ -418,6 +418,17 @@ const PRESENCE: Record<string, [string, string, string]> = {
 	away: ["Tidy", "accent", "you're not watching: katy carries on within your rules, and its asks wait for you; anything you do here returns to Ship"],
 	stop: ["Rest", "rest", "katy winds its team down: it starts nothing new and publishes nothing until you choose Ship or Tidy"],
 };
+/**
+ * A presence's meaning with where to switch it, as one reading: a meaning that ends a sentence (katy's own end with a
+ * full stop) gets the hint as a sentence of its own; one that doesn't (the built-in ones) takes it after a semicolon,
+ * any trailing comma, colon or semicolon dropped first.
+ */
+export function presenceMeaning(meaning: string): string {
+	const m = meaning.trim();
+	if (/[.!?]["')\]]*$/.test(m)) return `${m} Switch it in the header.`;
+	const bare = m.replace(/[\s,;:]+$/, "");
+	return bare ? `${bare}; switch it in the header` : "Switch it in the header.";
+}
 const KATY_STATE: Record<string, [string, string]> = { listening: ["listening", "ok"], busy: ["busy", "warn"], stale: ["stale", "bad"], disconnected: ["no session", ""] };
 
 /**
@@ -499,7 +510,7 @@ export function homePage(v: HomeView, now = Date.now(), nonce = ""): string {
 	const katyLine = !v.katy.serving
 		? `<span class="chip bad">katy is not here</span><span class="mute">${esc(v.katy.why ?? "brij can't reach katy")}</span>`
 		: `<span>katy</span><span class="chip ${ks?.[1] ?? ""}">${esc(ks?.[0] ?? v.katy.state ?? "starting")}</span>${v.katy.session ? `<span class="mute">${esc(v.katy.harness ?? "")} session <code>${esc(v.katy.session.slice(0, 8))}</code>${v.katy.since ? `, connected ${esc(ago(v.katy.since, now))}` : ""}</span>` : `<span class="mute">messages wait for the next katy</span>`}`;
-	parts.push(`<section data-testid="home-presence"><h2>Presence</h2><ul class="rows">${p ? `<li class="row"><span>katy's team:</span><span class="chip ${p[1]}">${esc(p[0])}</span>${v.presence!.since ? `<span class="mute">since ${esc(ago(v.presence!.since, now))}</span>` : ""}<span class="grow mute">${esc(p[2])}; switch it in the header</span></li>` : ""}<li class="row">${katyLine}</li></ul></section>`);
+	parts.push(`<section data-testid="home-presence"><h2>Presence</h2><ul class="rows">${p ? `<li class="row"><span>katy's team:</span><span class="chip ${p[1]}">${esc(p[0])}</span>${v.presence!.since ? `<span class="mute">since ${esc(ago(v.presence!.since, now))}</span>` : ""}<span class="grow mute">${esc(presenceMeaning(p[2]))}</span></li>` : ""}<li class="row">${katyLine}</li></ul></section>`);
 	if (v.katy.serving) {
 		// The effort and its PR.
 		const e = v.effort;

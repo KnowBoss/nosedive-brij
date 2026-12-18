@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { configRoots, HOME_REFRESH_MS, heroFacts, heroName, heroPage, homeEffort, type HomeView, homePage, linkFields, prGroups, prNumber, type PrRow, prRows, prTitle, prUrl, VIEW_JS, workItemUrl } from "./home.ts";
+import { configRoots, HOME_REFRESH_MS, heroFacts, heroName, heroPage, homeEffort, type HomeView, homePage, linkFields, presenceMeaning, prGroups, prNumber, type PrRow, prRows, prTitle, prUrl, VIEW_JS, workItemUrl } from "./home.ts";
 import { makeHero, ROOT } from "./test-hero.ts";
 import { heroPrRef } from "./view.ts";
 
@@ -400,4 +400,23 @@ test("/brij: without katy's labels Tidy promises nothing low-risk; with them, ka
 	const told = { here: { name: "Ship", meaning: "s" }, away: { name: "Tidy", meaning: "the team does only low-risk work" }, stop: { name: "Rest", meaning: "r" } };
 	const now = homePage({ ...KATY_HOME, presence: { presence: "away", since: null, by: "test-pilot", labels: told } }, at, "n");
 	assert.ok(now.includes("the team does only low-risk work; switch it in the header"));
+});
+
+// katy's own meanings end with a full stop: the hint follows as its own sentence, never "you.; switch it".
+test("/brij: the Presence row reads as one sentence whether or not katy's meaning ends with a full stop", () => {
+	const at = Date.parse("2026-12-10T16:00:00Z");
+	const told = { here: { name: "Ship", meaning: "You're watching: the team builds and lands, and approvals come to you." }, away: { name: "Tidy", meaning: "t" }, stop: { name: "Rest", meaning: "r" } };
+	const html = homePage({ ...KATY_HOME, presence: { presence: "here", since: null, by: "test-pilot", labels: told } }, at, "n");
+	assert.ok(html.includes('<span class="grow mute">You&#39;re watching: the team builds and lands, and approvals come to you. Switch it in the header.</span>'), "a full stop ends katy's sentence; the hint is its own");
+	assert.doesNotMatch(html, /\.; switch/);
+	// The built-in meanings, with no full stop, keep the semicolon.
+	const builtIn = homePage({ ...KATY_HOME, presence: { presence: "here", since: null, by: "test-pilot" } }, at, "n");
+	assert.ok(builtIn.includes("and approvals come to you; switch it in the header</span>"));
+	assert.equal(presenceMeaning("katy winds its team down"), "katy winds its team down; switch it in the header");
+	assert.equal(presenceMeaning("Rest now.  "), "Rest now. Switch it in the header.");
+	assert.equal(presenceMeaning("Stop?"), "Stop? Switch it in the header.");
+	assert.equal(presenceMeaning("in quotes (\"done.\")"), "in quotes (\"done.\") Switch it in the header.");
+	assert.equal(presenceMeaning("trails a semicolon;"), "trails a semicolon; switch it in the header");
+	assert.equal(presenceMeaning("trails a colon:"), "trails a colon; switch it in the header");
+	assert.equal(presenceMeaning(""), "Switch it in the header.");
 });
