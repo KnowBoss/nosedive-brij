@@ -91,6 +91,10 @@ npm run typecheck   # needs a built nosedive-core beside this checkout (../nosed
 node lib/brij/serve-main.ts --port 0   # brij:serve --foreground from this checkout, run in a hero
 ```
 
+**A test's temp dir** comes from `tempDir(prefix, t)` in [lib/brij/test-hero.ts](lib/brij/test-hero.ts) (`makeHero()`
+uses it): it goes when the test `t` ends, passed or failed, and whatever is left goes when the test process exits. CI
+runs `npm test` in an empty temp dir and fails if anything is left in it.
+
 **Try a change against many threads** with a scratch hero ([`brij:fixture`](kb/01a2845b-019c-785e-948f-b3329046c33a.md)
 has every flag). It never writes into a real hero; it prints `serve` and `clean` commands, so take them out with `jq -r`:
 

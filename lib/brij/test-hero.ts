@@ -14,9 +14,35 @@ import { serve, type ServeOpts } from "./server.ts";
 export const ROOT = "01a25ba0-0000-7000-8000-000000000001";
 export const SHAPED = "01a25ba0-0000-7000-8000-000000000002";
 
-/** A throwaway hero: a git checkout with a root and one goal, `.nosedive/local` ignored; in a new temp dir, else in `into` (an empty one); its git runs with `env`. */
+/** The temp dirs tempDir made and hasn't removed yet: whatever is left goes when the test process exits. */
+const temps = new Set<string>();
+const dropTemp = (dir: string) => {
+	rmSync(dir, { recursive: true, force: true });
+	temps.delete(dir);
+};
+let tempsSwept = false;
+
+/**
+ * A new dir in the OS temp dir (`<prefix>XXXXXX`) for a test. It goes when `t` ends, passed or failed (`t.after`),
+ * and whatever is still left goes when the test process exits, so a test that never removes its own leaves nothing.
+ */
+export function tempDir(prefix = "brij-", t?: { after: (fn: () => void) => unknown }): string {
+	const dir = mkdtempSync(join(tmpdir(), prefix));
+	temps.add(dir);
+	if (!tempsSwept) {
+		tempsSwept = true;
+		process.once("exit", () => [...temps].forEach(dropTemp));
+	}
+	t?.after(() => dropTemp(dir));
+	return dir;
+}
+
+/**
+ * A throwaway hero: a git checkout with a root and one goal, `.nosedive/local` ignored; in `into` (an empty one), else
+ * in a new temp dir (tempDir's, so it goes by the time the test process exits at the latest); its git runs with `env`.
+ */
 export function makeHero(into?: string, env: NodeJS.ProcessEnv = process.env): string {
-	const dir = into ?? mkdtempSync(join(tmpdir(), "brij-hero-"));
+	const dir = into ?? tempDir("brij-hero-");
 	spawnSync("git", ["init", "-q", "-b", "main", dir], { env });
 	mkdirSync(join(dir, "kb"));
 	mkdirSync(join(dir, ".nosedive", "local"), { recursive: true });
@@ -38,10 +64,9 @@ export function katyDir(): string {
 	if (katyCopy && existsSync(katyCopy)) return katyCopy;
 	const from = fileURLToPath(new URL("../../node_modules/nosedive-katy/", import.meta.url));
 	if (!existsSync(join(from, "lib", "katy", "rpc-main.ts"))) throw new Error("brij's tests need katy: npm ci (nosedive-katy, pinned in package.json)");
-	const dir = mkdtempSync(join(tmpdir(), "brij-katy-"));
+	const dir = tempDir("brij-katy-");
 	cpSync(join(from, "lib"), join(dir, "lib"), { recursive: true });
 	cpSync(join(from, "package.json"), join(dir, "package.json"));
-	process.once("exit", () => rmSync(dir, { recursive: true, force: true }));
 	return (katyCopy = dir);
 }
 /** brij's katy:rpc in tests: katy's `rpc-main.ts` from the pinned dependency (brij appends `--app brij --protocol 1`). */

@@ -21,5 +21,17 @@ jobs:
       - run: npm ci
       - name: nosedive-core types
         run: npm run core-types
-      - run: npm test
+      # The tests get an empty temp dir of their own; whatever is in it after is a test's leftover (#167).
+      # node-compile-cache is npm's (npm itself turns on node's compile cache there), not a test's.
+      - name: npm test, leaving nothing in the temp dir
+        run: |
+          export TMPDIR="$RUNNER_TEMP/npm-test-tmp"
+          mkdir -p "$TMPDIR"
+          npm test
+          left="$(ls -A "$TMPDIR" | grep -vx node-compile-cache || true)"
+          if [ -n "$left" ]; then
+            echo "::error::npm test left $(echo "$left" | wc -l) entries in the temp dir; each test's temp dir should come from tempDir (lib/brij/test-hero.ts)"
+            echo "$left"
+            exit 1
+          fi
       - run: npm run typecheck
