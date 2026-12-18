@@ -1395,7 +1395,7 @@ test("page's approval card shows katy's recommendation under the call: a chip (g
 	const doc = { title: "" };
 	const notes: string[] = [];
 	const recOf = (x: Record<string, unknown>) => typeof x.recommendation === "string" && ["approve", "deny", "ask"].includes(x.recommendation);
-	const run = new Function("S", "$", "approvalCard", "fillRec", "stale", "sheet", "leftText", "document", "reviewedOf", "notify", "cardBadge", `var cards = {}; ${render}; return function () { renderApprovals(); return cards; };`)(S, () => box, card, fillRec, () => false, () => {}, () => "5 min left", doc, (x: Record<string, unknown>) => x.reviewed === true || recOf(x), (t: string) => notes.push(t), () => {}) as () => Record<string, { rec: FakeEl }>;
+	const run = new Function("S", "$", "approvalCard", "fillRec", "stale", "sheet", "leftText", "document", "reviewedOf", "notify", "cardBadge", "notifyState", `var cards = {}; ${render}; return function () { renderApprovals(); return cards; };`)(S, () => box, card, fillRec, () => false, () => {}, () => "5 min left", doc, (x: Record<string, unknown>) => x.reviewed === true || recOf(x), (t: string) => notes.push(t), () => {}, () => "default") as () => Record<string, { rec: FakeEl }>;
 	const a = { id: "c1", summary: "run `git push origin main`", expiresAt: new Date(Date.now() + 60_000).toISOString() };
 	S.approvals = [a];
 	const first = run().c1!.rec;

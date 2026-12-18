@@ -1266,7 +1266,7 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 		}
 		if (url.pathname === "/api/approve-wait") {
 			// /katy's approve wait (nosedive-brij#180): how long the pilot's cards wait, so page-only, as Hire is; set over
-			// katy:approve-wait (katy-rpc 1.28.19), which katy's own session can't set. katy checks the bounds too.
+			// katy:approve-wait (katy-rpc 1.28.19), which katy's own session can't set. katy clamps it to its bounds.
 			if (!pageOnly) return json(res, 403, { error: "only brij's page can set the approve wait: reload it", reload: true });
 			const link = katy.link();
 			if (link.state !== "ready") return json(res, 503, { error: `katy isn't serving brij (${link.why ?? link.state})`, code: "no-katy" });

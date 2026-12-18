@@ -41,7 +41,7 @@ test("the page: a new card notifies (once granted, while brij isn't in front), b
 	assert.ok(p.includes("if (cardSoundOn()) cardChime();"), "the sound only when on");
 	assert.ok(p.includes('function cardSoundOn() { try { return localStorage.getItem(cardSoundKey()) === "on"; } catch (e) { return false; } }'), "off by default: on only once set");
 	assert.ok(p.includes('return "brij-card-sound-" + location.port + "-" + ((S.brij && S.brij.pilot) || "pilot");'), "kept per pilot");
-	assert.ok(p.includes("cardBadge(S.approvals.length);"), "the tab's icon counts the cards");
+	assert.ok(p.includes('cardBadge(notifyState() === "granted" ? S.approvals.length : 0);'), "the tab's icon counts the cards, once the pilot allowed notifications");
 	assert.ok(p.includes('document.title = S.approvals.length ? "(" + S.approvals.length + ") approve? - Brij" : "Brij";'), "and its title");
 	assert.ok(p.includes('window.brijApproveWait = function (seconds) {') && p.includes('api("/api/approve-wait", { seconds: Number(seconds), key: APPROVER })'));
 	assert.ok(p.includes("window.brijCardSound = function (on) {") && p.includes("window.brijCardChime = function () { return cardChime(); };"));
@@ -102,7 +102,7 @@ test("approve wait over brij: page-only; /katy shows katy's wait, and Save reach
 		assert.equal((await post(s, "/api/approve-wait", { seconds: 60 })).status, 403, "the token alone can't");
 		assert.equal((await page("/api/approve-wait", { seconds: "60" })).status, 400);
 		const low = await page("/api/approve-wait", { seconds: 4 });
-		assert.deepEqual([low.status, low.body.code], [400, "invalid"], "katy keeps the bounds");
+		assert.deepEqual([low.status, low.body.seconds, low.body.source], [200, 5, "setting"], "katy keeps the bounds: the nearest one");
 		const set = await page("/api/approve-wait", { seconds: 90 });
 		assert.deepEqual([set.status, set.body.seconds, set.body.source], [200, 90, "setting"]);
 		assert.match((await call(s.port, "GET", "/katy", auth(s))).body, /data-testid="katy-wait" min="5" max="500" step="1" required value="90"/);
