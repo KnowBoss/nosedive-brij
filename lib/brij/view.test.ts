@@ -155,3 +155,24 @@ test("a plain Decide counts until katy speaks after the pilot's word; the pilot'
 	const closed = chatView({ threads: [{ id: T, state: "resolved", checking: false, new: false, at: at(0), updatedAt: at(1) }], items: [opener, decide] as any });
 	assert.deepEqual(closed.decisions, [], "a closed thread's Decide is done");
 });
+
+// brij#44: a Decide's chip should go once it is answered, the choice kept somewhere quiet; the same rule as Waiting on you.
+test("an answered Decide says so, with the option picked; a plain one only once katy speaks after the pilot's word; an open one asks still", () => {
+	const v = view(items);
+	const q2 = v.messages.find((m) => m.id === Q2)!;
+	assert.deepEqual([q2.kind, q2.answered], ["decide", { choice: "Keep 42" }]);
+	assert.equal(v.messages.find((m) => m.id === Q3)!.answered, undefined, "question 3 is still open");
+	const D = "f5f5f5f5-0000-4000-8000-000000000005";
+	const at = (s: number) => `2026-12-10T17:0${s}:00.000Z`;
+	const decide = { kind: "message", id: D, at: at(0), from: "katy", thread: T, text: "Which name?", attention: "decide" };
+	const word = { kind: "message", id: "p5", at: at(1), from: "pilot", thread: T, text: "the short one", status: "sent" };
+	const ack = { kind: "message", id: "k5", at: at(2), from: "katy", thread: T, text: "Going with the short one.", attention: "fyi" };
+	const answeredOf = (list: Record<string, unknown>[]) => {
+		const x = view(list);
+		const r = x.messages.flatMap((m) => [m, ...m.replies]).find((r) => r.id === D)!;
+		return [r.answered ?? null, x.decisions.some((d) => d.id === D)];
+	};
+	assert.deepEqual(answeredOf([...items, decide]), [null, true], "open: still a Decide");
+	assert.deepEqual(answeredOf([...items, decide, word]), [null, true], "the pilot's word alone: still a Decide, as Waiting on you counts it");
+	assert.deepEqual(answeredOf([...items, decide, word, ack]), [{ choice: null }, false], "katy took the word: answered, no longer a Decide");
+});

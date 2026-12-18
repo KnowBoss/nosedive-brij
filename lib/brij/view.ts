@@ -35,7 +35,12 @@ export type Options = { id: string; items: Option[]; recommended: string | null;
 export type Proposal = { id: string; state: "pending" | "approved" | "declined" | "superseded"; decidedAt: string | null };
 /** What katy's message asks of the pilot (katy-rpc 1.9.0 `attention`, set by `--kind`): a decision, a look, or nothing. */
 export type Kind = "decide" | "look" | "fyi";
-export type Reply = { id: string; at: string; text: string; proposal?: Proposal; options?: Options; kind?: Kind };
+/**
+ * A Decide the pilot has answered, by the same rule that takes it out of `decisions`: the option picked, or null for a
+ * plain Decide katy settled by speaking in its thread after the pilot's word there (brij#44, brij#119).
+ */
+export type Answered = { choice: string | null };
+export type Reply = { id: string; at: string; text: string; proposal?: Proposal; options?: Options; kind?: Kind; answered?: Answered };
 /**
  * An open Decide: katy's question not answered yet, or a message of kind decide in its open thread that katy hasn't
  * settled: a plain Decide (no buttons) waits until katy speaks in the thread after a word of the pilot's (brij#119).
@@ -77,6 +82,7 @@ export type Message = {
 	options?: Options;
 	proposal?: Proposal;
 	kind?: Kind;
+	answered?: Answered;
 };
 export type SwitchView = { to: string; state: "preparing" | "ready" | "failed"; branch?: string; error?: string; code?: string };
 export type ThreadView = {
@@ -284,14 +290,34 @@ export function chatView(result: KatyThreadResult): ChatView {
 			...(t.parked === true && t.state === "open" ? { parked: { at: typeof t.parkedAt === "string" && !Number.isNaN(Date.parse(t.parkedAt)) ? t.parkedAt.slice(0, 40) : null, by: t.parkedBy === "pilot" || t.parkedBy === "katy" ? t.parkedBy : null } } : {}),
 		};
 	}
+	/** Whether the pilot answered a Decide: its option picked, or for a plain one katy's word after the pilot's (brij#119). */
+	const answeredBy = (d: (typeof decides)[number]): Answered | null => {
+		if (d.options) {
+			const o = d.options;
+			return o.state === "chosen" ? { choice: o.items.find((x) => x.key === o.chosen)?.label ?? null } : null;
+		}
+		const after = (words.get(d.thread) ?? []).filter((w) => w.i > d.i);
+		const pilot = after.find((w) => w.from === "pilot");
+		return pilot && after.some((w) => w.from === "katy" && w.i > pilot.i) ? { choice: null } : null;
+	};
+	const answered = new Map<string, Answered>();
+	for (const d of decides) {
+		const a = answeredBy(d);
+		if (a) answered.set(d.id, a);
+	}
 	const decisions = decides.filter((d) => {
 		const t = threads[d.thread];
 		if (t && t.state !== "open") return false;
 		if (d.options) return d.options.state === "pending";
-		const after = (words.get(d.thread) ?? []).filter((w) => w.i > d.i);
-		const pilot = after.find((w) => w.from === "pilot");
-		return !pilot || !after.some((w) => w.from === "katy" && w.i > pilot.i);
+		return !answered.has(d.id);
 	}).map(({ options: _o, i: _i, ...d }) => ({ ...d, ...(threads[d.thread]?.title && !d.title ? { title: threads[d.thread]!.title } : {}) }));
+	// An answered Decide says so (the page's quiet Answered mark) instead of asking again (brij#44).
+	for (const m of messages) {
+		for (const r of [m, ...m.replies]) {
+			const a = r.kind === "decide" ? answered.get(r.id) : undefined;
+			if (a) r.answered = a;
+		}
+	}
 	return { messages, threads, lastAck: null, decisions, newByEffort: heroCounts(result.newByEffort ?? {}) };
 }
 
