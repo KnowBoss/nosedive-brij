@@ -2060,7 +2060,8 @@ function cardNotification(a) {
 	if (notifyState() !== "granted") return;
 	if (document.visibilityState === "visible" && typeof document.hasFocus === "function" && document.hasFocus()) return;
 	try {
-		var n = new Notification("Approve? " + (a.askerShort || "An agent") + " asks", { body: a.summary || a.label || "an approval card", tag: "brij-card-" + a.id });
+		// Silent: the only sound a card makes is the pilot's opt-in chime, never the browser's own.
+		var n = new Notification("Approve? " + (a.askerShort || "An agent") + " asks", { body: a.summary || a.label || "an approval card", tag: "brij-card-" + a.id, silent: true });
 		n.onclick = function () { try { window.focus(); } catch (e) {} n.close(); };
 	} catch (e) {}
 }

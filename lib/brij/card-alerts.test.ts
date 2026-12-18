@@ -37,6 +37,7 @@ test("the page: a new card notifies (once granted, while brij isn't in front), b
 	assert.deepEqual(Object.keys(fresh.seen()), ["b"], "a gone card's id is dropped");
 	assert.deepEqual(ids(fresh.freshCards([{ id: "b" }, { id: "c" }, { id: "c" }])), ["c"]);
 	assert.ok(p.includes('if (notifyState() !== "granted") return;'), "no notification without the pilot's grant");
+	assert.ok(p.includes('tag: "brij-card-" + a.id, silent: true });'), "a silent notification: the opt-in chime is the only sound");
 	assert.ok(!/Notification\.requestPermission/.test(p), "the main page never asks for notifications");
 	assert.ok(p.includes("if (cardSoundOn()) cardChime();"), "the sound only when on");
 	assert.ok(p.includes('function cardSoundOn() { try { return localStorage.getItem(cardSoundKey()) === "on"; } catch (e) { return false; } }'), "off by default: on only once set");
