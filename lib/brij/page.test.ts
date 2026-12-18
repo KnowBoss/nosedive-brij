@@ -373,18 +373,15 @@ test("page's left frame has a Back button: a page-kept stack of what the frame s
 test("page cools a send down: the box locks with a countdown, a second Enter or Send sends now, Esc unlocks, then it sends", () => {
 	const html = page("n");
 	assert.ok(html.includes("var COOL_MS = 10000;") && html.includes("var AGAIN_MS = 500;"));
-	assert.ok(html.includes('id="cool"') && html.includes('var replyCool = el("div", "cool");'), "a countdown under the composer and the reply box");
-	assert.ok(html.includes("b[1].readOnly = Boolean(c);"), "the box locks, its text kept");
+	assert.ok(html.includes('id="cool"') && !html.includes("replyCool"), "one countdown, under the composer: no reply box (brij#160)");
+	assert.ok(html.includes("box.readOnly = Boolean(c);"), "the box locks, its text kept");
 	assert.ok(!html.includes("hurry(") && !html.includes("/ 2;"), "Enter no longer halves the time left");
 	assert.ok(html.includes('": Enter or Send sends now, Esc to edit"'), "the hint");
 	assert.ok(html.includes('endsAt: now ? 0 : Date.now() + COOL_MS'), "the Send button skips the countdown");
-	assert.ok(html.includes('$("composer").addEventListener("submit", function (ev) { ev.preventDefault(); sendText($("text"), null, true); });'), "the composer's Send sends at once");
-	assert.ok(html.includes('if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); sendText($("text"), null, false, ev.repeat); }'), "the composer's Enter counts down, a repeat flagged");
-	assert.ok(html.includes('if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); sendText(replyText, S.replyTo, false, ev.repeat); }'), "a reply's Enter counts down, a repeat flagged");
-	assert.ok(html.includes("replyForm.addEventListener(\"submit\", function (ev) { ev.preventDefault(); sendText(replyText, S.replyTo, true); });"), "a reply's Send sends at once");
-	assert.ok(html.includes('id="send" type="submit" title="Send now, no countdown"') && html.includes('replySend.title = "Send now, no countdown";'));
-	assert.ok(html.includes('if (ev.key === "Escape" && S.cool.main) { ev.preventDefault(); cancelCool("main"); }'), "Esc in the composer cancels");
-	assert.ok(html.includes("if (S.cool[boxKey(S.replyTo)]) cancelCool(boxKey(S.replyTo));"), "Esc in a reply box cancels");
+	assert.ok(html.includes('$("composer").addEventListener("submit", function (ev) { ev.preventDefault(); sendText($("text"), S.replyTo, true); $("text").focus({ preventScroll: true }); });'), "the composer's Send sends at once, to its tab's thread, the keyboard left in the box");
+	assert.ok(html.includes('if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); sendText($("text"), S.replyTo, false, ev.repeat); }'), "the composer's Enter counts down, a repeat flagged");
+	assert.ok(html.includes('id="send" type="submit" title="Send now, no countdown"'));
+	assert.ok(html.includes('if (ev.key === "Escape" && composerEsc()) ev.preventDefault();') && html.includes("if (S.cool[key]) { cancelCool(key); return true; }"), "Esc in the composer cancels first");
 	assert.ok(html.includes("deliver(c.text, c.pics, c.thread);"), "the countdown's end sends, images included");
 	assert.ok(html.includes("it's about to send: Esc to edit it first"), "no attaching to a locked box");
 });
@@ -401,11 +398,11 @@ function countdown(o: { searching?: boolean } = {}) {
 	// What happened, in order: a search cleared, a redraw, a send.
 	const log: string[] = [];
 	let on = o.searching ?? false;
-	const S: { cool: Record<string, { endsAt: number }>; replyTo: string | null } = { cool: {}, replyTo: null };
+	const S: { cool: Record<string, { endsAt: number }>; replyTo: string | null; lastReply?: string | null } = { cool: {}, replyTo: null };
 	const deps: Record<string, unknown> = {
 		S, $: (id: string) => boxes[id], el: dom.el, Date: { now: () => clock.t }, setInterval: () => 0,
 		boxKey: (t: string | null) => t || "main", attached: () => [], setAttached: () => {}, cmdKnown: () => true, commands: () => [], CMD: {}, renderCmds: () => {}, notify: () => {},
-		saveDraft: () => {}, renderAttach: () => {}, grow: () => {}, replyForm: { isConnected: false }, replyText: box(), replyCool: dom.el("div"),
+		saveDraft: () => {}, renderAttach: () => {}, grow: () => {}, closeTab: (id: string) => log.push(`close:${id}`),
 		deliver: (text: string, _pics: unknown, thread: string | null) => { sent.push(text); log.push(`send:${thread ?? "new"}`); },
 		searching: () => on, clearSearch: () => { on = false; log.push("clear"); }, renderFeed: () => log.push("redraw"), toBottomNext: false,
 	};
@@ -488,8 +485,8 @@ test("page's countdown: Esc still undoes: no send, the box editable with its tex
 
 test("page makes typing pleasant: Esc or Undo cancels a pending send back into its box, drafts persist, boxes grow", () => {
 	const html = page("n");
-	assert.ok(html.includes('ev.key === "Escape" && escUndo(null)'), "Esc in the composer undoes a held send");
-	assert.ok(html.includes("else if (!escUndo(S.replyTo)) { S.replyTo = null;"), "Esc in a reply box undoes, else closes");
+	assert.ok(html.includes("if (escUndo(S.replyTo)) return true;"), "Esc in the composer undoes a held send, in any tab");
+	assert.ok(html.includes("closeTab(S.replyTo, true);"), "Esc in an empty reply tab closes it");
 	assert.ok(html.includes("u.onclick = function () { undoInto(m); };"), "the card's Undo puts the text back too");
 	for (const text of ["putBack(", "S.inflight[key]", "brij-draft-", "function grow(", '"/" anywhere']) assert.ok(html.includes(text), text);
 	assert.ok(!html.includes("alert("), "no popups: notes are toasts");
@@ -546,10 +543,10 @@ test("page: the pilot's collapse always wins: an open reply box, menu or close c
 	// The bug: a thread whose reply box was open stayed open through Collapse all and its own Collapse.
 	assert.ok(html.includes('if (S.view !== "approvals" && Fold.folded(t.id)) {'), "folded means folded");
 	assert.ok(!html.includes("S.replyTo !== t.id && !S.closing[t.id]"), "no rule overrides the pilot's collapse");
-	assert.ok(html.includes("fo.onclick = function () { stowThread(t.id); Fold.set(t.id, true); seen(t.id); holdOn(t.id); renderFeed(); };"), "Collapse puts the reply box and menu away");
+	assert.ok(html.includes("fo.onclick = function () { stowThread(t.id); Fold.set(t.id, true); seen(t.id); holdOn(t.id); renderFeed(); };"), "Collapse puts the menu away");
 	assert.ok(html.includes("f.onclick = function () { if (open) stowThread(null); Fold.setAll(open); renderFeed(); };"), "so does Collapse all");
-	assert.ok(html.includes("saveDraft(boxKey(S.replyTo), replyText.value); S.replyTo = null;"), "the reply's draft is kept");
-	assert.ok(html.includes("if (Fold.folded(thread)) Fold.set(thread, false);"), "an undo into a collapsed thread's box expands it");
+	assert.ok(!html.includes("S.replyTo = null;"), "a collapse leaves the composer's reply tab and its draft alone (brij#160)");
+	assert.ok(html.includes("if (Fold.folded(id)) Fold.set(id, false);\n\tshowTab(id);"), "an undo into a collapsed thread's tab expands it");
 	// Fold itself, against a fake localStorage: when a thread was collapsed is kept, so a later reply reads as new.
 	const start = html.indexOf("var Fold = (function () {");
 	const end = html.indexOf("})();", start) + 5;
@@ -790,7 +787,7 @@ test("the composer's placeholder is short enough not to be cut off; the full hel
 	const ph = box.match(/placeholder="([^"]*)"/)![1]!;
 	assert.ok(ph.length <= 55, `${ph.length} chars: ${ph}`);
 	assert.match(box, /title="Enter sends after a 10 s countdown[^"]*Paste or drop a screenshot/);
-	const reply = html.match(/replyText\.placeholder = "([^"]*)"/)![1]!;
+	const reply = html.match(/var REPLY_HINT = "([^"]*)"/)![1]!;
 	assert.ok(reply.length <= 55, reply);
 });
 
@@ -979,7 +976,7 @@ test("page lists Open and Closed threads by their last word, the newest last, as
 	// only new words move it to the bottom, while the pilot follows it (the check on #15: a katy message right after an
 	// expand at the bottom must still be followed, and later ones too).
 	assert.ok(html.includes("var plan = scrollPlan(grew, follow, toBottom, below(feed), feed.clientHeight, Date.now() - scrolledAt < SCROLL_QUIET_MS);"));
-	assert.ok(html.includes('if (plan === "bottom") { setScroll(feed, feed.scrollHeight); follow = true; newBelow(false); }'));
+	assert.ok(html.includes('if (plan === "bottom") { setScroll(feed, feed.scrollHeight); follow = true; }'));
 	assert.ok(html.includes("if (back) setScroll(feed, feed.scrollTop + back.getBoundingClientRect().top - feed.getBoundingClientRect().top - off);"), "else the card on top of the view stays put");
 	assert.ok(html.includes("var anchor = heldAnchor(feed) || feedAnchor(feed);") && html.includes("function holdOn(id) { holdAt('[data-thread=\"' + id + '\"]'); }"), "the thread the pilot clicked, its top in view");
 	assert.ok(html.includes('$("feed").addEventListener("scroll", feedScrolled, { passive: true });') && html.includes("if (Math.abs(feed.scrollTop - ourTop) < 1) return;"), "following is the pilot's scroll, not brij's");
@@ -1010,16 +1007,19 @@ function scrollFns(html: string) {
 		querySelectorAll: () => boxes,
 		querySelector: (k: string) => boxes.find((b) => b.key === k) ?? null,
 	};
-	const chip = { hidden: true };
-	const doc = { activeElement: null as unknown };
+	// More below: its words (what it says) and its label, as the page sets them.
+	const chip = { hidden: true, title: "", label: "", words: "", getAttribute(k: string) { return k === "aria-label" ? this.label : null; }, setAttribute(k: string, v: string) { if (k === "aria-label") this.label = v; }, set textContent(v: string) { this.words = v; }, appendChild(n: { t: string }) { this.words += n.t; } };
+	const doc = { activeElement: null as unknown, createTextNode: (t: string) => ({ t }) };
+	const el = (_tag: string, _cls: string, t: string) => ({ t, setAttribute() {} });
 	const text = { focused: null as unknown, focus(o: unknown) { this.focused = o; doc.activeElement = this; } };
 	const $ = (id: string) => (id === "feed" ? feed : id === "newbelow" ? chip : id === "text" ? text : null);
 	const S = { messages: [] as { replies?: unknown[] }[], outbox: [] as unknown[] };
-	const fns = new Function("$", "S", "document", "searching", `${src}; return { scrollPlan, feedScrolled, feedAnchor, heldAnchor, placeFeed, holdOn, holdAt, toNewest, below, wordCount, state: function () { return { follow: follow, heldKey: heldKey, words: words }; }, setWords: function (n) { words = n; }, setScrolledAt: function (t) { scrolledAt = t; } };`)($, S, doc, () => false) as {
+	const fns = new Function("$", "S", "document", "searching", "el", `${src}; return { toThreadEnd, threadBelow, scrollPlan, feedScrolled, feedAnchor, heldAnchor, placeFeed, holdOn, holdAt, toNewest, below, wordCount, state: function () { return { follow: follow, heldKey: heldKey, words: words }; }, setWords: function (n) { words = n; theirs = wordCount(true); }, setScrolledAt: function (t) { scrolledAt = t; } };`)($, S, doc, () => false, el) as {
+		toThreadEnd: (id: string) => boolean; threadBelow: (f: unknown) => string | null;
 		scrollPlan: (g: boolean, f: boolean, b: boolean, below: number, view: number, scrolling: boolean) => string;
 		feedScrolled: () => void; feedAnchor: (f: unknown) => { key: string; off: number } | null; heldAnchor: (f: unknown) => { key: string; off: number } | null; placeFeed: (f: unknown, plan: string, a: unknown, grew: boolean) => void;
-		holdOn: (id: string) => void; holdAt: (key: string) => void; toNewest: () => void; below: (f: unknown) => number; wordCount: () => number;
-		state: () => { follow: boolean; heldKey: string; words: number }; setWords: (n: number) => void; setScrolledAt: (t: number) => void;
+		holdOn: (id: string) => void; holdAt: (key: string) => void; toNewest: () => void; below: (f: unknown) => number;
+		state: () => { follow: boolean; heldKey: string; words: number }; setWords: (n: number) => void; wordCount: (katyOnly?: boolean) => number; setScrolledAt: (t: number) => void;
 	};
 	/** Lays the threads out: each thread a 30 px head, its cards, 10 px gaps. */
 	const layout = (threads: Thread[]) => {
@@ -1079,12 +1079,12 @@ test("page: a long thread scrolled to the middle holds through a poll update and
 	f.redraw([other, longThread(40, { 5: 40 })]);
 	assert.equal(f.seen(), before, "a poll update: the card the pilot reads stays put");
 	assert.equal(f.feed.scrollTop, 3040, "the view moved with the content above it, not back up");
-	assert.equal(f.chip.hidden, true, "no new words: no chip");
+	assert.deepEqual([f.chip.hidden, f.chip.words, f.chip.label], [false, "More below \u2193", "More below: go to the end of this thread"], "no new words, but more of the long thread below: More below, to its end (brij#160)");
 	f.redraw([other, longThread(41, { 5: 40 })]);
 	assert.equal(f.seen(), before, "a new message: the position holds");
-	assert.equal(f.chip.hidden, false, "New below shows");
+	assert.deepEqual([f.chip.hidden, f.chip.words, f.chip.label], [false, "1 new below \u2193", "1 new message below: go to the newest"], "a new message: it says how many");
 	f.toNewest();
-	assert.deepEqual([f.below(f.feed), f.chip.hidden, f.state().follow], [0, true, true], "New below's click goes to the newest");
+	assert.deepEqual([f.below(f.feed), f.chip.hidden, f.state().follow], [0, true, true], "its click goes to the newest");
 	f.redraw([other, longThread(42, { 5: 40 })]);
 	assert.deepEqual([f.below(f.feed), f.chip.hidden], [0, true], "at the bottom: a new message is followed");
 	f.wheel(2000, true);
@@ -1145,12 +1145,37 @@ test("page: ticking Include parked, or unticking it, keeps the thread at the vie
 test("page: New below is a button over the composer; a session's close scrolls to its thread only for a pilot at the bottom (#68)", () => {
 	const html = page("n");
 	assert.ok(html.includes('<button type="button" id="newbelow" class="newbelow" data-testid="new-below"'));
-	assert.ok(html.includes('>New below <span aria-hidden="true">&#8595;</span></button>'), "its accessible name is the words, not the arrow");
+	assert.ok(html.includes('>More below <span aria-hidden="true">&#8595;</span></button>') && html.includes('aria-label="More below: go to the newest"'), "its accessible name is the words, not the arrow");
 	assert.ok(html.includes('$("newbelow").onclick = toNewest;'));
 	assert.ok(html.includes(".newbelow[hidden],#composer .box:has(.cmds:not([hidden])) .newbelow{display:none}"), "hidden, and under an open commands list it gives way");
 	assert.ok(html.includes("@media (pointer:coarse){.newbelow{min-height:44px;min-width:44px}}"), "a 44 px touch target");
 	assert.ok(html.includes("if (!atBottomLast || Date.now() - scrolledAt < SCROLL_QUIET_MS) return;\n\t\tif (bar) bar.scrollIntoView("), "a reader isn't pulled to a closing thread");
-	assert.ok(html.includes("replyText.focus({ preventScroll: true });"), "a redraw while typing a reply doesn't scroll to its box");
+	assert.ok(!html.includes("replyForm") && !html.includes("replyText"), "no reply box in the feed for a redraw to scroll to (brij#160)");
+});
+
+// brij#160: "when i open a long thread that scrolls off screen, i need a 'scroll to bottom' button".
+test("page: More below shows whenever more is under the view, goes to the end of the thread running off it, then to the newest", () => {
+	const f = scrollFns(page("n"));
+	const after = { id: "after", cards: [{ id: "a1", h: 200 }] };
+	f.redraw([longThread(20), after]);
+	assert.equal(f.chip.hidden, true, "at the bottom: no button");
+	// The pilot goes up into the long thread: more below, no new words.
+	f.wheel(600, true);
+	assert.deepEqual([f.chip.hidden, f.threadBelow(f.feed), f.chip.label], [false, "long", "More below: go to the end of this thread"]);
+	f.doc.activeElement = f.chip;
+	f.toNewest();
+	const end = f.feed.getBoundingClientRect().bottom - 12;
+	const long = f.feed.querySelector('[data-thread="long"]')!;
+	assert.equal(long.getBoundingClientRect().bottom, end, "the long thread's end sits just above the composer");
+	assert.deepEqual([f.chip.hidden, f.chip.label, f.doc.activeElement === f.chip], [false, "More below: go to the end of this thread", true], "the next thread runs off the view now: the button stays, with the focus");
+	f.toNewest();
+	assert.deepEqual([f.below(f.feed), f.chip.hidden, f.doc.activeElement === f.text], [0, true, true], "then the newest; gone, it hands the focus to the composer");
+	// A little below (under MORE_PX) and nothing new: no button.
+	f.wheel(f.feed.scrollTop - 40, true);
+	assert.equal(f.chip.hidden, true);
+	assert.ok(page("n").includes("(katyOnly && m.from === \"pilot\" ? 0 : 1)"), "only katy's words count as new: the pilot's own reply never does");
+	// toThreadEnd, as Reply uses it: a thread not in the feed moves nothing.
+	assert.equal(f.toThreadEnd("gone"), false);
 });
 
 test("page: New below's click hands the keyboard focus to the composer, not the page's body (#68)", () => {
@@ -1276,7 +1301,7 @@ test("page's approval card shows katy's recommendation under the call: a chip (g
 // Threads by effort: the effort picker filters the chat's threads by the effort katy tagged each with.
 /** A tiny fake DOM for the effort picker's code: elements with children, attributes, text and handlers. */
 type FakeEl = {
-	tagName: string; className: string; hidden: boolean; disabled: boolean; title: string; type: string; value: string; selected: boolean; id: string; checked?: boolean;
+	tagName: string; className: string; hidden: boolean; disabled: boolean; title: string; type: string; value: string; selected: boolean; id: string; checked?: boolean; tabIndex?: number;
 	attrs: Record<string, string>; childNodes: FakeEl[]; parentNode: FakeEl | null; own: string;
 	onclick?: (ev?: unknown) => void; onchange?: () => void; oninput?: () => void; onkeydown?: (ev: { key: string; repeat?: boolean; stopPropagation: () => void; preventDefault?: () => void }) => void;
 	listeners: Record<string, (ev: unknown) => void>; addEventListener(type: string, f: (ev: unknown) => void): void;
@@ -1353,7 +1378,7 @@ test("page's boxes grow with their text up to 10 lines or 40% of the window, whi
 	assert.ok(html.includes("textarea{flex:1;min-height:44px;max-height:40vh;"), "the CSS cap matches");
 	assert.ok(html.includes(".box>textarea{flex:none}"), "in the column, its height sizes it: flex:1 had pinned it at two lines");
 	// Every fill grows the box: typing and paste (input), a sent box emptied, a draft, a command picked, a resize.
-	for (const text of ['$("text").addEventListener("input", function () { saveDraft("main", $("text").value); grow($("text"));', 'replyText.addEventListener("input", function () { saveDraft(boxKey(S.replyTo), replyText.value); grow(replyText);', 'if (box) { box.value = ""; grow(box); }', '$("text").value = "/katy:" + name;\n\tgrow($("text"));', 'window.addEventListener("resize", function () { grow($("text")); if (replyText.parentNode) grow(replyText); });']) assert.ok(html.includes(text), text);
+	for (const text of ['$("text").addEventListener("input", function () { S.lastReply = null; saveDraft(boxKey(S.replyTo), $("text").value); grow($("text"));', 'if (box) { box.value = ""; grow(box); }', '$("text").value = "/katy:" + name;\n\tgrow($("text"));', 'window.addEventListener("resize", function () { grow($("text")); syncBelow(); });', 'box.value = S.cool[key] ? S.cool[key].text : loadDraft(key);']) assert.ok(html.includes(text), text);
 });
 /** The page's effort picker, Check out… and switch notes, run against the fake DOM. */
 function picker(S: Record<string, unknown>, o: { ready?: boolean } = {}) {
@@ -2325,7 +2350,7 @@ test("page: typing waits for a pause before it searches; clearing it puts the fe
 
 test("page: under a search, only words in matching threads count as growth, and a thread with a queued message always shows", () => {
 	const html = page("n");
-	const wc = html.slice(html.indexOf("function wordCount() {"), html.indexOf("// What a redraw does with the scroll"));
+	const wc = html.slice(html.indexOf("function wordCount(katyOnly) {"), html.indexOf("// What a redraw does with the scroll"));
 	const S: Record<string, unknown> = { search: "", threads: {}, decisions: [], outbox: [] as unknown[], messages: [] as unknown[] };
 	const threads = () => {
 		const by: Record<string, { id: string; messages: unknown[] }> = {};
@@ -2379,7 +2404,7 @@ test("page: a new thread sent from the composer clears the search first, so it s
 	assert.deepEqual(c.log, ["clear", "redraw", "send:new"]);
 	const r = countdown({ searching: true });
 	r.sendText(r.text, "T", true);
-	assert.deepEqual(r.log, ["send:T"], "a reply stays in its matching thread");
+	assert.deepEqual([r.log, r.S.lastReply], [["send:T", "close:T"], "T"], "a reply stays in its matching thread; its tab closes once sent, Esc still able to bring it back (brij#160)");
 	const off = countdown();
 	off.enter();
 	off.wait(10_000);
@@ -2736,12 +2761,13 @@ test("page: katy's status as the Katy button's dot: green listening, amber busy 
 	assert.ok(css.includes("#leftkaty .dot{position:absolute;"), "the dot sits on the button's corner");
 });
 
-test("page: a view in the frame opens a thread in the chat (brijOpenThread): every effort, the thread unfolded and scrolled to, the sheet closed", () => {
+test("page: a view in the frame opens a thread in the chat (brijOpenThread): every effort, an open thread as a reply tab, a closed one unfolded and scrolled to, the sheet closed", () => {
 	const html = page("n");
 	const start = html.indexOf("window.brijOpenThread = function (id) {");
 	const end = html.indexOf("};", start) + 2;
-	const S: Record<string, unknown> = { effort: "alpha", view: "resolved", replyTo: "m1", search: "215" };
+	const S: Record<string, unknown> = { effort: "alpha", view: "resolved", replyTo: null, search: "215" };
 	const unfolded: string[] = [];
+	const opened: unknown[] = [];
 	let rendered = 0;
 	let closed = false;
 	const Fold = { folded: () => true, set: (id: string, on: boolean) => { if (!on) unfolded.push(id); } };
@@ -2750,17 +2776,21 @@ test("page: a view in the frame opens a thread in the chat (brijOpenThread): eve
 	// With the page's own clearSearch: a search would hide the thread it opens.
 	const box = { value: "215" };
 	const clear = html.slice(html.indexOf("var searchFrom = null;"), html.indexOf("function renderSearchCount("));
-	const threads = [{ id: "t-1" }, { id: "p-1" }];
+	const threads = [{ id: "t-1", state: "open", messages: [{}] }, { id: "p-1", state: "open", messages: [{}] }, { id: "c-1", state: "resolved", messages: [{}] }, { id: "a-1", state: "open", messages: [{ approval: {} }] }];
 	const saved: unknown[] = [];
-	new Function("window", "document", "S", "Fold", "sheet", "renderFeed", "setTimeout", "clearTimeout", "$", "threadList", "isParked", "saveIncludeParked", `${clear}${html.slice(start, end)}`)(window, document, S, Fold, (on: boolean) => { closed = !on; }, () => rendered++, (fn: () => void) => fn(), () => {}, (id: string) => (id === "tsearch" ? box : null), () => threads, (t: { id: string }) => t.id === "p-1", () => saved.push(S.includeParked));
+	const deps = { window, document, S, Fold, sheet: (on: boolean) => { closed = !on; }, renderFeed: () => rendered++, setTimeout: (fn: () => void) => fn(), clearTimeout: () => {}, $: (id: string) => (id === "tsearch" ? box : null), threadList: () => threads, isParked: (t: { id: string }) => t.id === "p-1", saveIncludeParked: () => saved.push(S.includeParked), feedAnchor: () => "where the feed was", isApproval: (t: { messages: { approval?: unknown }[] }) => Boolean(t.messages[0]!.approval), openTab: (id: string, back: unknown) => opened.push([id, back]) };
+	new Function(...Object.keys(deps), `${clear}${html.slice(start, end)}`)(...Object.values(deps));
 	window.brijOpenThread!("t-1");
-	assert.deepEqual([S.effort, S.view, S.replyTo, unfolded, rendered, closed], ["*", "open", null, ["t-1"], 1, true]);
+	assert.deepEqual([S.effort, S.view, opened, unfolded, rendered, closed], ["*", "open", [["t-1", "where the feed was"]], [], 0, true], "an open thread opens as a reply tab (brij#160), where the feed was kept for Esc");
 	assert.deepEqual([S.search, box.value], ["", ""], "the search is cleared, box and all, so the thread shows");
 	assert.deepEqual([S.includeParked, saved], [undefined, []], "an open thread leaves Include parked as it was");
 	window.brijOpenThread!('x"]{}');
-	assert.equal(rendered, 1, "only a thread id");
+	assert.equal(opened.length, 1, "only a thread id");
+	window.brijOpenThread!("c-1");
+	window.brijOpenThread!("a-1");
+	assert.deepEqual([opened.length, unfolded, rendered], [1, ["c-1", "a-1"], 2], "a closed thread or an approval only shows, unfolded: nothing to reply to");
 	window.brijOpenThread!("p-1");
-	assert.deepEqual([S.includeParked, S.parkedByLink, saved, rendered], [true, true, [true], 2], "a parked one ticks Include parked, so it shows, and the box will say a link ticked it");
+	assert.deepEqual([S.includeParked, S.parkedByLink, saved, opened.length], [true, true, [true], 2], "a parked one ticks Include parked, so it shows, and the box will say a link ticked it");
 });
 
 test("page: the sheet gives focus back to what opened it: the Home button, or Katy", () => {
@@ -3953,4 +3983,175 @@ test("page: Sweep weighs a parked thread at PARKED_SWEEP_WEIGHT toward its near 
 	f.renderSweep();
 	assert.equal(b.attrs["data-load"], "normal", "weight 25: no mark");
 	assert.match(b.title, /Sweep takes 60 at a time/, "the cap still said");
+});
+
+/** The composer's tabs (brij#160), the page's own code, on a fake DOM: a composer box, a tab strip, a feed. */
+function composerTabs() {
+	const html = page("n");
+	const a = html.indexOf("// The composer's tabs (brij#160)");
+	const src = html.slice(a, html.indexOf("// Typing is activity", a));
+	const dom = fakeDom();
+	const store = new Map<string, string>();
+	const localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v), removeItem: (k: string) => store.delete(k) };
+	const all = (n: FakeEl): FakeEl[] => [n, ...n.childNodes.flatMap(all)];
+	const tabs = Object.assign(dom.el("div"), { hidden: true, contains: (n: unknown) => all(tabs).includes(n as FakeEl) });
+	const text = dom.el("textarea");
+	const doc = { get activeElement() { return dom.focused(); }, querySelector: (sel: string) => (sel === '#tabs [aria-selected="true"]' ? all(tabs).find((n) => n.attrs["aria-selected"] === "true") ?? null : null) };
+	// The feed: the card the pilot was reading when a tab opened sits 150 px down a view whose top is at 100.
+	const feed = { scrollTop: 500, getBoundingClientRect: () => ({ top: 100 }), querySelector: (k: string) => (k === "[data-word=w1]" ? { getBoundingClientRect: () => ({ top: 150 }) } : null) };
+	const drafts = new Map<string, string>();
+	const pics: Record<string, unknown[]> = {};
+	const folded = new Set(["b"]);
+	const pending = new Set<string>();
+	const log: string[] = [];
+	const S = {
+		tabs: [] as string[], tabTrail: [] as string[], tabBack: {} as Record<string, unknown>, lastReply: null as string | null, replyTo: null as string | null, cool: {} as Record<string, unknown>,
+		messages: [{ id: "a", title: "Fix the flaky test", text: "Fix it" }, { id: "b", text: "**Pick** the cache size\nmore" }],
+		threads: { a: { title: "Fix the flaky test" } } as Record<string, { title?: string }>,
+	};
+	const deps: Record<string, unknown> = {
+		S, el: dom.el, document: doc, location: { port: "4000" }, localStorage,
+		$: (id: string) => ({ tabs, text, feed } as Record<string, unknown>)[id] ?? null,
+		threadOf: (m: { thread?: string; id: string }) => m.thread || m.id, boxKey: (t: string | null) => t || "main",
+		loadDraft: (k: string) => drafts.get(k) ?? "", saveDraft: (k: string, v: string) => drafts.set(k, v),
+		attached: (k: string) => pics[k] ?? [], setAttached: (k: string, l: unknown[]) => { pics[k] = l; },
+		CMD: { err: "" }, renderAttach: () => {}, syncLocks: () => {}, syncComposer: () => {}, renderNewIn: () => {}, renderCmds: () => {}, grow: () => {},
+		feedAnchor: () => ({ key: "[data-word=w1]", off: 20 }),
+		Fold: { folded: (id: string) => folded.has(id), set: (id: string, f: boolean) => { if (f) folded.add(id); else folded.delete(id); log.push(`unfold:${id}`); } },
+		renderFeed: () => log.push("feed"), toThreadEnd: (id: string) => { log.push(`end:${id}`); return true; },
+		setScroll: (_f: unknown, top: number) => log.push(`scroll:${top}`), below: () => 0, follow: true, syncBelow: () => {},
+		escUndo: (t: string | null) => { if (!pending.has(t ?? "")) return false; log.push(`undo:${t ?? "new"}`); return true; },
+		cancelCool: (k: string) => { delete S.cool[k]; log.push(`cancel:${k}`); },
+	};
+	const fns = new Function(...Object.keys(deps), `${THREAD_NAME}\n${src}; return { openTab, showTab, pickTab, closeTab, composerEsc, renderTabs, renderTabNames, loadTabs };`)(...Object.values(deps)) as {
+		openTab: (id: string, back?: unknown) => void; showTab: (id: string | null) => void; pickTab: (id: string | null, focus: boolean) => void; closeTab: (id: string, snap?: boolean) => void;
+		composerEsc: () => boolean; renderTabs: () => void; renderTabNames: () => void; loadTabs: () => string[];
+	};
+	/** The strip as it reads: each tab's words, the one on show in [brackets]. */
+	const strip = () => (tabs.hidden ? "(hidden)" : tabs.childNodes.map((w) => { const b = w.childNodes[0]!; return b.attrs["aria-selected"] === "true" ? `[${b.textContent}]` : b.textContent; }).join(" | "));
+	const tab = (id: string | null) => tabs.childNodes.map((w) => w.childNodes[0]!).find((b) => b.attrs["data-tab"] === (id ?? ""))!;
+	const key = (k: string, on: FakeEl) => { let stopped = false; tabs.listeners.keydown!({ key: k, target: { closest: () => on }, preventDefault: () => { stopped = true; } }); return stopped; };
+	return { ...fns, S, text, tabs, drafts, pics, folded, pending, log, store, strip, tab, key, focused: () => dom.focused() };
+}
+
+test("page: Reply opens a composer tab \"Replying to <name>\", its thread brought to its end above the composer; a second keeps the first's draft (brij#160)", () => {
+	const t = composerTabs();
+	assert.equal(t.strip(), "(hidden)", "no reply tab: no strip, the composer as it was");
+	t.drafts.set("main", "a new thread, half written");
+	t.openTab("a");
+	assert.deepEqual([t.S.tabs, t.S.replyTo, t.strip(), t.text.attrs["aria-label"], t.text.value], [["a"], "a", "New thread | [Replying to Fix the flaky test]", "Reply to Fix the flaky test", ""]);
+	assert.deepEqual(t.log, ["feed", "end:a"], "the feed redrawn, then the thread's end just above the composer");
+	assert.equal(t.focused(), t.text, "the box has the focus");
+	assert.equal(t.store.get("brij-tabs-4000"), '["a"]', "the tabs are kept in this browser");
+	t.text.value = "half a reply";
+	t.drafts.set("a", t.text.value);
+	t.log.length = 0;
+	t.openTab("b");
+	assert.deepEqual([t.strip(), t.text.value, t.log], ["New thread | Fix the flaky test | [Replying to Pick the cache size]", "", ["unfold:b", "feed", "end:b"]], "an untitled thread reads its first line; a collapsed one expands");
+	t.tab("a").onclick!();
+	assert.deepEqual([t.S.replyTo, t.text.value], ["a", "half a reply"], "back on the first tab, its draft as it was");
+	t.tab(null).onclick!();
+	assert.deepEqual([t.S.replyTo, t.text.value, t.text.attrs["aria-label"]], [null, "a new thread, half written", "New thread"], "the base tab keeps its own");
+	t.openTab("a");
+	assert.deepEqual([t.S.tabs, t.text.value], [["a", "b"], "half a reply"], "Reply on a thread with a tab shows that tab: no second one");
+	assert.deepEqual(t.loadTabs(), ["a", "b"], "a reload finds them");
+	t.store.set("brij-tabs-4000", '["a","a",7,"x\\"]"]');
+	assert.deepEqual(t.loadTabs(), ["a"], "only thread ids, once each");
+});
+
+test("page: Esc in a reply tab clears its draft, then closes the tab back to the one before and where the feed was; Send's close leaves the feed (brij#160)", () => {
+	const t = composerTabs();
+	t.openTab("b");
+	t.openTab("a");
+	t.text.value = "not this";
+	t.drafts.set("a", "not this");
+	t.pics.a = [{ name: "x.png" }];
+	assert.equal(t.composerEsc(), true);
+	assert.deepEqual([t.S.replyTo, t.text.value, t.drafts.get("a"), t.pics.a], ["a", "", "", []], "first Esc: the draft and its images go, the tab stays");
+	t.log.length = 0;
+	assert.equal(t.composerEsc(), true);
+	assert.deepEqual([t.S.tabs, t.S.replyTo, t.strip()], [["b"], "b", "New thread | [Replying to Pick the cache size]"], "second Esc: the tab closes, back to the tab before it");
+	assert.deepEqual(t.log, ["scroll:530"], "and the feed back where it was when the tab opened (500 + 150 - 100 - 20)");
+	assert.equal(t.composerEsc(), true);
+	assert.deepEqual([t.S.tabs, t.S.replyTo, t.strip()], [[], null, "(hidden)"], "the last reply tab closes to the base tab, the strip gone");
+	assert.equal(t.composerEsc(), false, "the base tab, empty: Esc does nothing here (the page's other Esc uses go on)");
+	t.drafts.set("main", "keep me");
+	t.showTab(null);
+	assert.deepEqual([t.composerEsc(), t.text.value], [false, "keep me"], "the base tab's draft is never cleared by Esc");
+	// A countdown stops first; a held send comes back before anything clears.
+	t.openTab("a");
+	t.text.value = "typed";
+	t.S.cool.a = { endsAt: 1 };
+	t.pending.add("a");
+	t.log.length = 0;
+	t.composerEsc();
+	t.composerEsc();
+	assert.deepEqual([t.log, t.text.value], [["cancel:a", "undo:a"], "typed"], "Esc: the countdown stops, then the held send is undone, the draft untouched");
+	// After a reply was sent (its tab closed), Esc in the tab it went back to brings that reply back first.
+	t.pending.clear();
+	t.closeTab("a");
+	t.S.lastReply = "a";
+	t.pending.add("a");
+	t.log.length = 0;
+	assert.deepEqual([t.composerEsc(), t.log, t.S.lastReply], [true, ["undo:a"], null]);
+	// Send's close: back to the tab before, the feed left alone so the reply just sent stays in view.
+	t.openTab("b");
+	t.log.length = 0;
+	t.closeTab("b");
+	assert.deepEqual([t.S.replyTo, t.log], [null, []]);
+	// A countdown in a tab closed by its close button stops, unsent.
+	t.openTab("a");
+	t.S.cool.a = { endsAt: 1 };
+	const x = t.tabs.childNodes[1]!.childNodes[1]!;
+	assert.deepEqual([x.textContent, x.attrs["aria-label"], x.tabIndex], ["×", "Close the reply to Fix the flaky test", -1], "a labelled close button, out of the Tab order (Delete on the tab does it)");
+	x.onclick!();
+	assert.deepEqual([t.S.tabs, t.S.cool.a, t.focused()], [[], undefined, t.text]);
+});
+
+test("page: the composer's tab strip is a tablist the keyboard works: arrows, Home and End move, Delete closes a reply tab (brij#160)", () => {
+	const t = composerTabs();
+	t.openTab("a");
+	t.openTab("b");
+	assert.ok(page("n").includes('<div class="tabs" id="tabs" role="tablist" aria-label="Composer tabs" data-testid="composer-tabs" hidden></div>'), "a labelled tablist in the composer, hidden till a reply tab opens");
+	assert.deepEqual([t.tab(null).attrs.role, t.tab("b").attrs["aria-controls"], t.tab("b").attrs["aria-selected"], t.tab("a").attrs["aria-label"]], ["tab", "text", "true", "Replying to Fix the flaky test"], "a tab not on show reads only its name, to fit, but says what it is");
+	assert.deepEqual([t.tab("b").tabIndex, t.tab("a").tabIndex, t.tab(null).tabIndex], [0, -1, -1], "only the tab on show is in the Tab order");
+	t.key("ArrowRight", t.tab("b"));
+	assert.deepEqual([t.S.replyTo, t.focused()?.attrs["data-tab"]], [null, ""], "ArrowRight from the last wraps to the base tab, the focus with it");
+	t.key("ArrowLeft", t.tab(null));
+	assert.equal(t.S.replyTo, "b");
+	t.key("Home", t.tab("b"));
+	assert.equal(t.S.replyTo, null);
+	t.key("End", t.tab(null));
+	assert.equal(t.S.replyTo, "b");
+	assert.equal(t.key("Delete", t.tab("b")), true);
+	assert.deepEqual([t.S.tabs, t.S.replyTo, t.focused()?.attrs["data-tab"]], [["a"], null, ""], "Delete closes it, back to the tab shown before it (the base, from Home), the focus on it");
+	assert.equal(t.key("Delete", t.tab(null)), false, "the base tab never closes");
+	assert.equal(t.key("x", t.tab("a")), false, "other keys are the browser's");
+	// A rename shows in the strip after the next redraw.
+	t.S.threads.a = { title: "Flaky test fixed" };
+	t.text.focus();
+	t.renderTabNames();
+	assert.equal(t.strip(), "[New thread] | Flaky test fixed");
+});
+
+test("page: a [title](brij:thread/<id>) link in the chat opens its thread through brijOpenThread; with no opener it reads as its title (brij#160)", () => {
+	const html = page("n");
+	assert.ok(html.includes("else if (m[4] && THREAD_LINK.test(m[5])) threadLink(parent, m[4], THREAD_LINK.exec(m[5])[1]);"));
+	const dom = fakeDom();
+	const doc = { createElement: (tag: string) => dom.el(tag), createTextNode: (t: string) => Object.assign(dom.el("#text"), { own: t }) };
+	const opened: string[] = [];
+	const run = (opener: unknown) => new Function("document", "brijOpenThread", "window", `${RICH}; return inline;`)(doc, opener, { parent: null }) as (p: FakeEl, t: string) => void;
+	const p = dom.el("div");
+	run((id: string) => opened.push(id))(p, "1. [Fix the flaky test](brij:thread/01a2-b_c.d:e): fixed. And [bad](brij:thread/x y) stays.");
+	const a = p.childNodes[1]!;
+	assert.deepEqual([a.tagName, a.textContent, a.attrs["data-open-thread"], a.className], ["A", "Fix the flaky test", "01a2-b_c.d:e", "threadlink"]);
+	let prevented = false;
+	a.onclick!({ button: 0, preventDefault: () => { prevented = true; } });
+	assert.deepEqual([opened, prevented], [["01a2-b_c.d:e"], true], "a plain click opens the thread in brij");
+	a.onclick!({ button: 0, ctrlKey: true, preventDefault: () => {} });
+	assert.equal(opened.length, 1, "a modified click is the browser's");
+	assert.ok(p.textContent.endsWith("And [bad](brij:thread/x y) stays."), "no id, no link");
+	const q = dom.el("div");
+	run(undefined)(q, "[Fix the flaky test](brij:thread/abc)");
+	assert.deepEqual([q.childNodes.length, q.textContent], [1, "Fix the flaky test"], "no opener (outside brij's chat): the title, as text");
 });

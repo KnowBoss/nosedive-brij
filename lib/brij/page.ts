@@ -85,7 +85,7 @@ textarea.locked{border-style:dashed;border-color:var(--warn);background:var(--ch
 .threadbar{display:flex;gap:6px;align-items:center;justify-content:flex-end;font-size:12px}
 .state.resolved{color:var(--ok)}
 button.danger{color:var(--bad)}
-.replyform{display:flex;gap:8px;padding:0;background:none;border:0;align-items:flex-end}
+.tabs{display:flex;gap:4px;overflow-x:auto;scrollbar-width:thin;min-width:0;padding-bottom:2px}.tabs[hidden]{display:none}.tabs .tab{display:inline-flex;align-items:stretch;flex:0 1 auto;min-width:6em;max-width:min(62vw,340px);border:1px solid var(--line);border-radius:7px;background:var(--chip)}.tabs .tab[data-key=main]{flex-shrink:0}.tabs .tab.on{min-width:min(12em,50%)}.tabs .tab.on{border-color:var(--accent);background:var(--bg);box-shadow:inset 0 -2px 0 var(--accent)}.tabs .tab.sending{border-style:dashed;border-color:var(--warn)}.tabs .tab>button{border:0;background:none;padding:3px 8px;font-size:12.5px;border-radius:6px}.tabs .tabbtn{display:inline-flex;min-width:0;max-width:100%;white-space:nowrap}.tabs .tabbtn .lbl{color:var(--mute);flex:none;margin-right:.3em}.tabs .tab.on .tabbtn{font-weight:600}.tabs .tabbtn .name{overflow:hidden;text-overflow:ellipsis;min-width:0}.tabs .x{padding:3px 7px;color:var(--mute);flex:none}.tabs .x:hover{color:var(--bad)}.tabs .tab>button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}@media (pointer:coarse){.tabs .tab>button{min-height:44px;min-width:44px}}@media (max-width:480px){.tabs .tabbtn .lbl{display:none}.tabs .tab{min-width:4.5em}.tabs .tab>button{padding:3px 6px}.tabs .x{padding:3px 5px}}.thread.replying{box-shadow:inset 3px 0 0 var(--accent)}
 .pill{display:inline-flex;gap:6px;align-items:center;padding:3px 10px;border-radius:999px;background:var(--chip);white-space:nowrap}
 .dot{width:9px;height:9px;border-radius:50%;background:var(--mute)}
 .dot.ok{background:var(--ok)}.dot.warn{background:var(--warn)}.dot.bad{background:var(--bad)}
@@ -231,6 +231,30 @@ function webLink(parent, text, href) {
 	}
 	return parent.appendChild(a);
 }
+// A thread link, "[title](brij:thread/<id>)" (brij#160; a Sweep's rows): a plain click opens the thread as a reply tab
+// in the composer (brijOpenThread, this window's or, in brij's frame, its parent's). Anywhere else it reads as its title.
+var THREAD_LINK = /^brij:thread\/([A-Za-z0-9_.:-]{1,80})$/;
+function threadOpener() {
+	if (typeof brijOpenThread === "function") return brijOpenThread;
+	try { if (window.parent !== window && typeof window.parent.brijOpenThread === "function") return window.parent.brijOpenThread; } catch (e) {}
+	return null;
+}
+function threadLink(parent, text, id) {
+	var open = threadOpener();
+	if (!open) return parent.appendChild(document.createTextNode(text));
+	var a = document.createElement("a");
+	a.textContent = text;
+	a.href = "/";
+	a.className = "threadlink";
+	a.title = "Open this thread and reply to it";
+	if (a.setAttribute) { a.setAttribute("data-open-thread", id); a.setAttribute("data-testid", "thread-link"); }
+	a.onclick = function (ev) {
+		if (ev && (ev.button || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey)) return;
+		if (ev && ev.preventDefault) ev.preventDefault();
+		open(id);
+	};
+	return parent.appendChild(a);
+}
 function inline(parent, text) {
 	var last = 0;
 	var m;
@@ -247,6 +271,7 @@ function inline(parent, text) {
 		}
 		else if (m[2]) { var b = document.createElement("strong"); b.textContent = m[2].slice(2, -2); parent.appendChild(b); }
 		else if (m[3]) webLink(parent, m[3], m[3]);
+		else if (m[4] && THREAD_LINK.test(m[5])) threadLink(parent, m[4], THREAD_LINK.exec(m[5])[1]);
 		else if (m[4]) {
 			var threadDoc = /^\/api\/doc\/[0-9a-f-]{36}\?thread=[0-9a-f-]{36}$/i.test(m[5]) ? m[5] : null;
 			var to = threadDoc || (/^https?:\/\//i.test(m[5]) ? null : heroMd(m[5]));
@@ -707,7 +732,7 @@ const JS = String.raw`
 // Connection: "connecting", "connected", or "disconnected" (retrying with backoff). Messages typed while disconnected
 // wait in this browser's outbox (localStorage) and send, in order, once brij is back.
 var KEY = "brij-outbox-" + location.port;
-var S = { search: "", cool: {}, closed: {}, requesting: {}, helping: {}, asking: {}, threadMountActions: {}, threadMountActionsLoading: {}, actions: null, threadMenu: null, approvals: [], deciding: {}, brij: null, messages: [], threads: {}, newByEffort: {}, effort: null, effortFollow: undefined, switchSeen: undefined, switchAsking: false, view: "open", replyTo: null, lastSent: {}, inflight: {}, attach: {}, lastAck: null, decisions: [], conn: "connecting", attempt: 0, nextAt: 0, lastPing: 0, why: "", authLost: false, outbox: loadOutbox(), flushing: false, includeParked: loadIncludeParked(), parkedByLink: loadParkedByLink(), parking: {}, editTitle: null, editTitleText: "", renaming: {} };
+var S = { search: "", cool: {}, closed: {}, requesting: {}, helping: {}, asking: {}, threadMountActions: {}, threadMountActionsLoading: {}, actions: null, threadMenu: null, approvals: [], deciding: {}, brij: null, messages: [], threads: {}, newByEffort: {}, effort: null, effortFollow: undefined, switchSeen: undefined, switchAsking: false, view: "open", replyTo: null, tabs: loadTabs(), tabTrail: [], tabBack: {}, lastReply: null, lastSent: {}, inflight: {}, attach: {}, lastAck: null, decisions: [], conn: "connecting", attempt: 0, nextAt: 0, lastPing: 0, why: "", authLost: false, outbox: loadOutbox(), flushing: false, includeParked: loadIncludeParked(), parkedByLink: loadParkedByLink(), parking: {}, editTitle: null, editTitleText: "", renaming: {} };
 var es = null;
 var retryTimer = null;
 var $ = function (id) { return document.getElementById(id); };
@@ -1391,11 +1416,11 @@ if (document.addEventListener) document.addEventListener("mousedown", function (
 	renderEfforts();
 });
 // The composer says where a new thread goes: the effort in view; under Hero (no effort), no effort; under All, the
-// focused one.
+// focused one. A reply tab says nothing: a reply goes to its thread.
 function renderNewIn() {
 	var n = $("newin");
 	if (!n) return;
-	if (!filtering()) { n.hidden = true; n.textContent = ""; return; }
+	if (!filtering() || S.replyTo) { n.hidden = true; n.textContent = ""; return; }
 	var to = selectedEffort();
 	var f = filterEffort();
 	n.hidden = false;
@@ -1447,7 +1472,6 @@ function closeView(drop) {
 }
 function pickView(key) {
 	S.effort = key === katyEffort() ? null : key;
-	S.replyTo = null;
 	closeView(false);
 	renderFeed();
 	var b = document.querySelector('[data-testid="effort-view"]');
@@ -1893,7 +1917,6 @@ function switchTo(to) {
 		if (!r.ok) { notify((r.body && r.body.error) || "katy didn't take the switch"); return; }
 		S.effort = to === katyEffort() ? null : to;
 		S.view = "open";
-		S.replyTo = null;
 		var t = r.body.thread;
 		if (t && typeof Fold !== "undefined" && Fold.folded(t)) Fold.set(t, false);
 		renderFeed();
@@ -2021,8 +2044,9 @@ function setAttached(key, list) {
 	renderAttach(key);
 }
 function renderAttach(key) {
-	var box = key === "main" ? $("attach") : replyAttach;
-	if (key !== "main" && key !== S.replyTo) return;
+	// One composer: only the tab on show draws its images.
+	if (key !== boxKey(S.replyTo)) return;
+	var box = $("attach");
 	box.textContent = "";
 	attached(key).forEach(function (a) {
 		var t = el("span", "thumb");
@@ -2089,16 +2113,13 @@ function imageStrip(names) {
 	});
 	return strip;
 }
-// Puts text back into its box (the composer, or the thread's reply box), ahead of anything already there.
+// Puts text back into its box (its tab in the composer: a reply's thread's, opened if it was closed, or the base tab's
+// for a new thread), ahead of anything already there.
 function putBack(text, thread, images) {
 	var box = $("text");
-	if (thread) {
-		S.replyTo = thread;
-		// An undo the pilot asked for puts the text back where they can see it: its thread expands.
-		if (Fold.folded(thread)) Fold.set(thread, false);
-		renderFeed();
-		box = replyText;
-	}
+	// An undo the pilot asked for puts the text back where they can see it: its tab, its thread expanded.
+	if (thread) openTab(thread);
+	else if (S.replyTo) showTab(null);
 	if (images && images.length) setAttached(boxKey(thread), imagesOf(images).concat(attached(boxKey(thread))));
 	box.value = text + (box.value.trim() ? "\n" + box.value : "");
 	saveDraft(boxKey(thread), box.value);
@@ -2144,34 +2165,188 @@ function escUndo(thread) {
 	else unqueueInto(p.queued);
 	return true;
 }
-// One reply box, moved into the thread being answered, so re-rendering never loses what's typed in it.
-var replyForm = el("form", "replyform");
-var replyText = el("textarea", "");
-replyText.rows = 2;
-replyText.placeholder = "Reply: Enter sends, Esc closes";
-var replySend = el("button", "primary", "Send");
-replySend.type = "submit";
-replySend.title = "Send now, no countdown";
-var replyBox = el("div", "box");
-var replyAttach = el("div", "attach");
-replyBox.appendChild(replyAttach);
-replyBox.appendChild(replyText);
-var replyCool = el("div", "cool");
-replyCool.setAttribute("aria-live", "polite");
-replyBox.appendChild(replyCool);
-replyForm.appendChild(replyBox);
-replyForm.appendChild(replySend);
-acceptImages(replyText, replyForm, function () { return boxKey(S.replyTo); });
-replyForm.addEventListener("submit", function (ev) { ev.preventDefault(); sendText(replyText, S.replyTo, true); });
-replyText.addEventListener("keydown", function (ev) {
-	if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); sendText(replyText, S.replyTo, false, ev.repeat); }
-	if (ev.key === "Escape") {
-		ev.preventDefault();
-		if (S.cool[boxKey(S.replyTo)]) cancelCool(boxKey(S.replyTo));
-		else if (!escUndo(S.replyTo)) { S.replyTo = null; renderFeed(); $("text").focus(); }
+// The composer's tabs (brij#160): one composer for everything, at the bottom. Its base tab writes a new thread; Reply,
+// or anything else that opens a thread (brijOpenThread: a PR watch's thread on /katy, a Decide, a thread link in the
+// chat), opens a tab "Replying to <name>" for that thread, or shows the one already open. A tab is a box key (boxKey:
+// "main" or the thread's id), so each keeps its own draft, images and countdown. S.replyTo is the tab on show (null: the
+// base); S.tabs the reply tabs in the order they opened, kept in this browser so a reload keeps them; S.tabTrail the
+// tabs by when each was last shown ("" the base), so closing one goes back to the one before; S.tabBack where the feed
+// was when each was shown, so Esc goes back there.
+function tabsKey() { return "brij-tabs-" + location.port; }
+function loadTabs() {
+	try {
+		var t = JSON.parse(localStorage.getItem(tabsKey()) || "[]");
+		return Array.isArray(t) ? t.filter(function (id, i) { return typeof id === "string" && /^[A-Za-z0-9_.:-]{1,80}$/.test(id) && t.indexOf(id) === i; }) : [];
+	} catch (e) { return []; }
+}
+function saveTabs() { try { if (S.tabs.length) localStorage.setItem(tabsKey(), JSON.stringify(S.tabs)); else localStorage.removeItem(tabsKey()); } catch (e) {} }
+// A reply tab's name: its thread's (THREAD_NAME's, as its head reads), or "a thread" before brij has its messages.
+function tabName(id) {
+	var first = null;
+	for (var i = 0; i < S.messages.length && !first; i++) if (threadOf(S.messages[i]) === id) first = S.messages[i];
+	return threadNameOf(S.threads && S.threads[id], first) || "a thread";
+}
+var REPLY_HINT = "Reply: Enter sends, Esc clears, then closes the tab";
+// The tab strip, shown while a reply tab is open: the base tab, then each reply tab with its close button. A tablist:
+// the tab on show is the one Tab reaches; arrows, Home and End move between tabs; Delete closes a reply tab.
+function renderTabs() {
+	var bar = $("tabs");
+	var on = S.replyTo;
+	$("text").setAttribute("aria-label", on ? "Reply to " + tabName(on) : "New thread");
+	tabNamesShown = tabNames();
+	bar.textContent = "";
+	bar.hidden = !S.tabs.length;
+	if (!S.tabs.length) return;
+	[null].concat(S.tabs).forEach(function (id) {
+		var key = boxKey(id);
+		var name = id ? tabName(id) : "";
+		var wrap = el("div", "tab" + (id === on ? " on" : "") + (S.cool[key] ? " sending" : ""));
+		wrap.setAttribute("role", "presentation");
+		wrap.setAttribute("data-key", key);
+		var b = el("button", "tabbtn");
+		b.type = "button";
+		b.setAttribute("role", "tab");
+		b.setAttribute("aria-selected", id === on ? "true" : "false");
+		b.setAttribute("aria-controls", "text");
+		b.setAttribute("data-tab", id || "");
+		b.setAttribute("data-testid", id ? "reply-tab" : "base-tab");
+		b.tabIndex = id === on ? 0 : -1;
+		b.title = id ? "Replying to " + name + " (Delete closes this tab)" : "Write a new thread";
+		// The tab on show says what the box does, "Replying to <name>"; the others, to fit, just their thread's name.
+		if (id) b.setAttribute("aria-label", "Replying to " + name);
+		if (id && id === on) b.appendChild(el("span", "lbl", "Replying to "));
+		b.appendChild(el("span", "name", id ? name : "New thread"));
+		b.onclick = function () { pickTab(id, true); };
+		wrap.appendChild(b);
+		if (id) {
+			var x = el("button", "x", "\u00d7");
+			x.type = "button";
+			x.tabIndex = -1;
+			x.setAttribute("aria-label", "Close the reply to " + name);
+			x.setAttribute("data-testid", "reply-tab-close");
+			x.title = "Close this tab (its draft is kept for its thread's next Reply)";
+			x.onclick = function () { closeTab(id, true); $("text").focus({ preventScroll: true }); };
+			wrap.appendChild(x);
+		}
+		bar.appendChild(wrap);
+	});
+	// A strip wider than the composer scrolls: the tab on show is kept in it.
+	var shown = bar.querySelector ? bar.querySelector(".tab.on") : null;
+	if (shown && shown.scrollIntoView) shown.scrollIntoView({ block: "nearest", inline: "nearest" });
+}
+// Shows a tab (null: the base) in the composer: its draft, or its countdown's text, fills the box.
+function showTab(id) {
+	S.replyTo = id || null;
+	S.tabTrail = S.tabTrail.filter(function (k) { return k !== (id || ""); }).concat([id || ""]);
+	var key = boxKey(S.replyTo);
+	var box = $("text");
+	box.value = S.cool[key] ? S.cool[key].text : loadDraft(key);
+	CMD.err = "";
+	renderTabs();
+	renderAttach(key);
+	syncLocks();
+	syncComposer();
+	renderNewIn();
+	renderCmds();
+	grow(box);
+}
+// Reply (and every other way in): the thread's tab, opened or shown, its thread expanded and its end in view, the box
+// focused. Where the feed was (back, else where it is now) is kept, for Esc to go back to.
+function openTab(id, back) {
+	if (typeof id !== "string" || !/^[A-Za-z0-9_.:-]{1,80}$/.test(id)) return;
+	if (id !== S.replyTo) { var b = back === undefined ? feedAnchor($("feed")) : back; if (b) S.tabBack[id] = b; }
+	if (S.tabs.indexOf(id) < 0) { S.tabs.push(id); saveTabs(); }
+	if (Fold.folded(id)) Fold.set(id, false);
+	showTab(id);
+	renderFeed();
+	toThreadEnd(id);
+	$("text").focus({ preventScroll: true });
+}
+// A tab picked in the strip: shown, and a reply tab's thread brought to its end.
+function pickTab(id, focusBox) {
+	if (id && id !== S.replyTo) { var back = feedAnchor($("feed")); if (back) S.tabBack[id] = back; }
+	if (id !== S.replyTo) showTab(id);
+	if (id) {
+		if (Fold.folded(id)) { Fold.set(id, false); renderFeed(); }
+		toThreadEnd(id);
 	}
+	if (focusBox) $("text").focus({ preventScroll: true });
+}
+// Closes a reply tab (its draft stays saved for its thread; a countdown in it stops, unsent). Shown, the composer goes
+// back to the tab shown before it; snap (Esc, its close button): the feed goes back to where it was when the tab opened.
+// A send closes it without moving the feed, so the reply just sent stays in view.
+function closeTab(id, snap) {
+	if (S.tabs.indexOf(id) < 0) return;
+	delete S.cool[id];
+	S.tabs = S.tabs.filter(function (k) { return k !== id; });
+	saveTabs();
+	S.tabTrail = S.tabTrail.filter(function (k) { return k !== id; });
+	var back = S.tabBack[id];
+	delete S.tabBack[id];
+	if (S.replyTo !== id) { renderTabs(); return; }
+	var prev = S.tabTrail.length ? S.tabTrail[S.tabTrail.length - 1] : "";
+	showTab(prev || null);
+	if (!snap) return;
+	var feed = $("feed");
+	var n = back ? feed.querySelector(back.key) : null;
+	if (n) { setScroll(feed, feed.scrollTop + n.getBoundingClientRect().top - feed.getBoundingClientRect().top - back.off); follow = below(feed) < 80; syncBelow(); }
+	else if (prev) toThreadEnd(prev);
+}
+// Esc in the composer, in order: a countdown stops (to edit); the tab's pending send comes back to edit; a reply just sent
+// from a tab that closed comes back (its tab reopens); then, in a reply tab only, the draft clears, and on an empty one
+// the tab closes, back to the tab before it. Returns whether Esc did something (the base tab, empty: nothing).
+function composerEsc() {
+	var key = boxKey(S.replyTo);
+	if (S.cool[key]) { cancelCool(key); return true; }
+	if (escUndo(S.replyTo)) return true;
+	var last = S.lastReply;
+	S.lastReply = null;
+	if (last && last !== S.replyTo && escUndo(last)) return true;
+	if (!S.replyTo) return false;
+	var box = $("text");
+	if (box.value || attached(key).length) {
+		box.value = "";
+		saveDraft(key, "");
+		setAttached(key, []);
+		grow(box);
+		return true;
+	}
+	closeTab(S.replyTo, true);
+	box.focus({ preventScroll: true });
+	return true;
+}
+$("tabs").addEventListener("keydown", function (ev) {
+	var b = ev.target && ev.target.closest ? ev.target.closest('[role="tab"]') : null;
+	if (!b) return;
+	var keys = [""].concat(S.tabs);
+	var at = keys.indexOf(b.getAttribute("data-tab") || "");
+	var to = -1;
+	if (ev.key === "ArrowRight") to = (at + 1) % keys.length;
+	else if (ev.key === "ArrowLeft") to = (at + keys.length - 1) % keys.length;
+	else if (ev.key === "Home") to = 0;
+	else if (ev.key === "End") to = keys.length - 1;
+	else if ((ev.key === "Delete" || ev.key === "Backspace") && at > 0) { ev.preventDefault(); closeTab(keys[at], true); focusTab(); return; }
+	if (to < 0) return;
+	ev.preventDefault();
+	pickTab(keys[to] || null, false);
+	focusTab();
 });
-replyText.addEventListener("input", function () { saveDraft(boxKey(S.replyTo), replyText.value); grow(replyText); typing(); });
+// The keyboard focus on the tab on show (the box when the strip is gone).
+function focusTab() {
+	var t = document.querySelector('#tabs [aria-selected="true"]');
+	if (t) t.focus({ preventScroll: true });
+	else $("text").focus({ preventScroll: true });
+}
+// After a feed redraw: the tabs again if a thread's name changed (a rename, its first message arriving), unless the
+// keyboard is in the strip.
+var tabNamesShown = "";
+function tabNames() { return S.tabs.map(tabName).join("\n"); }
+function renderTabNames() {
+	if (tabNames() === tabNamesShown) return;
+	var bar = $("tabs");
+	if (bar.contains && bar.contains(document.activeElement)) return;
+	renderTabs();
+}
 // Typing is activity (a draft never reaches katy): at most one ping every 10 s, the first keystroke at once, so katy's idle
 // timer never marks the pilot away mid-sentence and an away pilot who starts typing is back. Focus, scrolling and reading
 // send nothing.
@@ -2472,9 +2647,9 @@ var Fold = (function () {
 	f.since = function (id) { return f.at[id] || f.at["*"] || ""; };
 	return f;
 })();
-// Collapsing a thread puts away what was open in it: its reply box (the draft is kept) and its menu. null: every thread.
+// Collapsing a thread puts away what was open in it: its menu. null: every thread. Its reply tab stays in the composer
+// (brij#160), outside the feed.
 function stowThread(id) {
-	if (S.replyTo !== null && (id === null || S.replyTo === id)) { saveDraft(boxKey(S.replyTo), replyText.value); S.replyTo = null; }
 	if (id === null || S.actions === id) S.actions = null;
 	if (id === null || S.threadMenu === id) S.threadMenu = null;
 }
@@ -2717,7 +2892,7 @@ function renderViews(list) {
 	views.forEach(function (v) {
 		var b = el("button", S.view === v[0] ? "on" : "", v[1]);
 		if (v[0] === "decisions") b.setAttribute("data-testid", "view-decisions");
-		b.onclick = function () { S.view = v[0]; if (v[2]) S.effort = v[2]; S.replyTo = null; toBottomNext = true; renderFeed(); };
+		b.onclick = function () { S.view = v[0]; if (v[2]) S.effort = v[2]; toBottomNext = true; renderFeed(); };
 		box.appendChild(b);
 	});
 	var byLink = false;
@@ -2767,7 +2942,7 @@ function renderHidden(box) {
 	var all = el("button", "linkish", "Show all");
 	all.type = "button";
 	all.setAttribute("data-testid", "show-all");
-	all.onclick = function () { S.effort = "*"; S.replyTo = null; renderFeed(); };
+	all.onclick = function () { S.effort = "*"; renderFeed(); };
 	line.appendChild(all);
 	box.appendChild(line);
 }
@@ -2846,7 +3021,6 @@ function sweep() {
 		// The Sweep thread opens where the pilot is looking: the Open tab, scrolled to once the feed has it.
 		var t = r.body.thread;
 		S.view = "open";
-		S.replyTo = null;
 		clearSearch();
 		renderFeed();
 		var tries = 0;
@@ -2864,7 +3038,7 @@ function syncComposer() {
 	var ready = conversationReady();
 	$("text").disabled = !ready;
 	$("send").disabled = !ready;
-	$("text").placeholder = ready ? COMPOSER_HINT : "The conversation comes from katy";
+	$("text").placeholder = !ready ? "The conversation comes from katy" : S.replyTo ? REPLY_HINT : COMPOSER_HINT;
 }
 // The feed's scroll (opening a new thread must not jump the feed to the bottom): a redraw keeps the view (the thread
 // on top of it stays put; the one the pilot just opened or closed, with its top in view); only new words (a message,
@@ -2892,10 +3066,11 @@ function heldAnchor(feed) {
 	return mine ? { key: heldKey, off: Math.max(0, mine.getBoundingClientRect().top - feed.getBoundingClientRect().top) } : null;
 }
 // Under a search only the words in matching threads count: a new message in a thread out of view isn't growth to follow.
-function wordCount() {
+// katyOnly: only katy's (its messages and replies), what More below counts as new.
+function wordCount(katyOnly) {
 	var ok = null;
 	if (searching()) { ok = {}; threadList().filter(shownInSearch).forEach(function (t) { ok[t.id] = true; }); }
-	return S.messages.reduce(function (n, m) { return ok && !ok[threadOf(m)] ? n : n + 1 + (m.replies || []).length; }, 0) + S.outbox.length;
+	return S.messages.reduce(function (n, m) { return ok && !ok[threadOf(m)] ? n : n + (katyOnly && m.from === "pilot" ? 0 : 1) + (m.replies || []).length; }, 0) + (katyOnly ? 0 : S.outbox.length);
 }
 // What a redraw does with the scroll: "bottom" (a tab switch; new words while the pilot is at the bottom, or still
 // following with less than a view below and not mid-scroll), else "keep". below: the px under the view before it.
@@ -2912,21 +3087,72 @@ function feedScrolled() {
 	scrolledAt = Date.now();
 	heldKey = ""; // the pilot moved on from what they opened: it no longer pins the view
 	follow = below(feed) < 80;
-	if (below(feed) < 2) newBelow(false);
+	syncBelow();
 }
 function setScroll(feed, top) { if (Math.abs(feed.scrollTop - top) >= 1) feed.scrollTop = top; ourTop = feed.scrollTop; }
-// "New below": katy's new words arrived under the view while the pilot reads; a click goes to the newest.
-function newBelow(on) { var c = $("newbelow"); if (c) c.hidden = !on; }
-// The chip hides once clicked: a keyboard user's focus goes to the composer, not dropped to the page's body.
+// "More below" (brij#160; was "New below", only for new words): a floating button over the composer whenever more of the
+// chat is below the view, MORE_PX or more (a long thread just opened, the pilot scrolled up), or any new words came under
+// it. It counts the words that came since the pilot was last at the bottom ("3 new below"). A click goes to the end of
+// the thread running off the view's bottom, its last message just above the composer as Reply leaves it; with new words,
+// or no such thread, to the newest. At the bottom it hides.
+var MORE_PX = 80;
+var theirs = -1; // katy's words in view (wordCount(true)), as words counts everyone's
+var seenTheirs = 0;
+function newWords() { return theirs >= 0 ? Math.max(0, theirs - seenTheirs) : 0; }
+// The expanded thread whose end is below the view, the one the view's bottom cuts through; else null.
+function threadBelow(feed) {
+	var fb = feed.getBoundingClientRect().bottom;
+	var ts = feed.querySelectorAll(".thread[data-thread]:not(.folded)");
+	for (var i = 0; i < ts.length; i++) {
+		var r = ts[i].getBoundingClientRect();
+		if (r.top < fb && r.bottom > fb + 2) return ts[i].getAttribute("data-thread");
+	}
+	return null;
+}
+function syncBelow() {
+	var c = $("newbelow");
+	if (!c) return;
+	var feed = $("feed");
+	var b = below(feed);
+	if (b < 2) seenTheirs = theirs;
+	var fresh = newWords();
+	var on = b >= MORE_PX || (fresh > 0 && b >= 2);
+	c.hidden = !on;
+	if (!on) return;
+	var end = fresh ? null : threadBelow(feed);
+	var say = fresh ? fresh + " new " + (fresh === 1 ? "message" : "messages") + " below: go to the newest" : end ? "More below: go to the end of this thread" : "More below: go to the newest";
+	if (c.getAttribute("aria-label") === say) return;
+	c.setAttribute("aria-label", say);
+	c.title = say;
+	c.textContent = "";
+	c.appendChild(document.createTextNode(fresh ? fresh + " new below " : "More below "));
+	var ar = el("span", "", "\u2193");
+	ar.setAttribute("aria-hidden", "true");
+	c.appendChild(ar);
+}
+// The button keeps the keyboard focus while it stays; gone (at the bottom), the focus goes to the composer, not dropped
+// to the page's body.
 function toNewest() {
 	var feed = $("feed");
 	var chip = $("newbelow");
 	var had = !!chip && document.activeElement === chip;
-	setScroll(feed, feed.scrollHeight);
-	follow = true;
-	newBelow(false);
-	var box = had ? $("text") : null;
-	if (box) box.focus({ preventScroll: true });
+	var end = newWords() ? null : threadBelow(feed);
+	if (!end || !toThreadEnd(end)) { setScroll(feed, feed.scrollHeight); follow = true; }
+	syncBelow();
+	if (had && chip.hidden) $("text").focus({ preventScroll: true });
+}
+// A thread's end (its last message, its bar under it) just above the composer: the feed scrolls so the thread's bottom
+// meets the view's (12 px: the feed's padding), or as far as the feed goes. brij moved it: not the pilot's scroll.
+function toThreadEnd(id) {
+	var feed = $("feed");
+	var n = feed.querySelector('[data-thread="' + id + '"]');
+	if (!n) return false;
+	setScroll(feed, feed.scrollTop + n.getBoundingClientRect().bottom - feed.getBoundingClientRect().bottom + 12);
+	heldKey = "";
+	follow = below(feed) < 80;
+	atBottomLast = below(feed) < 2;
+	syncBelow();
+	return true;
 }
 // After a redraw, the focus goes back to the thread's toggle (Enter or Space on it), now its line or its head.
 function refocus(id, was) {
@@ -2983,6 +3209,8 @@ function renderFeed() {
 	var n = wordCount();
 	var grew = n > words;
 	words = n;
+	theirs = wordCount(true);
+	if (seenTheirs > theirs) seenTheirs = theirs; // fewer words in view (a search): none of them new
 	var toBottom = toBottomNext;
 	var plan = scrollPlan(grew, follow, toBottom, below(feed), feed.clientHeight, Date.now() - scrolledAt < SCROLL_QUIET_MS);
 	toBottomNext = false;
@@ -2994,8 +3222,6 @@ function renderFeed() {
 	var focusK = ae && ae.getAttribute ? ae.getAttribute("data-focus") : null;
 	// A title being renamed keeps its caret too.
 	var renCaret = focusK && focusK.indexOf("rename:") === 0 ? [ae.selectionStart, ae.selectionEnd] : null;
-	var typing = document.activeElement === replyText;
-	var caret = [replyText.selectionStart, replyText.selectionEnd];
 	sessionKept();
 	followEffort();
 	renderEfforts();
@@ -3103,15 +3329,13 @@ function renderFeed() {
 				kn.title = "You asked to close it; " + katyName() + " found it isn't done";
 				bar.appendChild(kn);
 			}
+			// Reply opens the thread's tab in the composer (brij#160), its end brought just above it.
 			var rp = el("button", "", "Reply");
+			rp.setAttribute("data-testid", "reply");
+			rp.title = "Reply in the composer: a tab for this thread";
 			rp.onclick = function () {
 				delete kept[t.id];
-				S.replyTo = t.id;
-				replyText.value = S.cool[t.id] ? S.cool[t.id].text : loadDraft(t.id);
-				renderFeed();
-				renderAttach(t.id);
-				grow(replyText);
-				replyText.focus();
+				openTab(t.id);
 			};
 			bar.appendChild(rp);
 			var checking = Boolean(S.threads[t.id] && S.threads[t.id].checking) || Boolean(S.requesting[t.id]);
@@ -3146,7 +3370,8 @@ function renderFeed() {
 			bar.insertBefore(fo, bar.firstChild);
 		}
 		box.appendChild(bar);
-		if (S.replyTo === t.id && t.state !== "resolved") box.appendChild(replyForm);
+		// The thread the composer's tab on show replies to is marked.
+		if (S.replyTo === t.id) box.className += " replying";
 		feed.appendChild(box);
 	}
 	if (S.view === "open") {
@@ -3159,18 +3384,16 @@ function renderFeed() {
 	// An expanded thread's cards mark the match in their text too.
 	if (searching()) Array.prototype.forEach.call(feed.querySelectorAll(".msg .text"), function (n) { markIn(n, S.search); });
 	syncLocks();
-	if (typing && replyForm.isConnected) {
-		replyText.focus({ preventScroll: true });
-		try { replyText.setSelectionRange(caret[0], caret[1]); } catch (err) {}
-	}
+	// A reply tab's name follows its thread's (a rename, its first message arriving).
+	renderTabNames();
 	if (focusT) refocus(focusT, true);
 	if (focusK) { var fk = document.querySelector('[data-focus="' + focusK + '"]'); if (fk) fk.focus({ preventScroll: true }); if (fk && renCaret) { try { fk.setSelectionRange(renCaret[0], renCaret[1]); } catch (err) {} } }
 	placeFeed(feed, plan, anchor, grew);
 	armClosed();
 }
-// After a redraw: to the bottom, or the anchor back where it was on screen, with "New below" for new words under the view.
+// After a redraw: to the bottom, or the anchor back where it was on screen; More below says what is under the view.
 function placeFeed(feed, plan, anchor, grew) {
-	if (plan === "bottom") { setScroll(feed, feed.scrollHeight); follow = true; newBelow(false); }
+	if (plan === "bottom") { setScroll(feed, feed.scrollHeight); follow = true; }
 	else {
 		if (anchor) {
 			var back = feed.querySelector(anchor.key);
@@ -3179,10 +3402,9 @@ function placeFeed(feed, plan, anchor, grew) {
 			if (!back && anchor.thread) { back = feed.querySelector(anchor.thread.key); off = Math.max(0, anchor.thread.off); }
 			if (back) setScroll(feed, feed.scrollTop + back.getBoundingClientRect().top - feed.getBoundingClientRect().top - off);
 		}
-		if (grew && below(feed) >= 2) newBelow(true);
 	}
 	atBottomLast = below(feed) < 2;
-	if (atBottomLast) newBelow(false);
+	syncBelow();
 }
 function queuedCard(q) {
 	var card = el("div", "msg pilot queued");
@@ -3413,7 +3635,6 @@ function closeButton(b, id) {
 function requestClose(id) {
 	if (S.requesting[id]) return;
 	delete kept[id];
-	if (S.replyTo === id) S.replyTo = null;
 	S.requesting[id] = true;
 	renderFeed();
 	api("/api/close-request", { thread: id, key: APPROVER }).then(function (r) {
@@ -3628,7 +3849,6 @@ var actionsFocus = -1;
 var actionsShown = null;
 function refocusActions(id) { setTimeout(function () { if (S.editTitle === id) return focusRename(id); var b = document.querySelector('[data-actions="' + id + '"]') || document.querySelector('[data-thread="' + id + '"] [data-testid="thread-line"]'); if (b) b.focus(); }, 0); }
 function threadAct(id, kind, extra) {
-	if (S.replyTo === id) S.replyTo = null;
 	if (kind !== "snooze") S.asking[id] = kind;
 	renderFeed();
 	var body = { thread: id, kind: kind, key: APPROVER };
@@ -4010,18 +4230,23 @@ window.addEventListener("focus", function () {
 	headerAt = Date.now();
 	fetch("/api/header", { cache: "no-store" }).catch(function () {});
 });
-// A view in the frame (/brij's Decides) opens a thread in the chat: every effort shown, the search cleared, the thread
-// unfolded and in view.
+// A view in the frame (/brij's Decides, /katy's PR watches) or a thread link opens a thread in the chat: every effort shown,
+// the search cleared, the thread unfolded and in view.
 window.brijOpenThread = function (id) {
 	if (typeof id !== "string" || !/^[A-Za-z0-9_.:-]{1,80}$/.test(id)) return;
 	if (document.body.classList.contains("sheet")) sheet(false);
+	// Where the feed was, for Esc to go back to once the thread's tab closes (a Sweep's row: the Sweep thread).
+	var back = feedAnchor($("feed"));
 	S.effort = "*";
 	S.view = "open";
-	S.replyTo = null;
 	clearSearch();
 	// A parked thread opened from elsewhere ticks Include parked, so it shows (and stays ticked till the pilot unticks it).
 	// The box then says a link ticked it (S.parkedByLink), so parked threads showing are explained.
 	if (!S.includeParked && threadList().some(function (t) { return t.id === id && isParked(t); })) { S.includeParked = true; S.parkedByLink = true; saveIncludeParked(); }
+	// An open thread brij has opens as a reply tab in the composer, its end just above it (brij#160); a closed one, an
+	// approval or one brij hasn't heard of yet only shows, its top in view.
+	var t = threadList().filter(function (x) { return x.id === id; })[0];
+	if (t && t.state !== "resolved" && !isApproval(t)) { openTab(id, back); return; }
 	if (typeof Fold !== "undefined" && Fold.folded(id)) Fold.set(id, false);
 	renderFeed();
 	setTimeout(function () { var n = document.querySelector('[data-thread="' + id + '"]'); if (n) n.scrollIntoView({ block: "start", behavior: "smooth" }); }, 50);
@@ -4145,29 +4370,33 @@ function flush() {
 // posts until the countdown ends. A second, separate Enter while locked sends it at once; a held Enter (key repeat) never
 // counts, nor does one within AGAIN_MS of the first, so a double tap can't skip the undo window. Esc cancels and unlocks it to edit.
 // Clicking Send skips it (a click means send now): it sends at
-// once, a countdown already running included. A box's cooldown lives in S.cool[key] (key "main" or a thread id), so the reply box can move between threads.
+// once, a countdown already running included. A box's cooldown lives in S.cool[key] (key "main" or a thread id), so each
+// composer tab counts down on its own, shown or not.
 var COOL_MS = 10000;
 var AGAIN_MS = 500;
 var COMPOSER_HINT = $("text").placeholder;
-function visibleBox(key) { return key === "main" ? $("text") : S.replyTo === key && replyForm.isConnected ? replyText : null; }
-function coolNote(key) { return key === "main" ? $("cool") : replyCool; }
-// Puts each visible box in step with its cooldown: locked with a countdown, or editable.
+function visibleBox(key) { return key === boxKey(S.replyTo) ? $("text") : null; }
+// Puts the composer in step with its tab's cooldown: locked with a countdown, or editable; each tab counting down is marked.
 function syncLocks() {
-	var boxes = [["main", $("text"), $("cool")]];
-	if (S.replyTo) boxes.push([S.replyTo, replyText, replyCool]);
-	else { replyText.readOnly = false; replyText.classList.remove("locked"); replyCool.textContent = ""; }
-	boxes.forEach(function (b) {
-		var c = S.cool[b[0]];
-		var changed = b[1].readOnly !== Boolean(c);
-		b[1].readOnly = Boolean(c);
-		b[1].classList.toggle("locked", Boolean(c));
-		if (changed) renderAttach(b[0]); // the thumbnails' remove buttons lock with the box
-		b[2].textContent = "";
-		if (!c) return;
-		b[2].appendChild(el("span", "", "Sending in "));
-		b[2].appendChild(el("b", "", (Math.max(0, c.endsAt - Date.now()) / 1000).toFixed(1) + " s"));
-		b[2].appendChild(el("span", "", ": Enter or Send sends now, Esc to edit"));
-	});
+	var key = boxKey(S.replyTo);
+	var box = $("text");
+	var note = $("cool");
+	var c = S.cool[key];
+	var changed = box.readOnly !== Boolean(c);
+	box.readOnly = Boolean(c);
+	box.classList.toggle("locked", Boolean(c));
+	if (changed) renderAttach(key); // the thumbnails' remove buttons lock with the box
+	note.textContent = "";
+	var bar = $("tabs");
+	if (bar) for (var i = 0; i < bar.childNodes.length; i++) {
+		var w = bar.childNodes[i];
+		var k = w.getAttribute ? w.getAttribute("data-key") : null;
+		if (k) w.className = "tab" + (k === key ? " on" : "") + (S.cool[k] ? " sending" : "");
+	}
+	if (!c) return;
+	note.appendChild(el("span", "", "Sending in "));
+	note.appendChild(el("b", "", (Math.max(0, c.endsAt - Date.now()) / 1000).toFixed(1) + " s"));
+	note.appendChild(el("span", "", ": Enter or Send sends now, Esc to edit"));
 }
 // Enter: starts the box's cooldown; once it runs, a fresh Enter (not a repeat, and AGAIN_MS or more after the first)
 // sends at once. now (the Send button): sends at once, a countdown already running included. repeat: a held Enter, ignored.
@@ -4182,7 +4411,7 @@ function sendText(box, thread, now, repeat) {
 	if (!cmdKnown(text)) {
 		// An unknown /katy: command is refused here, before any countdown.
 		var why = "No command " + text + (commands().length ? ": yours are " + commands().map(function (c) { return "/katy:" + c.name; }).join(", ") : ": your pilot doc has no katy.commands");
-		if (box === $("text")) { CMD.err = why; renderCmds(); } else notify(why);
+		if (!thread) { CMD.err = why; renderCmds(); } else notify(why);
 		return;
 	}
 	saveDraft(key, box.value);
@@ -4203,7 +4432,8 @@ function tickCool() {
 	syncLocks();
 }
 setInterval(function () { if (Object.keys(S.cool).length) tickCool(); }, 100);
-// The countdown ended: it sends for real (or waits in the outbox while disconnected), and the box empties.
+// The countdown ended: it sends for real (or waits in the outbox while disconnected), and the box empties. A reply's tab
+// closes, back to the tab before it (brij#160); Esc there still brings the reply back to edit while it is held.
 function fireCool(key) {
 	var c = S.cool[key];
 	delete S.cool[key];
@@ -4214,6 +4444,7 @@ function fireCool(key) {
 	// A new thread from the composer clears the search, so it shows.
 	if (!c.thread && searching()) { clearSearch(); toBottomNext = true; renderFeed(); }
 	deliver(c.text, c.pics, c.thread);
+	if (c.thread) { S.lastReply = c.thread; closeTab(c.thread); }
 }
 function deliver(text, pics, thread) {
 	var key = boxKey(thread);
@@ -4229,7 +4460,8 @@ function deliver(text, pics, thread) {
 	S.inflight[key] = p;
 	p.then(function () { if (S.inflight[key] === p) delete S.inflight[key]; });
 }
-$("composer").addEventListener("submit", function (ev) { ev.preventDefault(); sendText($("text"), null, true); });
+// Send sends at once, to the tab on show's thread, and the keyboard stays in the box (for Esc, or the next tab's draft).
+$("composer").addEventListener("submit", function (ev) { ev.preventDefault(); sendText($("text"), S.replyTo, true); $("text").focus({ preventScroll: true }); });
 // Commands (the pilot's quick actions, typed in the chat box as /katy:<name>, kept as katy.commands): the pilot doc's
 // meta.katy.commands, from brij's state. Typing "/" (up to "/katy:<name>") in the composer lists the matching
 // /katy:<name>, each with its instruction; arrows move, Tab or Enter (or a click) picks it, and Enter on a whole one
@@ -4249,7 +4481,8 @@ function cmdMatches(v) {
 function renderCmds() {
 	var box = $("cmds");
 	var v = $("text").value;
-	var list = document.activeElement === $("text") && CMD.shut !== v ? cmdMatches(v) : null;
+	// Commands start a new thread: only the base tab lists them.
+	var list = !S.replyTo && document.activeElement === $("text") && CMD.shut !== v ? cmdMatches(v) : null;
 	box.textContent = "";
 	if (CMD.err) {
 		box.appendChild(el("div", "err", CMD.err));
@@ -4294,17 +4527,15 @@ $("text").addEventListener("input", function () { CMD.at = 0; CMD.err = ""; CMD.
 $("text").addEventListener("focus", renderCmds);
 $("text").addEventListener("blur", function () { CMD.err = ""; renderCmds(); });
 $("text").addEventListener("keydown", function (ev) {
-	if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); sendText($("text"), null, false, ev.repeat); }
-	if (ev.key === "Escape" && S.cool.main) { ev.preventDefault(); cancelCool("main"); }
-	else if (ev.key === "Escape" && escUndo(null)) ev.preventDefault();
+	if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); sendText($("text"), S.replyTo, false, ev.repeat); }
+	if (ev.key === "Escape" && composerEsc()) ev.preventDefault();
 });
-$("text").addEventListener("input", function () { saveDraft("main", $("text").value); grow($("text")); typing(); });
-$("text").value = loadDraft("main");
-grow($("text"));
-// The cap follows the window: a resize (or a phone's keyboard) re-fits both boxes.
-window.addEventListener("resize", function () { grow($("text")); if (replyText.parentNode) grow(replyText); });
-acceptImages($("text"), $("composer"), function () { return "main"; });
-renderAttach("main");
+$("text").addEventListener("input", function () { S.lastReply = null; saveDraft(boxKey(S.replyTo), $("text").value); grow($("text")); typing(); });
+// The composer opens on its base tab, the reply tabs a reload kept in its strip.
+showTab(null);
+// The cap follows the window: a resize (or a phone's keyboard) re-fits the box, and More below follows the view.
+window.addEventListener("resize", function () { grow($("text")); syncBelow(); });
+acceptImages($("text"), $("composer"), function () { return boxKey(S.replyTo); });
 // The search box: typing filters the threads after a short pause (not mid-composition); Esc clears it (and, empty, leaves it); "/" anywhere but a box
 // jumps to it, its text selected.
 $("tsearch").addEventListener("input", function (ev) { if (ev && ev.isComposing) return; searchSoon($("tsearch").value); });
@@ -4422,7 +4653,7 @@ export function page(nonce: string, approverKey = "", meta: { boot?: string; ver
 <div id="viewsnote" data-testid="views-note"></div>
 <div id="announce" class="sr" role="status" aria-live="polite" data-testid="announce"></div>
 <div id="feed"></div>
-<form id="composer"><div class="box"><button type="button" id="newbelow" class="newbelow" data-testid="new-below" title="New messages below: go to the newest" hidden>New below <span aria-hidden="true">&#8595;</span></button><div class="newin" id="newin" data-testid="new-thread-in" aria-live="polite" hidden></div><div class="cmds" id="cmds" role="listbox" aria-label="Commands" data-testid="commands" hidden></div><div class="attach" id="attach"></div><textarea id="text" rows="2" placeholder="New thread: Enter sends, Shift+Enter for a new line" title="Enter sends after a 10 s countdown (Enter again or Send sends it now, Esc stops it to edit); the Send button sends at once. Shift+Enter adds a line. Paste or drop a screenshot to attach it." autofocus></textarea><div class="cool" id="cool" aria-live="polite"></div></div><button class="primary" id="send" type="submit" title="Send now, no countdown">Send</button></form>
+<form id="composer"><div class="box"><button type="button" id="newbelow" class="newbelow" data-testid="new-below" title="More below: go to the newest" aria-label="More below: go to the newest" hidden>More below <span aria-hidden="true">&#8595;</span></button><div class="newin" id="newin" data-testid="new-thread-in" aria-live="polite" hidden></div><div class="cmds" id="cmds" role="listbox" aria-label="Commands" data-testid="commands" hidden></div><div class="tabs" id="tabs" role="tablist" aria-label="Composer tabs" data-testid="composer-tabs" hidden></div><div class="attach" id="attach"></div><textarea id="text" rows="2" placeholder="New thread: Enter sends, Shift+Enter for a new line" title="Enter sends after a 10 s countdown (Enter again or Send sends it now, Esc stops it to edit); the Send button sends at once. Shift+Enter adds a line. Paste or drop a screenshot to attach it." autofocus></textarea><div class="cool" id="cool" aria-live="polite"></div></div><button class="primary" id="send" type="submit" title="Send now, no countdown">Send</button></form>
 </aside>
 </div>
 <div id="toasts" data-testid="toasts"></div>
