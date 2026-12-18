@@ -59,7 +59,7 @@ button.help{float:right;margin-left:6px;padding:0 7px;min-width:22px;line-height
 .thread.asknew{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}.asked{display:inline-block;font-size:11px;font-weight:700;color:var(--on);background:var(--warn);border-radius:999px;padding:0 7px;margin-bottom:4px}
 button.line{display:flex;gap:8px;align-items:center;width:100%;min-width:0;padding:6px 10px;border:0;border-radius:8px;background:var(--panel);text-align:left}
 button.line:hover{background:var(--chip)}
-button.line.head{padding:2px 4px;margin:-2px 0 6px;background:transparent;font-weight:600}.featline{margin:-4px 4px 6px;font-size:12px;color:var(--mute)}.featline a{color:var(--accent)}button.line.head .gist{white-space:normal}button.line.head:hover{background:var(--chip)}
+button.line.head{padding:2px 4px;margin:-2px 0 6px;background:transparent;font-weight:600}.featline{margin:-4px 4px 6px;font-size:12px;color:var(--mute)}.featline a{color:var(--accent)}button.line.head .gist{white-space:normal}button.line.head:hover{background:var(--chip)}form.rename{flex:1;display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:-2px 0 6px;min-width:0}form.rename input{flex:1 1 12em;min-width:0;font:inherit;font-weight:600;padding:2px 6px}@media (pointer:coarse){form.rename input,form.rename button{min-height:44px}}
 button.line .gist{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .thread.folded>button.line{flex-wrap:wrap;row-gap:2px}.thread.folded>button.line .gist{flex:1 1 8em}
 button.line .n,button.line time{font-size:12px;color:var(--mute);white-space:nowrap}button.line .new{font-size:11px;font-weight:700;color:var(--on);background:var(--accent);border-radius:999px;padding:0 6px}
@@ -704,7 +704,7 @@ const JS = String.raw`
 // Connection: "connecting", "connected", or "disconnected" (retrying with backoff). Messages typed while disconnected
 // wait in this browser's outbox (localStorage) and send, in order, once brij is back.
 var KEY = "brij-outbox-" + location.port;
-var S = { search: "", cool: {}, closed: {}, requesting: {}, helping: {}, asking: {}, threadMountActions: {}, threadMountActionsLoading: {}, actions: null, threadMenu: null, approvals: [], deciding: {}, brij: null, messages: [], threads: {}, newByEffort: {}, effort: null, effortFollow: undefined, switchSeen: undefined, switchAsking: false, view: "open", replyTo: null, lastSent: {}, inflight: {}, attach: {}, lastAck: null, decisions: [], conn: "connecting", attempt: 0, nextAt: 0, lastPing: 0, why: "", authLost: false, outbox: loadOutbox(), flushing: false, includeParked: loadIncludeParked(), parkedByLink: loadParkedByLink(), parking: {} };
+var S = { search: "", cool: {}, closed: {}, requesting: {}, helping: {}, asking: {}, threadMountActions: {}, threadMountActionsLoading: {}, actions: null, threadMenu: null, approvals: [], deciding: {}, brij: null, messages: [], threads: {}, newByEffort: {}, effort: null, effortFollow: undefined, switchSeen: undefined, switchAsking: false, view: "open", replyTo: null, lastSent: {}, inflight: {}, attach: {}, lastAck: null, decisions: [], conn: "connecting", attempt: 0, nextAt: 0, lastPing: 0, why: "", authLost: false, outbox: loadOutbox(), flushing: false, includeParked: loadIncludeParked(), parkedByLink: loadParkedByLink(), parking: {}, editTitle: null, editTitleText: "", renaming: {} };
 var es = null;
 var retryTimer = null;
 var $ = function (id) { return document.getElementById(id); };
@@ -2531,6 +2531,11 @@ function renderSearchCount(shown, parked) {
 	n.hidden = false;
 	n.textContent = shown + (shown === 1 ? " match" : " matches") + (parked ? ", " + parked + " parked " + (parked === 1 ? "also matches" : "also match") : "");
 }
+// A thread's title: the one katy lists for it (a rename's, katy-rpc 1.27.6), else the one its first message gave it.
+function threadTitle(t) {
+	var info = S.threads && S.threads[t.id];
+	return (info && info.title) || (t.messages[0] && t.messages[0].title) || "";
+}
 function foldedLine(t) {
 	var first = t.messages[0];
 	var lead = t.messages.filter(function (m) { return m.from === "pilot"; })[0] || first;
@@ -2550,7 +2555,7 @@ function foldedLine(t) {
 	if (isParked(t)) line.appendChild(parkChip());
 
 	// A thread katy started with a title (katy:say --title) reads as its title, not its first line.
-	line.appendChild(gistLine(t, first.title || firstLine(first.text)));
+	line.appendChild(gistLine(t, threadTitle(t) || firstLine(first.text)));
 	if (lead.from === "pilot") line.appendChild(stateChip(lead));
 	// katy's note with nothing after it says it's katy's, not "0 replies".
 	if (first.from === "session" && !replies) line.appendChild(el("span", "n from", "from " + katyName()));
@@ -2937,14 +2942,13 @@ function feedAnchor(feed) {
 // An open thread's gist heads it: a second click on it (or Enter, Space) collapses it again, as the collapsed
 // view's gist expanded it.
 function threadHead(t) {
-	var first = t.messages[0];
 	var h = el("button", "line head");
 	h.type = "button";
 	h.setAttribute("data-testid", "thread-head");
 	h.setAttribute("aria-expanded", "true");
 	h.title = "Collapse this thread";
 	// A title (katy's) reads as the gist; an untitled thread's first line is right under it, so not again.
-	h.appendChild(el("span", "gist", first.title || ""));
+	h.appendChild(el("span", "gist", threadTitle(t)));
 	h.appendChild(el("span", "n", "\u25be"));
 	h.onclick = function (ev) { ev.stopPropagation(); var f = document.activeElement === h; stowThread(t.id); Fold.set(t.id, true); seen(t.id); holdOn(t.id); renderFeed(); refocus(t.id, f); };
 	return h;
@@ -2966,6 +2970,8 @@ function renderFeed() {
 	var focusT = ae && ae.matches && ae.matches('[data-testid="thread-line"], [data-testid="thread-head"]') && ae.closest("[data-thread]") ? ae.closest("[data-thread]").getAttribute("data-thread") : "";
 	// A Help button, the Actions button or one of its items keeps the keyboard focus through the redraw too.
 	var focusK = ae && ae.getAttribute ? ae.getAttribute("data-focus") : null;
+	// A title being renamed keeps its caret too.
+	var renCaret = focusK && focusK.indexOf("rename:") === 0 ? [ae.selectionStart, ae.selectionEnd] : null;
 	var typing = document.activeElement === replyText;
 	var caret = [replyText.selectionStart, replyText.selectionEnd];
 	sessionKept();
@@ -3022,7 +3028,7 @@ function renderFeed() {
 		box.setAttribute("data-thread", t.id);
 		if (S.view !== "approvals") {
 			var hr = el("div", "headrow");
-			hr.appendChild(threadHead(t));
+			hr.appendChild(S.editTitle === t.id ? renameForm(t) : threadHead(t));
 			if (pkc) hr.appendChild(parkChip());
 			if (!isApproval(t)) {
 				if (t.state === "open") hr.appendChild(threadMountActions(t));
@@ -3136,7 +3142,7 @@ function renderFeed() {
 		try { replyText.setSelectionRange(caret[0], caret[1]); } catch (err) {}
 	}
 	if (focusT) refocus(focusT, true);
-	if (focusK) { var fk = document.querySelector('[data-focus="' + focusK + '"]'); if (fk) fk.focus({ preventScroll: true }); }
+	if (focusK) { var fk = document.querySelector('[data-focus="' + focusK + '"]'); if (fk) fk.focus({ preventScroll: true }); if (fk && renCaret) { try { fk.setSelectionRange(renCaret[0], renCaret[1]); } catch (err) {} } }
 	placeFeed(feed, plan, anchor, grew);
 	armClosed();
 }
@@ -3567,6 +3573,8 @@ function actionsMenu(t, checking) {
 		if (isParked(t)) add("unpark", "Unpark", "Back among the open threads, and in every Sweep again", function () { parkThread(id, false); }, S.parking[id]);
 		else add("park", "Park", "Keep it for later (the Open list shows it with Include parked), out of the sweep's way, until you unpark it or say something here", function () { parkThread(id, true); }, S.parking[id]);
 	}
+	// Rename (katy-rpc 1.27.6): the title in place of the thread's head; offered only by a katy that retitles threads.
+	if (S.brij && S.brij.retitling) add("rename", "Rename", "Give this thread a clearer title: Enter saves it, Esc keeps the old one", function () { startRename(t); }, S.renaming[id]);
 	add("wrap", "Wrap up", k + " gives its finding, then closes the thread; work it started carries on", function () { requestClose(id); }, checking);
 	add("drop", "Drop it", k + " stops the work this thread started (nothing is deleted), gives its finding, then closes the thread", function () { threadAct(id, "drop"); }, false, "danger");
 	m.onkeydown = function (ev) {
@@ -3595,7 +3603,7 @@ function actionsMenu(t, checking) {
 }
 var actionsFocus = -1;
 var actionsShown = null;
-function refocusActions(id) { setTimeout(function () { var b = document.querySelector('[data-actions="' + id + '"]') || document.querySelector('[data-thread="' + id + '"] [data-testid="thread-line"]'); if (b) b.focus(); }, 0); }
+function refocusActions(id) { setTimeout(function () { if (S.editTitle === id) return focusRename(id); var b = document.querySelector('[data-actions="' + id + '"]') || document.querySelector('[data-thread="' + id + '"] [data-testid="thread-line"]'); if (b) b.focus(); }, 0); }
 function threadAct(id, kind, extra) {
 	if (S.replyTo === id) S.replyTo = null;
 	if (kind !== "snooze") S.asking[id] = kind;
@@ -3614,6 +3622,81 @@ function threadAct(id, kind, extra) {
 		if (r.body && r.body.reload) { notify("this page is older than brij: reloading", "info"); setTimeout(function () { location.reload(); }, 800); return; }
 		notify((r.body && r.body.error) || "not asked");
 	}).catch(function () { delete S.asking[id]; renderFeed(); notify("brij isn't answering"); });
+}
+// Rename (page-only, katy-rpc 1.27.6): the thread's head turns into its title, ready to edit; Enter or Save renames it,
+// Esc or Cancel keeps the old one. A redraw meanwhile keeps what was typed (S.editTitleText) and the focus (data-focus).
+var TITLE_MAX = 120;
+function startRename(t) {
+	S.editTitle = t.id;
+	S.editTitleText = (threadTitle(t) || firstLine((t.messages[0] && t.messages[0].text) || "")).slice(0, TITLE_MAX);
+	renderFeed();
+}
+function focusRename(id) {
+	var i = document.querySelector('[data-focus="rename:' + id + '"]');
+	if (i) { i.focus({ preventScroll: true }); i.select(); }
+}
+function cancelRename() {
+	var id = S.editTitle;
+	S.editTitle = null;
+	S.editTitleText = "";
+	renderFeed();
+	if (id) refocusActions(id);
+}
+function renameForm(t) {
+	var id = t.id;
+	var f = el("form", "rename");
+	f.setAttribute("data-testid", "rename-form");
+	f.setAttribute("aria-label", "Rename this thread");
+	var i = el("input", "");
+	i.type = "text";
+	i.maxLength = TITLE_MAX;
+	i.value = S.editTitleText;
+	i.setAttribute("aria-label", "New title for this thread");
+	i.setAttribute("data-testid", "rename-input");
+	i.setAttribute("data-focus", "rename:" + id);
+	i.setAttribute("enterkeyhint", "done");
+	i.oninput = function () { S.editTitleText = i.value; };
+	i.onkeydown = function (ev) { if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); cancelRename(); } };
+	var ok = el("button", "", S.renaming[id] ? "Saving\u2026" : "Save");
+	ok.type = "submit";
+	ok.disabled = Boolean(S.renaming[id]) || stale();
+	ok.setAttribute("data-testid", "rename-save");
+	var no = el("button", "small", "Cancel");
+	no.type = "button";
+	no.setAttribute("data-testid", "rename-cancel");
+	no.onclick = function (ev) { ev.stopPropagation(); cancelRename(); };
+	f.onclick = function (ev) { ev.stopPropagation(); };
+	f.onsubmit = function (ev) { ev.preventDefault(); ev.stopPropagation(); renameThread(id, i.value); };
+	f.appendChild(i);
+	f.appendChild(ok);
+	f.appendChild(no);
+	return f;
+}
+function renameThread(id, text) {
+	if (S.renaming[id]) return;
+	var title = String(text || "").replace(/\s+/g, " ").trim().slice(0, TITLE_MAX);
+	if (!title) { notify("give the thread a title"); focusRename(id); return; }
+	var t = threadList().filter(function (x) { return x.id === id; })[0];
+	if (t && title === threadTitle(t)) { cancelRename(); return; }
+	S.renaming[id] = true;
+	renderFeed();
+	api("/api/rename", { thread: id, title: title, key: APPROVER }).then(function (r) {
+		delete S.renaming[id];
+		if (r.ok) {
+			if (S.threads[id]) S.threads[id].title = r.body.title || title;
+			S.editTitle = null;
+			S.editTitleText = "";
+			renderFeed();
+			refocusActions(id);
+			toast("Renamed: " + (r.body.title || title), "info");
+			return;
+		}
+		// Refused: the title stays open with what was typed, to fix or cancel.
+		renderFeed();
+		if (r.body && r.body.reload) { notify("this page is older than brij: reloading", "info"); setTimeout(function () { location.reload(); }, 800); return; }
+		notify((r.body && r.body.error) || "not renamed");
+		focusRename(id);
+	}).catch(function () { delete S.renaming[id]; renderFeed(); notify("brij isn't answering"); });
 }
 // Park or Unpark a thread (page-only): katy marks it, and the next changed event moves it; marked here at once meanwhile.
 function parkThread(id, on) {

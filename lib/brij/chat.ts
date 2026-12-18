@@ -148,6 +148,8 @@ export function katyView(link: KatyLink) {
 		heroName: toKaty("hero", link.version),
 		// Whether this katy parks threads (katy-rpc 1.26.68): the page offers Park and Unpark only then.
 		...(link.state === "ready" && supports(link.version, ...PARKING) ? { parking: true } : {}),
+		// Whether this katy retitles threads (katy-rpc 1.27.6): the page offers Rename only then.
+		...(link.state === "ready" && supports(link.version, ...RETITLE) ? { retitling: true } : {}),
 		conversation: {
 			from: "katy",
 			ready: link.state === "ready",
@@ -303,7 +305,7 @@ export async function chatRoute(deps: ChatDeps & { feed: ChatFeed; json: Json; p
 		}
 		return true;
 	}
-	const PAGE_ONLY: Record<string, string> = { "/api/close-request": "ask to close a thread", "/api/help-request": "ask katy for help", "/api/thread-request": "ask katy about a thread", "/api/unsettle": "undo a settled answer", "/api/seen": "mark a thread seen", "/api/choose": "pick an option", "/api/proposal": "approve a proposal", "/api/park": "park a thread" };
+	const PAGE_ONLY: Record<string, string> = { "/api/close-request": "ask to close a thread", "/api/help-request": "ask katy for help", "/api/thread-request": "ask katy about a thread", "/api/unsettle": "undo a settled answer", "/api/seen": "mark a thread seen", "/api/choose": "pick an option", "/api/proposal": "approve a proposal", "/api/park": "park a thread", "/api/rename": "rename a thread" };
 	if (PAGE_ONLY[path] && !deps.pageOnly) return (json(res, 403, { error: `only brij's page can ${PAGE_ONLY[path]}: reload it`, reload: true }), true);
 	let view = feed.view();
 	const thread = str(b.thread, 80);
@@ -350,6 +352,16 @@ export async function chatRoute(deps: ChatDeps & { feed: ChatFeed; json: Json; p
 		const park = b.parked;
 		if (park && view.threads[thread]?.state !== "open") return (json(res, 409, { error: "only an open thread can be parked", state: view.threads[thread]?.state ?? null }), true);
 		return run(park ? "park" : "unpark", { thread, ...who }, (r) => ({ thread, parked: Boolean(r.parked), ...(typeof r.at === "string" ? { at: r.at } : {}), changed: Boolean(r.changed) }));
+	}
+	if (path === "/api/rename") {
+		// Rename (katy-rpc 1.27.6 `thread-title`): the pilot retitles any thread, katy's too, open or closed, when its first
+		// message made a poor title. katy isn't asked anything; it reads the new title with the thread.
+		if (!supports(katy.link().version, ...RETITLE)) return (json(res, 409, { error: "this katy predates renaming threads (katy-rpc 1.27.6): update the katy cape", code: "unsupported" }), true);
+		if (!known(thread)) return (json(res, 404, { error: `no thread ${thread}` }), true);
+		if (view.threads[thread]?.state === "deleted") return (json(res, 409, { error: "that thread was deleted", state: "deleted" }), true);
+		const title = typeof b.title === "string" ? b.title.replace(/\s+/g, " ").trim().slice(0, TITLE_MAX) : "";
+		if (!title) return (json(res, 400, { error: "give the thread a title", code: "invalid" }), true);
+		return run("thread-title", { thread, title, ...who }, (r) => ({ thread, title: typeof r.title === "string" ? r.title : title, changed: Boolean(r.changed) }));
 	}
 	if (path === "/api/unsettle") {
 		// Undo an answer katy settled from the pilot's typed word: the question's buttons are live again; katy hears it.
@@ -548,6 +560,11 @@ export const EFFORT_MATCH: [number, number, number] = [1, 26, 23];
 
 /** katy-rpc 1.26.68: the pilot parks a thread (out of the sweep's way) and unparks it; katy:thread marks it `parked`. */
 export const PARKING: [number, number, number] = [1, 26, 68];
+
+/** katy-rpc 1.27.6: the pilot retitles any thread (`thread-title`); katy:thread lists its new title. */
+export const RETITLE: [number, number, number] = [1, 27, 6];
+/** The longest title katy keeps for a thread. */
+export const TITLE_MAX = 120;
 
 /**
  * Focus on something new (the pilot says in words what Katy should focus on, and Katy starts a new effort with the pilot as

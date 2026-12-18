@@ -258,7 +258,7 @@ async function parkRoute(version: string, path: string, b: Record<string, unknow
 	const view = chatView({ threads: [{ id: "T", state: "open", checking: false, new: false, at, updatedAt: at }, { id: "C", state: "resolved", checking: false, new: false, at, updatedAt: at }], items: [] });
 	const calls: [string, Record<string, unknown>][] = [];
 	const out: { status: number; body: any }[] = [];
-	const katy = { link: () => ({ state: "ready", version }), call: async (method: string, params: Record<string, unknown>) => { calls.push([method, params]); return method === "park" ? { thread: params.thread, parked: true, at, changed: true } : method === "unpark" ? { thread: params.thread, parked: false, changed: false } : {}; } };
+	const katy = { link: () => ({ state: "ready", version }), call: async (method: string, params: Record<string, unknown>) => { calls.push([method, params]); return method === "park" ? { thread: params.thread, parked: true, at, changed: true } : method === "unpark" ? { thread: params.thread, parked: false, changed: false } : method === "thread-title" ? { thread: params.thread, title: params.title, at, changed: true } : {}; } };
 	const feed = { view: () => view, fresh: async () => view, refresh() {} };
 	await chatRoute({ katy, pilot: { user: "test-pilot", device: "d1" }, feed, json: (_res: unknown, status: number, body: unknown) => out.push({ status, body }), pageOnly, err() {} } as any, path, b, {} as any);
 	return { calls: calls.filter(([m]) => m !== "presence"), out: out[0]! };
@@ -283,6 +283,33 @@ test("/api/park parks or unparks a thread through katy's park and unpark (katy-r
 		assert.deepEqual([r.out.status, r.out.body.code, r.calls], [400, "invalid", []], `parked: ${JSON.stringify(bad)} is neither true nor false`);
 	}
 	const token = await parkRoute("1.26.68", "/api/park", { thread: "T", parked: true }, false);
+	assert.deepEqual([token.out.status, token.out.body.reload, token.calls], [403, true, []], "page-only: the pilot's own click");
+});
+
+test("katyView says retitling only for a ready katy-rpc 1.27.6 or later: an older katy's page offers no Rename", async () => {
+	const { katyView } = await import("./chat.ts");
+	const view = (version: string | null, state = "ready") => katyView({ state, version, presence: null } as any);
+	assert.equal(view("1.27.6").retitling, true);
+	assert.equal(view("1.28.0").retitling, true);
+	for (const v of [view("1.27.5"), view("1.26.80"), view(null), view("1.27.6", "starting")]) assert.equal("retitling" in v, false);
+});
+
+test("/api/rename retitles any thread, open or closed, through katy's thread-title (katy-rpc 1.27.6), page-only; an older katy refuses it", async () => {
+	const renamed = await parkRoute("1.27.6", "/api/rename", { thread: "T", title: "  Flaky\n login  " });
+	assert.deepEqual(renamed.calls, [["thread-title", { thread: "T", title: "Flaky login", pilot: "test-pilot", device: "d1", via: "brij" }]], "one line, trimmed");
+	assert.deepEqual(renamed.out, { status: 200, body: { thread: "T", title: "Flaky login", changed: true } });
+	const closed = await parkRoute("1.27.6", "/api/rename", { thread: "C", title: "Shipped" });
+	assert.deepEqual([closed.out.status, closed.calls.map(([m]) => m)], [200, ["thread-title"]], "a closed thread renames too");
+	const long = await parkRoute("1.27.6", "/api/rename", { thread: "T", title: "x".repeat(300) });
+	assert.equal((long.calls[0]![1].title as string).length, 120, "clipped to katy's longest title");
+	const old = await parkRoute("1.27.5", "/api/rename", { thread: "T", title: "New" });
+	assert.deepEqual([old.out.status, old.out.body.code, old.calls], [409, "unsupported", []]);
+	assert.equal((await parkRoute("1.27.6", "/api/rename", { thread: "nope", title: "New" })).out.status, 404);
+	for (const bad of [undefined, "", "   ", 7, null]) {
+		const r = await parkRoute("1.27.6", "/api/rename", { thread: "T", ...(bad === undefined ? {} : { title: bad }) });
+		assert.deepEqual([r.out.status, r.out.body.code, r.calls], [400, "invalid", []], `title: ${JSON.stringify(bad)}`);
+	}
+	const token = await parkRoute("1.27.6", "/api/rename", { thread: "T", title: "New" }, false);
 	assert.deepEqual([token.out.status, token.out.body.reload, token.calls], [403, true, []], "page-only: the pilot's own click");
 });
 
