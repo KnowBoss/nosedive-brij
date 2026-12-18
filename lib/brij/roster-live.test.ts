@@ -70,12 +70,12 @@ test("brij's roster feed coalesces a burst into one read, folds a change during 
 		await wait(120);
 		assert.equal(reads, 4, "three changes during a read: one more read");
 		assert.deepEqual(sent.slice(1), [{ agents: ["ada-voss busy"] }, { agents: ["ada-voss busy", "bo-reed busy"] }]);
-		// A /katy load that read the pool itself: the same pool isn't sent again.
-		feed.seen(pools[5]!);
+		// A change: sent, whatever one page loaded meanwhile (the feed knows only its last broadcast, so another tab's
+		// /katy load reading the new pool first can't hold it back from the pages still showing the old one).
+		assert.equal("seen" in feed, false, "no way for a load to mark a pool sent");
 		feed.poke();
-		await until(() => reads, (n) => n === 5, 2000, "a read after a load");
-		await wait(60);
-		assert.equal(sent.length, 3, "the pool a load just showed isn't sent");
+		await until(() => sent.length, (n) => n === 4, 2000, "the change after a load");
+		assert.deepEqual(sent[3], pools[5]);
 		// No page open (or katy not serving): no read at all.
 		wanted = false;
 		feed.poke();
