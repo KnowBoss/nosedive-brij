@@ -3860,22 +3860,32 @@ test("/katy shows a waiting agent's chip with what and age, an idle one's stale 
 	assert.equal(html.split('data-testid="katy-waiting"').length, 2, "one waiting chip");
 	assert.equal(html.split('data-testid="katy-stale-wait"').length, 2, "one stale-wait note");
 	const utc = (iso: string) => `${iso.slice(0, 10)} ${iso.slice(11, 16)} UTC`;
-	// An element's accessible name as a screen reader computes it from its content (a span or p has no aria-label here):
-	// its text, tags dropped and entities decoded; the visually hidden `.sr` text counts, the title doesn't.
-	const named = (inner: string) => inner.replace(/<[^>]+>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
+	const text = (inner: string) => inner.replace(/<[^>]+>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
+	// An element's accessible name, as accname computes it for these: a role that can be named (a generic span or a p
+	// can't), then its aria-labelledby, here its own id, so the text of its own content (hidden `.sr` text counts, a title
+	// doesn't).
+	const accName = (attrs: string, inner: string) => {
+		const role = /\brole="([^"]+)"/.exec(attrs)?.[1];
+		assert.ok(role && ["note", "group", "status", "region"].includes(role), `a nameable role, not ${role}`);
+		const id = /\bid="([^"]+)"/.exec(attrs)?.[1];
+		assert.equal(/\baria-labelledby="([^"]+)"/.exec(attrs)?.[1], id, "named by aria-labelledby, its own id");
+		return text(inner);
+	};
 	const row = (name: string) => new RegExp(`<li class="agent [^"]*" data-testid="katy-agent" data-agent="${name}"[^]*?</li>`).exec(html)![0];
-	const chip = /<span class="st waiting" data-testid="katy-waiting" title="([^"]*)">([^]*?<\/time><\/span>)<\/span>/.exec(row("ada-voss"))!;
+	const chip = /<span (class="st waiting" id="katy-wait-ada-voss"[^>]*)>([^]*?<\/time><\/span>)<\/span>/.exec(row("ada-voss"))!;
 	assert.ok(chip, "ada-voss's row has the chip");
-	// Readable without colour: its name says the state, what, age and since when, visible but for the start; the tooltip too.
-	assert.equal(named(chip[2]!), `waiting: CI on 1c4dcf6 · 4m, since ${utc(since)}`);
-	// The start is hidden to the eye only (`.sr`), and the age never wraps away from its dot.
+	// Readable without colour: it names itself from its own content, the state, what, age and since when, visible but for
+	// the start (`.sr`); the age never wraps away from its dot; the tooltip says it too.
+	assert.match(chip[1]!, /\baria-labelledby="katy-wait-ada-voss"/);
+	assert.equal(accName(chip[1]!, chip[2]!), `waiting: CI on 1c4dcf6 · 4m, since ${utc(since)}`);
 	assert.ok(chip[2]!.startsWith(`waiting: CI on 1c4dcf6 <span class="age">· 4m</span><span class="sr">, since <time datetime="${since}">`), chip[2]);
-	assert.equal(chip[1], `Waiting on CI on 1c4dcf6, since ${since} (4 min ago): background work of its own; Katy counts it busy until that work ends`);
-	const note = /<p class="note mute" data-testid="katy-stale-wait" title="([^"]*)">([^]*?)<\/p>/.exec(row("iris-quill"))!;
+	assert.equal(/\btitle="([^"]*)"/.exec(chip[1]!)![1], `Waiting on CI on 1c4dcf6, since ${since} (4 min ago): background work of its own; Katy counts it busy until that work ends`);
+	const note = /<p (class="note mute" id="katy-stale-iris-quill"[^>]*)>([^]*?)<\/p>/.exec(row("iris-quill"))!;
 	assert.ok(note, "iris-quill's row has the note");
-	assert.equal(named(note[2]!), `wait went stale: VM <booting>, waiting since ${utc(since)}, stale since ${utc(at)}`);
+	assert.match(note[1]!, /\baria-labelledby="katy-stale-iris-quill"/);
+	assert.equal(accName(note[1]!, note[2]!), `wait went stale: VM <booting>, waiting since ${utc(since)}, stale since ${utc(at)}`);
 	assert.ok(note[2]!.startsWith('wait went stale: VM &lt;booting&gt;<span class="sr">'), note[2]);
-	assert.match(note[1]!, /^It waited on VM &lt;booting&gt; since [^"]+, until Katy&#39;s waiting timeout turned it idle 30 min ago$/);
+	assert.match(/\btitle="([^"]*)"/.exec(note[1]!)![1]!, /^It waited on VM &lt;booting&gt; since [^"]+, until Katy&#39;s waiting timeout turned it idle 30 min ago$/);
 	// Neither in any other row.
 	for (const n of ["milo-hart", "otto-marsh", "nell-keane", "felix-lund", "june-pryce"]) assert.doesNotMatch(row(n), /katy-waiting|katy-stale-wait/, n);
 	// An older katy (no waiting field): no chip, no note.

@@ -5273,7 +5273,7 @@ function utcTime(iso: string): string {
 /**
  * A busy agent waiting on background work of its own (katy-rpc 1.27.5; poolView keeps `waiting` on busy agents only): a
  * chip "waiting: <what> · <age>" that wraps rather than clips, and, hidden to the eye but in its accessible name, since
- * when; the tooltip says the same for the mouse.
+ * when; the tooltip says the same for the mouse. A note named by its own content (role and aria-labelledby).
  */
 function waitChip(a: PoolAgent, now: number): string {
 	const w = a.waiting;
@@ -5282,7 +5282,9 @@ function waitChip(a: PoolAgent, now: number): string {
 	const when = ago(w.since, now);
 	const since = utcTime(w.since);
 	const tip = `Waiting on ${w.what}, since ${w.since}${when ? ` (${when})` : ""}: background work of its own; Katy counts it busy until that work ends`;
-	return `<span class="st waiting" data-testid="katy-waiting" title="${esc(tip)}">waiting: ${esc(w.what)}${short ? ` <span class="age">· ${esc(short)}</span>` : ""}${since ? `<span class="sr">, since ${since}</span>` : ""}</span>`;
+	// role="note" can be named, and aria-labelledby its own id names it from its own content: one wording, no label to drift.
+	const id = `katy-wait-${esc(a.name)}`;
+	return `<span class="st waiting" id="${id}" role="note" aria-labelledby="${id}" data-testid="katy-waiting" title="${esc(tip)}">waiting: ${esc(w.what)}${short ? ` <span class="age">· ${esc(short)}</span>` : ""}${since ? `<span class="sr">, since ${since}</span>` : ""}</span>`;
 }
 /**
  * An idle agent whose wait went stale (katy's waiting timeout turned it idle; poolView keeps `staleWait` on idle agents
@@ -5296,7 +5298,8 @@ function staleNote(a: PoolAgent, now: number): string {
 	const at = utcTime(w.at);
 	const tip = `It waited on ${w.what} since ${w.since}, until Katy's waiting timeout turned it idle${when ? ` ${when}` : ""}`;
 	const sr = since || at ? `<span class="sr">${since ? `, waiting since ${since}` : ""}${at ? `, stale since ${at}` : ""}</span>` : "";
-	return `<p class="note mute" data-testid="katy-stale-wait" title="${esc(tip)}">wait went stale: ${esc(w.what)}${sr}</p>`;
+	const id = `katy-stale-${esc(a.name)}`;
+	return `<p class="note mute" id="${id}" role="note" aria-labelledby="${id}" data-testid="katy-stale-wait" title="${esc(tip)}">wait went stale: ${esc(w.what)}${sr}</p>`;
 }
 function poolAgent(a: PoolAgent, now: number, canFire = false): string {
 	const rows: string[] = [];
