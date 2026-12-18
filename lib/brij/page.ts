@@ -734,7 +734,7 @@ const JS = String.raw`
 // Connection: "connecting", "connected", or "disconnected" (retrying with backoff). Messages typed while disconnected
 // wait in this browser's outbox (localStorage) and send, in order, once brij is back.
 var KEY = "brij-outbox-" + location.port;
-var S = { search: "", cool: {}, closed: {}, requesting: {}, helping: {}, asking: {}, threadMountActions: {}, threadMountActionsLoading: {}, actions: null, threadMenu: null, approvals: [], deciding: {}, brij: null, messages: [], threads: {}, newByEffort: {}, effort: null, effortFollow: undefined, switchSeen: undefined, switchAsking: false, view: "open", replyTo: null, tabs: loadTabs(), tabTrail: [], tabBack: {}, lastReply: null, lastSent: {}, inflight: {}, attach: {}, lastAck: null, decisions: [], conn: "connecting", attempt: 0, nextAt: 0, lastPing: 0, why: "", authLost: false, outbox: loadOutbox(), flushing: false, includeParked: loadIncludeParked(), parkedByLink: loadParkedByLink(), parking: {}, editTitle: null, editTitleText: "", renaming: {} };
+var S = { search: "", cool: {}, closed: {}, requesting: {}, helping: {}, asking: {}, threadMountActions: {}, threadMountActionsLoading: {}, actions: null, threadMenu: null, approvals: [], deciding: {}, brij: null, messages: [], threads: {}, newByEffort: {}, effort: null, effortFollow: undefined, switchSeen: undefined, switchAsking: false, view: loadView(), replyTo: null, tabs: loadTabs(), tabTrail: [], tabBack: {}, lastReply: null, lastSent: {}, inflight: {}, attach: {}, lastAck: null, decisions: [], conn: "connecting", attempt: 0, nextAt: 0, lastPing: 0, why: "", authLost: false, outbox: loadOutbox(), flushing: false, includeParked: loadIncludeParked(), parkedByLink: loadParkedByLink(), parking: {}, editTitle: null, editTitleText: "", renaming: {} };
 var es = null;
 var retryTimer = null;
 var $ = function (id) { return document.getElementById(id); };
@@ -760,6 +760,11 @@ function includeParkedSaved() { try { return localStorage.getItem(includeParkedK
 function loadIncludeParked() { var v = includeParkedSaved(); return v === "1" || v === "link"; }
 function loadParkedByLink() { return includeParkedSaved() === "link"; }
 function saveIncludeParked() { try { if (S.includeParked) localStorage.setItem(includeParkedKey(), S.parkedByLink ? "link" : "1"); else localStorage.removeItem(includeParkedKey()); } catch (e) {} }
+// The Snoozed tab (brij#91): this browser remembers it (localStorage), as it does Include parked, so a reload stays on it;
+// any other tab reloads on Open. Saved on each draw of the tabs, written only when it changes.
+function viewKey() { return "brij-view-" + location.port; }
+function loadView() { try { return localStorage.getItem(viewKey()) === "snoozed" ? "snoozed" : "open"; } catch (e) { return "open"; } }
+function saveView() { try { var on = S.view === "snoozed"; if (on === (localStorage.getItem(viewKey()) === "snoozed")) return; if (on) localStorage.setItem(viewKey(), "snoozed"); else localStorage.removeItem(viewKey()); } catch (e) {} }
 // Every write from this page carries its approver key: it proves the pilot acted here, which also brings them back from
 // away (auto-return: a click or typing in the chat means the pilot is back, with no toggle needed). Scrolling and
 // reading send nothing.
@@ -2798,6 +2803,8 @@ function foldedLine(t) {
 		line.appendChild(nw);
 	}
 	if (S.closed[t.id]) line.appendChild(el("span", "n", "closing\u2026"));
+	// A snoozed thread's row says till when (brij#91): Snooze collapses it, so this is where the Snoozed tab shows it.
+	if (isSnoozed(t)) { var zw = el("span", "n", "snoozed until " + snoozeWhen(S.threads[t.id].snoozed)); zw.setAttribute("data-testid", "thread-snoozed"); line.appendChild(zw); }
 	if (isNew(t)) line.insertBefore(askedBadge(), line.firstChild);
 	var tm = el("time", "", clock(lastAt));
 	line.appendChild(tm);
@@ -2852,8 +2859,9 @@ function includeParkedBox(ts) {
 	if (decides) { var dc = kindChip("decide", decides); dc.setAttribute("data-testid", "parked-decide"); lb.appendChild(dc); }
 	return lb;
 }
-// Whether a thread shows in this tab: Include parked off, the Open tab leaves out the parked ones (Sweep still sends them).
-function inFeed(t, view) { return inView(t, view) && (view !== "open" || S.includeParked || !isParked(t)); }
+// Whether a thread shows in this tab: Include parked off, the Open tab leaves out the parked ones (Sweep still sends them);
+// it always leaves out the snoozed ones, which the Snoozed tab lists (brij#91).
+function inFeed(t, view) { return inView(t, view) && (view !== "open" || ((S.includeParked || !isParked(t)) && !isSnoozed(t))); }
 // The open parked threads in this effort: of list (renderFeed's, already searched), or of every thread. The one
 // filter the Include parked box, the hidden ones' notes and Park's toast all count by, so they can't drift apart; it
 // applies the effort filter itself, so a caller's unfiltered list never counts another effort's parked threads.
@@ -2898,9 +2906,25 @@ function inView(t, view) {
 	if (view === "approvals") return isApproval(t);
 	if (view === "decisions") return Boolean(decisionThreads()[t.id]) && t.state !== "resolved";
 	if (isApproval(t)) return false;
+	if (view === "snoozed") return isSnoozed(t);
 	// A thread the session just closed counts as open until its countdown ends (sessionClosed).
 	if (S.closed[t.id]) return view === "open";
 	return view === "resolved" ? t.state === "resolved" : t.state !== "resolved";
+}
+// Snoozed (brij#91): an open thread whose snooze (katy-rpc 1.18.0) ends in the future; when it ends, in ms, else 0. katy
+// clears it when the snooze runs out, on any ask in the thread but a snooze, and on the pilot's next word there.
+function snoozedUntil(t) { var s = t.state !== "resolved" && S.threads && S.threads[t.id] && S.threads[t.id].snoozed; var at = s ? Date.parse(s) : NaN; return at > Date.now() ? at : 0; }
+function isSnoozed(t) { return Boolean(snoozedUntil(t)); }
+// The Snoozed tab lists the soonest to wake first.
+function bySnooze(a, b) { return snoozedUntil(a) - snoozedUntil(b); }
+// The soonest snooze's end redraws the list, so its thread leaves Snoozed and rejoins Open on time, with no reload
+// (katy's wake and recap follow it). One timer, set again on each draw of the tabs.
+var snoozeTimer = null;
+function armSnoozes() {
+	clearTimeout(snoozeTimer);
+	snoozeTimer = null;
+	var next = threadList().reduce(function (n, t) { var u = snoozedUntil(t); return u && (!n || u < n) ? u : n; }, 0);
+	if (next) snoozeTimer = setTimeout(function () { snoozeTimer = null; renderFeed(); }, Math.min(next - Date.now() + 100, 2147483647));
 }
 function renderViews(list) {
 	var box = $("views");
@@ -2910,6 +2934,9 @@ function renderViews(list) {
 	var aps = list.filter(isApproval).length;
 	var fresh = list.filter(function (t) { return inFeed(t, "open") && isNew(t); }).length;
 	var views = [["open", "Open (" + open + (fresh ? ", " + fresh + " new" : "") + ")"], ["resolved", "Closed (" + done + ")"]];
+	// Snoozed (N), beside Open: the threads Open leaves out while they're snoozed; there while any is, or while it's on.
+	var snz = list.filter(function (t) { return inView(t, "snoozed"); }).length;
+	if (snz || S.view === "snoozed") views.splice(1, 0, ["snoozed", "Snoozed (" + snz + ")"]);
 	var decs = list.filter(function (t) { return inView(t, "decisions"); }).length;
 	// The Away banner counts every effort's Decides; this tab, the selected effort's: say both when they differ.
 	var allDecs = threadList().filter(inSearch).filter(function (t) { return inView(t, "decisions"); }).length;
@@ -2925,6 +2952,7 @@ function renderViews(list) {
 	views.forEach(function (v) {
 		var b = el("button", S.view === v[0] ? "on" : "", v[1]);
 		if (v[0] === "decisions") b.setAttribute("data-testid", "view-decisions");
+		if (v[0] === "snoozed") { b.setAttribute("data-testid", "view-snoozed"); b.title = "The snoozed threads, the soonest to wake first: each rejoins Open when its snooze ends or you write in it"; }
 		b.onclick = function () { S.view = v[0]; if (v[2]) S.effort = v[2]; toBottomNext = true; renderFeed(); };
 		box.appendChild(b);
 	});
@@ -2950,6 +2978,8 @@ function renderViews(list) {
 	renderHidden(note);
 	if (byLink) note.appendChild(parkedWhyLine());
 	renderSweep();
+	saveView();
+	armSnoozes();
 }
 // Ticked by a link, the box's why is on its tooltip, which a touch screen never shows: there it's also a short muted
 // line under the tabs (the row scrolls sideways on a phone), till the pilot ticks or unticks the box. With a mouse
@@ -2971,7 +3001,7 @@ function renderHidden(box) {
 	var f = filterEffort();
 	var line = el("div", "hidden-note");
 	line.setAttribute("data-testid", "effort-hidden");
-	line.appendChild(el("span", "", n + " more " + (searching() ? "matching " : "") + (S.view === "resolved" ? "closed " : S.view === "decisions" ? "Decide " : "") + "thread" + (n === 1 ? " is" : "s are") + (f === "hero" ? " in efforts" : " in other efforts or none") + ", not shown under " + effortLabel(f) + "."));
+	line.appendChild(el("span", "", n + " more " + (searching() ? "matching " : "") + (S.view === "resolved" ? "closed " : S.view === "decisions" ? "Decide " : S.view === "snoozed" ? "snoozed " : "") + "thread" + (n === 1 ? " is" : "s are") + (f === "hero" ? " in efforts" : " in other efforts or none") + ", not shown under " + effortLabel(f) + "."));
 	var all = el("button", "linkish", "Show all");
 	all.type = "button";
 	all.setAttribute("data-testid", "show-all");
@@ -3018,7 +3048,7 @@ function sweepScope() {
 function isParked(t) { return t.state !== "resolved" && Boolean(S.threads && S.threads[t.id] && S.threads[t.id].parked); }
 // What the threads weigh toward Sweep's marks: 1 each, a parked one PARKED_SWEEP_WEIGHT (katy's weight).
 function sweepWeight(ts) { return ts.reduce(function (w, t) { return w + (isParked(t) ? PARKED_SWEEP_WEIGHT : 1); }, 0); }
-function sweepLabel() { return (searching() ? "matching " : "") + (S.view === "resolved" ? "closed" : S.view === "decisions" ? "Decide" : "open") + " threads in " + effortLabel(filterEffort()); }
+function sweepLabel() { return (searching() ? "matching " : "") + (S.view === "resolved" ? "closed" : S.view === "decisions" ? "Decide" : S.view === "snoozed" ? "snoozed" : "open") + " threads in " + effortLabel(filterEffort()); }
 // How full a Sweep would be (it sends at most SWEEP_MAX): "" below 75% of the cap, "near" from there up to the cap, "over"
 // past it. The button shows it in colour (amber, red), bold with a mark (a dot, "!"), and says it in its tooltip and label;
 // it shows no count of its own.
@@ -3271,6 +3301,7 @@ function renderFeed() {
 	// New threads keep their place by activity (newest last, like the rest), marked New (new ones pinned at the top
 	// were confusing; they go at the bottom, like the rest).
 	if (S.view === "approvals") shown.reverse();
+	if (S.view === "snoozed") shown.sort(bySnooze);
 	renderSearchCount(shown.filter(inSearch).length, hiddenParked.filter(inSearch).length);
 	if (!conversationReady()) {
 		words = -1;
@@ -3286,13 +3317,13 @@ function renderFeed() {
 	var hp = searching() ? hiddenParked.filter(inSearch).length : hiddenParked.length;
 	var hpNote = hp ? " " + hp + " parked " + (hp === 1 ? "thread" : "threads") + (searching() ? (hp === 1 ? " matches but" : " match but") : "") + (hp === 1 ? " is" : " are") + " hidden: tick Include parked to see " + (hp === 1 ? "it" : "them") + "." : "";
 	if (!shown.length && searching()) {
-		var sv = S.view === "resolved" ? "closed" : S.view === "decisions" ? "Decide" : S.view === "approvals" ? "approval" : "open";
+		var sv = S.view === "resolved" ? "closed" : S.view === "decisions" ? "Decide" : S.view === "approvals" ? "approval" : S.view === "snoozed" ? "snoozed" : "open";
 		var se = el("div", "mute", "No " + sv + " threads match \u201c" + S.search.trim() + "\u201d" + (filtering() && filterEffort() !== "*" ? " under " + effortLabel(filterEffort()) : "") + "." + hpNote + " Esc clears the search.");
 		se.id = "empty";
 		se.setAttribute("data-testid", "search-empty");
 		feed.appendChild(se);
 	} else if (!shown.length && !(S.view === "open" && S.outbox.length)) {
-		var e = el("div", "mute", S.view === "resolved" ? "No closed threads." : S.view === "approvals" ? "No approvals." : "No open threads." + hpNote + " Say something to " + katyName() + ".");
+		var e = el("div", "mute", S.view === "resolved" ? "No closed threads." : S.view === "approvals" ? "No approvals." : S.view === "snoozed" ? "No snoozed threads: each is back in Open." : "No open threads." + hpNote + " Say something to " + katyName() + ".");
 		e.id = "empty";
 		feed.appendChild(e);
 	}
@@ -3841,6 +3872,9 @@ function actionsMenu(t, checking) {
 	add("help", "Explain / help", k + " explains this thread in plain words and recommends a safe way on", function () { askHelp(id, null); });
 	var rec = openRecommendation(t);
 	if (rec) add("proceed", "Go with your recommendation: " + rec.label, "Picks " + rec.label + " as if you clicked it; " + k + " then acts on it (Undo on the question)", function () { threadAct(id, "proceed", { message: rec.id }); });
+	// Wake now (brij#91): a snoozed thread back in Open early. katy wakes a thread on any ask in it but a snooze, so this
+	// asks Where's this at?, and katy recaps there as at a snooze's end. Snooze 1 hour or until tomorrow changes its snooze.
+	if (isSnoozed(t)) add("wake", "Wake now", "Back in Open now: " + k + " recaps where it's at, here, as when a snooze ends", function () { threadAct(id, "status"); });
 	var hour = new Date(Date.now() + 3600000);
 	add("snooze-hour", "Snooze 1 hour", k + " raises nothing here until " + clock(hour.toISOString()) + "; your next word here wakes it", function () { threadAct(id, "snooze", { until: hour.toISOString() }); Fold.set(id, true); });
 	var morning = tomorrowAt9();
@@ -3891,7 +3925,8 @@ function threadAct(id, kind, extra) {
 		delete S.asking[id];
 		if (r.ok) {
 			if (S.threads[id] && kind === "snooze") S.threads[id].snoozed = r.body.until || null;
-			else if (S.threads[id]) S.threads[id].asked = S.threads[id].asked || kind;
+			// Any other ask wakes a snoozed thread, as katy does: it rejoins Open at once.
+			else if (S.threads[id]) { S.threads[id].asked = S.threads[id].asked || kind; S.threads[id].snoozed = null; }
 			renderFeed();
 			return;
 		}
@@ -4328,7 +4363,8 @@ window.brijOpenThread = function (id) {
 	// Where the feed was, for Esc to go back to once the thread's tab closes (a Sweep's row: the Sweep thread).
 	var back = feedAnchor($("feed"));
 	S.effort = "*";
-	S.view = "open";
+	// A snoozed thread opens on the Snoozed tab, where it shows (brij#91); any other on Open.
+	S.view = threadList().some(function (t) { return t.id === id && isSnoozed(t); }) ? "snoozed" : "open";
 	clearSearch();
 	// A parked thread opened from elsewhere ticks Include parked, so it shows (and stays ticked till the pilot unticks it).
 	// The box then says a link ticked it (S.parkedByLink), so parked threads showing are explained.

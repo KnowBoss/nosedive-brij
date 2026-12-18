@@ -1925,7 +1925,7 @@ test("page says how many threads the effort filter hides, with Show all, and kee
 	const deps: Record<string, unknown> = {
 		S, $: (id: string) => (id === "viewsnote" ? note : views), el: dom.el, isNew: () => false, threadList: () => all, inEffort, filterEffort: () => S.effort ?? "audit-log",
 		effortLabel: (k: string) => (k === "hero" ? "Hero (no effort)" : k === "*" ? "All" : k), anyExpanded: () => false, Fold: { setAll() {} }, stowThread() {}, renderFeed: () => redraws++, toBottomNext: false, renderSweep() {},
-		inSearch, searching: () => Boolean(String(S.search ?? "").trim()), isParked: () => false, parkedInEffort: () => [], inFeed: (x: { state: string }, v: string) => (v === "resolved" ? x.state === "resolved" : x.state !== "resolved"),
+		inSearch, searching: () => Boolean(String(S.search ?? "").trim()), isParked: () => false, saveView() {}, parkedInEffort: () => [], inFeed: (x: { state: string }, v: string) => (v === "resolved" ? x.state === "resolved" : x.state !== "resolved"),
 	};
 	const renderViews = new Function(...Object.keys(deps), `${src}; return renderViews;`)(...Object.values(deps)) as (list: unknown[]) => void;
 	// The note is its own line under the tabs (#viewsnote), so the phone's one scrolling tab row can't hide it.
@@ -2160,7 +2160,7 @@ test("page's Actions menu takes the focus once placed, without scrolling the fee
 	const S = { actions: "t1", brij: {}, parking: {}, threads: { t1: { state: "open" } } };
 	const deps = (focus: number): Record<string, unknown> => ({
 		S, el: dom.el, katyName: () => "Katy", openRecommendation: () => null, clock: () => "9:00", tomorrowAt9: () => new Date(), stale: () => false, threadAct() {}, askHelp() {}, requestClose() {},
-		Fold: { set() {} }, parkThread() {}, isParked: () => false,
+		Fold: { set() {} }, parkThread() {}, isParked: () => false, isSnoozed: () => false,
 		requestAnimationFrame: (f: () => void) => frames.push(f), renderFeed() {}, refocusActions() {}, placeMenu: (_m: unknown, scroll: boolean) => log.push(`place ${scroll}`), actionsShown: null, actionsFocus: focus, document: dom.document,
 	});
 	const open = (focus: number) => {
@@ -2211,7 +2211,7 @@ function decides(S: Record<string, unknown>, over: { document?: Record<string, u
 	const deps: Record<string, unknown> = {
 		S, el: dom.el, document: { ...dom.document, createElement: (tag: string) => dom.el(tag), createTextNode: (text: string) => dom.el("#text", "", text), ...doc }, stale: () => false, APPROVER: "KEY", notify: () => {}, clock: (t: string) => t, katyName: () => "katy", settledNote: () => dom.el("span"),
 		api: (path: string, body: unknown) => { asked.push([path, body]); return new Promise(() => {}); },
-		activeAt: () => "2026-12-10T16:41:00.000Z", Fold: { since: () => null, set: () => {} }, stateChip: () => dom.el("span"), isNew: () => false, askedBadge: () => dom.el("span"), seen: () => {}, holdOn: () => {}, renderFeed: () => {}, refocus: () => {}, isParked: () => false, parkChip: () => dom.el("span", "parkchip", "Parked"), threadList: () => [],
+		activeAt: () => "2026-12-10T16:41:00.000Z", Fold: { since: () => null, set: () => {} }, stateChip: () => dom.el("span"), isNew: () => false, askedBadge: () => dom.el("span"), seen: () => {}, holdOn: () => {}, renderFeed: () => {}, refocus: () => {}, isParked: () => false, isSnoozed: () => false, parkChip: () => dom.el("span", "parkchip", "Parked"), threadList: () => [],
 		...rest,
 	};
 	const fns = new Function(...Object.keys(deps), `${src}; return { optionsBox, foldedLine };`)(...Object.values(deps)) as { optionsBox: (o: unknown) => FakeEl; foldedLine: (t: unknown) => FakeEl };
@@ -3020,7 +3020,7 @@ test("page: a view in the frame opens a thread in the chat (brijOpenThread): eve
 	const clear = html.slice(html.indexOf("var searchFrom = null;"), html.indexOf("function renderSearchCount("));
 	const threads = [{ id: "t-1", state: "open", messages: [{}] }, { id: "p-1", state: "open", messages: [{}] }, { id: "c-1", state: "resolved", messages: [{}] }, { id: "a-1", state: "open", messages: [{ approval: {} }] }];
 	const saved: unknown[] = [];
-	const deps = { window, document, S, Fold, sheet: (on: boolean) => { closed = !on; }, renderFeed: () => rendered++, setTimeout: (fn: () => void) => fn(), clearTimeout: () => {}, $: (id: string) => (id === "tsearch" ? box : null), threadList: () => threads, isParked: (t: { id: string }) => t.id === "p-1", saveIncludeParked: () => saved.push(S.includeParked), feedAnchor: () => "where the feed was", isApproval: (t: { messages: { approval?: unknown }[] }) => Boolean(t.messages[0]!.approval), openTab: (id: string, back: unknown) => opened.push([id, back]), showTab: () => {} };
+	const deps = { window, document, S, Fold, sheet: (on: boolean) => { closed = !on; }, renderFeed: () => rendered++, setTimeout: (fn: () => void) => fn(), clearTimeout: () => {}, $: (id: string) => (id === "tsearch" ? box : null), threadList: () => threads, isParked: (t: { id: string }) => t.id === "p-1", isSnoozed: () => false, saveIncludeParked: () => saved.push(S.includeParked), feedAnchor: () => "where the feed was", isApproval: (t: { messages: { approval?: unknown }[] }) => Boolean(t.messages[0]!.approval), openTab: (id: string, back: unknown) => opened.push([id, back]), showTab: () => {} };
 	new Function(...Object.keys(deps), `${clear}${html.slice(start, end)}`)(...Object.values(deps));
 	window.brijOpenThread!("t-1");
 	assert.deepEqual([S.effort, S.view, opened, unfolded, rendered, closed], ["*", "open", [["t-1", "where the feed was"]], [], 0, true], "an open thread opens as a reply tab (brij#160), where the feed was kept for Esc");
@@ -3778,7 +3778,7 @@ function parkedViews(S: Record<string, any>, threads: { id: string; state: strin
 	const deps: Record<string, unknown> = {
 		S, $: (id: string) => (id === "views" ? views : id === "viewsnote" ? note : null), el: dom.el, threadList: () => threads, inEffort: () => true, inSearch: () => true, searching: () => false,
 		inView: (t: { state: string }, v: string) => (v === "open" ? t.state === "open" : v === "resolved" ? t.state === "resolved" : false), isApproval: () => false,
-		isParked: (t: { id: string }) => Boolean(S.threads[t.id]?.parked), isNew: (t: { id: string }) => fresh.has(t.id), kindChip, katyName: () => "Katy",
+		isParked: (t: { id: string }) => Boolean(S.threads[t.id]?.parked), isSnoozed: () => false, saveView() {}, armSnoozes() {}, isNew: (t: { id: string }) => fresh.has(t.id), kindChip, katyName: () => "Katy",
 		saveIncludeParked: () => log.push(`save:${S.includeParked}`), renderFeed: () => log.push("redraw"), anyExpanded: () => false, Fold: {}, stowThread() {},
 		renderHidden: (b: FakeEl) => { b.textContent = ""; }, renderSweep() {}, toBottomNext: false,
 	};
@@ -3945,7 +3945,7 @@ test("page: off, the Open list hides parked threads; on, they keep their place b
 	const counts: unknown[] = [];
 	const drawThread = (t: { id: string }) => { const d = dom.el("div", isParked(t) ? "thread open parked" : "thread open"); d.setAttribute("data-thread", t.id); feed.appendChild(d); };
 	const deps: Record<string, unknown> = {
-		S, feed, el: dom.el, drawThread, isParked, inSearch, shownInSearch: inSearch, threadList: () => threads, inEffort: () => true, inView: () => true,
+		S, feed, el: dom.el, drawThread, isParked, isSnoozed: () => false, inSearch, shownInSearch: inSearch, threadList: () => threads, inEffort: () => true, inView: () => true,
 		byActivity: (a: { at: number }, b: { at: number }) => a.at - b.at, renderViews() {}, renderSearchCount: (...a: unknown[]) => counts.push(a), conversationReady: () => true, conversationWhy: () => "",
 		syncComposer() {}, searching: () => S.search !== "", katyName: () => "Katy", effortLabel: (x: string) => x, filtering: () => false, filterEffort: () => "*",
 	};
@@ -3977,6 +3977,132 @@ test("page: off, the Open list hides parked threads; on, they keep their place b
 	assert.deepEqual([chip.textContent, chip.attrs["data-testid"], chip.className], ["Parked", "parked-chip", "parkchip"]);
 });
 
+// Snoozed threads (brij#91): Open leaves them out while they're snoozed; the Snoozed tab lists only them, the soonest first.
+/** The tabs row, inFeed, inView and the snooze helpers, against the fake DOM, a clock the test moves and a fake timer. */
+function snoozedViews(S: Record<string, any>, threads: { id: string; state: string }[], at: { now: number }) {
+	const html = page("n");
+	const inFeedSrc = /function inFeed\(t, view\) \{[^\n]*\}/.exec(html)![0];
+	const src = `${inFeedSrc}\n${html.slice(html.indexOf("function isApproval(t)"), html.indexOf("// Whether any of these threads is expanded"))}`;
+	const dom = fakeDom();
+	const views = dom.el("div");
+	const note = dom.el("div");
+	const timers: { fn: () => void; ms: number }[] = [];
+	const log = { redraws: 0, saves: 0 };
+	class Clock extends Date { static now() { return at.now; } }
+	const deps: Record<string, unknown> = {
+		S, Date: Clock, $: (id: string) => (id === "viewsnote" ? note : views), el: dom.el, isNew: () => false, threadList: () => threads, inEffort: () => true, filterEffort: () => "*", effortLabel: (k: string) => k,
+		anyExpanded: () => false, Fold: { setAll() {} }, stowThread() {}, renderFeed: () => log.redraws++, toBottomNext: false, renderSweep() {}, inSearch: () => true, searching: () => false,
+		isParked: () => false, parkedInEffort: () => [], saveView: () => log.saves++,
+		setTimeout: (fn: () => void, ms: number) => timers.push({ fn, ms }), clearTimeout: (n: number | null) => { if (n) timers[n - 1]!.fn = () => {}; },
+	};
+	const f = new Function(...Object.keys(deps), `${src}; return { renderViews, inFeed, inView, isSnoozed, bySnooze };`)(...Object.values(deps)) as {
+		renderViews: (l: unknown[]) => void; inFeed: (t: unknown, v: string) => boolean; inView: (t: unknown, v: string) => boolean; isSnoozed: (t: unknown) => boolean; bySnooze: (a: unknown, b: unknown) => number;
+	};
+	const draw = () => { f.renderViews(threads); return views.childNodes; };
+	return { ...f, draw, tabs: () => draw().map((b) => b.textContent), timers, log };
+}
+
+test("page: a Snoozed (N) tab beside Open lists only the snoozed threads, soonest first; Open leaves them out, and one whose snooze ends rejoins Open with no reload", () => {
+	const t0 = Date.parse("2026-12-18T10:00:00.000Z");
+	const at = { now: t0 };
+	const threads = [["t1", "open"], ["s1", "open"], ["s2", "open"], ["s3", "open"], ["c1", "resolved"]].map(([id, state]) => ({ id: id!, state: state!, messages: [{}] }));
+	const S: Record<string, any> = {
+		view: "open", closed: {}, decisions: [], approvals: [], includeParked: false,
+		// s3's snooze ran out (katy hasn't woken it yet), and a closed thread's snooze counts for nothing.
+		threads: { t1: {}, s1: { snoozed: "2026-12-18T11:00:00.000Z" }, s2: { snoozed: "2026-12-18T10:30:00.000Z" }, s3: { snoozed: "2026-12-18T09:00:00.000Z" }, c1: { snoozed: "2026-12-18T12:00:00.000Z" } },
+	};
+	const v = snoozedViews(S, threads, at);
+	assert.deepEqual(v.tabs(), ["Open (2)", "Snoozed (2)", "Closed (1)", "Expand all"], "Open leaves out the two snoozed threads; Snoozed counts them");
+	assert.deepEqual(threads.filter((t) => v.inFeed(t, "open")).map((t) => t.id), ["t1", "s3"]);
+	assert.deepEqual(threads.filter((t) => v.inFeed(t, "snoozed")).map((t) => t.id), ["s1", "s2"], "only the threads snoozed till a time still to come");
+	assert.deepEqual(threads.filter((t) => v.isSnoozed(t)).sort(v.bySnooze).map((t) => t.id), ["s2", "s1"], "the soonest to wake first");
+	const tab = v.draw()[1]!;
+	assert.equal(tab.attrs["data-testid"], "view-snoozed");
+	assert.match(tab.title, /rejoins Open when its snooze ends or you write in it/);
+	tab.onclick!();
+	assert.deepEqual([S.view, v.log.redraws], ["snoozed", 1]);
+	assert.equal(v.draw()[1]!.className, "on");
+	assert.ok(v.log.saves > 0, "each draw of the tabs saves the tab");
+	// The soonest snooze's end is armed; once it passes, the redraw puts s2 back in Open.
+	const timer = v.timers.at(-1)!;
+	assert.equal(timer.ms, 30 * 60000 + 100);
+	at.now = Date.parse("2026-12-18T10:30:00.200Z");
+	timer.fn();
+	assert.equal(v.log.redraws, 2, "the list redraws when the snooze ends");
+	assert.deepEqual(v.tabs(), ["Open (3)", "Snoozed (1)", "Closed (1)", "Expand all"]);
+	assert.equal(v.timers.at(-1)!.ms, Date.parse("2026-12-18T11:00:00.000Z") - at.now + 100, "then the next one");
+	// The pilot's word (katy clears the snooze) or the last snooze ending: the tab stays at 0 while it's on, and goes after.
+	delete S.threads.s1.snoozed;
+	const armed = v.timers.length;
+	assert.deepEqual(v.tabs(), ["Open (4)", "Snoozed (0)", "Closed (1)", "Expand all"]);
+	assert.equal(v.timers.length, armed, "nothing snoozed: no timer");
+	S.view = "open";
+	assert.deepEqual(v.tabs(), ["Open (4)", "Closed (1)", "Expand all"], "nothing snoozed: no Snoozed tab");
+	// An older katy sends no snoozed: nothing changes.
+	assert.equal(v.isSnoozed({ id: "zz", state: "open" }), false);
+	const html = page("n");
+	assert.ok(html.includes('if (S.view === "snoozed") shown.sort(bySnooze);'), "the feed lists them soonest first");
+	assert.ok(html.includes('S.view === "snoozed" ? "No snoozed threads: each is back in Open."'), "an empty Snoozed tab says where they went");
+	assert.ok(html.includes("\tsaveView();\n\tarmSnoozes();\n}"), "each draw of the tabs saves the tab and arms the next snooze's end");
+});
+
+test("page: the Snoozed tab is remembered in this browser, per brij, across a reload; any other tab reloads on Open; a broken storage reads as Open", () => {
+	const html = page("n");
+	assert.ok(html.includes("view: loadView(), replyTo"), "read from this browser on each load");
+	const src = html.slice(html.indexOf("// Include parked (the Open tab's checkbox)"), html.indexOf("// Every write from this page carries"));
+	const store = new Map<string, string>();
+	let writes = 0;
+	const localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => { writes++; store.set(k, v); }, removeItem: (k: string) => { writes++; store.delete(k); } };
+	const S: Record<string, unknown> = { view: "open" };
+	const make = (ls: unknown) => new Function("S", "localStorage", "location", `${src}; return { loadView, saveView };`)(S, ls, { port: "4100" }) as { loadView: () => string; saveView: () => void };
+	const f = make(localStorage);
+	assert.equal(f.loadView(), "open", "Open by default");
+	f.saveView();
+	assert.deepEqual([store.size, writes], [0, 0], "on Open, nothing to write");
+	S.view = "snoozed";
+	f.saveView();
+	f.saveView();
+	assert.deepEqual([[...store], writes], [[["brij-view-4100", "snoozed"]], 1], "written once, not on every draw");
+	assert.equal(f.loadView(), "snoozed");
+	S.view = "decisions";
+	f.saveView();
+	assert.deepEqual([store.size, f.loadView()], [0, "open"], "another tab reloads on Open");
+	const broken = make({ getItem() { throw new Error("denied"); }, setItem() { throw new Error("denied"); }, removeItem() { throw new Error("denied"); } });
+	assert.equal(broken.loadView(), "open");
+	assert.doesNotThrow(() => broken.saveView());
+});
+
+test("page: a snoozed thread's row says till when, its Actions offer Wake now (Where's this at?, which wakes it) and a new snooze, and a link to it opens the Snoozed tab", () => {
+	const html = page("n", "KEY");
+	// The folded row: Snooze collapses a thread, so its row carries the time.
+	const S = { decisions: [], closed: {}, threads: { s1: { snoozed: "2026-12-18T11:00:00.000Z" } } };
+	const row = decides(S, { isSnoozed: () => true, snoozeWhen: (iso: string) => `when ${iso}` }).foldedLine({ id: "s1", state: "open", messages: [{ id: "m1", from: "pilot", text: "Ship it", at: "2026-12-18T09:00:00.000Z", replies: [] }] });
+	const chip = row.childNodes.find((c) => c.attrs["data-testid"] === "thread-snoozed")!;
+	assert.equal(chip.textContent, "snoozed until when 2026-12-18T11:00:00.000Z");
+	const plain = decides(S).foldedLine({ id: "t1", state: "open", messages: [{ id: "m2", from: "pilot", text: "Hi", at: "2026-12-18T09:00:00.000Z", replies: [] }] });
+	assert.equal(plain.childNodes.find((c) => c.attrs["data-testid"] === "thread-snoozed"), undefined, "a thread not snoozed: no time");
+	// Actions: Wake now before the snoozes, which change the snooze; it asks Where's this at?.
+	const dom = fakeDom();
+	const acts: unknown[] = [];
+	const deps: Record<string, unknown> = {
+		S: { actions: "s1", brij: {}, parking: {}, threads: S.threads }, el: dom.el, katyName: () => "Katy", openRecommendation: () => null, clock: () => "9:00", tomorrowAt9: () => new Date(), stale: () => false,
+		threadAct: (...a: unknown[]) => acts.push(a), askHelp() {}, requestClose() {}, Fold: { set() {} }, parkThread() {}, isParked: () => false, isSnoozed: () => true,
+		requestAnimationFrame() {}, setTimeout() {}, renderFeed() {}, refocusActions() {}, placeMenu() {}, actionsShown: null, actionsFocus: -1, document: dom.document,
+	};
+	const menu = new Function(...Object.keys(deps), `${html.slice(html.indexOf("function actionsMenu(t, checking)"), html.indexOf("var actionsFocus = -1;"))}; return actionsMenu;`)(...Object.values(deps)) as (t: unknown, checking: boolean) => FakeEl;
+	const items = menu({ id: "s1", state: "open", messages: [] }, false).childNodes[1]!.childNodes;
+	assert.deepEqual(items.map((x) => x.attrs["data-action"]), ["status", "help", "wake", "snooze-hour", "snooze-tomorrow", "wrap", "drop"]);
+	const wake = items[2]!;
+	assert.match(wake.textContent, /^Wake now/);
+	assert.match(wake.title, /^Back in Open now: Katy recaps where it's at, here/);
+	wake.onclick!({ stopPropagation() {} });
+	assert.deepEqual(acts, [["s1", "status"]]);
+	// katy wakes a thread on any ask in it but a snooze: the page clears it at once, so the thread rejoins Open.
+	assert.ok(html.includes("else if (S.threads[id]) { S.threads[id].asked = S.threads[id].asked || kind; S.threads[id].snoozed = null; }"));
+	// A link (a view in the frame) to a snoozed thread opens the Snoozed tab, where it shows.
+	assert.ok(html.includes('S.view = threadList().some(function (t) { return t.id === id && isSnoozed(t); }) ? "snoozed" : "open";'));
+});
+
 test("page: a parked thread's time reads as a snooze's within the week and as a full date past it; a malformed one says no time", () => {
 	const html = page("n");
 	const now = Date.parse("2026-12-16T12:00:00.000Z");
@@ -3995,7 +4121,7 @@ function actionsMenuOf(S: Record<string, unknown>, t: { id: string; state: strin
 	const parked: [string, boolean][] = [];
 	const deps: Record<string, unknown> = {
 		S, el: dom.el, katyName: () => "Katy", openRecommendation: () => null, clock: () => "9:00", tomorrowAt9: () => new Date(), stale: () => false, threadAct() {}, askHelp() {}, requestClose() {},
-		Fold: { set() {} }, parkThread: (id: string, on: boolean) => parked.push([id, on]), isParked: (x: { id: string }) => Boolean((S.threads as Record<string, { parked?: unknown }>)[x.id]?.parked),
+		Fold: { set() {} }, parkThread: (id: string, on: boolean) => parked.push([id, on]), isSnoozed: () => false, isParked: (x: { id: string }) => Boolean((S.threads as Record<string, { parked?: unknown }>)[x.id]?.parked),
 		requestAnimationFrame() {}, setTimeout() {}, renderFeed() {}, refocusActions() {}, placeMenu() {}, actionsShown: null, actionsFocus: -1, document: dom.document,
 	};
 	const menu = new Function(...Object.keys(deps), `${html.slice(html.indexOf("function actionsMenu(t, checking)"), html.indexOf("var actionsFocus = -1;"))}; return actionsMenu;`)(...Object.values(deps)) as (t: unknown, checking: boolean) => FakeEl;
@@ -4032,7 +4158,7 @@ test("page: each open thread's Actions offers Rename with a katy that retitles t
 	const started: unknown[] = [];
 	const deps: Record<string, unknown> = {
 		S: S({ parking: true, retitling: true }), el: dom.el, katyName: () => "Katy", openRecommendation: () => null, clock: () => "9:00", tomorrowAt9: () => new Date(), stale: () => false, threadAct() {}, askHelp() {}, requestClose() {},
-		Fold: { set() {} }, parkThread() {}, isParked: () => false, startRename: (x: { id: string }) => started.push(x.id),
+		Fold: { set() {} }, parkThread() {}, isParked: () => false, isSnoozed: () => false, startRename: (x: { id: string }) => started.push(x.id),
 		requestAnimationFrame() {}, setTimeout() {}, renderFeed() {}, refocusActions() {}, placeMenu() {}, actionsShown: null, actionsFocus: -1, document: dom.document,
 		UNSORTED_THREAD: "00000000-0000-4000-8000-000000000c4a",
 	};
