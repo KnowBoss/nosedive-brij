@@ -19,6 +19,7 @@ import { brainMissing, readMissing, readPage, type ReadVendor } from "./reader.t
 import { type Brains, brainsView } from "./brains.ts";
 import { threadNames } from "./thread-name.ts";
 import { PR_WATCH_NEW_THREAD, PR_WATCHES, threadChoices, type Watches, watchesView, watchThreadName, watchThreadParam } from "./watches.ts";
+import { APPROVAL_REVIEW, type ApprovalReview, reviewOf, reviewSection } from "./approval-review.ts";
 import { rosterFeed, watchRoster } from "./roster-live.ts";
 import { migrateBridgeChat } from "./migrate.ts";
 import { pilotCommands, resolvePilot } from "./pilot.ts";
@@ -603,12 +604,16 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 	// them, shaped for the page's cards (their feat and dive linked to the reader) once the reader exists.
 	let approvalCards: Record<string, unknown>[] = [];
 	let shapeCard: (card: Record<string, unknown>) => Record<string, unknown> = (card) => card;
-	const approvalsView = () => ({ approvals: approvalCards.map((card) => shapeCard(card)) });
+	// The pilot's approval review (katy-rpc 1.28.12), as katy last sent it with the cards: null from an older katy, so the
+	// page marks no card "Katy reviewing…".
+	let approvalReview: boolean | null = null;
+	const approvalsView = () => ({ approvals: approvalCards.map((card) => shapeCard(card)), approvalReview });
 	const katy = startKaty(main, {
 		launch: opts.katy,
 		err,
-		onApprovals: (cards, note) => {
+		onApprovals: (cards, note, review) => {
 			approvalCards = cards.filter((card) => card && typeof card === "object" && typeof card.id === "string");
+			approvalReview = review ?? null;
 			// katy's one-off word (brij restarted: the prompts waiting on its old key went back to the terminal) goes with them.
 			send("approvals", { ...approvalsView(), ...(note ? { note: note.slice(0, 300) } : {}) });
 		},
@@ -810,6 +815,18 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 			return { rows: null, why: `brij couldn't read them from katy (${(e as Error).message})` };
 		}
 	};
+	// The pilot's approval review for `/katy` (nosedive-katy#292): `katy:approval-review`, read with the PR watches. Only
+	// from a katy that has it (katy-rpc 1.28.12): no katy, an older one, or a failed read, no toggle.
+	const readApprovalReview = async (): Promise<ApprovalReview> => {
+		const link = katy.link();
+		if (link.state !== "ready" || !supports(link.version, ...APPROVAL_REVIEW)) return null;
+		try {
+			return reviewOf(await Promise.race([katy.call("approval-review", {}), katyTimeout("katy:approval-review")]));
+		} catch (e) {
+			err(`brij: /katy couldn't read katy's approval review: ${(e as Error).message}`);
+			return null;
+		}
+	};
 	/** `/katy/brain/<key>`: one brain, read-only, from `katy:brain <brain>`, rendered as the reader renders a doc. */
 	const brainRoute = async (res: ServerResponse, url: URL, nonce: string) => {
 		let key = "";
@@ -952,10 +969,11 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 						case "pool":
 							return poolSection(await readPool(), Date.now(), katy.link().state === "ready");
 						case "watches": {
-							const watches = await readWatches();
+							// The approval review toggle goes above the PR watches: the page's script wires both.
+							const [watches, review] = await Promise.all([readWatches(), readApprovalReview()]);
 							const chat = feed.view();
 							const names = watches ? threadNames(chat) : {};
-							return watchesSection(watches, watches ? threadChoices(chat.threads, names) : [], Date.now(), names, supports(katy.link().version, ...PR_WATCH_NEW_THREAD));
+							return reviewSection(review) + watchesSection(watches, watches ? threadChoices(chat.threads, names) : [], Date.now(), names, supports(katy.link().version, ...PR_WATCH_NEW_THREAD));
 						}
 						case "brains": {
 							const brains = await readBrains();
@@ -1207,6 +1225,28 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 				const x = e as BrijError;
 				// A katy from before hire and fire over the rpc: say so, not its whole command list.
 				if (x.code === "unknown-command") return json(res, 409, { error: `this katy can't ${hiring ? "hire" : "fire"} over brij's rpc: update nosedive-katy, or run nosedive katy:${hiring ? "hire" : "fire"} --pilot ${pilot.user}`, code: "katy-version" });
+				return json(res, typeof x.status === "number" && x.status >= 400 && x.status < 600 ? x.status : 500, { error: x.message ?? String(e), code: x.code ?? "failed" });
+			}
+		}
+		if (url.pathname === "/api/approval-review") {
+			// /katy's "Katy reviews approval cards" (nosedive-katy#292): the pilot's own switch on Katy's reviews, so
+			// page-only, as Hire is; set over katy:approval-review (katy-rpc 1.28.12), which katy's own session can't set.
+			if (!pageOnly) return json(res, 403, { error: "only brij's page can switch Katy's approval review: reload it", reload: true });
+			const link = katy.link();
+			if (link.state !== "ready") return json(res, 503, { error: `katy isn't serving brij (${link.why ?? link.state})`, code: "no-katy" });
+			if (!supports(link.version, ...APPROVAL_REVIEW)) return json(res, 409, { error: `this katy (katy-rpc ${link.version ?? "?"}) has no approval review (${APPROVAL_REVIEW.join(".")}): update the katy cape`, code: "katy-version" });
+			if (typeof b.on !== "boolean") return json(res, 400, { error: "say on or off", code: "invalid" });
+			try {
+				const review = reviewOf(await katy.call("approval-review", { setting: b.on ? "on" : "off" }));
+				if (!review) return json(res, 502, { error: "katy answered without the setting", code: "failed" });
+				// The cards' "Katy reviewing…" follows at once (katy's approvals event follows too).
+				if (approvalReview !== null) {
+					approvalReview = review.on;
+					send("approvals", approvalsView());
+				}
+				return json(res, 200, { on: review.on });
+			} catch (e) {
+				const x = e as BrijError;
 				return json(res, typeof x.status === "number" && x.status >= 400 && x.status < 600 ? x.status : 500, { error: x.message ?? String(e), code: x.code ?? "failed" });
 			}
 		}
