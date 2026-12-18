@@ -36,7 +36,10 @@ export type Proposal = { id: string; state: "pending" | "approved" | "declined" 
 /** What katy's message asks of the pilot (katy-rpc 1.9.0 `attention`, set by `--kind`): a decision, a look, or nothing. */
 export type Kind = "decide" | "look" | "fyi";
 export type Reply = { id: string; at: string; text: string; proposal?: Proposal; options?: Options; kind?: Kind };
-/** An open Decide: katy's question not answered yet, or a message of kind decide the pilot hasn't answered in its open thread. */
+/**
+ * An open Decide: katy's question not answered yet, or a message of kind decide in its open thread that katy hasn't
+ * settled: a plain Decide (no buttons) waits until katy speaks in the thread after a word of the pilot's (brij#119).
+ */
 export type Decision = { id: string; thread: string; at: string; text: string; title?: string };
 /**
  * A pilot message's state: `queued` (in katy's queue, no katy has it yet: "waiting for katy" with none connected), `sent`
@@ -144,19 +147,26 @@ export function chatView(result: KatyThreadResult): ChatView {
 		if (target) target.replies.push(reply);
 		else add({ id: item.id!, thread, text: reply.text, at: item.at, from: "session", state: "heard", heardAt: null, replies: [], ...(reply.options ? { options: reply.options } : {}), ...(reply.proposal ? { proposal: reply.proposal } : {}), ...(item.title ? { title: item.title } : {}), ...(reply.kind ? { kind: reply.kind } : {}) });
 	};
-	/** katy's Decides as they come, each settled by an answer (a question) or a later pilot message in its thread. */
-	const decides: (Decision & { options?: Options })[] = [];
-	const lastPilotAt = new Map<string, string>();
+	/**
+	 * katy's Decides as they come, each with its place in katy's log: a question is settled by its answer; a plain Decide
+	 * (no buttons) by katy's word in its thread after a word of the pilot's there, never by the pilot's word alone, which
+	 * may not answer it (brij#119). katy's word that still waits on the pilot is a Decide of its own.
+	 */
+	const decides: (Decision & { options?: Options; i: number })[] = [];
+	/** Each thread's words in log order, the pilot's (a message, a pick) and katy's (a message, a question). */
+	const words = new Map<string, { i: number; from: "pilot" | "katy" }[]>();
+	const word = (thread: string, i: number, from: "pilot" | "katy") => words.set(thread, [...(words.get(thread) ?? []), { i, from }]);
 	const kindOf = (v: unknown): Kind | undefined => (v === "decide" || v === "look" || v === "fyi" ? v : undefined);
 
-	for (const item of result.items ?? []) {
-		if ((item.kind === "message" && item.from === "pilot") || item.kind === "answer") lastPilotAt.set(item.thread ?? item.question ?? item.id!, item.at);
+	for (const [i, item] of (result.items ?? []).entries()) {
+		if ((item.kind === "message" && item.from === "pilot") || (item.kind === "answer" && !item.from)) word(item.thread ?? item.question ?? item.id!, i, "pilot");
+		else if ((item.kind === "message" && item.from === "katy") || item.kind === "question") word(item.thread ?? item.id!, i, "katy");
 		if (item.kind === "message" && item.from === "pilot") {
 			add(pilotMessage(item, { text: item.text, ...(item.images?.length ? { images: item.images } : {}), ...(item.command ? { command: item.command } : {}) }));
 		} else if (item.kind === "message" && item.from === "katy") {
 			const kind = kindOf(item.attention);
 			const reply: Reply = { id: item.id!, at: item.at, text: item.text, ...(kind ? { kind } : {}) };
-			if (kind === "decide") decides.push({ id: item.id!, thread: item.thread ?? item.id!, at: item.at, text: item.text, ...(item.title ? { title: item.title } : {}) });
+			if (kind === "decide") decides.push({ id: item.id!, thread: item.thread ?? item.id!, at: item.at, text: item.text, ...(item.title ? { title: item.title } : {}), i });
 			if (item.proposal) {
 				const thread = item.thread ?? item.id!;
 				const list = proposals.get(thread) ?? [];
@@ -182,7 +192,7 @@ export function chatView(result: KatyThreadResult): ChatView {
 			optionsById.set(options.id, options);
 			// A question is a Decide unless katy said otherwise.
 			const kind = kindOf(item.attention) ?? "decide";
-			if (kind === "decide") decides.push({ id: item.id!, thread, at: item.at, text: item.text, options });
+			if (kind === "decide") decides.push({ id: item.id!, thread, at: item.at, text: item.text, options, i });
 			fromKaty(item, { id: item.id!, at: item.at, text: item.text, options, kind });
 		} else if (item.kind === "answer" && item.from) {
 			// katy settled it from the pilot's message: the buttons read picked, by that message; no bubble of its own.
@@ -278,9 +288,10 @@ export function chatView(result: KatyThreadResult): ChatView {
 		const t = threads[d.thread];
 		if (t && t.state !== "open") return false;
 		if (d.options) return d.options.state === "pending";
-		const last = lastPilotAt.get(d.thread);
-		return !last || last < d.at;
-	}).map(({ options: _o, ...d }) => ({ ...d, ...(threads[d.thread]?.title && !d.title ? { title: threads[d.thread]!.title } : {}) }));
+		const after = (words.get(d.thread) ?? []).filter((w) => w.i > d.i);
+		const pilot = after.find((w) => w.from === "pilot");
+		return !pilot || !after.some((w) => w.from === "katy" && w.i > pilot.i);
+	}).map(({ options: _o, i: _i, ...d }) => ({ ...d, ...(threads[d.thread]?.title && !d.title ? { title: threads[d.thread]!.title } : {}) }));
 	return { messages, threads, lastAck: null, decisions, newByEffort: heroCounts(result.newByEffort ?? {}) };
 }
 

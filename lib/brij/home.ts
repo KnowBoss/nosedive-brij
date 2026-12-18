@@ -388,6 +388,12 @@ export type HomeView = {
 	presence: { presence: string; since: string | null; by: string | null; labels?: PresenceLabels } | null;
 	effort: { mode: string; name: string | null; branch: string | null; pr: PrRow | null; heroPr: number | null; prUrl: string | null } | null;
 	decisions: { thread: string; title: string | null; text: string; at: string; effort: string | null }[];
+	/**
+	 * Where `decisions` come from (brij#119): katy's word now (`live`); brij's last read of it while katy isn't serving brij
+	 * (`stale`, `at` when); or nothing read yet (`unknown`), never a count of 0. Absent: live while katy serves brij, else
+	 * no Decides shown (a hero that doesn't wear katy).
+	 */
+	decidesFrom?: { state: "live" } | { state: "stale"; at: string } | { state: "unknown" };
 	agents: PoolAgent[] | null;
 	agentsWhy: string | null;
 	prs: PrRow[] | null;
@@ -484,7 +490,7 @@ function prCard(rows: PrRow[]): string {
 /** `/brij`: the pilot's view of what waits on them, each line linking to where it is acted on. */
 export function homePage(v: HomeView, now = Date.now(), nonce = ""): string {
 	const parts: string[] = [];
-	parts.push(waiting(v));
+	parts.push(waiting(v, now));
 	// Presence, and katy.
 	const builtIn = v.presence ? PRESENCE[v.presence.presence] : null;
 	const told = v.presence?.labels?.[v.presence.presence as keyof PresenceLabels];
@@ -541,17 +547,25 @@ export function homePage(v: HomeView, now = Date.now(), nonce = ""): string {
  * thread), the diffs whose difit runs (each opens in the left frame), and brij's own PRs waiting on the pilot's
  * preview. A count up top, each row linked.
  */
-function waiting(v: HomeView): string {
+function waiting(v: HomeView, now: number): string {
 	const rows: string[] = [];
-	const d = v.decisions;
+	const from = v.decidesFrom ?? (v.katy.serving ? { state: "live" as const } : null);
+	const d = from && from.state !== "unknown" ? v.decisions : [];
 	const byEffort = new Map<string, number>();
 	for (const x of d) byEffort.set(x.effort ?? "no effort", (byEffort.get(x.effort ?? "no effort") ?? 0) + 1);
 	const split = byEffort.size > 1 ? ` <span class="mute">(${[...byEffort].map(([k, n]) => `${esc(k)} ${n}`).join(", ")})</span>` : "";
 	const sub = (id: string, title: string, n: number | null, body: string, extra = "") => `<div class="sub" data-testid="${id}"><h3>${title}${n === null ? "" : ` <span class="n" data-testid="${id}-count">${n}</span>`}${extra}</h3>${body}</div>`;
-	if (v.katy.serving) {
-		rows.push(sub("home-decides", "Decides", d.length, d.length
-			? `<ul class="rows">${d.map((x) => `<li class="row" data-testid="home-decide"><span class="chip bad">Decide</span><span class="grow">${esc(gistOf(x.title ?? x.text))}${x.effort ? ` <span class="mute">${esc(x.effort)}</span>` : ""}</span><a href="/" data-thread="${esc(x.thread)}" aria-label="Open in the chat: ${esc(gistOf(x.title ?? x.text, 60))}">Open</a></li>`).join("")}</ul>`
-			: `<p class="mute">No open Decides.</p>`, split));
+	const list = d.length
+		? `<ul class="rows">${d.map((x) => `<li class="row" data-testid="home-decide"><span class="chip bad">Decide</span><span class="grow">${esc(gistOf(x.title ?? x.text))}${x.effort ? ` <span class="mute">${esc(x.effort)}</span>` : ""}</span><a href="/" data-thread="${esc(x.thread)}" aria-label="Open in the chat: ${esc(gistOf(x.title ?? x.text, 60))}">Open</a></li>`).join("")}</ul>`
+		: null;
+	const asOf = from?.state === "stale" ? ago(from.at, now) || "a while ago" : "";
+	if (from?.state === "live") rows.push(sub("home-decides", "Decides", d.length, list ?? `<p class="mute">No open Decides.</p>`, split));
+	else if (from?.state === "stale") {
+		// katy isn't serving brij (a restart, the link down): the Decides brij last read, marked as such, never a bare 0.
+		const note = `<p class="mute" data-testid="home-decides-stale">katy isn't here: ${d.length ? "these are" : "there were none of"} the open Decides as brij last read them, ${esc(asOf)}. They may have changed since.</p>`;
+		rows.push(sub("home-decides", "Decides", d.length, `${note}${list ?? ""}`, `${split} <span class="chip warn" title="As brij last read them, ${esc(asOf)}">stale</span>`));
+	} else if (from?.state === "unknown") {
+		rows.push(sub("home-decides", "Decides", null, `<p class="mute" data-testid="home-decides-unknown">${v.katy.serving ? "brij is reading katy's Decides: they show on the next reload." : "katy isn't here, and brij hasn't read katy's Decides since it started: how many wait on you is unknown."}</p>`, ` <span class="n" data-testid="home-decides-count" title="Unknown until brij reads katy's conversation">?</span>`));
 	}
 	rows.push(sub("home-diffs", "Diffs to review", v.diffsWhy ? null : v.diffs.length, v.diffsWhy
 		? `<p class="mute">${esc(v.diffsWhy)}</p>`
@@ -564,8 +578,12 @@ function waiting(v: HomeView): string {
 		: v.previews.length
 			? `<ul class="rows">${v.previews.map((x) => `<li class="row" data-testid="home-preview"><span class="chip">Preview</span><span class="grow">${x.branch ? `<code>${esc(x.branch)}</code>` : ""} <span class="mute">${esc(x.agent)}</span></span>${ext(x.pr, esc(prLabel(x.pr)), `${x.pr}: try it, then say merge`)}</li>`).join("")}</ul>`
 			: `<p class="mute">No brij PR is waiting on your preview.</p>`}`));
-	const total = (v.katy.serving ? d.length + v.previews.length : 0) + v.diffs.length;
-	return `<section data-testid="home-waiting"><h2>Waiting on you <span class="n" data-testid="home-waiting-count">${total}</span></h2>${rows.join("")}</section>`;
+	const total = d.length + (v.katy.serving ? v.previews.length : 0) + v.diffs.length;
+	// Decides unknown: the total is at least what brij knows ("2+"), or "?" with nothing known; stale Decides mark it stale.
+	const count = from?.state === "unknown"
+		? `<span class="n" data-testid="home-waiting-count" title="The Decides are unknown until brij reads katy's conversation">${total ? `${total}+` : "?"}</span>`
+		: `<span class="n" data-testid="home-waiting-count">${total}</span>${from?.state === "stale" && d.length ? ` <span class="chip warn" data-testid="home-waiting-stale" title="Counts the Decides as brij last read them, ${esc(asOf)}">stale</span>` : ""}`;
+	return `<section data-testid="home-waiting"><h2>Waiting on you ${count}</h2>${rows.join("")}</section>`;
 }
 
 /** `/hero`: the team's view of the hero, from its files. `vendor` names the reader's scripts, to render KATY.md. */

@@ -165,6 +165,7 @@ test("/brij with no katy says so and shows brij's own: the checkout's branch and
 			const a = await until(() => call(s.port, "GET", "/brij", { cookie }), (r) => r.body.includes("katy cape"), 10_000, "the why");
 			assert.ok(a.body.includes("katy is not here") && a.body.includes('data-testid="home-checkout"') && a.body.includes("<code>main</code>"), a.body);
 			assert.ok(a.body.includes(`<code>${dir}</code>`), "the worktrees");
+			assert.ok(!a.body.includes('data-testid="home-decides"') && a.body.includes('data-testid="home-waiting-count">0<'), "no katy cape: no Decides to wait on, so none unknown either");
 			const h = await call(s.port, "GET", "/hero", { cookie });
 			assert.equal(h.status, 200);
 			assert.ok(h.body.includes(`<a href="/read/kb/${ROOT}.md" data-left="1"><b>team</b></a>`) && h.body.includes("Everything"), "the root's name and gist, from its files");

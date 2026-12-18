@@ -134,3 +134,24 @@ test("an older katy's questions (no attention, no expired) read as before: open 
 	assert.deepEqual(v.decisions.map((d) => d.id), [QA, QB]);
 	assert.deepEqual([QA, QB].map((id) => v.messages.find((m) => m.id === id)!.kind), ["decide", "decide"]);
 });
+
+// brij#119: a plain Decide (no buttons) stopped counting once the pilot posted anything in its thread.
+test("a plain Decide counts until katy speaks after the pilot's word; the pilot's word alone never settles it", () => {
+	const D = "f4f4f4f4-0000-4000-8000-000000000004";
+	const at = (s: number) => `2026-12-10T16:5${s}:00.000Z`;
+	const decide = { kind: "message", id: D, at: at(0), from: "katy", thread: T, text: "Merge 42, or wait for review? Your call.", attention: "decide" };
+	const pilot = (id: string, s: number, text: string) => ({ kind: "message", id, at: at(s), from: "pilot", thread: T, text, status: "sent" });
+	const katy = (id: string, s: number, text: string, attention?: string) => ({ kind: "message", id, at: at(s), from: "katy", thread: T, text, ...(attention ? { attention } : {}) });
+	const opener = items[0]!;
+	const ids = (list: Record<string, unknown>[]) => view(list).decisions.map((d) => d.id);
+	assert.deepEqual(ids([opener, decide]), [D], "open, nothing said since");
+	assert.deepEqual(ids([opener, decide, katy("k0", 1, "CI is green on 42, for what it's worth.")]), [D], "katy's own word before the pilot's settles nothing");
+	assert.deepEqual(ids([opener, decide, pilot("p1", 2, "also, did the build pass?")]), [D], "the pilot posted something else: still waiting on them");
+	assert.deepEqual(ids([opener, decide, pilot("p1", 2, "merge it"), katy("k1", 3, "Merging 42.", "fyi")]), [], "katy took the pilot's word and moved on: settled");
+	const again = katy("k2", 3, "The build passed. So: merge 42, or wait?", "decide");
+	assert.deepEqual(ids([opener, decide, pilot("p1", 2, "did the build pass?"), again]), ["k2"], "katy asks again: the newer Decide counts in its place");
+	const pick = { kind: "answer", id: "a1", at: at(2), question: "q-other", option: "x", label: "x", thread: T, status: "heard" };
+	assert.deepEqual(ids([opener, decide, pick]), [D], "a pick of another question's button is the pilot's word, and settles nothing alone");
+	const closed = chatView({ threads: [{ id: T, state: "resolved", checking: false, new: false, at: at(0), updatedAt: at(1) }], items: [opener, decide] as any });
+	assert.deepEqual(closed.decisions, [], "a closed thread's Decide is done");
+});

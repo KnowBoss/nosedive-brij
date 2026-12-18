@@ -74,6 +74,8 @@ export const FEED_DEBOUNCE_MS = 200;
 export function chatFeed(deps: ChatDeps) {
 	let view: ChatView = { messages: [], threads: {}, lastAck: null, decisions: [], newByEffort: {} };
 	let json = "";
+	/** When katy's conversation was last read (an ISO time), null before the first read: how old `view` is once katy is gone. */
+	let readAt: string | null = null;
 	let running = false;
 	let again = false;
 	let timer: NodeJS.Timeout | null = null;
@@ -92,6 +94,7 @@ export function chatFeed(deps: ChatDeps) {
 					// A poll: busy (katy's log lock held), it skips this tick at once, no retry; katy's next `changed` reads again.
 					const result = await deps.katy.call("thread", { limit: 5000 }, { retry: false });
 					busy.ok();
+					readAt = new Date().toISOString();
 					const next = chatView(result as never);
 					const text = JSON.stringify(next);
 					if (text !== json) {
@@ -120,6 +123,7 @@ export function chatFeed(deps: ChatDeps) {
 	const fresh = async (): Promise<ChatView> => {
 		if (deps.katy.link().state !== "ready") return view;
 		const next = chatView((await deps.katy.call("thread", { limit: 5000 })) as never);
+		readAt = new Date().toISOString();
 		const text = JSON.stringify(next);
 		if (text !== json) {
 			json = text;
@@ -128,7 +132,7 @@ export function chatFeed(deps: ChatDeps) {
 		}
 		return view;
 	};
-	return { view: () => view, json: () => json, refresh, read, fresh, stop: () => timer && clearTimeout(timer) };
+	return { view: () => view, json: () => json, readAt: () => readAt, refresh, read, fresh, stop: () => timer && clearTimeout(timer) };
 }
 export type ChatFeed = ReturnType<typeof chatFeed>;
 

@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { body, chatFeed, chatRoute, imageRoute, katyView, pruneImages, supports, toKaty } from "./chat.ts";
 import { BrijError, brijDir, git, mainCheckout, pidAlive, readText, startTicks } from "./hero.ts";
 import { HERO, heroKey, isHero } from "./hero-mode.ts";
-import { busyTicks, isBusy, type KatyLaunch, type SwitchEvent, startKaty } from "./katy.ts";
+import { busyTicks, isBusy, type KatyLaunch, NO_KATY_CAPE, type SwitchEvent, startKaty } from "./katy.ts";
 import { katyPage, page } from "./page.ts";
 import { checkoutFacts, heroFacts, heroName, heroPage, homeEffort, type HomeView, homePage, prRows, type PrRow } from "./home.ts";
 import { AGENT_NAME, EFFORT_NAME, FIND_WORK_AGENTS, findWorkIdle, findWorkWho, findWorkWhy, type Pool, poolView, repoName } from "./agents.ts";
@@ -831,14 +831,17 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 			const a = agents.find((x) => x.worktree && (d.cwd === x.worktree || d.cwd.startsWith(x.worktree + "/")));
 			home.diffs.push({ url: `http://localhost:${d.port}/`, port: d.port, worktree: d.cwd, branch: branchOf.get(d.cwd) ?? a?.branch ?? null, compares: d.args.join(" ") || "HEAD", agent: a?.name ?? null, feat: a?.feat ? { name: a.feat.name, href: a.feat.href } : null });
 		}
+		// The Decides: katy's word while it serves brij, else the last read marked stale, or unknown: never a bare 0 (brij#119).
+		const chat = feed.view();
+		const readAt = feed.readAt();
+		home.decisions = readAt ? chat.decisions.map((d) => ({ thread: d.thread, title: d.title ?? null, text: d.text, at: d.at, effort: chat.threads[d.thread]?.effort ?? null })) : [];
+		if (serving || link.why !== NO_KATY_CAPE) home.decidesFrom = !readAt ? { state: "unknown" } : serving ? { state: "live" } : { state: "stale", at: readAt };
 		if (!serving || !pr) return home;
 		home.previews = brijRepo ? agents.flatMap((a) => (a.pr && a.pr.includes(`/${brijRepo}/pull/`) ? [{ agent: a.name, pr: a.pr, branch: a.branch }] : [])) : [];
 		home.agents = pool.agents;
 		home.agentsWhy = pool.why;
 		home.prs = pr.rows;
 		home.prsWhy = pr.why;
-		const chat = feed.view();
-		home.decisions = chat.decisions.map((d) => ({ thread: d.thread, title: d.title ?? null, text: d.text, at: d.at, effort: chat.threads[d.thread]?.effort ?? null }));
 		if (efforts) {
 			const origin = git(main, "remote", "get-url", "origin");
 			home.effort = homeEffort(efforts, origin.ok ? origin.out : null, pr.rows);
