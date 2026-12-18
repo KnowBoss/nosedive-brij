@@ -81,6 +81,38 @@ async function pageOf(s: Served) {
 }
 const ready = (s: Served) => until(async () => JSON.parse((await call(s.port, "GET", "/api/state", auth(s))).body), (v) => v.brij.conversation.ready, 8000, "katy:rpc's ready");
 
+test("a page that opens with no cards waiting gets an empty list once katy has sent one, so its first card is new to it", async () => {
+	await withServer(async (s) => {
+		await ready(s);
+		const { request } = await import("node:http");
+		const open = () => {
+			const got = { text: "" };
+			const req = request({ host: "127.0.0.1", port: s.port, path: "/api/events", headers: { host: `localhost:${s.port}`, "x-brij-token": s.token } }, (res) => res.on("data", (d) => (got.text += d)));
+			req.on("error", () => undefined);
+			req.end();
+			return { got, close: () => req.destroy() };
+		};
+		const lists = (text: string) => [...text.matchAll(/event: approvals\ndata: (.*)\n/g)].map((m) => (JSON.parse(m[1]!).approvals as unknown[]).length);
+		// The first page open: katy sends its cards (none) as it hears a page is open.
+		const first = open();
+		try {
+			await until(async () => lists(first.got.text), (l) => l.length > 0, 8000, "katy's first list");
+			assert.deepEqual(lists(first.got.text), [0]);
+			// Another page opens meanwhile: it gets the empty list at once, not nothing.
+			const second = open();
+			try {
+				await until(async () => second.got.text, (t) => t.includes("event: state"), 5000, "the second page's state");
+				await until(async () => lists(second.got.text), (l) => l.length > 0, 5000, "the second page's list");
+				assert.deepEqual(lists(second.got.text), [0]);
+			} finally {
+				second.close();
+			}
+		} finally {
+			first.close();
+		}
+	});
+});
+
 test("approve wait over brij: a katy before katy-rpc 1.28.19 is said so; /katy shows the sound and notifications, no wait row", { skip: katyRpcAtLeast(...APPROVE_WAIT) && "this katy has the approve wait" }, async () => {
 	await withServer(async (s) => {
 		await ready(s);
