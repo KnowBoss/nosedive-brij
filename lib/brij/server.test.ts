@@ -109,6 +109,52 @@ test("/katy shows katy's agent pool as katy:agents reads it: a busy name with it
 	rmSync(wt, { recursive: true, force: true });
 });
 
+// nosedive-brij#169: a seat changing in katy reaches an open page as a `roster` event, the pool section drawn, no reload.
+test("a seat changing in katy (a name placed in a worktree, a hire) sends a roster event with the pool redrawn on the open page's stream", async () => {
+	let wt = "";
+	await withServer(
+		async (s, _t, dir) => {
+			const { request } = await import("node:http");
+			let text = "";
+			const req = request({ host: "127.0.0.1", port: s.port, path: "/api/events", headers: { host: `localhost:${s.port}`, "x-brij-token": s.token } }, (res) => res.on("data", (d) => (text += d)));
+			req.end();
+			try {
+				const cookie = `brij_t_${s.port}=${s.token}`;
+				await until(() => call(s.port, "GET", "/katy", { cookie }), (r) => r.body.includes('data-agent="milo-hart" data-busy="false"'), 10_000, "katy serving, milo-hart idle");
+				const rosters = () => [...text.matchAll(/event: roster\ndata: (.*)\n\n/g)].map((m) => JSON.parse(m[1]!).html as string);
+				const before = rosters().length;
+				const session = katyClient(dir);
+				try {
+					const t0 = Date.now();
+					await session.call("agent", { name: "milo-hart", worktree: wt });
+					const html = await until(() => rosters().slice(before), (r) => r.some((h) => h.includes('data-agent="milo-hart" data-busy="true"')), 5000, "a roster event with milo-hart busy");
+					assert.ok(Date.now() - t0 < 3000, `within a second or two (${Date.now() - t0} ms)`);
+					const pool = html.find((h) => h.includes('data-agent="milo-hart" data-busy="true"'))!;
+					assert.ok(pool.startsWith('<section data-testid="katy-pool">') && pool.includes(`<code>${wt}</code>`), "the pool section as /katy draws it");
+					assert.ok(!pool.includes("katy-brains") && !pool.includes("katy-watches"), "the pool only");
+					const n = rosters().length;
+					// A hire: the roster's names in the local config, as katy:hire writes them.
+					writeFileSync(join(dir, ".nosedive", "local", "config.yaml"), "orchestrator:\n  subagents: [ada-voss, milo-hart, cy-moss]\n");
+					await until(() => rosters().slice(n), (r) => r.some((h) => h.includes('data-agent="cy-moss"')), 5000, "a hire");
+				} finally {
+					await session.close();
+				}
+			} finally {
+				req.destroy();
+			}
+		},
+		{ rosterMs: 100 },
+		(dir) => {
+			spawnSync("git", ["-C", dir, "config", "extensions.worktreeConfig", "true"]);
+			spawnSync("git", ["-C", dir, "-c", "user.email=t@example.test", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "init"]);
+			wt = `${dir}-wt`;
+			spawnSync("git", ["-C", dir, "worktree", "add", "-q", "-b", "work/feat-a", wt]);
+			writeFileSync(join(dir, ".nosedive", "local", "config.yaml"), "orchestrator:\n  subagents: [ada-voss, milo-hart]\n");
+		},
+	);
+	rmSync(wt, { recursive: true, force: true });
+});
+
 // The header's two views, /brij and /hero; /home and /bridge redirect to /brij, the home view's
 // route named after the app.
 test("brij serves /brij and /hero behind the token, framable by its own origin only; /home and /bridge redirect to /brij", async () => {

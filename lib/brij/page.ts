@@ -4661,6 +4661,14 @@ function connect() {
 	src.addEventListener("state", function (ev) { if (es !== src) return; S.brij = JSON.parse(ev.data).brij; up(); liveRender(); });
 	src.addEventListener("messages", function (ev) { if (es !== src) return; var d = JSON.parse(ev.data); var before = {}; threadList().forEach(function (t) { before[t.id] = t.state; }); S.messages = d.messages; if (!heardWords) announceNew(); S.threads = d.threads || {}; S.newByEffort = d.newByEffort || {}; S.lastAck = d.lastAck; S.decisions = d.decisions || []; sessionClosed(before); up(); liveRender(); showClosed(); });
 	src.addEventListener("approvals", function (ev) { if (es !== src) return; var d = JSON.parse(ev.data); S.approvals = d.approvals || []; up(); renderApprovals(); liveFeed(); if (d.note) toast(d.note, "error"); });
+	// Katy's roster changed (nosedive-brij#169): /katy, when the left frame shows it, redraws its pool from it in place.
+	src.addEventListener("roster", function (ev) {
+		if (es !== src) return;
+		up();
+		var w = null;
+		try { w = $("left").contentWindow; if (!w || typeof w.brijRoster !== "function") return; } catch (e) { return; }
+		try { w.brijRoster(JSON.parse(ev.data).html); } catch (e) {}
+	});
 	src.addEventListener("ping", function () { if (es !== src) return; up(); renderHeader(); });
 	src.addEventListener("bye", function (ev) {
 		if (es !== src) return;
@@ -4816,11 +4824,12 @@ button:focus-visible,summary:focus-visible,a:focus-visible{outline:2px solid var
 /** How often `/katy` reloads itself while shown: each load reads katy:agents and katy:status (the latter costly). */
 export const KATY_RELOAD_MS = 60_000;
 // /katy's script: Hire and Fire through brij's page (the frame's parent, same origin), and the reload while shown; a
-// doc's copy button, and an expanded task kept open across reloads.
+// doc's copy button, an expanded task kept open across reloads, and the pool redrawn in place when brij's page hands it
+// a new one (brijRoster, from brij's `roster` event).
 export const KATY_JS = String.raw`
 (function () {
 	var copySay = document.getElementById("copysay");
-	document.querySelectorAll("[data-copy]").forEach(function (b) {
+	function wireCopy(root) { root.querySelectorAll("[data-copy]").forEach(function (b) {
 		b.addEventListener("click", function () {
 			var id = b.getAttribute("data-copy"), kind = b.getAttribute("data-kind") || "doc";
 			function ok() { b.classList.add("done"); if (copySay) copySay.textContent = "Copied the " + kind + " quid"; setTimeout(function () { b.classList.remove("done"); }, 1500); }
@@ -4835,21 +4844,26 @@ export const KATY_JS = String.raw`
 			}
 			if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(id).then(ok, fallback); else fallback();
 		});
-	});
+	}); }
+	wireCopy(document);
 	var OPEN = "brij.katy.open";
-	var opened = [];
-	try { opened = JSON.parse(sessionStorage.getItem(OPEN) || "[]"); } catch (e) {}
-	document.querySelectorAll("details[data-task]").forEach(function (d) {
-		var name = d.getAttribute("data-task");
-		if (opened.indexOf(name) >= 0) d.open = true;
-		d.addEventListener("toggle", function () {
-			var now = [];
-			try { now = JSON.parse(sessionStorage.getItem(OPEN) || "[]"); } catch (e) {}
-			now = now.filter(function (n) { return n !== name; });
-			if (d.open) now.push(name);
-			try { sessionStorage.setItem(OPEN, JSON.stringify(now)); } catch (e) {}
+	// An expanded task stays open across reloads and pool redraws: the names open are kept in this tab.
+	function wireTasks(root) {
+		var opened = [];
+		try { opened = JSON.parse(sessionStorage.getItem(OPEN) || "[]"); } catch (e) {}
+		root.querySelectorAll("details[data-task]").forEach(function (d) {
+			var name = d.getAttribute("data-task");
+			if (opened.indexOf(name) >= 0) d.open = true;
+			d.addEventListener("toggle", function () {
+				var now = [];
+				try { now = JSON.parse(sessionStorage.getItem(OPEN) || "[]"); } catch (e) {}
+				now = now.filter(function (n) { return n !== name; });
+				if (d.open) now.push(name);
+				try { sessionStorage.setItem(OPEN, JSON.stringify(now)); } catch (e) {}
+			});
 		});
-	});
+	}
+	wireTasks(document);
 	var host = null;
 	var framed = false;
 	try { framed = window.parent !== window && window.parent.location.origin === location.origin; if (framed && typeof window.parent.brijHire === "function") host = window.parent; } catch (e) {}
@@ -4863,14 +4877,12 @@ export const KATY_JS = String.raw`
 		ev.preventDefault();
 		opener(a.getAttribute("data-thread"));
 	});
-	var form = document.getElementById("hire");
-	var input = document.getElementById("hirename");
-	var say = document.getElementById("hiresay");
-	var fires = document.querySelectorAll("[data-fire]");
-	var find = document.getElementById("findwork");
-	var findSay = document.getElementById("findsay");
+	// The pool's controls (Find work, Hire, Fire): found and wired on load, and again each time the pool is redrawn.
+	var form, input, say, fires, find, findSay;
 	// One key per page load: a second ask from this page is the same request, never a second thread.
 	var findIdem = "fw" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+	// Katy asked to find work from this page load: Find work stays off until it reloads, a pool redraw too.
+	var findAsked = false;
 	var busy = false;
 	var asking = false;
 	// PR watches (nosedive-katy#247): add and drop through brij's page too (brijWatchPr, brijUnwatchPr).
@@ -4879,13 +4891,79 @@ export const KATY_JS = String.raw`
 	var wthread = document.getElementById("watchthread");
 	var wsay = document.getElementById("watchsay");
 	var drops = document.querySelectorAll("[data-drop]");
-	// Find work for idle agents asks through brij's page too (brijFindWork, which sends the Focus chip's effort).
-	if (find && !find.disabled && !(host && typeof host.brijFindWork === "function")) {
-		find.disabled = true;
-		find.setAttribute("data-off", "");
-		find.title = framed ? "Reload brij to ask Katy from here: its page is older than this view" : "Open this in brij's left frame to ask Katy for work";
-		if (find.parentNode) find.parentNode.title = find.title;
+	function wirePool() {
+		form = document.getElementById("hire");
+		input = document.getElementById("hirename");
+		say = document.getElementById("hiresay");
+		fires = document.querySelectorAll("[data-fire]");
+		find = document.getElementById("findwork");
+		findSay = document.getElementById("findsay");
+		if (find && findAsked) find.disabled = true;
+		// Find work for idle agents asks through brij's page too (brijFindWork, which sends the Focus chip's effort).
+		if (find && !find.disabled && !(host && typeof host.brijFindWork === "function")) {
+			find.disabled = true;
+			find.setAttribute("data-off", "");
+			find.title = framed ? "Reload brij to ask Katy from here: its page is older than this view" : "Open this in brij's left frame to ask Katy for work";
+			if (find.parentNode) find.parentNode.title = find.title;
+		}
+		if (!host) {
+			if (form) form.hidden = true;
+			fires.forEach(function (b) { b.hidden = true; });
+			var lone = document.getElementById("standalone");
+			if (lone) { lone.hidden = false; if (framed) lone.textContent = "Reload brij to hire or fire here: its page is older than this view."; }
+			return;
+		}
+		if (find) find.addEventListener("click", function () {
+			if (find.disabled) return;
+			start();
+			host.brijFindWork(findIdem).then(function (r) {
+				busy = false;
+				if (r && r.ok) findAsked = true;
+				// Asked: the button stays off until the page reloads, so a repeat click can't open a second thread.
+				document.querySelectorAll("button").forEach(function (b) { if (b.getAttribute("data-off") === null && !(b === find && r && r.ok)) b.disabled = false; });
+				if (!findSay) return;
+				findSay.className = r && r.ok ? "say" : "say err";
+				findSay.textContent = r && r.ok ? (r.auto ? "Katy is starting low-risk work in " : "Asked Katy to find work in ") + (r.effort === "hero" || r.effort === "main" ? "the hero" : "the " + r.effort + " effort") + (r.auto ? " itself (Tidy): each start is noted in the thread now open in the chat." : ": Katy answers in the thread now open in the chat.") : (r && r.error) || "brij isn't answering";
+			}, function () {
+				busy = false;
+				document.querySelectorAll("button").forEach(function (b) { if (b.getAttribute("data-off") === null) b.disabled = false; });
+				if (findSay) { findSay.className = "say err"; findSay.textContent = "brij isn't answering"; }
+			});
+		});
+		if (form) form.addEventListener("submit", function (ev) {
+			ev.preventDefault();
+			var name = input.value.trim().toLowerCase();
+			if (name && !new RegExp(input.getAttribute("pattern")).test(name)) { if (say) { say.className = "say err"; say.textContent = "A name is first-last, like ada-voss: lowercase letters and digits, joined by dashes."; } return; }
+			start();
+			host.brijHire(name).then(done, function () { done(null); });
+		});
+		fires.forEach(function (b) {
+			b.addEventListener("click", function () {
+				var name = b.getAttribute("data-fire");
+				// While the pilot reads the question the frame never reloads under it (idle): a native confirm paused the timer too.
+				asking = true;
+				askPilot({ title: "Fire " + name + "?", text: "It leaves katy's roster, so katy runs one subagent fewer at once. Hire it again any time.", yes: "Fire", danger: true }).then(function (yes) {
+					asking = false;
+					if (!yes || busy) return;
+					start();
+					host.brijFire(name).then(done, function () { done(null); });
+				});
+			});
+		});
 	}
+	function done(r) {
+		busy = false;
+		if (r && r.ok) { location.reload(); return; }
+		if (say) { say.className = "say err"; say.textContent = (r && r.error) || "brij isn't answering"; }
+		document.querySelectorAll("button").forEach(function (b) { if (b.getAttribute("data-off") === null) b.disabled = false; });
+	}
+	function start() {
+		busy = true;
+		if (say) { say.className = "say"; say.textContent = ""; }
+		if (findSay) { findSay.className = "say"; findSay.textContent = ""; }
+		document.querySelectorAll("button").forEach(function (b) { b.disabled = true; });
+	}
+	wirePool();
 	// Not while the pilot types or has typed a name, a request runs, or katy's refusal or Find work's word is showing.
 	function idle() { return !busy && !asking && !(input && (document.activeElement === input || input.value !== input.defaultValue)) && !(say && say.textContent) && !(findSay && findSay.textContent) && !(wurl && (document.activeElement === wurl || wurl.value)) && !(wthread && (document.activeElement === wthread || wthread.value)) && !(wsay && wsay.textContent); }
 	// Nor while no one can see it: the tab is hidden, or brij's page hides this frame (another view in it, the phone's
@@ -4904,61 +4982,54 @@ export const KATY_JS = String.raw`
 		if (wform) wform.hidden = true;
 		drops.forEach(function (b) { b.hidden = true; });
 	}
-	if (!host) {
-		if (form) form.hidden = true;
-		fires.forEach(function (b) { b.hidden = true; });
-		var lone = document.getElementById("standalone");
-		if (lone) { lone.hidden = false; if (framed) lone.textContent = "Reload brij to hire or fire here: its page is older than this view."; }
-		return;
+	// Katy's roster changed (nosedive-brij#169): brij's page hands over the pool section as brij drew it (its roster
+	// event), and it replaces this one in place, no reload: the scroll, the tasks expanded, the focus and the words under
+	// Hire and Find work stay. Not while a request runs, a question is open, or the pilot is in the Hire field or has typed
+	// a name there: the newest pool waits, and is drawn once that ends.
+	var nextPool = null;
+	var poolWait = null;
+	function typing() { return Boolean(input && (document.activeElement === input || input.value !== input.defaultValue)); }
+	// Where the focus is in the pool, as a selector the redrawn pool has too (null: not in the pool, or nothing to find it by).
+	function focusIn(root) {
+		var a = document.activeElement;
+		if (!a || !root.contains || !root.contains(a)) return null;
+		if (a.id) return "#" + a.id;
+		var q = function (v) { return typeof CSS !== "undefined" && CSS.escape ? CSS.escape(v) : String(v).replace(/["\\]/g, "\\$&"); };
+		var attrs = ["data-fire", "data-copy"];
+		for (var i = 0; i < attrs.length; i++) { var v = a.getAttribute(attrs[i]); if (v !== null) return "[" + attrs[i] + '="' + q(v) + '"]'; }
+		var d = a.tagName === "SUMMARY" && a.parentNode && a.parentNode.getAttribute ? a.parentNode.getAttribute("data-task") : null;
+		if (d !== null && d !== undefined) return 'details[data-task="' + q(d) + '"] > summary';
+		var href = a.tagName === "A" ? a.getAttribute("href") : null;
+		return href ? 'a[href="' + q(href) + '"]' : null;
 	}
-	function done(r) {
-		busy = false;
-		if (r && r.ok) { location.reload(); return; }
-		if (say) { say.className = "say err"; say.textContent = (r && r.error) || "brij isn't answering"; }
-		document.querySelectorAll("button").forEach(function (b) { if (b.getAttribute("data-off") === null) b.disabled = false; });
+	function redrawPool() {
+		poolWait = null;
+		if (nextPool === null) return;
+		if (busy || asking || typing()) { poolWait = setTimeout(redrawPool, 1000); return; }
+		var old = document.querySelector('[data-testid="katy-pool"]');
+		var t = document.createElement("template");
+		t.innerHTML = nextPool;
+		nextPool = null;
+		var fresh = t.content.querySelector('[data-testid="katy-pool"]');
+		if (!old || !old.parentNode || !fresh) return;
+		var focus = focusIn(old);
+		var words = [say, findSay].map(function (s) { return s && s.textContent ? { id: s.id, text: s.textContent, cls: s.className } : null; });
+		var x = window.scrollX || 0, y = window.scrollY || 0;
+		old.parentNode.replaceChild(fresh, old);
+		wireCopy(fresh);
+		wireTasks(fresh);
+		wirePool();
+		words.forEach(function (w) { var s = w && document.getElementById(w.id); if (s) { s.textContent = w.text; s.className = w.cls; } });
+		var f = focus ? fresh.querySelector(focus) : null;
+		if (f && typeof f.focus === "function") f.focus({ preventScroll: true });
+		if (typeof window.scrollTo === "function") window.scrollTo(x, y);
 	}
-	function start() {
-		busy = true;
-		if (say) { say.className = "say"; say.textContent = ""; }
-		if (findSay) { findSay.className = "say"; findSay.textContent = ""; }
-		document.querySelectorAll("button").forEach(function (b) { b.disabled = true; });
-	}
-	if (find) find.addEventListener("click", function () {
-		if (find.disabled) return;
-		start();
-		host.brijFindWork(findIdem).then(function (r) {
-			busy = false;
-			// Asked: the button stays off until the page reloads, so a repeat click can't open a second thread.
-			document.querySelectorAll("button").forEach(function (b) { if (b.getAttribute("data-off") === null && !(b === find && r && r.ok)) b.disabled = false; });
-			if (!findSay) return;
-			findSay.className = r && r.ok ? "say" : "say err";
-			findSay.textContent = r && r.ok ? (r.auto ? "Katy is starting low-risk work in " : "Asked Katy to find work in ") + (r.effort === "hero" || r.effort === "main" ? "the hero" : "the " + r.effort + " effort") + (r.auto ? " itself (Tidy): each start is noted in the thread now open in the chat." : ": Katy answers in the thread now open in the chat.") : (r && r.error) || "brij isn't answering";
-		}, function () {
-			busy = false;
-			document.querySelectorAll("button").forEach(function (b) { if (b.getAttribute("data-off") === null) b.disabled = false; });
-			if (findSay) { findSay.className = "say err"; findSay.textContent = "brij isn't answering"; }
-		});
-	});
-	if (form) form.addEventListener("submit", function (ev) {
-		ev.preventDefault();
-		var name = input.value.trim().toLowerCase();
-		if (name && !new RegExp(input.getAttribute("pattern")).test(name)) { if (say) { say.className = "say err"; say.textContent = "A name is first-last, like ada-voss: lowercase letters and digits, joined by dashes."; } return; }
-		start();
-		host.brijHire(name).then(done, function () { done(null); });
-	});
-	fires.forEach(function (b) {
-		b.addEventListener("click", function () {
-			var name = b.getAttribute("data-fire");
-			// While the pilot reads the question the frame never reloads under it (idle): a native confirm paused the timer too.
-			asking = true;
-			askPilot({ title: "Fire " + name + "?", text: "It leaves katy's roster, so katy runs one subagent fewer at once. Hire it again any time.", yes: "Fire", danger: true }).then(function (yes) {
-				asking = false;
-				if (!yes || busy) return;
-				start();
-				host.brijFire(name).then(done, function () { done(null); });
-			});
-		});
-	});
+	window.brijRoster = function (html) {
+		if (typeof html !== "string") return;
+		nextPool = html;
+		if (!poolWait) redrawPool();
+	};
+	if (!host) return;
 	if (typeof host.brijWatchPr !== "function") return;
 	// A watch's add or drop: katy's refusal shows under the form; done, the frame reloads to list it as katy has it. Only
 	// an add that went through clears the form: a Drop leaves a draft being typed as it is.
@@ -5119,7 +5190,8 @@ export function watchesSection(watches: Watches | null, threads: ThreadChoice[],
  * Hire and Fire (hire a new agent, fire an idle one): a Hire form with a suggested first-last name, and Fire on each
  * idle card while more than one agent is left. They call brij's page (`brijHire`, `brijFire`), which holds the
  * approver key, so they work in brij's left frame (and its phone sheet), not standalone. The roster's length is how
- * many subagents katy runs at once. It reloads itself every 60 s (KATY_RELOAD_MS), except while the pilot types a name
+ * many subagents katy runs at once. In brij's frame its pool is redrawn in place as katy's roster changes (brij's
+ * `roster` event, nosedive-brij#169). It reloads itself every 60 s (KATY_RELOAD_MS), except while the pilot types a name
  * or a request runs, or while it is hidden (its tab, or brij's frame). With every name busy it says
  * "Roster full" (katy-rpc 1.26.38's `full`, else derived from the roster), worded by katy's `limit` (soft or hard).
  * Under the pool, katy's PR watches (watchesSection), then its Brains (brainsSection).

@@ -19,6 +19,7 @@ import { brainMissing, readMissing, readPage, type ReadVendor } from "./reader.t
 import { type Brains, brainsView } from "./brains.ts";
 import { threadNames } from "./thread-name.ts";
 import { PR_WATCHES, threadChoices, type Watches, watchesView } from "./watches.ts";
+import { rosterFeed, watchRoster } from "./roster-live.ts";
 import { migrateBridgeChat } from "./migrate.ts";
 import { pilotCommands, resolvePilot } from "./pilot.ts";
 import { describeTaken, freePortNear, windowsReserved } from "./port.ts";
@@ -79,6 +80,8 @@ export type ServeOpts = {
 	 * as old, a load still shows the kept answer and reads it again in the background.
 	 */
 	statusCacheMs?: number;
+	/** How often, at most, a change to katy's roster files reads the pool again for /katy (default ROSTER_COALESCE_MS, 500 ms). */
+	rosterMs?: number;
 	/** How brij finds the hero's mounted pages (`<cape>:brij-mount`; default: runs the action); `off` mounts none. */
 	mount?: DiscoverOpts & { off?: boolean; /** The clock the date change is read from (tests). */ now?: () => Date };
 	/** Override of `~/.nosedive` used to discover registered thread trees (tests). */
@@ -705,7 +708,8 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 		return res.end(readPage(nonce, rel, text, vendor, hit.source));
 	};
 
-	// Katy's agent pool for `/katy`: katy:agents over the rpc, read each time the frame loads (it reloads itself every 60 s while shown).
+	// Katy's agent pool for `/katy`: katy:agents over the rpc, read each time the frame loads (it reloads itself every 60 s
+	// while shown), and again on a change to katy's roster files while a page is open (roster-live.ts, nosedive-brij#169).
 	const readPool = async (): Promise<Pool> => {
 		const link = katy.link();
 		if (link.state === "missing" || link.state === "refused") return { agents: null, why: link.why ?? "brij can't reach katy" };
@@ -716,6 +720,18 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 			return { agents: null, why: `brij couldn't read it from katy (${(e as Error).message})` };
 		}
 	};
+	// The live pool: a `roster` event with the pool section's HTML, which brij's page hands to /katy to redraw in place. Only
+	// a pool katy answered is sent: a failed read leaves the pool shown as it is.
+	const rosterLive = rosterFeed<Pool>({
+		read: async () => {
+			const pool = await readPool();
+			if (!pool.agents) throw new Error(pool.why);
+			return pool;
+		},
+		send: (pool) => send("roster", { html: poolSection(pool, Date.now(), katy.link().state === "ready") }),
+		wanted: () => clients.size > 0 && katy.link().state === "ready",
+		...(opts.rosterMs !== undefined ? { ms: opts.rosterMs } : {}),
+	});
 	// katy's brains for `/katy` (nosedive-brij#65): katy:status's `brains`, read with the pool; brij never reads a brain
 	// file. No katy: no section; an older katy (no `brains`): a note.
 	const katyTimeout = (what: string) => new Promise<never>((_, no) => setTimeout(() => no(new Error(`katy didn't answer ${what} in 5 s`)), 5000).unref());
@@ -906,8 +922,11 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 				res.write(katyShell(kn, katyView(katy.link()).katy));
 				const section = async (key: KatySlot): Promise<string> => {
 					switch (key) {
-						case "pool":
-							return poolSection(await readPool(), Date.now(), katy.link().state === "ready");
+						case "pool": {
+							const pool = await readPool();
+							if (pool.agents) rosterLive.seen(pool);
+							return poolSection(pool, Date.now(), katy.link().state === "ready");
+						}
 						case "watches": {
 							const watches = await readWatches();
 							const chat = feed.view();
@@ -1266,6 +1285,8 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 		});
 		watcher.on("error", () => watcher?.close());
 	} catch {}
+	// katy's roster files: a change reads the pool again for /katy (coalesced), so a seat shows as it changes.
+	const rosterWatch = watchRoster(main, rosterLive.poke);
 
 	// Record the hold (a gitignored, machine-local file).
 	const holder: Holder = { pid: process.pid, port, since, version: version?.hash ?? null, checkout: existsSync(join(CAPE_DIR, "lib", "brij", "serve-main.ts")) ? CAPE_DIR : undefined, startTicks: startTicks("self") ?? undefined };
@@ -1302,6 +1323,8 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 			for (const s of SIGNALS) process.off(s, onSecond);
 		});
 		watcher?.close();
+		rosterWatch.close();
+		rosterLive.stop();
 		send("bye", { why });
 		for (const c of clients) c.end();
 		if (readHolder(main)?.pid === process.pid) {
