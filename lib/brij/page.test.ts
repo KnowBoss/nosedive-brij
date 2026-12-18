@@ -244,7 +244,7 @@ test("page holds the feed's background redraws while a selection is being made i
 	f.timers[0]!();
 	assert.equal(f.redraws, 4, "a selection left alone holds it 15 s at most");
 	// Only the redraws nobody asked for wait: the 1 s tick and katy's events.
-	for (const text of ['S.brij = JSON.parse(ev.data).brij; up(); liveRender(); });', "sessionClosed(before); up(); liveRender(); showClosed(); });", "renderApprovals(); liveFeed(); if (d.note)", "delete S.threadMountActionsLoading[t.id];\n\t\t// A background redraw: it waits for a selection in the feed like the others.\n\t\tliveFeed();", 'm.state === "queued"; })) liveFeed();', "KEPT_MS; })) liveFeed();"]) assert.ok(html.includes(text), text);
+	for (const text of ['S.brij = JSON.parse(ev.data).brij; up(); liveRender(); });', "sessionClosed(before); up(); liveRender(); showClosed(); });", "renderApprovals(); cardsArrived(S.approvals); liveFeed(); if (d.note)", "delete S.threadMountActionsLoading[t.id];\n\t\t// A background redraw: it waits for a selection in the feed like the others.\n\t\tliveFeed();", 'm.state === "queued"; })) liveFeed();', "KEPT_MS; })) liveFeed();"]) assert.ok(html.includes(text), text);
 	assert.ok(html.includes(".codecopy{position:absolute;top:4px;right:4px;padding:2px 8px;font-size:12px;user-select:none;"), "the button's word never joins a selection");
 });
 
@@ -1052,7 +1052,7 @@ test("/katy, the left frame's default, shows katy's agent pool: busy first with 
 	assert.ok(html.includes('data-testid="katy-pool"') && html.includes("<title>katy - Brij</title>"));
 	assert.deepEqual([...html.matchAll(/<script([^>]*)>/g)].map((m) => m[1]), [' nonce="N0NCE"'], "one script, with the response's nonce");
 	assert.equal(KATY_RELOAD_MS, 60_000);
-	assert.ok(html.includes('<noscript><meta http-equiv="refresh" content="60"></noscript>') && html.includes("function idle() { return !busy && !asking && !(input && (document.activeElement === input || input.value !== input.defaultValue)) && !(say && say.textContent) && !(findSay && findSay.textContent) && !(wurl && (document.activeElement === wurl || wurl.value)) && !(wthread && (document.activeElement === wthread || wthread.selectedIndex > 0)) && !(wsay && wsay.textContent); }") && html.includes("if (idle()) location.reload(); }, 60000);"), "it reloads itself every 60 s, not while the pilot types a name or a PR watch's URL, a request runs, a Fire question is open or a word shows");
+	assert.ok(html.includes('<noscript><meta http-equiv="refresh" content="60"></noscript>') && html.includes("function idle() { return !busy && !asking && !(waitIn && (document.activeElement === waitIn || waitIn.value !== waitIn.getAttribute(\"data-was\"))) && !(waitSay && waitSay.textContent) && !(input && (document.activeElement === input || input.value !== input.defaultValue)) && !(say && say.textContent) && !(findSay && findSay.textContent) && !(wurl && (document.activeElement === wurl || wurl.value)) && !(wthread && (document.activeElement === wthread || wthread.selectedIndex > 0)) && !(wsay && wsay.textContent); }") && html.includes("if (idle()) location.reload(); }, 60000);"), "it reloads itself every 60 s, not while the pilot types a name, a wait or a PR watch's URL, a request runs, a Fire question is open or a word shows");
 	assert.ok(html.includes("2 agents, 1 busy: katy runs up to 2 at once"));
 	assert.ok(html.indexOf('data-agent="milo-hart" data-busy="true"') < html.indexOf('data-agent="ada-voss" data-busy="false"'), "katy's order kept");
 	assert.ok(html.includes("<code>/w/feat-a</code>") && html.includes("<code>work/&lt;a&gt;</code>"), "worktree and branch, escaped");
@@ -1395,7 +1395,7 @@ test("page's approval card shows katy's recommendation under the call: a chip (g
 	const doc = { title: "" };
 	const notes: string[] = [];
 	const recOf = (x: Record<string, unknown>) => typeof x.recommendation === "string" && ["approve", "deny", "ask"].includes(x.recommendation);
-	const run = new Function("S", "$", "approvalCard", "fillRec", "stale", "sheet", "leftText", "document", "reviewedOf", "notify", `var cards = {}; ${render}; return function () { renderApprovals(); return cards; };`)(S, () => box, card, fillRec, () => false, () => {}, () => "5 min left", doc, (x: Record<string, unknown>) => x.reviewed === true || recOf(x), (t: string) => notes.push(t)) as () => Record<string, { rec: FakeEl }>;
+	const run = new Function("S", "$", "approvalCard", "fillRec", "stale", "sheet", "leftText", "document", "reviewedOf", "notify", "cardBadge", `var cards = {}; ${render}; return function () { renderApprovals(); return cards; };`)(S, () => box, card, fillRec, () => false, () => {}, () => "5 min left", doc, (x: Record<string, unknown>) => x.reviewed === true || recOf(x), (t: string) => notes.push(t), () => {}) as () => Record<string, { rec: FakeEl }>;
 	const a = { id: "c1", summary: "run `git push origin main`", expiresAt: new Date(Date.now() + 60_000).toISOString() };
 	S.approvals = [a];
 	const first = run().c1!.rec;

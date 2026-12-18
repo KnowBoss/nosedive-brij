@@ -56,8 +56,9 @@ focus and its PR, the busy agents, and the open PRs grouped by repo:
 ![/brij, where things stand](docs/screenshots/home.png)
 
 **`/katy`**: katy's session, the agent pool (Hire, Fire, Find work for idle agents), whether Katy reviews approval
-cards (a toggle; with a katy at katy-rpc 1.28.12 or later), the PR comment threads Katy watches (add one by its URL,
-Drop one; with a katy at katy-rpc 1.27.0 or later), and Katy's brains:
+cards (a toggle; with a katy at katy-rpc 1.28.12 or later), new approval cards (how long a card waits, with a katy at
+katy-rpc 1.28.19 or later; a sound on each new card, off by default; browser notifications), the PR comment threads
+Katy watches (add one by its URL, Drop one; with a katy at katy-rpc 1.27.0 or later), and Katy's brains:
 
 ![/katy: the agent pool and the PR watches](docs/screenshots/katy.png)
 

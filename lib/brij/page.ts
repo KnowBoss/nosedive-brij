@@ -2018,6 +2018,82 @@ window.brijApprovalReview = function (on) {
 		return { ok: false, error: (r.body && r.body.error) || "refused" };
 	}).catch(function () { var why = "brij isn't answering, so the switch may or may not have reached Katy: check the toggle after a reload"; notify(why); return { ok: false, error: why }; });
 };
+// New approval cards (nosedive-brij#180): a browser notification (only once the pilot has granted them: brij never asks
+// unprompted), a tab badge (the title and the icon count the cards waiting), and a short sound when the pilot turns it
+// on (off by default, kept per pilot in this browser). A card counts as new once: those already waiting when the page
+// loads are only badged.
+function cardSoundKey() { return "brij-card-sound-" + location.port + "-" + ((S.brij && S.brij.pilot) || "pilot"); }
+function cardSoundOn() { try { return localStorage.getItem(cardSoundKey()) === "on"; } catch (e) { return false; } }
+function setCardSound(on) { try { if (on) localStorage.setItem(cardSoundKey(), "on"); else localStorage.removeItem(cardSoundKey()); } catch (e) {} }
+var cardAudio = null;
+// Two soft rising tones, made here (no file to fetch): true when the browser could play them.
+function cardChime() {
+	try {
+		var Ctx = window.AudioContext || window.webkitAudioContext;
+		if (!Ctx) return false;
+		cardAudio = cardAudio || new Ctx();
+		if (cardAudio.state === "suspended" && cardAudio.resume) cardAudio.resume();
+		var t = cardAudio.currentTime;
+		[660, 990].forEach(function (f, i) {
+			var o = cardAudio.createOscillator(), g = cardAudio.createGain(), at = t + i * 0.16;
+			o.type = "sine";
+			o.frequency.value = f;
+			g.gain.setValueAtTime(0.0001, at);
+			g.gain.exponentialRampToValueAtTime(0.18, at + 0.02);
+			g.gain.exponentialRampToValueAtTime(0.0001, at + 0.15);
+			o.connect(g);
+			g.connect(cardAudio.destination);
+			o.start(at);
+			o.stop(at + 0.16);
+		});
+		return true;
+	} catch (e) { return false; }
+}
+function notifyState() { return typeof Notification === "undefined" ? "unsupported" : Notification.permission; }
+// A notification for a new card while the pilot isn't looking at this page; clicking it brings brij forward.
+function cardNotification(a) {
+	if (notifyState() !== "granted") return;
+	if (document.visibilityState === "visible" && typeof document.hasFocus === "function" && document.hasFocus()) return;
+	try {
+		var n = new Notification("Approve? " + (a.askerShort || "An agent") + " asks", { body: a.summary || a.label || "an approval card", tag: "brij-card-" + a.id });
+		n.onclick = function () { try { window.focus(); } catch (e) {} n.close(); };
+	} catch (e) {}
+}
+// The tab's icon: brij's mark with the count of cards waiting, or none.
+function cardBadge(n) {
+	var link = document.querySelector('link[rel="icon"]');
+	if (!n) { if (link) link.remove(); return; }
+	if (!link) { link = document.createElement("link"); link.rel = "icon"; document.head.appendChild(link); }
+	var label = n > 9 ? "9+" : String(n);
+	link.href = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><circle cx="16" cy="16" r="15" fill="#d93025"/><text x="16" y="22" font-family="sans-serif" font-size="' + (label.length > 1 ? 15 : 18) + '" font-weight="700" fill="#fff" text-anchor="middle">' + label + "</text></svg>");
+}
+var cardsSeen = null;
+// The cards not seen before in this page; the first list only marks what is already waiting.
+function freshCards(list) {
+	var first = cardsSeen === null;
+	cardsSeen = cardsSeen || {};
+	var fresh = [];
+	list.forEach(function (a) { if (a && a.id && !cardsSeen[a.id]) { cardsSeen[a.id] = true; if (!first) fresh.push(a); } });
+	return fresh;
+}
+function cardsArrived(list) {
+	var fresh = freshCards(list);
+	if (!fresh.length) return;
+	fresh.forEach(cardNotification);
+	if (cardSoundOn()) cardChime();
+}
+// /katy's "New approval cards": the sound's setting and test, and the notifications' state, through this page.
+window.brijCardSound = function (on) { if (on !== undefined) setCardSound(Boolean(on)); return cardSoundOn(); };
+window.brijCardChime = function () { return cardChime(); };
+// /katy's approve wait (katy-rpc 1.28.19): carrying the approver key as Hire does. Resolves { ok, wait, error }.
+window.brijApproveWait = function (seconds) {
+	return api("/api/approve-wait", { seconds: Number(seconds), key: APPROVER }).then(function (r) {
+		if (r.ok) { toast("Approval cards wait " + r.body.seconds + " seconds.", "info"); return { ok: true, wait: r.body }; }
+		notify((r.body && r.body.error) || "refused");
+		if (r.body && r.body.reload) { notify("this page is older than brij: reloading", "info"); setTimeout(function () { location.reload(); }, 800); }
+		return { ok: false, error: (r.body && r.body.error) || "refused" };
+	}).catch(function () { var why = "brij isn't answering, so the wait may or may not have reached Katy: check it after a reload"; notify(why); return { ok: false, error: why }; });
+};
 window.brijUnwatchPr = function (id) { return prWatch("/api/pr-unwatch", { watch: String(id || "") }, function () { return "Katy stopped watching that PR thread."; }); };
 // /katy's Find work for idle agents (brij#58): katy's find-work for the effort the Focus chip shows (the hero for none), to
 // fill the idle roster slots; the thread katy answers in opens in the chat. Resolves { ok, error, effort, thread }.
@@ -3754,6 +3830,7 @@ function renderApprovals() {
 		delete cards[id];
 	});
 	document.title = S.approvals.length ? "(" + S.approvals.length + ") approve? - Brij" : "Brij";
+	cardBadge(S.approvals.length);
 }
 // The close countdown (each close counts down from 10, its button turned to Keep, which or Esc cancels it): like the
 // send cooldown, nothing is sent until it ends. Close turns the button into "Keep (n)"; clicking it, or Esc (the most
@@ -4775,7 +4852,7 @@ function connect() {
 	src.onopen = function () { if (es === src) { up(); renderHeader(); } };
 	src.addEventListener("state", function (ev) { if (es !== src) return; S.brij = JSON.parse(ev.data).brij; up(); liveRender(); });
 	src.addEventListener("messages", function (ev) { if (es !== src) return; var d = JSON.parse(ev.data); var before = {}; threadList().forEach(function (t) { before[t.id] = t.state; }); S.messages = d.messages; if (!heardWords) announceNew(); S.threads = d.threads || {}; S.newByEffort = d.newByEffort || {}; S.lastAck = d.lastAck; S.decisions = d.decisions || []; sessionClosed(before); up(); liveRender(); showClosed(); });
-	src.addEventListener("approvals", function (ev) { if (es !== src) return; var d = JSON.parse(ev.data); S.approvals = d.approvals || []; S.approvalReview = d.approvalReview === true; up(); renderApprovals(); liveFeed(); if (d.note) toast(d.note, "error"); });
+	src.addEventListener("approvals", function (ev) { if (es !== src) return; var d = JSON.parse(ev.data); S.approvals = d.approvals || []; S.approvalReview = d.approvalReview === true; up(); renderApprovals(); cardsArrived(S.approvals); liveFeed(); if (d.note) toast(d.note, "error"); });
 	// Katy's roster changed (nosedive-brij#169): /katy, when the left frame shows it, redraws its pool from it in place.
 	src.addEventListener("roster", function (ev) {
 		if (es !== src) return;
@@ -4920,6 +4997,9 @@ section .lead{margin:-4px 0 8px;font-size:12.5px}
 .watch input{flex:2 1 16em}.watch select{flex:1 1 10em;max-width:100%}
 .watch .say{flex-basis:100%;font-size:12.5px}.watch .say.err{color:var(--bad)}.watch .say:empty{display:none}
 @media (pointer:coarse){.watch input,.watch select,.watch button{min-height:44px}}
+.wait{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 10px}.wait input{width:6em;padding:4px 8px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:13px system-ui,-apple-system,Segoe UI,sans-serif}.wait p{flex-basis:100%;margin:0}
+.wait .say{font-size:12.5px}.wait .say.err{color:var(--bad)}.wait .say:empty{display:none}
+@media (pointer:coarse){.wait input,.wait button,#soundtest,#notifyask{min-height:44px}}
 .watches{list-style:none;margin:0;padding:0;display:grid;gap:8px}
 .watchrow{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 12px;min-width:0}
 .watchrow .head{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:baseline}.watchrow .name{font-weight:600;overflow-wrap:anywhere}
@@ -5080,7 +5160,7 @@ export const KATY_JS = String.raw`
 	}
 	wirePool();
 	// Not while the pilot types or has typed a name, a request runs, or katy's refusal or Find work's word is showing.
-	function idle() { return !busy && !asking && !(input && (document.activeElement === input || input.value !== input.defaultValue)) && !(say && say.textContent) && !(findSay && findSay.textContent) && !(wurl && (document.activeElement === wurl || wurl.value)) && !(wthread && (document.activeElement === wthread || wthread.selectedIndex > 0)) && !(wsay && wsay.textContent); }
+	function idle() { return !busy && !asking && !(waitIn && (document.activeElement === waitIn || waitIn.value !== waitIn.getAttribute("data-was"))) && !(waitSay && waitSay.textContent) && !(input && (document.activeElement === input || input.value !== input.defaultValue)) && !(say && say.textContent) && !(findSay && findSay.textContent) && !(wurl && (document.activeElement === wurl || wurl.value)) && !(wthread && (document.activeElement === wthread || wthread.selectedIndex > 0)) && !(wsay && wsay.textContent); }
 	// Nor while no one can see it: the tab is hidden, or brij's page hides this frame (another view in it, the phone's
 	// sheet closed). Each load asks katy for its status, which is costly, so a hidden frame asks nothing; a tick it
 	// skipped reloads it as soon as its tab shows again.
@@ -5118,6 +5198,62 @@ export const KATY_JS = String.raw`
 			}, function () { busy = false; rtoggle.disabled = false; rtoggle.checked = !want; });
 		});
 	}
+	// "New approval cards" (nosedive-brij#180): the approve wait (katy-rpc 1.28.19), set through brij's page
+	// (brijApproveWait), which holds the approver key; the sound on new cards, off by default, kept per pilot in this
+	// browser by brij's page (brijCardSound), with Test sound; and whether this browser lets brij notify, with a button to
+	// allow it (the only time brij asks). Standalone, or in a page older than this view, they only show.
+	var waitForm = document.getElementById("waitform");
+	var waitIn = document.getElementById("waitsecs");
+	var waitSay = document.getElementById("waitsay");
+	var waitSrc = waitForm && waitForm.querySelector('[data-testid="katy-wait-source"]');
+	if (waitForm && waitIn) {
+		if (!host || typeof host.brijApproveWait !== "function") {
+			waitIn.disabled = true;
+			waitForm.querySelector("button").disabled = true;
+			waitIn.title = framed ? "Reload brij to set this here: its page is older than this view" : "Open this in brij's left frame to set it";
+		} else waitForm.addEventListener("submit", function (ev) {
+			ev.preventDefault();
+			var secs = Number(waitIn.value);
+			var min = Number(waitIn.getAttribute("min")), max = Number(waitIn.getAttribute("max"));
+			if (!Number.isInteger(secs) || secs < min || secs > max) { if (waitSay) { waitSay.className = "say err"; waitSay.textContent = "A whole number of seconds from " + min + " to " + max + "."; } return; }
+			busy = true;
+			waitIn.disabled = true;
+			host.brijApproveWait(secs).then(function (r) {
+				busy = false;
+				waitIn.disabled = false;
+				if (r && r.ok) { waitIn.value = String(r.wait.seconds); waitIn.setAttribute("data-was", String(r.wait.seconds)); if (waitSrc) waitSrc.textContent = "(set here; " + min + " to " + max + ")"; if (waitSay) { waitSay.className = "say"; waitSay.textContent = ""; } }
+				else if (waitSay) { waitSay.className = "say err"; waitSay.textContent = (r && r.error) || "brij isn't answering"; }
+			}, function () { busy = false; waitIn.disabled = false; });
+		});
+	}
+	var stoggle = document.getElementById("soundtoggle");
+	var stest = document.getElementById("soundtest");
+	if (stoggle && stest) {
+		if (!host || typeof host.brijCardSound !== "function") {
+			stoggle.disabled = true;
+			stest.disabled = true;
+			stoggle.title = framed ? "Reload brij to set this here: its page is older than this view" : "Open this in brij's left frame to set it";
+		} else {
+			stoggle.checked = host.brijCardSound() === true;
+			stoggle.addEventListener("change", function () { stoggle.checked = host.brijCardSound(stoggle.checked) === true; });
+			stest.addEventListener("click", function () { if (!host.brijCardChime()) stest.title = "This browser can't play it"; });
+		}
+	}
+	var nsay = document.getElementById("notifysay");
+	var nask = document.getElementById("notifyask");
+	function notifyShow() {
+		if (!nsay) return;
+		var st = typeof Notification === "undefined" ? "unsupported" : Notification.permission;
+		nsay.textContent = st === "granted" ? "Browser notifications for new cards: on, while brij isn't in front." : st === "denied" ? "Browser notifications for new cards: blocked in this browser's site settings." : st === "unsupported" ? "Browser notifications for new cards: this browser has none." : "Browser notifications for new cards: off until you allow them.";
+		if (nask) nask.hidden = st !== "default";
+	}
+	notifyShow();
+	if (nask) nask.addEventListener("click", function () {
+		try {
+			var p = Notification.requestPermission(notifyShow);
+			if (p && typeof p.then === "function") p.then(notifyShow, notifyShow);
+		} catch (e) { notifyShow(); }
+	});
 	// Katy's roster changed (nosedive-brij#169): brij's page hands over the pool section as brij drew it (its roster
 	// event), and it replaces this one in place, no reload: the scroll, the tasks expanded, the focus and the words under
 	// Hire and Find work stay. Not while a request runs, a question is open, or the pilot is in the Hire field or has typed

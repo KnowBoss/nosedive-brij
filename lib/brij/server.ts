@@ -20,6 +20,7 @@ import { type Brains, brainsView } from "./brains.ts";
 import { threadNames } from "./thread-name.ts";
 import { PR_WATCH_NEW_THREAD, PR_WATCHES, threadChoices, type Watches, watchesView, watchThreadName, watchThreadParam } from "./watches.ts";
 import { APPROVAL_REVIEW, type ApprovalReview, reviewOf, reviewSection } from "./approval-review.ts";
+import { alertsSection, APPROVE_WAIT, type ApproveWait, waitOf } from "./card-alerts.ts";
 import { rosterFeed, watchRoster } from "./roster-live.ts";
 import { migrateBridgeChat } from "./migrate.ts";
 import { pilotCommands, resolvePilot } from "./pilot.ts";
@@ -827,6 +828,18 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 			return null;
 		}
 	};
+	// The approve wait for `/katy` (nosedive-brij#180): `katy:approve-wait`, read with the PR watches. Only from a katy that
+	// has it (katy-rpc 1.28.19): no katy, an older one, or a failed read, no wait row (the sound and notifications still show).
+	const readApproveWait = async (): Promise<ApproveWait> => {
+		const link = katy.link();
+		if (link.state !== "ready" || !supports(link.version, ...APPROVE_WAIT)) return null;
+		try {
+			return waitOf(await Promise.race([katy.call("approve-wait", {}), katyTimeout("katy:approve-wait")]));
+		} catch (e) {
+			err(`brij: /katy couldn't read katy's approve wait: ${(e as Error).message}`);
+			return null;
+		}
+	};
 	/** `/katy/brain/<key>`: one brain, read-only, from `katy:brain <brain>`, rendered as the reader renders a doc. */
 	const brainRoute = async (res: ServerResponse, url: URL, nonce: string) => {
 		let key = "";
@@ -969,11 +982,12 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 						case "pool":
 							return poolSection(await readPool(), Date.now(), katy.link().state === "ready");
 						case "watches": {
-							// The approval review toggle goes above the PR watches: the page's script wires both.
-							const [watches, review] = await Promise.all([readWatches(), readApprovalReview()]);
+							// The approval review toggle and the new cards' settings (nosedive-brij#180) go above the PR watches:
+							// the page's script wires them all.
+							const [watches, review, wait] = await Promise.all([readWatches(), readApprovalReview(), readApproveWait()]);
 							const chat = feed.view();
 							const names = watches ? threadNames(chat) : {};
-							return reviewSection(review) + watchesSection(watches, watches ? threadChoices(chat.threads, names) : [], Date.now(), names, supports(katy.link().version, ...PR_WATCH_NEW_THREAD));
+							return reviewSection(review) + alertsSection(wait) + watchesSection(watches, watches ? threadChoices(chat.threads, names) : [], Date.now(), names, supports(katy.link().version, ...PR_WATCH_NEW_THREAD));
 						}
 						case "brains": {
 							const brains = await readBrains();
@@ -1245,6 +1259,23 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 					send("approvals", approvalsView());
 				}
 				return json(res, 200, { on: review.on });
+			} catch (e) {
+				const x = e as BrijError;
+				return json(res, typeof x.status === "number" && x.status >= 400 && x.status < 600 ? x.status : 500, { error: x.message ?? String(e), code: x.code ?? "failed" });
+			}
+		}
+		if (url.pathname === "/api/approve-wait") {
+			// /katy's approve wait (nosedive-brij#180): how long the pilot's cards wait, so page-only, as Hire is; set over
+			// katy:approve-wait (katy-rpc 1.28.19), which katy's own session can't set. katy checks the bounds too.
+			if (!pageOnly) return json(res, 403, { error: "only brij's page can set the approve wait: reload it", reload: true });
+			const link = katy.link();
+			if (link.state !== "ready") return json(res, 503, { error: `katy isn't serving brij (${link.why ?? link.state})`, code: "no-katy" });
+			if (!supports(link.version, ...APPROVE_WAIT)) return json(res, 409, { error: `this katy (katy-rpc ${link.version ?? "?"}) can't set the approve wait (${APPROVE_WAIT.join(".")}): update the katy cape`, code: "katy-version" });
+			if (typeof b.seconds !== "number" || !Number.isInteger(b.seconds)) return json(res, 400, { error: "say a whole number of seconds", code: "invalid" });
+			try {
+				const wait = waitOf(await katy.call("approve-wait", { seconds: String(b.seconds) }));
+				if (!wait) return json(res, 502, { error: "katy answered without the wait", code: "failed" });
+				return json(res, 200, wait);
 			} catch (e) {
 				const x = e as BrijError;
 				return json(res, typeof x.status === "number" && x.status >= 400 && x.status < 600 ? x.status : 500, { error: x.message ?? String(e), code: x.code ?? "failed" });
