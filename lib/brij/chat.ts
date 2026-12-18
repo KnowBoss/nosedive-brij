@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
+import { APPROVE_WAIT } from "./card-alerts.ts";
 import { BrijError } from "./hero.ts";
 import { HERO_SINCE, isHero } from "./hero-mode.ts";
 import { busyTicks, isBusy, type Katy, type KatyLink, pilotOf } from "./katy.ts";
@@ -150,6 +151,9 @@ export function katyView(link: KatyLink) {
 		...(link.state === "ready" && supports(link.version, ...PARKING) ? { parking: true } : {}),
 		// Whether this katy retitles threads (katy-rpc 1.27.6): the page offers Rename only then.
 		...(link.state === "ready" && supports(link.version, ...RETITLE) ? { retitling: true } : {}),
+		// Whether this katy keeps an unanswered card's ask as a Decide and stops its agent (katy-rpc 1.28.19,
+		// nosedive-katy#305): a hook card's tooltip says so, instead of the terminal prompt.
+		...(link.state === "ready" && supports(link.version, ...APPROVE_WAIT) ? { keepsExpired: true } : {}),
 		conversation: {
 			from: "katy",
 			ready: link.state === "ready",
