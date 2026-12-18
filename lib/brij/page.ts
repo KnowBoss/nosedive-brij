@@ -1615,6 +1615,38 @@ if (typeof window !== "undefined" && window.addEventListener) window.addEventLis
 // katy opens a "Switching to <effort>" thread, says stand by, prepares the git environment and says ready, and brij
 // follows katy's effort-switch and effort events.
 function switching() { return (S.brij && S.brij.switching) || null; }
+// The effort's PR in the Focus popover: the open PR as a link with its state (draft or open, as katy:pr read it on the
+// host); with none, once an iteration's close moved the merged one out (katy-rpc 1.28.17), "no PR yet for iteration
+// <n>" and the last merged PR linked; else "no PR yet".
+function prLink(n, url) {
+	if (!url) return el("span", "", "PR #" + n);
+	var a = el("a", "", "PR #" + n);
+	a.href = url;
+	a.target = "_blank";
+	a.rel = "noopener noreferrer";
+	a.title = url;
+	return a;
+}
+function effortPr(into, info, e) {
+	if (e && e.heroPr) {
+		var pr = prLink(e.heroPr, e.heroPrUrl);
+		pr.setAttribute("data-testid", "effort-pr");
+		into.appendChild(pr);
+		var st = info.heroPrState;
+		if (st && st.effort === e.name && st.number === e.heroPr) into.appendChild(el("span", "state " + st.state, " (" + st.state + ")"));
+		return;
+	}
+	if (!e || !e.lastPr) { into.appendChild(el("span", "", "no PR yet")); return; }
+	var n = info.iteration && info.iteration.n ? info.iteration.n : e.lastPr.iteration ? e.lastPr.iteration + 1 : null;
+	var none = el("span", "", "no PR yet for " + (n ? "iteration " + n : "this iteration"));
+	none.setAttribute("data-testid", "effort-no-pr");
+	into.appendChild(none);
+	into.appendChild(el("span", "", " · last "));
+	var last = prLink(e.lastPr.number, e.lastPr.url);
+	last.setAttribute("data-testid", "effort-last-pr");
+	into.appendChild(last);
+	into.appendChild(el("span", "state merged", " (merged)"));
+}
 // The branch chip: the real git branch first (so it never disagrees with what git says), then its effort and PR; and
 // Check out…, apart from the filter.
 function renderWhere(put, info) {
@@ -1636,7 +1668,8 @@ function renderWhere(put, info) {
 	var about = el("span", "about", cur === null
 		? "no effort \u00b7 no PR (no effort records to this branch)"
 		: cur === "hero" ? "the hero \u00b7 the trunk, no effort \u00b7 no PR"
-		: "effort " + cur + (e && e.heroPr ? " \u00b7 PR #" + e.heroPr : " \u00b7 no PR yet"));
+		: "effort " + cur + " \u00b7 ");
+	if (cur !== null && cur !== "hero") effortPr(about, info, e);
 	about.title = about.textContent;
 	row.appendChild(about);
 	// Helping on another pilot's effort: said in the dialog too, as the pill's tooltip says it.

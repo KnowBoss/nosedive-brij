@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { configRoots, HOME_REFRESH_MS, heroFacts, heroName, heroPage, homeEffort, type HomeView, homePage, linkFields, presenceMeaning, prGroups, prNumber, type PrRow, prRows, prTitle, prUrl, VIEW_JS, workItemUrl } from "./home.ts";
+import { configRoots, effortPrHtml, HOME_REFRESH_MS, heroFacts, heroName, heroPage, homeEffort, type HomeView, homePage, linkFields, presenceMeaning, prGroups, prNumber, type PrRow, prRows, prTitle, prUrl, VIEW_JS, workItemUrl } from "./home.ts";
 import { makeHero, ROOT } from "./test-hero.ts";
 import { heroPrRef } from "./view.ts";
 
@@ -102,9 +102,36 @@ test("heroPrRef reads meta.hero-pr: a PR URL (GitHub or Azure DevOps, katy's pat
 test("homeEffort: /brij's effort bar links katy's heroPrUrl as recorded, else the URL built from the origin and the number", () => {
 	const efforts = (e: Record<string, unknown>) => ({ current: "a", mode: "effort", branch: "nosedive/effort/a", efforts: [{ name: "a", stage: null, branch: "nosedive/effort/a", heroPr: 9, ...e }] });
 	const hero: PrRow = { kind: "hero", url: "https://github.com/example/team/pull/9", id: "9", title: null, draft: false, status: "open", repo: null, effort: "a", branch: null, hint: null };
-	assert.deepEqual(homeEffort(efforts({ heroPrUrl: "https://dev.azure.com/org/Proj/_git/team/pullrequest/9" }), "git@github.com:example/team.git", [hero]), { mode: "effort", name: "a", branch: "nosedive/effort/a", heroPr: 9, prUrl: "https://dev.azure.com/org/Proj/_git/team/pullrequest/9", pr: hero }, "katy's URL, not one rebuilt from the origin");
+	assert.deepEqual(homeEffort(efforts({ heroPrUrl: "https://dev.azure.com/org/Proj/_git/team/pullrequest/9" }), "git@github.com:example/team.git", [hero]), { mode: "effort", name: "a", branch: "nosedive/effort/a", heroPr: 9, prUrl: "https://dev.azure.com/org/Proj/_git/team/pullrequest/9", pr: hero, lastPr: null, iteration: null }, "katy's URL, not one rebuilt from the origin");
 	assert.equal(homeEffort(efforts({}), "git@github.com:example/team.git", null).prUrl, "https://github.com/example/team/pull/9", "no heroPrUrl: built from the origin");
-	assert.deepEqual(homeEffort({ ...efforts({ heroPrUrl: "https://github.com/example/team/pull/9" }), mode: "hero" }, "git@github.com:example/team.git", null), { mode: "hero", name: null, branch: "nosedive/effort/a", heroPr: null, prUrl: null, pr: null }, "the hero: no effort, no PR");
+	assert.deepEqual(homeEffort({ ...efforts({ heroPrUrl: "https://github.com/example/team/pull/9" }), mode: "hero" }, "git@github.com:example/team.git", null), { mode: "hero", name: null, branch: "nosedive/effort/a", heroPr: null, prUrl: null, pr: null, lastPr: null, iteration: null }, "the hero: no effort, no PR");
+});
+
+test("/brij's Focus links the effort's PR with its state (draft or open), and with none says no PR yet for the iteration, the last merged one linked (brij#177)", () => {
+	const url = "https://github.com/example/team/pull/9";
+	const row = (o: Partial<PrRow>): PrRow => ({ kind: "hero", url, id: "9", title: null, draft: false, status: "open", repo: null, effort: "a", branch: null, hint: null, ...o });
+	const html = (pr: PrRow | null, more: Partial<Parameters<typeof effortPrHtml>[0]> = {}) => effortPrHtml({ pr, prUrl: url, heroPr: 9, lastPr: null, iteration: null, ...more });
+	assert.match(html(row({ draft: true })), new RegExp(`<a [^>]*href="${url}"[^>]*>PR #9</a><span class="chip" data-testid="effort-pr-state">draft</span>$`));
+	assert.match(html(row({})), /PR #9<\/a><span class="chip accent" data-testid="effort-pr-state">open<\/span>$/);
+	assert.match(html(null), /PR #9<\/a>$/, "no state read: the link alone");
+	const last = { number: 8, url: "https://github.com/example/team/pull/8", iteration: 2 };
+	const none = effortPrHtml({ pr: row({ status: "none", url: null, id: null }), prUrl: null, heroPr: null, lastPr: last, iteration: 3 });
+	assert.match(none, /^<span class="mute" data-testid="effort-no-pr">No PR yet for iteration 3<\/span><span class="mute">last:<\/span><a [^>]*href="https:\/\/github\.com\/example\/team\/pull\/8"[^>]*>PR #8<\/a><span class="chip" data-testid="effort-pr-state">merged<\/span>$/);
+	assert.equal(effortPrHtml({ pr: null, prUrl: null, heroPr: null, lastPr: null, iteration: null }), `<span class="mute" data-testid="effort-no-pr">No PR yet</span>`, "an older katy: no PR yet, as before");
+	// homeEffort: the iteration is the checkout's, else the one after the last merged PR's.
+	const efforts = (o: Record<string, unknown>) => ({ current: "a", mode: "effort", branch: "nosedive/effort/a.3", efforts: [{ name: "a", stage: null, branch: "nosedive/effort/a", heroPr: null, lastPr: last }], ...o });
+	assert.deepEqual([homeEffort(efforts({ iteration: { n: 4, branch: "nosedive/effort/a.4" } }), null, null).iteration, homeEffort(efforts({}), null, null).iteration, homeEffort(efforts({}), null, null).lastPr], [4, 3, last]);
+	const page = homePage({ ...KATY_HOME, effort: homeEffort(efforts({}), null, null) }, Date.now(), "n");
+	assert.ok(page.includes("No PR yet for iteration 3") && page.includes(">PR #8</a>"), "/brij shows it");
+	// /hero's efforts: an effort with no PR (katy moved the merged one out) links its last merged one.
+	const dir = richHero();
+	try {
+		const f = heroFacts(dir, { current: "alpha", efforts: [{ name: "gamma", stage: "build", branch: "nosedive/effort/gamma", heroPr: null, lastPr: last }] });
+		assert.deepEqual(f.efforts.find((e) => e.name === "gamma")!.lastPr, last);
+		assert.match(heroPage(f, "n"), /none yet for iteration 3; last<\/span> <a [^>]*href="https:\/\/github\.com\/example\/team\/pull\/8"[^>]*>#8<\/a> <span class="chip">merged<\/span>/);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
 });
 
 test("heroFacts reads katy's effort meta in the old form (branch, a bare hero-pr), the new (hero-branch, a hero-pr URL) and both together", () => {
