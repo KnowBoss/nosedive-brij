@@ -287,12 +287,17 @@ async function seed(b: Brij) {
 	katy("say", { session: SESSION, text: "The status badge's spec is ready to read: an SVG at `/badge.svg`, green while the last check passed, red with the time it failed.", title: "Status badge: spec ready", effort: "status-badge" });
 	katy("say", { session: SESSION, text: "Good morning. 3 efforts open, 2 agents busy, 1 Decide waiting on you in **health-page**.", title: "Morning summary", effort: "main" });
 	THREADS.poll = poll.thread;
-	// PR watches, with a katy that has them (katy-rpc 1.27.0): /katy lists them under the agent pool.
-	if (!existsSync(join(KATY, "lib", "katy", "pr-watch.ts"))) return log("this katy has no PR watches (katy-rpc 1.27.0): give --katy a newer checkout for them");
+	// PR watches, with a katy whose command table has watch-pr (katy-rpc 1.27.0 or later): /katy lists them under the pool.
+	try {
+		katy("watch-pr", { list: true });
+	} catch {
+		return log("this katy has no PR watches (katy-rpc 1.27.0 or later): give --katy a newer checkout for them");
+	}
 	const threads = { poll: poll.thread as string, history: history.thread as string };
 	for (const w of WATCHES) katy("watch-pr", { url: w.pr, "katy-thread": threads[w.on], ...(w.thread ? { thread: w.thread } : {}), asked: w.asked });
+	THREADS.watching = true;
 }
-const THREADS: { poll?: string } = {};
+const THREADS: { poll?: string; watching?: boolean } = {};
 
 // ---- Chromium over the DevTools protocol
 
@@ -426,12 +431,14 @@ async function shoot(b: Brij) {
 		await js(`(() => { const f = document.querySelector('[data-testid=fold-all]'); if (f && f.innerText.includes('Expand')) f.click(); return true; })()`);
 		await until("the open Decide", `!!document.querySelector('[data-testid=options][data-state=pending] button.rec')`);
 		await js(`(() => { const st = document.createElement('style'); st.textContent = '[data-testid=preview-banner]{display:none!important} #banner:not(:has(> :not([data-testid=preview-banner]))){display:none!important} #democursor{position:fixed;z-index:99999;width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;background:rgba(20,20,20,.45);border:2px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.4);pointer-events:none;transition:left .7s ease,top .7s ease,transform .15s} #democursor.down{transform:scale(.7)}'; document.head.appendChild(st); const c = document.createElement('div'); c.id = 'democursor'; c.style.left = '${W / 2}px'; c.style.top = '${H / 2}px'; document.body.appendChild(c); return true; })()`);
-		await js(`document.getElementById('home').click(); true`);
-		await until("/brij", `!!${frame}?.querySelector('[data-testid=home-prs] [data-testid=home-pr]')`, 30_000);
-		// /brij's line naming this checkout's branch comes back on each reload: hidden for good in the frame.
-		await js(`(() => { const st = ${frame}.createElement('style'); st.textContent = '[data-testid=home-previewing]{display:none!important}'; ${frame}.head.appendChild(st); document.getElementById('democursor').hidden = true; return true; })()`);
-		await tidy();
-		await sleep(800);
+		if (!(await js<boolean>(`${frame}?.location.pathname === '/brij'`))) await js(`document.getElementById('home').click(); true`);
+		await until("/brij", `${frame}?.location.pathname === '/brij' && ${frame}.readyState === 'complete' && !!${frame}.querySelector('[data-testid=home-prs] [data-testid=home-pr]')`, 30_000);
+		// /brij's line naming this checkout's branch: a style in the frame hides it, put back whenever the frame reloads.
+		const unpreviewed = `(() => { const d = ${frame}; if (!d.getElementById('demohide')) { const st = d.createElement('style'); st.id = 'demohide'; st.textContent = '[data-testid=home-previewing]{display:none!important}'; d.head.appendChild(st); } return [...d.querySelectorAll('[data-testid=home-previewing]')].every((e) => !e.offsetParent); })()`;
+		await until("/brij's preview line hidden", unpreviewed);
+		await js(`document.getElementById('democursor').hidden = true; true`);
+		await sleep(1500);
+		await until("/brij's preview line hidden", unpreviewed);
 		const poster = await s("Page.captureScreenshot", { format: "png" });
 		writeFileSync(join(OUT, "flow.png"), Buffer.from(poster.data, "base64"));
 		log("saved flow.png");
@@ -447,13 +454,14 @@ async function shoot(b: Brij) {
 			await sleep(900);
 			await js(`(() => { const c = document.getElementById('democursor'); c.classList.add('down'); setTimeout(() => c.classList.remove('down'), 200); (${expr}).click(); return true; })()`);
 		};
+		await until("/brij's preview line hidden", unpreviewed);
 		await s("Page.startScreencast", { format: "jpeg", quality: 70, maxWidth: W, maxHeight: H, everyNthFrame: 1 });
 		await sleep(1500);
 		await click(`document.querySelector('[data-testid=options][data-state=pending] button.rec')`);
 		await until("the pick", `!document.querySelector('[data-testid=options][data-state=pending]')`);
 		await sleep(1000);
 		heard();
-		katy("say", { session: SESSION, text: "Pausing it until the tab shows again. **wren-hale** has it up as PR 14, and I'm watching its review thread for you.", thread: THREADS.poll, effort: FOCUS });
+		katy("say", { session: SESSION, text: `Pausing it until the tab shows again. **wren-hale** has it up as PR 14${THREADS.watching ? ", and I'm watching its review thread for you" : ""}.`, thread: THREADS.poll, effort: FOCUS });
 		await until("katy's answer", `document.getElementById('feed').innerText.includes('Pausing it until')`);
 		await sleep(2500);
 		await click(`document.getElementById('leftkaty')`);
@@ -484,7 +492,7 @@ async function shoot(b: Brij) {
 	// 1. The whole page: /katy on the left, the chat in the focused effort with its open Decide.
 	await save("brij.png");
 	// 2. /katy: katy's agents, two busy in worktrees, and the PR watches under them, in a window tall enough for both.
-	if (existsSync(join(KATY, "lib", "katy", "pr-watch.ts"))) await until("/katy's PR watches", `${frame}.querySelectorAll('[data-testid=katy-watch]').length === ${WATCHES.length}`, 20_000);
+	if (THREADS.watching) await until("/katy's PR watches", `${frame}.querySelectorAll('[data-testid=katy-watch]').length === ${WATCHES.length}`, 20_000);
 	await tall(async () => save("katy.png", await box(`document.getElementById('main')`)));
 	// 3. Focus: the popover that moves katy's main checkout to another effort.
 	await js(`document.getElementById('focus').click(); true`);
@@ -536,8 +544,10 @@ async function encode(frames: { at: number; data: Buffer }[], end: number, out: 
 	const child = spawn(ffmpeg(), ["-y", "-loglevel", "error", "-f", "image2pipe", "-framerate", String(fps), "-c:v", "mjpeg", "-i", "pipe:0", "-c:v", "libvpx-vp9", "-crf", "42", "-b:v", "0", "-deadline", "good", "-cpu-used", "4", "-row-mt", "1", out], { stdio: ["pipe", "ignore", "pipe"] });
 	let err = "";
 	child.stderr!.on("data", (d) => (err += d));
-	const done = new Promise<number | null>((r) => child.once("exit", r));
+	// An ffmpeg that can't start (a wrong FFMPEG) emits error, not exit: either ends the wait, so stop() still runs.
+	const done = new Promise<number | null>((r) => (child.once("exit", r), child.once("error", (e) => ((err += e.message), r(null)))));
 	let gone = false;
+	child.once("error", () => (gone = true));
 	child.stdin!.on("error", () => (gone = true));
 	child.once("exit", () => (gone = true));
 	let i = 0;
