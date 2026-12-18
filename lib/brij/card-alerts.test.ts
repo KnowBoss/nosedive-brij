@@ -1,0 +1,93 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { alertsSection, APPROVE_WAIT, waitOf } from "./card-alerts.ts";
+import { katyPage, page } from "./page.ts";
+import { call, katyRpcAtLeast, until, withServer } from "./test-hero.ts";
+
+// New approval cards, noticed (nosedive-brij#180): a notification once granted, a tab badge, an opt-in sound (off by
+// default), and /katy's approve wait over katy:approve-wait (katy-rpc 1.28.19, nosedive-katy#305).
+
+test("alertsSection: the wait row from a katy that has it; the sound off and its test; notifications' state", () => {
+	const none = alertsSection(null);
+	assert.doesNotMatch(none, /katy-wait/, "an older katy: no wait row");
+	assert.match(none, /<input type="checkbox" id="soundtoggle" data-testid="katy-sound-toggle">/, "the sound is off unless the pilot turns it on");
+	assert.doesNotMatch(none, /soundtoggle"[^>]* checked/);
+	assert.match(none, /<button type="button" id="soundtest" data-testid="katy-sound-test">Test sound<\/button>/);
+	assert.match(none, /id="notifyask" data-testid="katy-notify-ask" hidden>Allow notifications/, "brij asks only when the pilot clicks");
+	const wait = alertsSection({ seconds: 120, minSeconds: 5, maxSeconds: 500, source: "katy-md" });
+	assert.match(wait, /<input type="number" id="waitsecs" data-testid="katy-wait" min="5" max="500" step="1" required value="120" data-was="120">/);
+	assert.match(wait, /\(from your KATY\.md; 5 to 500\)/);
+	assert.deepEqual([
+		waitOf({ approveWait: { waitMs: 300_000, seconds: 300, source: "default", minSeconds: 5, maxSeconds: 500 } }),
+		waitOf({ approveWait: { seconds: "300", minSeconds: 5, maxSeconds: 500 } }),
+		waitOf(null),
+	], [{ seconds: 300, minSeconds: 5, maxSeconds: 500, source: "default" }, null, null]);
+	assert.deepEqual(APPROVE_WAIT, [1, 28, 19]);
+});
+
+test("the page: a new card notifies (once granted, while brij isn't in front), badges the tab, and chimes only when the pilot turned the sound on", () => {
+	const p = page("n", "k");
+	assert.ok(p.includes("cardsArrived(S.approvals);"), "each approvals event looks for new cards");
+	assert.ok(p.includes("if (!first) fresh.push(a);"), "cards already waiting when the page loads are only badged");
+	assert.ok(p.includes('if (notifyState() !== "granted") return;'), "no notification without the pilot's grant");
+	assert.ok(!/Notification\.requestPermission/.test(p), "the main page never asks for notifications");
+	assert.ok(p.includes("if (cardSoundOn()) cardChime();"), "the sound only when on");
+	assert.ok(p.includes('function cardSoundOn() { try { return localStorage.getItem(cardSoundKey()) === "on"; } catch (e) { return false; } }'), "off by default: on only once set");
+	assert.ok(p.includes('return "brij-card-sound-" + location.port + "-" + ((S.brij && S.brij.pilot) || "pilot");'), "kept per pilot");
+	assert.ok(p.includes("cardBadge(S.approvals.length);"), "the tab's icon counts the cards");
+	assert.ok(p.includes('document.title = S.approvals.length ? "(" + S.approvals.length + ") approve? - Brij" : "Brij";'), "and its title");
+	assert.ok(p.includes('window.brijApproveWait = function (seconds) {') && p.includes('api("/api/approve-wait", { seconds: Number(seconds), key: APPROVER })'));
+	assert.ok(p.includes("window.brijCardSound = function (on) {") && p.includes("window.brijCardChime = function () { return cardChime(); };"));
+});
+
+test("/katy's script: the wait set through brij's page, the sound kept by it, and notifications asked for only on the pilot's click", () => {
+	const k = katyPage(undefined, Date.now(), "n");
+	assert.ok(k.includes("host.brijApproveWait(secs)"));
+	assert.ok(k.includes('if (waitSrc) waitSrc.textContent = "(set here; " + min + " to " + max + ")";'), "a saved wait says it was set here");
+	assert.ok(k.includes("stoggle.checked = host.brijCardSound() === true;"));
+	assert.ok(k.includes("host.brijCardChime()"));
+	assert.ok(k.includes('if (nask) nask.addEventListener("click", function () {') && k.includes("Notification.requestPermission(notifyShow)"));
+});
+
+type Served = { port: number; token: string };
+const auth = (s: Served) => ({ "x-brij-token": s.token });
+const post = async (s: Served, path: string, body: unknown, headers: Record<string, string> = {}) => {
+	const r = await call(s.port, "POST", path, { ...auth(s), ...headers }, body);
+	return { status: r.status, body: JSON.parse(r.body || "{}") };
+};
+async function pageOf(s: Served) {
+	const html = (await call(s.port, "GET", "/", auth(s))).body;
+	const key = JSON.parse(html.match(/var APPROVER = ("[^"]*");/)![1]!) as string;
+	const headers = { origin: `http://localhost:${s.port}`, "sec-fetch-site": "same-origin", "sec-fetch-mode": "cors" };
+	return (path: string, body: Record<string, unknown>) => post(s, path, { ...body, key }, headers);
+}
+const ready = (s: Served) => until(async () => JSON.parse((await call(s.port, "GET", "/api/state", auth(s))).body), (v) => v.brij.conversation.ready, 8000, "katy:rpc's ready");
+
+test("approve wait over brij: a katy before katy-rpc 1.28.19 is said so; /katy shows the sound and notifications, no wait row", { skip: katyRpcAtLeast(...APPROVE_WAIT) && "this katy has the approve wait" }, async () => {
+	await withServer(async (s) => {
+		await ready(s);
+		const page = await pageOf(s);
+		assert.equal((await post(s, "/api/approve-wait", { seconds: 60 })).status, 403, "the token alone can't");
+		const old = await page("/api/approve-wait", { seconds: 60 });
+		assert.deepEqual([old.status, old.body.code], [409, "katy-version"]);
+		const shown = await until(async () => (await call(s.port, "GET", "/katy", auth(s))).body, (html) => html.includes("katy-card-alerts"), 5000, "the section");
+		assert.doesNotMatch(shown, /katy-wait"/);
+		assert.match(shown, /katy-sound-toggle/);
+	});
+});
+
+test("approve wait over brij: page-only; /katy shows katy's wait, and Save reaches katy", { skip: !katyRpcAtLeast(...APPROVE_WAIT) && "needs katy-rpc 1.28.19 (nosedive-katy#305)" }, async () => {
+	await withServer(async (s) => {
+		await ready(s);
+		const page = await pageOf(s);
+		const shown = await until(async () => (await call(s.port, "GET", "/katy", auth(s))).body, (html) => html.includes('data-testid="katy-wait"'), 5000, "the wait row");
+		assert.match(shown, /data-testid="katy-wait" min="5" max="500" step="1" required value="300"/, "the default");
+		assert.equal((await post(s, "/api/approve-wait", { seconds: 60 })).status, 403, "the token alone can't");
+		assert.equal((await page("/api/approve-wait", { seconds: "60" })).status, 400);
+		const low = await page("/api/approve-wait", { seconds: 4 });
+		assert.deepEqual([low.status, low.body.code], [400, "invalid"], "katy keeps the bounds");
+		const set = await page("/api/approve-wait", { seconds: 90 });
+		assert.deepEqual([set.status, set.body.seconds, set.body.source], [200, 90, "setting"]);
+		assert.match((await call(s.port, "GET", "/katy", auth(s))).body, /data-testid="katy-wait" min="5" max="500" step="1" required value="90"/);
+	});
+});
