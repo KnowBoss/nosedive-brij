@@ -12,8 +12,8 @@ import { call, tempDir, until, withServer } from "./test-hero.ts";
  * A stand-in katy:rpc that logs each call's start and end (`<method> start|end`) to `log`, answers efforts after
  * `effortsMs` and status after `statusMs`, and sends `events` (each `[ms after ready, event]`).
  */
-function countingKaty(opts: { effortsMs?: number; statusMs?: number; events?: [number, Record<string, unknown>][] } = {}) {
-	const dir = tempDir("brij-counting-");
+function countingKaty(t: { after: (fn: () => void) => unknown }, opts: { effortsMs?: number; statusMs?: number; events?: [number, Record<string, unknown>][] } = {}) {
+	const dir = tempDir("brij-counting-", t);
 	const log = join(dir, "calls.log");
 	writeFileSync(log, "");
 	const file = join(dir, "katy-counting.mjs");
@@ -62,11 +62,11 @@ const state = async (s: { port: number; token: string }) => JSON.parse((await ca
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const changed = { event: "changed", katy: null };
 
-test("a plain conversation change reads katy's efforts no more: only katy's effort event does (a sweep's 2 changes a second for 3 s: 0 reads)", async () => {
+test("a plain conversation change reads katy's efforts no more: only katy's effort event does (a sweep's 2 changes a second for 3 s: 0 reads)", async (t) => {
 	// After the first read: six changes half a second apart, then katy's effort event at 5 s.
 	const events: [number, Record<string, unknown>][] = Array.from({ length: 6 }, (_, i) => [500 + i * 500, changed]);
 	events.push([5000, { event: "effort", effort: "brij-ui", branch: "effort/brij-ui", via: "katy" }]);
-	const katy = countingKaty({ events });
+	const katy = countingKaty(t, { events });
 	await withServer(
 		async (s) => {
 			await until(() => state(s), (v) => Boolean(v.brij.efforts), 8000, "the first efforts read");
@@ -80,10 +80,10 @@ test("a plain conversation change reads katy's efforts no more: only katy's effo
 	);
 });
 
-test("katy's efforts are read one at a time: a burst of effort events while one read runs is one more read", async () => {
+test("katy's efforts are read one at a time: a burst of effort events while one read runs is one more read", async (t) => {
 	// Six effort events within 100 ms, while a read (600 ms) runs.
 	const events: [number, Record<string, unknown>][] = Array.from({ length: 6 }, (_, i) => [100 + i * 20, { event: "effort", effort: null, branch: "main", via: "head" }]);
-	const katy = countingKaty({ effortsMs: 600, events });
+	const katy = countingKaty(t, { effortsMs: 600, events });
 	await withServer(
 		async (s) => {
 			await until(() => katy.calls("efforts"), (n) => n >= 2, 8000, "the reads");
@@ -96,8 +96,8 @@ test("katy's efforts are read one at a time: a burst of effort events while one 
 	);
 });
 
-test("/katy keeps katy:status's answer for statusCacheMs and shares one read: three loads at once, then one more, are one status call", async () => {
-	const katy = countingKaty({ statusMs: 300 });
+test("/katy keeps katy:status's answer for statusCacheMs and shares one read: three loads at once, then one more, are one status call", async (t) => {
+	const katy = countingKaty(t, { statusMs: 300 });
 	await withServer(
 		async (s) => {
 			const cookie = { cookie: `brij_t_${s.port}=${s.token}` };
@@ -121,8 +121,8 @@ test("/katy keeps katy:status's answer for statusCacheMs and shares one read: th
 	);
 });
 
-test("/katy waits on katy:status again only once its kept answer is ten times statusCacheMs old", async () => {
-	const katy = countingKaty({ statusMs: 400 });
+test("/katy waits on katy:status again only once its kept answer is ten times statusCacheMs old", async (t) => {
+	const katy = countingKaty(t, { statusMs: 400 });
 	await withServer(
 		async (s) => {
 			const cookie = { cookie: `brij_t_${s.port}=${s.token}` };
@@ -152,8 +152,8 @@ function timedGet(port: number, path: string, headers: Record<string, string>): 
 	});
 }
 
-test("/katy streams: its top and placeholders at once, katy's reads in parallel, each section as its read ends, the slow status last", async () => {
-	const katy = countingKaty({ statusMs: 1200 });
+test("/katy streams: its top and placeholders at once, katy's reads in parallel, each section as its read ends, the slow status last", async (t) => {
+	const katy = countingKaty(t, { statusMs: 1200 });
 	await withServer(
 		async (s) => {
 			const cookie = { cookie: `brij_t_${s.port}=${s.token}` };
