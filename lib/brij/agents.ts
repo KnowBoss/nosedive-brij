@@ -5,7 +5,8 @@ import { findDoc, readFile } from "./read.ts";
 // Katy's agent pool on `/katy`: brij reads `katy:agents` over its katy:rpc each time the
 // frame loads (it reloads itself), and shows each roster name busy or idle, with its worktree, branch, feat and dive; and,
 // since katy-rpc 1.11.0, the repo and PR of work outside the hero (a cape clone, a dock) and the PR a hero worktree names;
-// and what Katy gave each busy one: its task's description (katy-rpc 1.17.0) and brief line (1.24.0).
+// and what Katy gave each busy one: its task's description (katy-rpc 1.17.0) and brief line (1.24.0); and what a busy
+// one waits on, or an idle one's wait that went stale (1.27.5).
 
 /** One roster name as `/katy` shows it. */
 export type PoolAgent = {
@@ -34,7 +35,16 @@ export type PoolAgent = {
 	 * slot meanwhile. Null or absent otherwise, and from a katy that doesn't send it.
 	 */
 	blocked?: { card: string; since: string } | null;
+	/**
+	 * katy-rpc 1.27.5 (nosedive-katy#200): a busy agent waiting on background work of its own (a VM booting, a CI run it
+	 * watches), what and since when; katy still counts it busy. Null or absent otherwise, and from an older katy.
+	 */
+	waiting?: PoolWait | null;
+	/** An idle agent whose wait went stale within the last day (katy's timeout turned it idle at `at`). */
+	staleWait?: (PoolWait & { at: string }) | null;
 };
+/** What an agent waits on, and since when. */
+export type PoolWait = { what: string; since: string };
 /** A busy agent's task: its title, one line of its brief ("" before katy-rpc 1.24.0), its subagent type and start. */
 export type PoolTask = { title: string; brief: string; type: string | null; since: string | null };
 /**
@@ -73,7 +83,7 @@ function docInfo(main: string, worktree: string | null, id: string): { name: str
 }
 
 /**
- * katy:agents' answer (`{roster:[{name,busy,worktree:{path,branch,repo,pr,external,agent,feat,dive,since}|null,activeAt,started:{description,brief,type,since}|null}]}`) as `/katy`
+ * katy:agents' answer (`{roster:[{name,busy,worktree:{path,branch,repo,pr,external,agent,feat,dive,since}|null,activeAt,started:{description,brief,type,since}|null,blocked,waiting:{what,since}|null,staleWait:{what,since,at}|null}]}`) as `/katy`
  * shows it, in katy's order (busy first, the most recently active at the top). `link` gives a feat's or dive's URL.
  */
 export function poolView(main: string, raw: Record<string, unknown>, link: (id: string, where: { source?: unknown; worktree?: unknown }) => string | null = () => null): PoolAgent[] {
@@ -96,7 +106,17 @@ export function poolView(main: string, raw: Record<string, unknown>, link: (id: 
 		const st = r.started && typeof r.started === "object" ? r.started : null;
 		const title = s(st?.description)?.trim();
 		const task: PoolTask | null = st && title ? { title, brief: s(st.brief)?.trim() ?? "", type: s(st.type), since: s(st.since) } : null;
-		return [{ name, busy: Boolean(r.busy), worktree: path, branch: s(w?.branch), repo: s(w?.repo), pr: pr && /^https?:\/\//.test(pr) ? pr : null, external: w?.external === true, since: s(w?.since) ?? task?.since ?? null, activeAt: s(r.activeAt), feat: doc(w?.feat), dive: doc(w?.dive), task , blocked: r.blocked && typeof r.blocked === "object" && s(r.blocked.card) && s(r.blocked.since) ? { card: s(r.blocked.card)!, since: s(r.blocked.since)! } : null }];
+		const busy = Boolean(r.busy);
+		const waitOf = (v: unknown): PoolWait | null => {
+			const o = v && typeof v === "object" ? (v as Record<string, unknown>) : null;
+			const what = s(o?.what)?.trim();
+			const since = s(o?.since);
+			return what && since ? { what, since } : null;
+		};
+		const waiting = busy ? waitOf(r.waiting) : null;
+		const stale = busy ? null : waitOf(r.staleWait);
+		const staleAt = s(r.staleWait?.at);
+		return [{ name, busy, worktree: path, branch: s(w?.branch), repo: s(w?.repo), pr: pr && /^https?:\/\//.test(pr) ? pr : null, external: w?.external === true, since: s(w?.since) ?? task?.since ?? null, activeAt: s(r.activeAt), feat: doc(w?.feat), dive: doc(w?.dive), task , blocked: r.blocked && typeof r.blocked === "object" && s(r.blocked.card) && s(r.blocked.since) ? { card: s(r.blocked.card)!, since: s(r.blocked.since)! } : null, waiting, staleWait: stale && staleAt ? { ...stale, at: staleAt } : null }];
 	});
 }
 
