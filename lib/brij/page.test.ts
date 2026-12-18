@@ -2792,6 +2792,127 @@ test("/katy's Find work script: the confirmation under the button stays, as Hire
 	assert.deepEqual([frame.reloads(), Boolean(frame.els.findsay!.textContent)], [1, true], "kept past the 10 s reload");
 });
 
+// nosedive-brij#169: /katy in brij's frame, its pool redrawn in place from brij's roster event. A stand-in DOM: elements
+// with ids, attributes, children and listeners, enough for KATY_JS's queries.
+type PoolEl = { tagName: string; id: string; attrs: Record<string, string>; children: PoolEl[]; parentNode: PoolEl | null; open?: boolean; hidden?: boolean; disabled?: boolean; value?: string; defaultValue?: string; textContent: string; className: string; title?: string; on: Record<string, (ev?: unknown) => void>; focused?: unknown; addEventListener: (e: string, f: (ev?: unknown) => void) => void; getAttribute: (k: string) => string | null; setAttribute: (k: string, v: string) => void; contains: (e: unknown) => boolean; querySelector: (q: string) => PoolEl | null; querySelectorAll: (q: string) => PoolEl[]; replaceChild: (a: PoolEl, b: PoolEl) => void; focus: (o?: unknown) => void };
+function poolEl(tagName: string, attrs: Record<string, string> = {}, children: PoolEl[] = [], extra: Partial<PoolEl> = {}): PoolEl {
+	const e: PoolEl = {
+		tagName, id: attrs.id ?? "", attrs, children, parentNode: null, textContent: "", className: "", on: {}, ...extra,
+		addEventListener(ev, f) { this.on[ev] = f; },
+		getAttribute(k) { return this.attrs[k] ?? null; },
+		setAttribute(k, v) { this.attrs[k] = v; },
+		contains(x) { return x === this || this.children.some((c) => c.contains(x)); },
+		querySelectorAll(q) { return all(this).filter((x) => x !== this && matches(x, q)); },
+		querySelector(q) { return this.querySelectorAll(q)[0] ?? null; },
+		replaceChild(a, b) { this.children[this.children.indexOf(b)] = a; a.parentNode = this; b.parentNode = null; },
+		focus(o) { this.focused = o ?? true; },
+	};
+	for (const c of children) c.parentNode = e;
+	return e;
+}
+const all = (e: PoolEl): PoolEl[] => [e, ...e.children.flatMap(all)];
+// The selectors KATY_JS asks: [attr], [attr="v"], details[data-task], details[data-task="v"] > summary, #id, a tag.
+function matches(e: PoolEl, q: string): boolean {
+	const child = /^details\[data-task="(.+)"\] > summary$/.exec(q);
+	if (child) return e.tagName === "SUMMARY" && e.parentNode?.attrs["data-task"] === child[1];
+	if (q.startsWith("#")) return e.id === q.slice(1);
+	const m = /^(\w*)\[([\w-]+)(?:="(.*)")?\]$/.exec(q);
+	if (m) return (!m[1] || e.tagName === m[1].toUpperCase()) && m[2]! in e.attrs && (m[3] === undefined || e.attrs[m[2]!] === m[3]);
+	return e.tagName === q.toUpperCase();
+}
+/** A pool section as poolSection draws it, in the stand-in DOM: Find work, Hire, a busy agent's task, a Fire and a copy. */
+function poolTree(busy: string, idle: string) {
+	const summary = poolEl("SUMMARY");
+	return poolEl("SECTION", { "data-testid": "katy-pool" }, [
+		poolEl("BUTTON", { id: "findwork" }, [], { disabled: false }),
+		poolEl("SPAN", { id: "findsay" }),
+		poolEl("FORM", { id: "hire" }, [poolEl("INPUT", { id: "hirename", pattern: "^[a-z][a-z0-9]*(-[a-z0-9]+)+$" }, [], { value: "cy-moss", defaultValue: "cy-moss" }), poolEl("SPAN", { id: "hiresay" })]),
+		poolEl("LI", { "data-agent": busy }, [poolEl("DETAILS", { "data-task": busy }, [summary], { open: false }), poolEl("BUTTON", { "data-copy": "01a25ba0-0000-7000-8000-0000000000f1" })]),
+		poolEl("LI", { "data-agent": idle }, [poolEl("BUTTON", { "data-fire": idle })]),
+	]);
+}
+function rosterFrame() {
+	const body = poolEl("BODY", {}, [poolTree("milo-hart", "ada-voss"), poolEl("SECTION", { "data-testid": "katy-brains" })]);
+	const store: Record<string, string> = {};
+	const sessionStorage = { getItem: (k: string) => store[k] ?? null, setItem: (k: string, v: string) => void (store[k] = v) };
+	const parsed: Record<string, PoolEl> = {};
+	const timers: (() => void)[] = [];
+	const scrolls: [number, number][] = [];
+	const document = {
+		activeElement: null as unknown,
+		visibilityState: "visible",
+		getElementById: (id: string) => all(body).find((e) => e.id === id) ?? null,
+		querySelector: (q: string) => body.querySelector(q),
+		querySelectorAll: (q: string) => body.querySelectorAll(q),
+		createElement: () => { const t = { content: null as PoolEl | null, set innerHTML(h: string) { t.content = poolEl("FRAGMENT", {}, [parsed[h]!]); } }; return t; },
+		addEventListener() {},
+	};
+	const location = { origin: "http://localhost:1", reload() {} };
+	const win: Record<string, unknown> = { scrollX: 0, scrollY: 420, scrollTo: (x: number, y: number) => scrolls.push([x, y]) };
+	win.parent = { location, brijHire: () => Promise.resolve({ ok: true }), brijFire: () => Promise.resolve({ ok: true }), brijFindWork: () => Promise.resolve({ ok: true, effort: "hero" }) };
+	new Function("window", "document", "location", "setInterval", "askPilot", "sessionStorage", "setTimeout", "navigator", KATY_JS)(win, document, location, () => 0, () => Promise.resolve(true), sessionStorage, (f: () => void) => (timers.push(f), timers.length), {});
+	/** brij's page hands /katy a new pool (`html` stands for the section brij drew). */
+	const roster = (html: string, tree: PoolEl) => {
+		parsed[html] = tree;
+		(win.brijRoster as (h: string) => void)(html);
+	};
+	return { body, document, win, roster, timers, scrolls, store, pool: () => body.querySelector('[data-testid="katy-pool"]')! };
+}
+
+test("/katy redraws its pool in place on brij's roster event: no reload, the scroll, an expanded task, the focus and Find work's word kept", async () => {
+	const f = rosterFrame();
+	const old = f.pool();
+	// The pilot expands milo-hart's task, scrolls down, and has a Fire button focused; Find work has been asked.
+	old.querySelector("details")!.open = true;
+	old.querySelector("details")!.on.toggle!();
+	assert.deepEqual(JSON.parse(f.store["brij.katy.open"]!), ["milo-hart"]);
+	f.document.getElementById("findwork")!.on.click!();
+	await settle();
+	assert.match(f.document.getElementById("findsay")!.textContent, /^Asked Katy to find work in the hero/);
+	f.document.activeElement = old.querySelector('[data-fire="ada-voss"]');
+	const fresh = poolTree("milo-hart", "ada-voss");
+	fresh.children.push(poolEl("LI", { "data-agent": "bo-reed" }, [poolEl("BUTTON", { "data-fire": "bo-reed" })]));
+	f.roster("<pool 2>", fresh);
+	assert.equal(f.pool(), fresh, "the pool section replaced, in place");
+	assert.equal(f.body.children[0], fresh, "where it was: above the other sections");
+	assert.equal(f.body.querySelector('[data-testid="katy-brains"]')!.parentNode, f.body, "the other sections untouched");
+	assert.equal(fresh.querySelector("details")!.open, true, "the expanded task stays expanded");
+	assert.ok(fresh.querySelector("details")!.on.toggle, "and its toggle is kept again");
+	assert.deepEqual(f.scrolls, [[0, 420]], "the scroll put back where it was");
+	assert.deepEqual(fresh.querySelector('[data-fire="ada-voss"]')!.focused, { preventScroll: true }, "the focus back on the same control");
+	assert.match(fresh.querySelector("#findsay")!.textContent, /^Asked Katy to find work in the hero/, "Find work's word kept");
+	assert.equal(fresh.querySelector("#findwork")!.disabled, true, "asked once: Find work stays off");
+	assert.ok(fresh.querySelector('[data-fire="bo-reed"]')!.on.click && fresh.querySelector("#hire")!.on.submit && fresh.querySelector("[data-copy]")!.on.click, "the new pool's controls are wired");
+});
+
+test("/katy holds a pool redraw while the pilot is in Hire or has typed a name there, then draws the newest one", () => {
+	const f = rosterFrame();
+	const input = f.document.getElementById("hirename")!;
+	f.document.activeElement = input;
+	f.roster("<pool 2>", poolTree("milo-hart", "ada-voss"));
+	const latest = poolTree("milo-hart", "bo-reed");
+	f.roster("<pool 3>", latest);
+	assert.notEqual(f.pool(), latest, "not under the pilot's typing");
+	assert.equal(f.timers.length, 1, "one wait, however many come");
+	f.document.activeElement = null;
+	input.value = "zed-quill";
+	f.timers.shift()!();
+	assert.notEqual(f.pool(), latest, "nor once they've typed a name");
+	input.value = input.defaultValue;
+	f.timers.shift()!();
+	assert.equal(f.pool(), latest, "then the newest pool, at once");
+	assert.equal(f.timers.length, 0);
+});
+
+test("brij's page hands a roster event to /katy in its left frame, and to nothing else", () => {
+	const p = page("n", "KEY");
+	const on = p.slice(p.indexOf('src.addEventListener("roster"'), p.indexOf('src.addEventListener("ping"'));
+	assert.ok(on.includes('w = $("left").contentWindow; if (!w || typeof w.brijRoster !== "function") return;'), "only a frame showing /katy (a cross-origin view throws, and is left)");
+	assert.ok(on.includes("w.brijRoster(JSON.parse(ev.data).html);"));
+	assert.ok(on.includes("if (es !== src) return;"), "a stream it replaced says nothing");
+	assert.ok(KATY_JS.includes("window.brijRoster = function (html) {") && KATY_JS.indexOf("window.brijRoster") < KATY_JS.indexOf("if (!host) return;"), "/katy takes it");
+});
+
 // A Help button on messages has katy explain the thing and recommend how to proceed safely.
 test("page: a labelled ? Help button on katy's messages, questions and each thread's head asks katy page-only, and the thread says '<name> is explaining…' meanwhile", () => {
 	const html = page("n", "KEY");
