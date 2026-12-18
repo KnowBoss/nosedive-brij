@@ -60,8 +60,8 @@ watches (add one by its URL, Drop one; with a katy at katy-rpc 1.27.0 or later),
 
 ![/katy: the agent pool and the PR watches](docs/screenshots/katy.png)
 
-**`/hero`**: the team's view of the hero, read from its files: its efforts with their branch, PR and lead, its repos and
-capes, its pilots and KATY.md.
+**`/hero`**: the team's view of the hero, read from its files: its efforts with their branch, PR and lead, its repos,
+its capes with where each pin is (at main, N behind, or off main), its pilots and KATY.md.
 
 How each of these behaves (threads and cards, approval cards and Katy's recommendation, Sweep and parked threads,
 search, Focus and switching, presence and auto-return, previews and restart notices, what brij keeps on disk) is in

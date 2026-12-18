@@ -78,8 +78,9 @@ export function pinOf(mirror: string, ref: string, commit: string): Pin | null {
 	const key = `${mirror}\0${ref}\0${commit}\0${stamp}`;
 	if (pins.has(key)) return pins.get(key)!;
 	const pin = (() => {
-		const tip = bare(mirror, "rev-parse", "--verify", "-q", `refs/remotes/origin/${ref}^{commit}`);
-		const at = bare(mirror, "rev-parse", "--verify", "-q", `${commit}^{commit}`);
+		// `--end-of-options` (git >= 2.43 for rev-parse): a ref or commit read from the hero is never taken as an option.
+		const tip = bare(mirror, "rev-parse", "--verify", "-q", "--end-of-options", `refs/remotes/origin/${ref}^{commit}`);
+		const at = bare(mirror, "rev-parse", "--verify", "-q", "--end-of-options", `${commit}^{commit}`);
 		if (!tip.ok || !at.ok) return null;
 		if (tip.out === at.out) return { at: "tip" } as const;
 		if (bare(mirror, "merge-base", "--is-ancestor", at.out, tip.out).ok) {
