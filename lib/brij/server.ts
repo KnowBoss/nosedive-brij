@@ -1219,8 +1219,12 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 				const w = (r.watch ?? null) as Record<string, unknown> | null;
 				const home = typeof w?.katyThread === "string" && QUID.test(w.katyThread) ? w.katyThread.toLowerCase() : null;
 				const title = typeof w?.katyThreadTitle === "string" && w.katyThreadTitle.trim() ? w.katyThreadTitle.trim().slice(0, 200) : null;
-				const katyThreadName = home ? watchThreadName({ katyThread: home, katyThreadTitle: title }, threadNames(feed.view())) : null;
-				return json(res, 200, { watch: w, existing: r.existing === true, katyThread: home, katyThreadName });
+				const names = threadNames(feed.view());
+				const katyThreadName = home ? watchThreadName({ katyThread: home, katyThreadTitle: title }, names) : null;
+				// The thread picked, when the watch's home is another one: katy made it a follower (a pointer to each reply).
+				const picked = typeof params.katyThread === "string" ? params.katyThread : null;
+				const followerName = picked && home && picked !== home ? watchThreadName({ katyThread: picked, katyThreadTitle: null }, names) : null;
+				return json(res, 200, { watch: w, existing: r.existing === true, katyThread: home, katyThreadName, followerName });
 			} catch (e) {
 				const x = e as BrijError;
 				return json(res, typeof x.status === "number" && x.status >= 400 && x.status < 600 ? x.status : 500, { error: x.message ?? String(e), code: x.code ?? "failed" });

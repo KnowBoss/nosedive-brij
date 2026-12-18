@@ -93,7 +93,13 @@ test("/katy's PR watches with a katy at katy-rpc 1.28.0: New thread first in the
 	assert.doesNotMatch(rowed, /katy-watch-thread-link/);
 	// brij's page: the toast names the thread katy's answer has, or says where the first reply goes; New thread opens it.
 	const p = page("n", "k");
-	assert.ok(p.includes('return b.katyThread ? lead + ": its replies go to “" + (b.katyThreadName || "a katy thread") + "”." : lead + ": its replies go to ' + NO_THREAD_YET + '.";'));
+	assert.ok(p.includes(`if (!b.katyThread) return lead + ": its replies go to " + ${JSON.stringify(NO_THREAD_YET)} + ".";`));
+	assert.ok(p.includes('return b.followerName ? home + ", with a pointer in “" + b.followerName + "”." : home + ".";'), "a picked thread that only follows the watch is named as such");
+	// The toast as it reads, run on its own: none yet, the home, and a picked thread that follows.
+	const said = new Function(`${p.match(/return prWatch\("\/api\/pr-watch", body, (function \(b\) \{[\s\S]*?\n\t\})\)/)![1]!.replace(/^function \(b\)/, "return function (b)")}`)() as (b: Record<string, unknown>) => string;
+	assert.equal(said({ existing: false, katyThread: null }), `Katy watches that PR thread: its replies go to ${NO_THREAD_YET}.`);
+	assert.equal(said({ existing: true, katyThread: T, katyThreadName: "Review" }), "Katy already watches that PR thread: its replies go to “Review”.");
+	assert.equal(said({ existing: true, katyThread: T, katyThreadName: "Review", followerName: "Mine" }), "Katy already watches that PR thread: its replies go to “Review”, with a pointer in “Mine”.");
 	assert.ok(p.includes("if (r.ok && !thread && r.body && r.body.katyThread) window.brijOpenThread(r.body.katyThread);"));
 });
 
@@ -276,7 +282,12 @@ test("PR watches over brij with katy-rpc 1.28.0: New thread on /katy; an add wit
 		assert.match(shown, /data-watch="01a2861c-0000-7000-8000-00000000000b"[\s\S]*?data-testid="katy-watch-thread-none">none yet/, "the watch with no thread yet is listed");
 		// With no thread, katy answers the watch there is on that PR thread: the reply names its thread, by the chat's name.
 		const again = await page("/api/pr-watch", { url: "https://github.com/acme/widgets/pull/42#discussion_r1001" });
-		assert.deepEqual([again.status, again.body.existing, again.body.katyThread, again.body.katyThreadName], [200, true, thread, "Review on widgets#42"]);
+		assert.deepEqual([again.status, again.body.existing, again.body.katyThread, again.body.katyThreadName, again.body.followerName], [200, true, thread, "Review on widgets#42", null]);
+		// Another open thread picked for that watch follows it: the answer names the home and the follower.
+		const other = String(((await k.call("say", { session: "s1", text: "A second look.", title: "Second look" })) as Record<string, unknown>).thread);
+		await until(async () => (await call(s.port, "GET", "/katy", auth(s))).body, (html) => html.includes(`<option value="${other}">`), 5000, "the second thread in the picker");
+		const follows = await page("/api/pr-watch", { url: "https://github.com/acme/widgets/pull/42#discussion_r1001", katyThread: other });
+		assert.deepEqual([follows.status, follows.body.katyThread, follows.body.katyThreadName, follows.body.followerName], [200, thread, "Review on widgets#42", "Second look"]);
 		// A new watch with no thread reaches katy (gh is off here, so katy says it couldn't read the PR).
 		const fresh = await page("/api/pr-watch", { url: "https://github.com/acme/widgets/pull/43", katyThread: "" });
 		assert.deepEqual([fresh.status, fresh.body.code], [502, "unreachable"]);

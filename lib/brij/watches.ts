@@ -124,4 +124,4 @@ export function watchThreadParam(given: unknown, newThread: boolean, open: (id: 
 }
 
 /** Where a watch added with no katy thread sends its first reply, as `/katy` and its toast say it (katy-rpc 1.28.0). */
-export const NO_THREAD_YET = "a new thread, on its first reply (or the PR's own open thread)";
+export const NO_THREAD_YET = "the PR's own open katy thread, else a new one, from its first reply";
