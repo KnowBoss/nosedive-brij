@@ -964,8 +964,8 @@ test("/katy, the left frame's default, shows katy's agent pool: busy first with 
 
 test("page: katy's titled thread reads as its title, collapsed and expanded; katy's lone note says it's katy's, not 0 replies", () => {
 	const html = page("n");
-	assert.ok(html.includes('line.appendChild(gistLine(t, first.title || firstLine(first.text)));'), "collapsed: the title");
-	assert.ok(html.includes('h.appendChild(el("span", "gist", first.title || ""));'), "expanded: the title heads it, as the gist line; an untitled thread's first line isn't repeated");
+	assert.ok(html.includes('line.appendChild(gistLine(t, threadTitle(t) || firstLine(first.text)));'), "collapsed: the title");
+	assert.ok(html.includes('h.appendChild(el("span", "gist", threadTitle(t)));'), "expanded: the title heads it, as the gist line; an untitled thread's first line isn't repeated");
 	assert.ok(!html.includes(".msg>.title"), "no dead title CSS");
 	assert.ok(html.includes('if (first.from === "session" && !replies) line.appendChild(el("span", "n from", "from " + katyName()));'));
 });
@@ -1192,7 +1192,7 @@ test("page: an open thread is headed by its gist, a button: a click (or Enter, S
 	assert.ok(html.includes('h.setAttribute("aria-expanded", "true");') && html.includes('h.setAttribute("data-testid", "thread-head");'), "the open thread's head");
 	assert.ok(html.includes('var h = el("button", "line head");') && html.includes('h.type = "button";'), "a real button: Enter and Space work");
 	assert.ok(html.includes("h.onclick = function (ev) { ev.stopPropagation(); var f = document.activeElement === h; stowThread(t.id); Fold.set(t.id, true); seen(t.id); holdOn(t.id); renderFeed(); refocus(t.id, f); };"), "collapses in place, clears New, keeps the keyboard focus on the toggle");
-	assert.ok(html.includes('if (S.view !== "approvals") {') && html.includes("hr.appendChild(threadHead(t));"), "every open thread but approval records");
+	assert.ok(html.includes('if (S.view !== "approvals") {') && html.includes("hr.appendChild(S.editTitle === t.id ? renameForm(t) : threadHead(t));"), "every open thread but approval records");
 	assert.ok(html.includes("var lastAt = activeAt(t);"), "the line's time is the same last word");
 	assert.ok(html.includes("(m.replies || []).forEach(function (r) { if (r.at > at) at = r.at; });"), "replies count");
 });
@@ -3701,6 +3701,110 @@ test("page: each open thread's Actions offers Park, or Unpark once parked, with 
 	assert.deepEqual(unpark.parked, [["t1", false]]);
 	const busy = actionsMenuOf({ ...S({ parking: true }), parking: { t1: true } }, t);
 	assert.equal(busy.items[4]!.disabled, true, "one ask at a time");
+});
+
+test("page: each open thread's Actions offers Rename with a katy that retitles threads (katy-rpc 1.27.6); an older katy's menu is as before", () => {
+	const t = { id: "t1", state: "open" };
+	const S = (brij: Record<string, unknown>, renaming: Record<string, boolean> = {}) => ({ actions: "t1", brij, parking: {}, renaming, threads: { t1: { state: "open" } } });
+	assert.deepEqual(actionsMenuOf(S({ parking: true }), t).keys, ["status", "help", "snooze-hour", "snooze-tomorrow", "park", "wrap", "drop"], "no retitling from katy: no Rename");
+	const html = page("n", "KEY");
+	const dom = fakeDom();
+	const started: unknown[] = [];
+	const deps: Record<string, unknown> = {
+		S: S({ parking: true, retitling: true }), el: dom.el, katyName: () => "Katy", openRecommendation: () => null, clock: () => "9:00", tomorrowAt9: () => new Date(), stale: () => false, threadAct() {}, askHelp() {}, requestClose() {},
+		Fold: { set() {} }, parkThread() {}, isParked: () => false, startRename: (x: { id: string }) => started.push(x.id),
+		requestAnimationFrame() {}, setTimeout() {}, renderFeed() {}, refocusActions() {}, placeMenu() {}, actionsShown: null, actionsFocus: -1, document: dom.document,
+	};
+	const menu = new Function(...Object.keys(deps), `${html.slice(html.indexOf("function actionsMenu(t, checking)"), html.indexOf("var actionsFocus = -1;"))}; return actionsMenu;`)(...Object.values(deps)) as (t: unknown, checking: boolean) => FakeEl;
+	const items = menu({ ...t, messages: [] }, false).childNodes[1]!.childNodes;
+	assert.deepEqual(items.map((x) => x.attrs["data-action"]), ["status", "help", "snooze-hour", "snooze-tomorrow", "park", "rename", "wrap", "drop"]);
+	const rename = items[5]!;
+	assert.match(rename.textContent, /^Rename/);
+	assert.match(rename.title, /Enter saves it, Esc keeps the old one/);
+	const hint = rename.childNodes[0]!;
+	assert.deepEqual([hint.hidden, rename.attrs["aria-describedby"], hint.id], [true, "act-rename-t1", "act-rename-t1"], "a label only, as every item: its description is its tooltip and accessible description");
+	rename.onclick!({ stopPropagation() {} });
+	assert.deepEqual(started, ["t1"]);
+});
+
+/** The page's Rename, against the fake DOM: startRename, its form, and renameThread, with what they asked and said. */
+function renamePage(S: Record<string, any>, answer: () => Promise<{ ok: boolean; body: Record<string, unknown> }>) {
+	const html = page("n", "KEY");
+	const dom = fakeDom();
+	const said: string[] = [];
+	const asked: unknown[] = [];
+	const drawn: number[] = [];
+	const list = Object.keys(S.threads).map((id) => ({ id, state: "open", messages: [{ text: `${id}'s first line\nmore` }] }));
+	const deps: Record<string, unknown> = {
+		S, el: dom.el, document: dom.document, stale: () => false, firstLine: (s: string) => s.split("\n")[0], threadList: () => list,
+		renderFeed: () => drawn.push(1), refocusActions() {}, setTimeout() {}, location: {}, APPROVER: "KEY",
+		api: (path: string, body: unknown) => { asked.push([path, body]); return answer(); },
+		toast: (x: string) => said.push(`toast:${x}`), notify: (x: string) => said.push(`notify:${x}`),
+	};
+	const start = html.indexOf("// A thread's title: the one katy lists for it");
+	const title = html.slice(start, html.indexOf("function foldedLine(t)", start));
+	const from = html.indexOf("// Rename (page-only, katy-rpc 1.27.6)");
+	const src = html.slice(from, html.indexOf("// Park or Unpark a thread (page-only)", from));
+	const f = new Function(...Object.keys(deps), `${title}\n${src}; return { threadTitle, startRename, renameForm, renameThread, cancelRename };`)(...Object.values(deps)) as {
+		threadTitle: (t: unknown) => string; startRename: (t: unknown) => void; renameForm: (t: unknown) => FakeEl & { maxLength?: number; onsubmit?: (ev: unknown) => void }; renameThread: (id: string, text: string) => void; cancelRename: () => void;
+	};
+	return { f, list, said, asked, drawn };
+}
+
+test("page: a thread's title is katy's for the thread (a rename's) before its first message's", () => {
+	const S = { threads: { t1: { title: "Renamed" }, t2: {} } };
+	const { f } = renamePage(S, () => Promise.resolve({ ok: true, body: {} }));
+	assert.equal(f.threadTitle({ id: "t1", messages: [{ title: "Old" }] }), "Renamed");
+	assert.equal(f.threadTitle({ id: "t2", messages: [{ title: "Katy's" }] }), "Katy's");
+	assert.equal(f.threadTitle({ id: "t2", messages: [{ text: "untitled" }] }), "");
+	const html = page("n");
+	assert.ok(html.includes('h.appendChild(el("span", "gist", threadTitle(t)));') && html.includes("line.appendChild(gistLine(t, threadTitle(t) || firstLine(first.text)));"), "the head and the folded line show it");
+	assert.ok(html.includes("hr.appendChild(S.editTitle === t.id ? renameForm(t) : threadHead(t));"), "the head turns into the form while renaming");
+});
+
+test("page: Rename turns the head into the title, typed into; Enter saves through page-only /api/rename with the key, Esc cancels; a refusal keeps what was typed", async () => {
+	let answer: { ok: boolean; body: Record<string, unknown> } = { ok: true, body: { thread: "t1", title: "Clear title", changed: true } };
+	const S: Record<string, any> = { editTitle: null, editTitleText: "", renaming: {}, threads: { t1: { state: "open" }, t2: { state: "open", title: "Katy's title" } } };
+	const { f, list, said, asked } = renamePage(S, () => Promise.resolve(answer));
+	// An untitled thread starts from its first line; a titled one from its title.
+	f.startRename(list[0]);
+	assert.deepEqual([S.editTitle, S.editTitleText], ["t1", "t1's first line"]);
+	const form = f.renameForm(list[0]);
+	const [input, save, cancel] = form.childNodes as [FakeEl & { maxLength?: number }, FakeEl, FakeEl];
+	assert.deepEqual([form.tagName, input.value, input.maxLength, input.attrs["data-focus"], input.attrs["aria-label"], save.type, save.textContent, cancel.textContent], ["FORM", "t1's first line", 120, "rename:t1", "New title for this thread", "submit", "Save", "Cancel"]);
+	input.value = "  Clear\n  title ";
+	input.oninput!();
+	assert.equal(S.editTitleText, "  Clear\n  title ", "a redraw keeps what was typed");
+	form.onsubmit!({ preventDefault() {}, stopPropagation() {} });
+	form.onsubmit!({ preventDefault() {}, stopPropagation() {} });
+	await new Promise((r) => setImmediate(r));
+	assert.deepEqual(asked, [["/api/rename", { thread: "t1", title: "Clear title", key: "KEY" }]], "one line, trimmed; one ask while one is in flight");
+	assert.deepEqual([S.threads.t1.title, S.editTitle, S.editTitleText], ["Clear title", null, ""]);
+	assert.equal(said.at(-1), "toast:Renamed: Clear title");
+	// A long first line is clipped to katy's longest title.
+	f.startRename({ id: "t3", state: "open", messages: [{ text: "y".repeat(300) }] });
+	assert.equal(S.editTitleText.length, 120);
+	f.cancelRename();
+	// Esc cancels and asks nothing.
+	f.startRename(list[1]);
+	assert.equal(S.editTitleText, "Katy's title");
+	let stopped = false;
+	f.renameForm(list[1]).childNodes[0]!.onkeydown!({ key: "Escape", preventDefault() {}, stopPropagation() { stopped = true; } });
+	assert.deepEqual([S.editTitle, stopped, asked.length], [null, true, 1]);
+	// The same title, or none, asks nothing.
+	f.startRename(list[1]);
+	f.renameThread("t2", "Katy's title");
+	assert.deepEqual([S.editTitle, asked.length], [null, 1]);
+	f.startRename(list[1]);
+	f.renameThread("t2", "   ");
+	assert.deepEqual([S.editTitle, asked.length, said.at(-1)], ["t2", 1, "notify:give the thread a title"]);
+	// A refusal says katy's reason and keeps the form open with what was typed.
+	answer = { ok: false, body: { error: "this katy predates renaming threads (katy-rpc 1.27.6): update the katy cape", code: "unsupported" } };
+	S.editTitleText = "New one";
+	f.renameThread("t2", "New one");
+	await new Promise((r) => setImmediate(r));
+	assert.deepEqual([S.editTitle, S.editTitleText, S.threads.t2.title, S.renaming.t2], ["t2", "New one", "Katy's title", undefined]);
+	assert.equal(said.at(-1), "notify:this katy predates renaming threads (katy-rpc 1.27.6): update the katy cape");
 });
 
 test("page: Park asks brij's page-only /api/park with the key, collapses the thread, marks it parked at once and says where it went; a refusal says katy's reason", async () => {
