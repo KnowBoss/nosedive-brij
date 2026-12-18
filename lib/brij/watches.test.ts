@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { katyPage, page, untilWhen } from "./page.ts";
 import { call, katyClient, katyRpcAtLeast, until, withServer } from "./test-hero.ts";
-import { firstLine, THREAD_NAME, threadNameOf, threadNames } from "./thread-name.ts";
+import { firstLine, shortLine, THREAD_NAME, threadFullNameOf, threadNameOf, threadNames } from "./thread-name.ts";
 import { threadChoices, threadLabel, watchesView, watchLabel, watchThreadName, type WatchRow } from "./watches.ts";
 
 // /katy's PR watches (nosedive-katy#247): katy keeps and polls them (katy:watch-pr, katy-rpc 1.27.0); brij lists them and
@@ -105,6 +105,39 @@ test("the chat's name for a thread is the server's: one source (THREAD_NAME), ru
 	assert.deepEqual(cases.map(([i, f]) => threadNameOf(i, f)), ["Set", "Katy's", "Bold start", "(an image)", ""]);
 	assert.equal(client.firstLine("# Head\nbody"), firstLine("# Head\nbody"));
 	assert.ok(page("n").includes(THREAD_NAME), "the page carries it");
+});
+
+test("an untitled thread's name is its first line's first 6 words, a word more while it reads as another open thread's; a set title is never cut", () => {
+	const long = "Can you look at why the nightly build fails on the arm runners again";
+	assert.equal(shortLine(long), "Can you look at why the…", "cut at a word, with an ellipsis");
+	assert.equal(shortLine("Ship the release notes today"), "Ship the release notes today", "6 words or fewer: whole, no ellipsis");
+	assert.equal(shortLine("  spaced   out\twords  "), "spaced out words");
+	assert.equal(shortLine("Close the thread when it is done. Then tell me"), "Close the thread when it is…");
+	assert.equal(shortLine("Ship the docs, the new page, and the badge too"), "Ship the docs, the new page…", "the cut word's comma gives way to the ellipsis");
+	// Another open thread that starts the same: a word more each, until they part.
+	assert.equal(shortLine(long, ["Can you look at why the docs site is slow"]), "Can you look at why the nightly…");
+	assert.equal(shortLine("Can you look at why the docs site is slow", [long]), "Can you look at why the docs…");
+	// The same first line: all of it, no ellipsis (nothing more to add).
+	assert.equal(shortLine(long, [long]), long);
+	// A set title that its few words read as: a word more too.
+	assert.equal(shortLine("Fix the login bug on mobile today please", ["Fix the login bug on mobile Safari"]), "Fix the login bug on mobile today…");
+	// One that is just those words already reads apart: it has no ellipsis.
+	assert.equal(shortLine("Fix the login bug on mobile today please", ["Fix the login bug on mobile"]), "Fix the login bug on mobile…");
+	assert.equal(threadNameOf({ title: long }, { text: "x" }, [long]), long, "a rename's title: never cut");
+	assert.equal(threadNameOf({}, { title: long, text: "x" }), long, "katy's title on its first message: never cut");
+	assert.equal(threadNameOf({}, { text: long }), "Can you look at why the…");
+	assert.equal(threadFullNameOf({}, { text: long }), long, "the whole name, as others and a Rename read it");
+	// threadNames: among the open threads only; a closed thread's first line doesn't lengthen an open one's name.
+	const P = "01a2861c-0000-7000-8000-0000000000c1", Q = "01a2861c-0000-7000-8000-0000000000c2", R = "01a2861c-0000-7000-8000-0000000000c3";
+	const names = threadNames({
+		messages: [{ thread: P, text: long }, { thread: Q, text: "Can you look at why the docs site is slow" }, { thread: R, text: "Can you look at why the tests flake" }],
+		threads: { [P]: { state: "open" }, [Q]: { state: "open" }, [R]: { state: "resolved" } },
+	});
+	assert.deepEqual(names, { [P]: "Can you look at why the nightly…", [Q]: "Can you look at why the docs…", [R]: "Can you look at why the tests…" });
+	// The page runs the same source.
+	const client = new Function(`${THREAD_NAME}; return { shortLine, threadNameOf };`)() as { shortLine: typeof shortLine; threadNameOf: typeof threadNameOf };
+	assert.equal(client.shortLine(long, ["Can you look at why the docs site is slow"]), shortLine(long, ["Can you look at why the docs site is slow"]));
+	assert.equal(client.threadNameOf({}, { text: long }, []), "Can you look at why the…");
 });
 
 type Served = { port: number; token: string };

@@ -2683,7 +2683,8 @@ function activeAt(t) {
 	return at;
 }
 function byActivity(a, b) { var x = activeAt(a), y = activeAt(b); return x < y ? -1 : x > y ? 1 : 0; }
-// firstLine, threadTitleOf and threadNameOf come from THREAD_NAME, the server's own (brij#157).
+// firstLine, threadTitleOf and threadNameOf come from THREAD_NAME, the server's own (brij#157), with shortLine and
+// threadFullNameOf.
 // The search box (THREAD_SEARCH): what's typed in it, on, narrows every tab, its counts and the effort note to the
 // threads that contain it; a folded row marks the match in its gist, or adds the words around it when the gist hasn't it.
 function searching() { return searchQuery(S.search) !== ""; }
@@ -2748,8 +2749,19 @@ function renderSearchCount(shown, parked) {
 }
 // A thread's title: the one katy lists for it (a rename's, katy-rpc 1.27.6), else the one its first message gave it.
 function threadTitle(t) { return threadTitleOf(S.threads && S.threads[t.id], t.messages[0]); }
-// A thread's name: its title, else its first message's first line (THREAD_NAME, as /katy's PR watches name it too).
-function threadName(t) { return threadNameOf(S.threads && S.threads[t.id], t.messages[0]); }
+// The open threads' whole names (a set title, else the first line, uncut), that an untitled thread's few words stay
+// unique among: worked out once a redraw (renderFeed clears it), not once a thread.
+var openNames = null;
+function othersOf(id) {
+	if (!openNames) {
+		openNames = {};
+		threadList().forEach(function (x) { if (x.state !== "resolved") openNames[x.id] = threadFullNameOf(S.threads && S.threads[x.id], x.messages[0]); });
+	}
+	return Object.keys(openNames).filter(function (k) { return k !== id; }).map(function (k) { return openNames[k]; });
+}
+// A thread's name: its title, else its first message's first line cut to a few words, unique among the open threads'
+// (THREAD_NAME, as /katy's PR watches name it too).
+function threadName(t) { return threadNameOf(S.threads && S.threads[t.id], t.messages[0], othersOf(t.id)); }
 function foldedLine(t) {
 	var first = t.messages[0];
 	var lead = t.messages.filter(function (m) { return m.from === "pilot"; })[0] || first;
@@ -3244,6 +3256,7 @@ function renderFeed() {
 	sessionKept();
 	followEffort();
 	renderEfforts();
+	openNames = null;
 	var list = threadList().filter(inEffort).filter(shownInSearch);
 	renderViews(list);
 	feed.textContent = "";
@@ -3892,7 +3905,8 @@ function threadAct(id, kind, extra) {
 var UNSORTED_THREAD = "00000000-0000-4000-8000-000000000c4a";
 function startRename(t) {
 	S.editTitle = t.id;
-	S.editTitleText = threadName(t).slice(0, TITLE_MAX);
+	// The whole name, not the few words the line shows: a rename starts from the first line, uncut.
+	S.editTitleText = threadFullNameOf(S.threads && S.threads[t.id], t.messages[0]).slice(0, TITLE_MAX);
 	renderFeed();
 }
 function focusRename(id) {
