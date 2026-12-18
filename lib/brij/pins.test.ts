@@ -68,6 +68,8 @@ test("mirrorOf finds a repo's mirror where nosedive-core caches it: host folder,
 		assert.equal(mirrorOf("https://github.com/example/other.git", "/hero", null, env), null, "no mirror: null");
 		mkdirSync(join(user, "cache", `${CAPE}.git`));
 		assert.equal(mirrorOf("https://github.com/example/other.git", "/hero", CAPE, env), join(user, "cache", `${CAPE}.git`), "core's legacy cache by repo id");
+		mkdirSync(join(user, "outside.git"));
+		assert.equal(mirrorOf("https://github.com/example/other.git", "/hero", "../outside", env), null, "an id that isn't a uuid names no legacy cache, so it can't reach outside cache/");
 		assert.equal(commitUrl(ORIGIN, "abc"), "https://github.com/example/widget/commit/abc");
 		assert.equal(commitUrl("https://org@dev.azure.com/org/proj/_git/widget", "abc"), "https://dev.azure.com/org/proj/_git/widget/commit/abc");
 		assert.equal(commitUrl("/some/path", "abc"), null);
@@ -85,7 +87,7 @@ test("/hero: a cape pinned at main's tip shows main @ its sha and no flag", () =
 		assert.deepEqual(f.capes.map((c) => [c.name, c.ref, c.pin]), [["widget", "main", { at: "tip" }]]);
 		const html = capesHtml(heroPage(f));
 		assert.ok(html.includes(`>main @ ${two.slice(0, 7)}<`), html);
-		assert.ok(!html.includes("hero-cape-flag") && !html.includes("hero-cape-serving"), html);
+		assert.ok(!html.includes("hero-cape-flag") && !html.includes("hero-cape-serving") && !html.includes("hero-cape-unchecked"), html);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 		rmSync(box, { recursive: true, force: true });
@@ -127,7 +129,7 @@ test("/hero: a cape pinned to a PR head off main says off main, linking the comm
 	}
 });
 
-test("/hero: with no mirror (or a pin the mirror lacks) a cape shows its ref and short sha, no flag", () => {
+test("/hero: with no mirror (or a pin the mirror lacks) a cape shows its ref and short sha, marked unchecked, no flag", () => {
 	const { box, user, two } = capeRepos();
 	const dir = heroPinnedAt(two);
 	const unknown = heroPinnedAt("feedfacefeedfacefeedfacefeedfacefeedface");
@@ -137,6 +139,7 @@ test("/hero: with no mirror (or a pin the mirror lacks) a cape shows its ref and
 			assert.equal(f.capes[0]!.pin, null);
 			const html = capesHtml(heroPage(f));
 			assert.ok(html.includes(`>main @ ${sha.slice(0, 7)}<`) && !html.includes("hero-cape-flag"), html);
+			assert.ok(/data-testid="hero-cape-unchecked"[^>]*>unchecked</.test(html), "a pin brij can't place says so, so a bare pin means main's tip");
 		}
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
