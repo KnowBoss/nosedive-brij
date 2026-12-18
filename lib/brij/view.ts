@@ -339,6 +339,18 @@ export type LastPr = { number: number; url: string; iteration: number | null };
 /** The current effort's open PR as `katy:pr` reads it on the host: its number and whether it is a draft. */
 export type HeroPrState = { effort: string; number: number; state: "draft" | "open" };
 
+/** How long brij reuses its read of the effort's PR state while the effort and its PR stay the same: katy's own PR cache's age. */
+export const PR_STATE_MS = 5 * 60_000;
+
+/** When brij last read the effort's PR state (`katy:pr`), and for which effort and PR (`prStateKey`). */
+export type PrStateRead = { key: string; at: number };
+
+/** The effort and PR a PR-state read was for: the current effort's name and its `heroPr`. */
+export const prStateKey = (v: EffortsView): string => `${v.current ?? ""}#${v.efforts.find((e) => e.name === v.current)?.heroPr ?? ""}`;
+
+/** Whether `read` still answers for `v` at `now`: the same effort and PR, read under PR_STATE_MS ago. */
+export const prStateFresh = (read: PrStateRead | null, v: EffortsView, now: number): boolean => read !== null && read.key === prStateKey(v) && now - read.at < PR_STATE_MS;
+
 /** katy's `lastPr` when it is one (a merged PR, its URL katy's pattern, its number the URL's), else null. */
 export function lastPrOf(v: unknown): LastPr | null {
 	const o = v as Record<string, unknown> | null;

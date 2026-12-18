@@ -129,6 +129,12 @@ test("/brij's Focus links the effort's PR with its state (draft or open), and wi
 		const f = heroFacts(dir, { current: "alpha", efforts: [{ name: "gamma", stage: "build", branch: "nosedive/effort/gamma", heroPr: null, lastPr: last }] });
 		assert.deepEqual(f.efforts.find((e) => e.name === "gamma")!.lastPr, last);
 		assert.match(heroPage(f, "n"), /none yet for iteration 3; last<\/span> <a [^>]*href="https:\/\/github\.com\/example\/team\/pull\/8"[^>]*>#8<\/a> <span class="chip">merged<\/span>/);
+		// The root file still names as hero-pr (#42) the PR katy says merged last: /hero shows it merged, as katy does.
+		const merged42 = { number: 42, url: "https://github.com/example/team-test/pull/42", iteration: 1 };
+		const alpha = heroFacts(dir, { current: "alpha", efforts: [{ name: "alpha", stage: null, branch: null, heroPr: null, lastPr: merged42 }] }).efforts.find((e) => e.name === "alpha")!;
+		assert.deepEqual([alpha.heroPr, alpha.pr, alpha.lastPr], [null, null, merged42]);
+		const other = heroFacts(dir, { current: "alpha", efforts: [{ name: "alpha", stage: null, branch: null, heroPr: null, lastPr: { ...merged42, number: 41, url: "https://github.com/example/team-test/pull/41" } }] }).efforts.find((e) => e.name === "alpha")!;
+		assert.equal(other.heroPr, 42, "a last merged PR of another number leaves the file's PR as it is");
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
