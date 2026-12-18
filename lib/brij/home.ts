@@ -619,6 +619,9 @@ function capeVersion(c: HeroCape): string {
 	const short = c.commit?.slice(0, 7);
 	const out = [`<span class="chip" data-testid="hero-cape-pin" title="${esc(c.commit ?? "")}">${esc([c.ref, short].filter(Boolean).join(" @ ") || "local")}</span>`];
 	const p = c.pin;
+	// A pin brij couldn't place (no mirror, a mirror lacking the ref or commit, git failing) says so, so a bare
+	// `main @ <sha>` always means main's tip.
+	if (!p && c.ref && c.commit) out.push(`<span class="mute" data-testid="hero-cape-unchecked" title="brij found no cached mirror holding ${esc(c.ref)} and this commit, so it can't say where the pin is; a dock or jump of this repo fetches one">unchecked</span>`);
 	if (p?.at === "behind") out.push(`<span class="chip warn" data-testid="hero-cape-flag" title="The pin is on ${esc(c.ref ?? "")}, ${p.behind} commit${p.behind === 1 ? "" : "s"} back from its tip in the cached mirror">${p.behind} behind</span>`);
 	if (p?.at === "off" && c.commit) {
 		out.push(`<span class="chip bad" data-testid="hero-cape-flag" title="The pin isn't on ${esc(c.ref ?? "")} in the cached mirror">off ${esc(c.ref ?? "")}</span>`);

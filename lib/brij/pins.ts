@@ -10,9 +10,14 @@ import { git } from "./hero.ts";
 // cape's cached mirror, the one nosedive fetches (dock, jump), never the network: a page load stays offline and fast.
 
 // ---- the mirror: nosedive-core's cache, as core lays it out
+//
+// Provisional: a copy of core's private layout (its `remoteKey`, `cachePath` and legacy `cache/<repo id>.git`), as core
+// has no action that prints a repo's mirror path yet (KnowBoss/nosedive-core#61). Drop this copy for that action once it
+// exists: until then a change to core's layout leaves every pin on /hero "unchecked", never a wrong flag.
 
 const URL_SHAPED = /^[a-z][a-z0-9+.-]*:\/\/|^git@/i;
 const AZURE = [/^dev\.azure\.com\/([^/]+)\/([^/]+)\/_git\/([^/]+)$/i, /^ssh\.dev\.azure\.com\/v3\/([^/]+)\/([^/]+)\/([^/]+)$/i, /^vs-ssh\.visualstudio\.com\/v3\/([^/]+)\/([^/]+)\/([^/]+)$/i];
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const AZURE_LEGACY = /^([^/.]+)\.visualstudio\.com\/(?:defaultcollection\/)?([^/]+)\/_git\/([^/]+)$/i;
 
 /** nosedive's own folder for the user: `NOSEDIVE_USER_DIR`, else `~/.nosedive` (as core has it). */
@@ -45,7 +50,8 @@ export function mirrorOf(origin: string, main: string, id: string | null = null,
 	const group = !URL_SHAPED.test(remote) ? "_local" : /^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/.test(host) ? host : "_other";
 	const keyed = join(userDir(env), "cache", group, `${createHash("sha256").update(key).digest("hex").slice(0, 16)}.git`);
 	if (existsSync(keyed)) return keyed;
-	const legacy = id ? join(userDir(env), "cache", `${id}.git`) : null;
+	// The id comes from a repo doc: only a uuid names a legacy cache, so no id can reach outside `cache/`.
+	const legacy = id && UUID.test(id) ? join(userDir(env), "cache", `${id}.git`) : null;
 	return legacy && existsSync(legacy) ? legacy : null;
 }
 
@@ -56,7 +62,7 @@ export type Pin = { at: "tip" } | { at: "behind"; behind: number } | { at: "off"
 
 const bare = (dir: string, ...args: string[]) => {
 	const r = spawnSync("git", ["--git-dir", dir, ...args], { encoding: "utf8", windowsHide: true });
-	return { ok: r.status === 0, out: (r.stdout ?? "").trim() };
+	return { ok: r.status === 0, code: r.status, out: (r.stdout ?? "").trim() };
 };
 const mtime = (file: string) => {
 	try {
@@ -70,7 +76,7 @@ const mtime = (file: string) => {
 const pins = new Map<string, Pin | null>();
 
 /**
- * Where `commit` is against the mirror's `origin/<ref>`: null when the mirror lacks either (no flag, never a guess).
+ * Where `commit` is against the mirror's `origin/<ref>`: null when the mirror lacks either, or git fails (unchecked, never a guess).
  * Behind counts `rev-list <pin>..origin/<ref>`; off main is a pin `merge-base --is-ancestor` refuses.
  */
 export function pinOf(mirror: string, ref: string, commit: string): Pin | null {
@@ -83,10 +89,13 @@ export function pinOf(mirror: string, ref: string, commit: string): Pin | null {
 		const at = bare(mirror, "rev-parse", "--verify", "-q", "--end-of-options", `${commit}^{commit}`);
 		if (!tip.ok || !at.ok) return null;
 		if (tip.out === at.out) return { at: "tip" } as const;
-		if (bare(mirror, "merge-base", "--is-ancestor", at.out, tip.out).ok) {
+		// `--is-ancestor` exits 0 (an ancestor) or 1 (not one); anything else is git failing, which proves nothing: no flag.
+		const ancestor = bare(mirror, "merge-base", "--is-ancestor", at.out, tip.out).code;
+		if (ancestor === 0) {
 			const n = Number(bare(mirror, "rev-list", "--count", `${at.out}..${tip.out}`).out);
 			return Number.isInteger(n) && n > 0 ? ({ at: "behind", behind: n } as const) : null;
 		}
+		if (ancestor !== 1) return null;
 		const heads = bare(mirror, "for-each-ref", "--points-at", at.out, "--format=%(refname:strip=3)", "refs/remotes/origin");
 		return { at: "off", branches: heads.ok ? heads.out.split("\n").filter((b) => b && b !== ref && b !== "HEAD") : [] } as const;
 	})();
