@@ -1961,7 +1961,10 @@ window.brijWatchPr = function (url, thread) {
 	if (thread) body.katyThread = String(thread);
 	return prWatch("/api/pr-watch", body, function (b) {
 		var lead = b.existing ? "Katy already watches that PR thread" : "Katy watches that PR thread";
-		return b.katyThread ? lead + ": its replies go to “" + (b.katyThreadName || "a katy thread") + "”." : lead + ": its replies go to a new thread, on its first reply (or the PR's own open thread).";
+		if (!b.katyThread) return lead + ": its replies go to " + ${JSON.stringify(NO_THREAD_YET)} + ".";
+		var home = lead + ": its replies go to “" + (b.katyThreadName || "a katy thread") + "”";
+		// A thread picked that the watch's home isn't: katy made it a follower, which gets a pointer to each reply.
+		return b.followerName ? home + ", with a pointer in “" + b.followerName + "”." : home + ".";
 	}).then(function (r) {
 		if (r.ok && !thread && r.body && r.body.katyThread) window.brijOpenThread(r.body.katyThread);
 		return r;
