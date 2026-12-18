@@ -233,6 +233,25 @@ test("/home with no katy: says katy is not here, and shows only brij's own: the 
 	assert.ok(html.includes('data-testid="home-diff"'), "diffs are brij's own: shown with no katy too");
 });
 
+// brij#119: the Decides were hidden while katy:rpc wasn't ready, so Waiting on you read 0 during a restart.
+test("/home with katy away: the last read Decides marked stale, or unknown when brij has read none; never a bare 0", () => {
+	const away = { serving: false, why: "katy:rpc stopped: starting it again", state: null, session: null, harness: null, since: null };
+	const now = Date.parse("2026-12-10T16:00:00Z");
+	const stale = homePage({ ...KATY_HOME, katy: away, decidesFrom: { state: "stale", at: "2026-12-10T15:55:00Z" } }, now, "n");
+	assert.ok(stale.includes('data-testid="home-decides-count">2</span>') && stale.includes('data-testid="home-decides-stale"') && stale.includes("as brij last read them, 5 min ago"), "the last count, and when brij read it");
+	assert.ok(stale.includes('data-thread="t-1"'), "each still opens its thread");
+	assert.ok(stale.includes('data-testid="home-waiting-count">3</span>') && stale.includes('data-testid="home-waiting-stale"'), "2 stale Decides and 1 diff, marked stale (previews are katy's: not here)");
+	const none = homePage({ ...KATY_HOME, katy: away, decisions: [], decidesFrom: { state: "stale", at: "2026-12-10T15:55:00Z" } }, now, "n");
+	assert.ok(none.includes("there were none of the open Decides as brij last read them") && !none.includes('data-testid="home-waiting-stale"'), "none last time: said so, the total not marked");
+	const unknown = homePage({ ...KATY_HOME, katy: away, decisions: [], decidesFrom: { state: "unknown" } }, now, "n");
+	assert.ok(unknown.includes('data-testid="home-decides-unknown"') && unknown.includes(`data-testid="home-decides-count" title="Unknown until brij reads katy's conversation">?</span>`), "the Decides: unknown, never 0");
+	assert.ok(unknown.includes(`data-testid="home-waiting-count" title="The Decides are unknown until brij reads katy's conversation">1+</span>`), "at least the 1 diff");
+	const nothing = homePage({ ...KATY_HOME, katy: away, decisions: [], diffs: [], decidesFrom: { state: "unknown" } }, now, "n");
+	assert.ok(nothing.includes('>?</span></h2>'), "nothing known: ?, not 0");
+	const reading = homePage({ ...KATY_HOME, decisions: [], decidesFrom: { state: "unknown" } }, now, "n");
+	assert.ok(reading.includes("brij is reading katy's Decides") && reading.includes(`data-testid="home-waiting-count" title="The Decides are unknown until brij reads katy's conversation">2+</span>`), "katy back, its conversation not read yet: unknown too");
+});
+
 test("prRows: katy's pr --list, the hero PR first (whatever its state), then the open feat PRs", () => {
 	const rows = prRows({ prs: [{ kind: "feat", status: "open", url: "https://x/pull/1", repo: "a" }, { kind: "feat", status: "none", repo: "b" }, { kind: "hero", status: "none", effort: "alpha", hint: "no PR from nosedive/effort/alpha yet" }, { kind: "feat", status: "open", url: "javascript:alert(1)" }] });
 	assert.deepEqual(rows.map((r) => [r.kind, r.status, r.url]), [["hero", "none", null], ["feat", "open", "https://x/pull/1"], ["feat", "open", null]], "only http(s) links");

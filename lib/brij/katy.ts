@@ -178,11 +178,14 @@ export function defaultLaunch(env: NodeJS.ProcessEnv = process.env, argv: string
 	return { command: "nosedive", args: ["katy:rpc"], shell: process.platform === "win32" };
 }
 
+/** The link's `why` for a hero that doesn't wear the katy cape: no katy to wait on, so nothing of katy's is unknown. */
+export const NO_KATY_CAPE = "this hero doesn't wear the katy cape: the conversation is katy's, so brij shows no chat until it does (nosedive pass --attach-cape katy)";
+
 /** Why an rpc that ended before `ready` failed, from what it printed: a hero without the katy cape, or something else. */
 export function whyNoReady(output: string, code: number | null, spawnError?: string): { state: LinkState; why: string } {
 	if (spawnError) return { state: "missing", why: `brij can't run katy: ${spawnError}. brij needs nosedive and the katy cape for the chat` };
 	if (/no cape katy|no (?:cape or )?action [`'"]?katy|unknown action [`'"]?katy:rpc|katy:rpc[`'"]? is no action/i.test(output)) {
-		return { state: "missing", why: "this hero doesn't wear the katy cape: the conversation is katy's, so brij shows no chat until it does (nosedive pass --attach-cape katy)" };
+		return { state: "missing", why: NO_KATY_CAPE };
 	}
 	const last = output.trim().split("\n").filter(Boolean).pop() ?? "";
 	return { state: "missing", why: `katy:rpc ended (code ${code ?? "?"}) before it served${last ? `: ${last.slice(0, 300)}` : ""}` };
