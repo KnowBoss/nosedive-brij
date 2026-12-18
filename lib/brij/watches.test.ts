@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { katyPage, page, untilWhen } from "./page.ts";
 import { call, katyClient, katyRpcAtLeast, until, withServer } from "./test-hero.ts";
 import { firstLine, openForName, shortLine, THREAD_NAME, threadFullNameOf, threadNameOf, threadNames } from "./thread-name.ts";
-import { threadChoices, threadLabel, watchesView, watchLabel, watchThreadName, type WatchRow } from "./watches.ts";
+import { NO_THREAD_YET, PR_WATCH_NEW_THREAD, threadChoices, threadLabel, watchesView, watchLabel, watchThreadName, watchThreadParam, type WatchRow } from "./watches.ts";
 
 // /katy's PR watches (nosedive-katy#247): katy keeps and polls them (katy:watch-pr, katy-rpc 1.27.0); brij lists them and
 // lets the pilot add or drop one. No test reaches GitHub or Azure DevOps: katy's gh and az are off (KATY_PR_WATCH_RUN).
@@ -51,20 +51,72 @@ test("/katy's PR watches: left out with no katy that has them; a list with Drop,
 	assert.match(html, /<h2>PR watches<\/h2>/);
 	assert.match(html, /<a class="name" href="https:\/\/github.com\/acme\/widgets\/pull\/42#discussion_r1001" target="_blank" rel="noopener noreferrer"[^>]*>acme\/widgets#42<\/a><span class="tag">review r1001<\/span><button type="button" class="fire" data-testid="katy-watch-drop" data-drop="01a2861c-0000-7000-8000-00000000000a"/);
 	assert.match(html, /<dt>thread<\/dt><dd><a href="\/" data-thread="01a2861c-0000-7000-8000-0000000000b1" data-testid="katy-watch-thread-link" title="Open in the chat \(thread 01a2861c-0000-7000-8000-0000000000b1\)">&lt;b&gt;Review&lt;\/b&gt;<\/a><\/dd><dt>asked<\/dt><dd>octocat<\/dd><dt>checked<\/dt><dd>30 min ago · 1 reply<\/dd><dt>expires<\/dt><dd>in 48 h<\/dd><dt>error<\/dt><dd class="err">gh isn&#39;t logged in: run gh auth login<\/dd>/);
-	assert.match(html, /<select id="watchthread"[^>]*><option value="">Replies go to…<\/option><option value="01a2861c-0000-7000-8000-0000000000b1">Review on widgets#42<\/option><\/select><button type="submit">Watch<\/button>/);
+	assert.match(html, /<select id="watchthread"[^>]*><option value="" selected>Replies go to…<\/option><option value="01a2861c-0000-7000-8000-0000000000b1">Review on widgets#42<\/option><\/select><button type="submit">Watch<\/button>/);
+	assert.doesNotMatch(html, /katy-watch-newthread/, "a katy before katy-rpc 1.28.0: no New thread");
 	const empty = katyPage(pool, now, "n", null, true, null, { rows: [], why: null }, []);
 	assert.match(empty, /Katy watches no PR threads\./);
 	assert.match(empty, /data-testid="katy-watch-nothread">No open katy thread/);
 	assert.match(empty, /<button type="submit" disabled data-off>Watch<\/button>/);
 	assert.match(katyPage(pool, now, "n", null, true, null, { rows: null, why: "katy didn't answer katy:watch-pr in 5 s" }, []), /Katy's PR watches: katy didn&#39;t answer katy:watch-pr in 5 s\./);
 	// The frame adds and drops through brij's page, which carries the approver key.
-	assert.match(html, /host\.brijWatchPr\(url, thread\)\.then\(watched\(true\)/);
+	assert.match(html, /host\.brijWatchPr\(url, thread === "new" \? "" : thread\)\.then\(watched\(true\)/);
 	assert.match(html, /host\.brijUnwatchPr\(id\)\.then\(function \(r\) \{ watched\(false\)/);
 	// Only an add that went through clears the form; a Drop removes its row and leaves a draft as it is.
-	assert.match(html, /if \(adding\) \{ if \(wurl\) wurl\.value = ""; if \(wthread\) wthread\.value = ""; location\.reload\(\); return; \}/);
+	assert.match(html, /if \(adding\) \{ if \(wurl\) wurl\.value = ""; if \(wthread\) wthread\.selectedIndex = 0; location\.reload\(\); return; \}/);
 	assert.match(html, /may or may not have reached Katy: check the list before trying again/);
 	const p = page("n", "k");
-	assert.ok(p.includes('window.brijWatchPr = function (url, thread) { return prWatch("/api/pr-watch", { url: String(url || ""), katyThread: String(thread || "") }') && p.includes("body.key = APPROVER;"));
+	assert.ok(p.includes('window.brijWatchPr = function (url, thread) {\n\tvar body = { url: String(url || "") };\n\tif (thread) body.katyThread = String(thread);\n\treturn prWatch("/api/pr-watch", body,') && p.includes("body.key = APPROVER;"));
+});
+
+test("/katy's PR watches with a katy at katy-rpc 1.28.0: New thread first in the picker, sending no thread; the form works with no open thread", () => {
+	const pool: Parameters<typeof katyPage>[0] = { agents: [], why: null };
+	const now = Date.parse("2026-12-17T10:30:00Z");
+	const html = katyPage(pool, now, "n", null, true, null, { rows: [], why: null }, [{ id: T, title: "Review on widgets#42" }], {}, true);
+	assert.match(html, /<select id="watchthread"[^>]*><option value="new" selected data-testid="katy-watch-newthread">New thread<\/option><option value="01a2861c-0000-7000-8000-0000000000b1">Review on widgets#42<\/option><\/select><button type="submit">Watch<\/button>/);
+	assert.doesNotMatch(html, /Replies go to…<\/option>/);
+	assert.doesNotMatch(html, /katy-watch-nothread/, "an open thread: no note");
+	// No open thread: still New thread, the form on, the note saying where the replies go.
+	const none = katyPage(pool, now, "n", null, true, null, { rows: [], why: null }, [], {}, true);
+	assert.match(none, /<input id="watchurl"[^>]*aria-describedby="watchsay"><select id="watchthread"[^>]*data-testid="katy-watch-thread"><option value="new" selected[^>]*>New thread<\/option><\/select><button type="submit">Watch<\/button>/);
+	assert.match(none, /data-testid="katy-watch-nothread">No open katy thread: the replies go to a new one\.<\/span>/);
+	assert.doesNotMatch(none, /start one in the chat first/);
+	// Before 1.28.0, no open thread is still a form that is off.
+	const old = katyPage(pool, now, "n", null, true, null, { rows: [], why: null }, [], {}, false);
+	assert.match(old, /<option value="" selected>Replies go to…<\/option><\/select><button type="submit" disabled data-off>Watch<\/button>/);
+	assert.match(old, /No open katy thread to send replies to: start one in the chat first\./);
+	// The frame sends New thread as no thread; the default (index 0) never holds off the reload.
+	assert.ok(html.includes('host.brijWatchPr(url, thread === "new" ? "" : thread)'));
+	assert.ok(html.includes("wthread.selectedIndex > 0"));
+	// A watch with no katy thread yet says where its first reply goes, with no link.
+	const rowed = katyPage(pool, now, "n", null, true, null, { rows: [row({ katyThread: null, katyThreadTitle: null })], why: null }, [], {}, true);
+	assert.ok(rowed.includes(`<dt>thread</dt><dd class="mute" data-testid="katy-watch-thread-none">none yet: ${NO_THREAD_YET.replace(/'/g, "&#39;")}</dd>`));
+	assert.doesNotMatch(rowed, /katy-watch-thread-link/);
+	// brij's page: the toast names the thread katy's answer has, or says where the first reply goes; New thread opens it.
+	const p = page("n", "k");
+	assert.ok(p.includes('return b.katyThread ? lead + ": its replies go to “" + (b.katyThreadName || "a katy thread") + "”." : lead + ": its replies go to ' + NO_THREAD_YET + '.";'));
+	assert.ok(p.includes("if (r.ok && !thread && r.body && r.body.katyThread) window.brijOpenThread(r.body.katyThread);"));
+});
+
+test("watchesView keeps a watch with no katy thread yet (katy-rpc 1.28.0); watchThreadParam gates New thread on it", () => {
+	const rows = watchesView({ watches: [
+		{ id: A, pr: "https://github.com/acme/widgets/pull/42", katyThread: null, katyThreadTitle: "ignored" },
+		{ id: A, pr: "https://github.com/acme/widgets/pull/43" },
+		{ id: A, pr: "https://github.com/acme/widgets/pull/44", katyThread: "" },
+	] });
+	assert.equal(rows.length, 1, "null only as katy sends it: a missing or empty one is malformed");
+	assert.deepEqual([rows[0]!.katyThread, rows[0]!.katyThreadTitle], [null, null]);
+	const open = (id: string) => id === T;
+	assert.deepEqual(watchThreadParam(undefined, true, open), {}, "New thread: no thread sent");
+	assert.deepEqual(watchThreadParam("", true, open), {});
+	assert.deepEqual(watchThreadParam(null, true, open), {});
+	assert.equal(watchThreadParam(undefined, false, open), null, "an older katy: a thread is still required");
+	assert.equal(watchThreadParam("", false, open), null);
+	assert.deepEqual(watchThreadParam(T.toUpperCase(), true, open), { katyThread: T });
+	assert.deepEqual(watchThreadParam(T, false, open), { katyThread: T });
+	assert.equal(watchThreadParam("01a2861c-0000-7000-8000-0000000000ff", true, open), null, "a thread that isn't open: refused, never New thread");
+	assert.equal(watchThreadParam("new", true, open), null, "nor a malformed one");
+	assert.equal(watchThreadParam(42, true, open), null);
+	assert.deepEqual(PR_WATCH_NEW_THREAD, [1, 28, 0]);
 });
 
 test("/katy's PR watches name a watch's katy thread as the chat does, linked to open it there; the id only in its tooltip (brij#157)", () => {
@@ -80,9 +132,9 @@ test("/katy's PR watches name a watch's katy thread as the chat does, linked to 
 	};
 	const names = threadNames(chat);
 	assert.deepEqual(names, { [T]: "Renamed review", [U]: "Which way for the release?" });
-	assert.equal(watchThreadName(row({ katyThread: U, katyThreadTitle: null }), names), "Which way for the release?", "untitled: its first line, not its id");
-	assert.equal(watchThreadName(row({ katyThread: A, katyThreadTitle: "Katy's title" }), names), "Katy's title", "brij has no message of it: katy's title");
-	assert.equal(watchThreadName(row({ katyThread: A, katyThreadTitle: null }), names), "Thread 01a2861c", "nothing known: its short id");
+	assert.equal(watchThreadName({ katyThread: U, katyThreadTitle: null }, names), "Which way for the release?", "untitled: its first line, not its id");
+	assert.equal(watchThreadName({ katyThread: A, katyThreadTitle: "Katy's title" }, names), "Katy's title", "brij has no message of it: katy's title");
+	assert.equal(watchThreadName({ katyThread: A, katyThreadTitle: null }, names), "Thread 01a2861c", "nothing known: its short id");
 	assert.deepEqual(threadChoices({ [U]: { state: "open" } }, names), [{ id: U, title: "Which way for the release?" }], "the add form's picker names it the same way");
 	const pool: Parameters<typeof katyPage>[0] = { agents: [], why: null };
 	const html = katyPage(pool, Date.parse("2026-12-17T10:30:00Z"), "n", null, true, null, { rows: [row({ katyThread: U, katyThreadTitle: null })], why: null }, [], names);
@@ -200,6 +252,37 @@ test("PR watches over brij: page-only; /katy lists katy's watches and open threa
 		assert.deepEqual([dropped.status, dropped.body.dropped.id], [200, A]);
 		assert.deepEqual(JSON.parse(readFileSync(store, "utf8")).watches, []);
 		assert.match((await call(s.port, "GET", "/katy", auth(s))).body, /Katy watches no PR threads\./);
+		await k.close();
+	});
+});
+
+test("PR watches over brij with katy-rpc 1.28.0: New thread on /katy; an add with no thread reaches katy, its answer names the thread; a thread named must still be open", { skip: !katyRpcAtLeast(1, 28, 0) && "needs katy-rpc 1.28.0 (nosedive-katy#271)" }, async () => {
+	await withServer(async (s, _t, dir) => {
+		await ready(s);
+		const page = await pageOf(s);
+		const k = katyClient(dir);
+		await k.call("connect", { session: "s1", harness: "test", mode: "hook" });
+		const said = await k.call("say", { session: "s1", text: "Asked the reviewer.", title: "Review on widgets#42" });
+		const thread = String(said.thread ?? said.id);
+		// Two watches katy keeps: one whose replies go to that thread, one added with none, which has no thread yet.
+		const store = join(dir, ".nosedive", "local", "katy", "pr-watches.json");
+		mkdirSync(join(dir, ".nosedive", "local", "katy"), { recursive: true });
+		const now = Date.now();
+		const stored = (id: string, number: number, katyThread: string | null, reviewThread: { kind: string; id: string } | null) => ({ id, pr: `https://github.com/acme/widgets/pull/${number}`, ref: { host: "github", hostname: "github.com", owner: "acme", repo: "widgets", number }, thread: reviewThread, mode: "reply", katyThread, followers: [], asked: null, opener: null, createdAt: new Date(now).toISOString(), expiresAt: new Date(now + 3 * 86_400_000).toISOString(), lastCheckedAt: null, nextCheckAt: new Date(now + 300_000).toISOString(), quiet: 0, lastSeen: "1001", replies: 0 });
+		const B = "01a2861c-0000-7000-8000-00000000000b";
+		writeFileSync(store, JSON.stringify({ watches: [stored(A, 42, thread, { kind: "review", id: "1001" }), stored(B, 50, null, null)] }));
+		const shown = await until(async () => (await call(s.port, "GET", "/katy", auth(s))).body, (html) => html.includes(`<option value="${thread}">Review on widgets#42</option>`), 5000, "the thread in the picker");
+		assert.match(shown, /<option value="new" selected data-testid="katy-watch-newthread">New thread<\/option><option value="/, "New thread first");
+		assert.match(shown, /data-watch="01a2861c-0000-7000-8000-00000000000b"[\s\S]*?data-testid="katy-watch-thread-none">none yet/, "the watch with no thread yet is listed");
+		// With no thread, katy answers the watch there is on that PR thread: the reply names its thread, by the chat's name.
+		const again = await page("/api/pr-watch", { url: "https://github.com/acme/widgets/pull/42#discussion_r1001" });
+		assert.deepEqual([again.status, again.body.existing, again.body.katyThread, again.body.katyThreadName], [200, true, thread, "Review on widgets#42"]);
+		// A new watch with no thread reaches katy (gh is off here, so katy says it couldn't read the PR).
+		const fresh = await page("/api/pr-watch", { url: "https://github.com/acme/widgets/pull/43", katyThread: "" });
+		assert.deepEqual([fresh.status, fresh.body.code], [502, "unreachable"]);
+		// A thread named that isn't open, or isn't an id, is refused before katy: never taken as New thread.
+		assert.equal((await page("/api/pr-watch", { url: "https://github.com/acme/widgets/pull/43", katyThread: "01a2861c-0000-7000-8000-0000000000ff" })).status, 400);
+		assert.equal((await page("/api/pr-watch", { url: "https://github.com/acme/widgets/pull/43", katyThread: "new" })).status, 400);
 		await k.close();
 	});
 });

@@ -4,6 +4,11 @@
 
 /** The katy-rpc version that has `watch-pr` (its list, add and drop). */
 export const PR_WATCHES = [1, 27, 0] as const;
+/**
+ * The katy-rpc version whose `watch-pr` takes no katy thread (nosedive-katy#271): the watch's first reply goes to the
+ * PR's own katy thread, else a new one katy starts (`PR watch: <ref>: <title>`). Before it, a watch must name a thread.
+ */
+export const PR_WATCH_NEW_THREAD = [1, 28, 0] as const;
 
 /** One watch as `/katy` shows it. */
 export type WatchRow = {
@@ -13,7 +18,8 @@ export type WatchRow = {
 	number: number | null;
 	thread: string | null;
 	threadUrl: string;
-	katyThread: string;
+	/** The katy thread its replies go to; null for a watch added with none, until its first reply finds or starts one. */
+	katyThread: string | null;
 	katyThreadTitle: string | null;
 	asked: string | null;
 	lastCheckedAt: string | null;
@@ -38,15 +44,18 @@ const httpsUrl = (v: unknown): string | null => {
 const text = (v: unknown, max: number): string | null => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null);
 const iso = (v: unknown): string | null => (typeof v === "string" && !Number.isNaN(Date.parse(v)) ? v.slice(0, 40) : null);
 
-/** `katy:watch-pr --list`'s answer as `/katy` shows it: each watch whose id, PR and katy thread are well formed. */
+/**
+ * `katy:watch-pr --list`'s answer as `/katy` shows it: each watch whose id, PR and katy thread are well formed, the katy
+ * thread null (none yet) only as katy sends it (katy-rpc 1.28.0), never in place of a malformed one.
+ */
 export function watchesView(raw: Record<string, unknown>): WatchRow[] {
 	const list = Array.isArray(raw?.watches) ? raw.watches : [];
 	return list.flatMap((w: any): WatchRow[] => {
 		const pr = httpsUrl(w?.pr);
-		if (!w || typeof w.id !== "string" || !QUID.test(w.id) || !pr || typeof w.katyThread !== "string" || !QUID.test(w.katyThread)) return [];
+		if (!w || typeof w.id !== "string" || !QUID.test(w.id) || !pr || !(w.katyThread === null || (typeof w.katyThread === "string" && QUID.test(w.katyThread)))) return [];
 		return [{
 			id: w.id.toLowerCase(), pr, host: w.host === "ado" ? "ado" : "github", number: Number.isSafeInteger(w.number) && w.number > 0 ? w.number : null,
-			thread: text(w.thread, 80), threadUrl: httpsUrl(w.threadUrl) ?? pr, katyThread: w.katyThread.toLowerCase(), katyThreadTitle: text(w.katyThreadTitle, 200),
+			thread: text(w.thread, 80), threadUrl: httpsUrl(w.threadUrl) ?? pr, katyThread: w.katyThread === null ? null : w.katyThread.toLowerCase(), katyThreadTitle: w.katyThread === null ? null : text(w.katyThreadTitle, 200),
 			asked: text(w.asked, 120), lastCheckedAt: iso(w.lastCheckedAt), expiresAt: iso(w.expiresAt), replies: Number.isSafeInteger(w.replies) && w.replies >= 0 ? w.replies : 0,
 			lastError: text(w.lastError, 300),
 		}];
@@ -99,6 +108,20 @@ export function threadChoices(threads: Record<string, { state: string; title?: s
  * The katy thread a watch's replies go to, by name (brij#157): as the chat names it (`names`, threadNames), else the
  * title katy sent with the watch, else its short id.
  */
-export function watchThreadName(w: Pick<WatchRow, "katyThread" | "katyThreadTitle">, names: Record<string, string> = {}): string {
+export function watchThreadName(w: { katyThread: string; katyThreadTitle: string | null }, names: Record<string, string> = {}): string {
 	return (names[w.katyThread] ?? "").trim().slice(0, 200) || w.katyThreadTitle || shortThread(w.katyThread);
 }
+
+/**
+ * The katy thread an add (`/api/pr-watch`) sends katy, from the page's `katyThread`: none for New thread (absent or
+ * empty), only when katy starts one itself (`newThread`, katy-rpc 1.28.0, PR_WATCH_NEW_THREAD); else an open thread's id
+ * (`open`). Null: refused, so the pilot picks an open thread.
+ */
+export function watchThreadParam(given: unknown, newThread: boolean, open: (id: string) => boolean): { katyThread?: string } | null {
+	if (given === undefined || given === null || given === "") return newThread ? {} : null;
+	const id = typeof given === "string" && QUID.test(given) ? given.toLowerCase() : null;
+	return id && open(id) ? { katyThread: id } : null;
+}
+
+/** Where a watch added with no katy thread sends its first reply, as `/katy` and its toast say it (katy-rpc 1.28.0). */
+export const NO_THREAD_YET = "a new thread, on its first reply (or the PR's own open thread)";

@@ -18,7 +18,7 @@ import { docRegistry, findVendor, resolveRead, VENDOR } from "./read.ts";
 import { brainMissing, readMissing, readPage, type ReadVendor } from "./reader.ts";
 import { type Brains, brainsView } from "./brains.ts";
 import { threadNames } from "./thread-name.ts";
-import { PR_WATCHES, threadChoices, type Watches, watchesView } from "./watches.ts";
+import { PR_WATCH_NEW_THREAD, PR_WATCHES, threadChoices, type Watches, watchesView, watchThreadName, watchThreadParam } from "./watches.ts";
 import { rosterFeed, watchRoster } from "./roster-live.ts";
 import { migrateBridgeChat } from "./migrate.ts";
 import { pilotCommands, resolvePilot } from "./pilot.ts";
@@ -928,7 +928,7 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 							const watches = await readWatches();
 							const chat = feed.view();
 							const names = watches ? threadNames(chat) : {};
-							return watchesSection(watches, watches ? threadChoices(chat.threads, names) : [], Date.now(), names);
+							return watchesSection(watches, watches ? threadChoices(chat.threads, names) : [], Date.now(), names, supports(katy.link().version, ...PR_WATCH_NEW_THREAD));
 						}
 						case "brains": {
 							const brains = await readBrains();
@@ -1203,9 +1203,10 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 					if (raw.length <= 2000 && u.protocol === "https:") given = u.href;
 				} catch {}
 				if (!given) return json(res, 400, { error: "paste a PR's or comment thread's https URL (GitHub or Azure DevOps)", code: "invalid" });
-				const thread = typeof b.katyThread === "string" && QUID.test(b.katyThread) ? b.katyThread.toLowerCase() : null;
-				if (!thread || feed.view().threads[thread]?.state !== "open") return json(res, 400, { error: "pick the open katy thread the replies go to", code: "invalid" });
-				params = { url: given, katyThread: thread };
+				// No thread (New thread) only from a katy that starts one itself (katy-rpc 1.28.0); a thread named must be open.
+				const to = watchThreadParam(b.katyThread, supports(link.version, ...PR_WATCH_NEW_THREAD), (id) => feed.view().threads[id]?.state === "open");
+				if (!to) return json(res, 400, { error: "pick the open katy thread the replies go to", code: "invalid" });
+				params = { url: given, ...to };
 			} else {
 				const id = typeof b.watch === "string" && QUID.test(b.watch) ? b.watch.toLowerCase() : null;
 				if (!id) return json(res, 400, { error: "say which watch to drop", code: "invalid" });
@@ -1213,7 +1214,13 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 			}
 			try {
 				const r = await katy.call("watch-pr", params);
-				return json(res, 200, adding ? { watch: r.watch ?? null, existing: r.existing === true } : { dropped: r.dropped ?? null });
+				if (!adding) return json(res, 200, { dropped: r.dropped ?? null });
+				// The thread its replies go to, by the chat's name for it (watchThreadName): null for a new watch with none yet.
+				const w = (r.watch ?? null) as Record<string, unknown> | null;
+				const home = typeof w?.katyThread === "string" && QUID.test(w.katyThread) ? w.katyThread.toLowerCase() : null;
+				const title = typeof w?.katyThreadTitle === "string" && w.katyThreadTitle.trim() ? w.katyThreadTitle.trim().slice(0, 200) : null;
+				const katyThreadName = home ? watchThreadName({ katyThread: home, katyThreadTitle: title }, threadNames(feed.view())) : null;
+				return json(res, 200, { watch: w, existing: r.existing === true, katyThread: home, katyThreadName });
 			} catch (e) {
 				const x = e as BrijError;
 				return json(res, typeof x.status === "number" && x.status >= 400 && x.status < 600 ? x.status : 500, { error: x.message ?? String(e), code: x.code ?? "failed" });
