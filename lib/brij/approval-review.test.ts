@@ -22,11 +22,11 @@ test("reviewSection: the toggle, checked as katy says; nothing from a katy witho
 
 test("the page: a card with no recommendation shows Katy reviewing… while review is on; one gone unreviewed at its expiry says so", () => {
 	const p = page("n", "k");
-	assert.ok(p.includes('function reviewing(a) { return S.approvalReview === true && !recOf(a); }'));
+	assert.ok(p.includes('function reviewing(a) { return S.approvalReview === true && !reviewedOf(a); }') && p.includes('function reviewedOf(a) { return a.reviewed === true || Boolean(recOf(a)); }'), "katy's own reviewed, else a recommendation");
 	assert.ok(p.includes('el("span", "recchip reviewing", "Katy reviewing…")'));
 	assert.ok(p.includes('S.approvalReview = d.approvalReview === true;'), "an older katy (no approvalReview) marks nothing");
 	assert.ok(p.includes('notify("Expired before Katy reviewed it: "'));
-	assert.ok(p.includes("S.decided[a.id] = true;"), "a card the pilot decided here says nothing as it goes");
+	assert.ok(p.includes("renderApprovals(); delete S.deciding[a.id];"), "a card the pilot decided here says nothing as it goes: its decision is in flight until its removal renders");
 	assert.ok(p.includes('window.brijApprovalReview = function (on) {') && p.includes('api("/api/approval-review", { on: Boolean(on), key: APPROVER })'));
 });
 

@@ -734,7 +734,7 @@ const JS = String.raw`
 // Connection: "connecting", "connected", or "disconnected" (retrying with backoff). Messages typed while disconnected
 // wait in this browser's outbox (localStorage) and send, in order, once brij is back.
 var KEY = "brij-outbox-" + location.port;
-var S = { search: "", cool: {}, closed: {}, requesting: {}, helping: {}, asking: {}, threadMountActions: {}, threadMountActionsLoading: {}, actions: null, threadMenu: null, approvals: [], deciding: {}, decided: {}, approvalReview: false, brij: null, messages: [], threads: {}, newByEffort: {}, effort: null, effortFollow: undefined, switchSeen: undefined, switchAsking: false, view: loadView(), replyTo: null, tabs: loadTabs(), tabTrail: [], tabBack: {}, lastReply: null, lastSent: {}, inflight: {}, attach: {}, lastAck: null, decisions: [], conn: "connecting", attempt: 0, nextAt: 0, lastPing: 0, why: "", authLost: false, outbox: loadOutbox(), flushing: false, includeParked: loadIncludeParked(), parkedByLink: loadParkedByLink(), parking: {}, editTitle: null, editTitleText: "", renaming: {} };
+var S = { search: "", cool: {}, closed: {}, requesting: {}, helping: {}, asking: {}, threadMountActions: {}, threadMountActionsLoading: {}, actions: null, threadMenu: null, approvals: [], deciding: {}, approvalReview: false, brij: null, messages: [], threads: {}, newByEffort: {}, effort: null, effortFollow: undefined, switchSeen: undefined, switchAsking: false, view: loadView(), replyTo: null, tabs: loadTabs(), tabTrail: [], tabBack: {}, lastReply: null, lastSent: {}, inflight: {}, attach: {}, lastAck: null, decisions: [], conn: "connecting", attempt: 0, nextAt: 0, lastPing: 0, why: "", authLost: false, outbox: loadOutbox(), flushing: false, includeParked: loadIncludeParked(), parkedByLink: loadParkedByLink(), parking: {}, editTitle: null, editTitleText: "", renaming: {} };
 var es = null;
 var retryTimer = null;
 var $ = function (id) { return document.getElementById(id); };
@@ -2016,7 +2016,7 @@ window.brijApprovalReview = function (on) {
 		notify((r.body && r.body.error) || "refused");
 		if (r.body && r.body.reload) { notify("this page is older than brij: reloading", "info"); setTimeout(function () { location.reload(); }, 800); }
 		return { ok: false, error: (r.body && r.body.error) || "refused" };
-	}).catch(function () { return { ok: false, error: "brij isn't answering, so it may or may not have reached Katy" }; });
+	}).catch(function () { var why = "brij isn't answering, so the switch may or may not have reached Katy: check the toggle after a reload"; notify(why); return { ok: false, error: why }; });
 };
 window.brijUnwatchPr = function (id) { return prWatch("/api/pr-unwatch", { watch: String(id || "") }, function () { return "Katy stopped watching that PR thread."; }); };
 // /katy's Find work for idle agents (brij#58): katy's find-work for the effort the Focus chip shows (the hero for none), to
@@ -3549,8 +3549,9 @@ function decide(a, decision, buttons) {
 	S.deciding[a.id] = true;
 	buttons.forEach(function (b) { b.disabled = true; });
 	api("/api/decide", { id: a.id, decision: decision, key: APPROVER }).then(function (r) {
+		// Kept while the decided card's removal renders, so it never reads as an expiry (renderApprovals).
+		if (r.ok) { S.approvals = S.approvals.filter(function (x) { return x.id !== a.id; }); renderApprovals(); delete S.deciding[a.id]; renderFeed(); notify((decision === "approve" ? "Approved: " : "Denied: ") + (a.summary || a.label || "the command"), "info"); return; }
 		delete S.deciding[a.id];
-		if (r.ok) { S.decided[a.id] = true; S.approvals = S.approvals.filter(function (x) { return x.id !== a.id; }); renderApprovals(); renderFeed(); notify((decision === "approve" ? "Approved: " : "Denied: ") + (a.summary || a.label || "the command"), "info"); return; }
 		if (r.body && r.body.reload) { notify("this page is older than brij: reloading to decide", "info"); setTimeout(function () { location.reload(); }, 800); return; }
 		notify((r.body && r.body.error) || "not decided");
 		buttons.forEach(function (b) { b.disabled = false; });
@@ -3691,7 +3692,9 @@ function recOf(a) { return typeof a.recommendation === "string" && Object.protot
 function recUnverified(a) { return a.recommendedBy !== "katy"; }
 // Approval review on (katy-rpc 1.28.12) and no recommendation yet: "Katy reviewing…", so the pilot knows advice is on
 // its way. Off, or an older katy (no approvalReview): nothing, as before.
-function reviewing(a) { return S.approvalReview === true && !recOf(a); }
+// Reviewed: katy says so on the card (reviewed, katy-rpc 1.28.12), else, from an older katy, it carries a recommendation.
+function reviewedOf(a) { return a.reviewed === true || Boolean(recOf(a)); }
+function reviewing(a) { return S.approvalReview === true && !reviewedOf(a); }
 function recKey(a) { return recOf(a) ? [a.recommendation, a.reason || "", a.rule || "", recUnverified(a) ? "unverified" : "katy"].join("\n") : reviewing(a) ? "reviewing" : ""; }
 function fillRec(rec, a) {
 	var key = recKey(a);
@@ -3746,7 +3749,7 @@ function renderApprovals() {
 		// A card gone at its expiry that Katy never reviewed, with approval review on: say so, so a card that went
 		// without Katy's advice doesn't pass unnoticed (one the pilot decided here, or ended early, says nothing).
 		var gone = cards[id].a;
-		if (S.approvalReview === true && !recOf(gone) && !S.decided[id] && Date.parse(gone.expiresAt) <= Date.now() + 2000) notify("Expired before Katy reviewed it: " + (gone.summary || gone.label || "an approval card"), "info");
+		if (S.approvalReview === true && !reviewedOf(gone) && !S.deciding[id] && Date.parse(gone.expiresAt) <= Date.now()) notify("Expired before Katy reviewed it: " + (gone.summary || gone.label || "an approval card"), "info");
 		cards[id].card.remove();
 		delete cards[id];
 	});

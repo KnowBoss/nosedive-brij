@@ -1383,7 +1383,7 @@ test("page's approval card shows katy's recommendation under the call: a chip (g
 
 	// Live: the approvals event again with katy's recommendation fills the card on screen in place; it is never rebuilt.
 	const render = html.slice(html.indexOf("function renderApprovals()"), html.indexOf("// The close countdown"));
-	const S = { approvals: [] as Record<string, unknown>[], approvalReview: false, decided: {} as Record<string, boolean> };
+	const S = { approvals: [] as Record<string, unknown>[], approvalReview: false, deciding: {} as Record<string, boolean> };
 	const box = dom.el("div");
 	let built = 0;
 	const card = (a: Record<string, unknown>) => {
@@ -1395,7 +1395,7 @@ test("page's approval card shows katy's recommendation under the call: a chip (g
 	const doc = { title: "" };
 	const notes: string[] = [];
 	const recOf = (x: Record<string, unknown>) => typeof x.recommendation === "string" && ["approve", "deny", "ask"].includes(x.recommendation);
-	const run = new Function("S", "$", "approvalCard", "fillRec", "stale", "sheet", "leftText", "document", "recOf", "notify", `var cards = {}; ${render}; return function () { renderApprovals(); return cards; };`)(S, () => box, card, fillRec, () => false, () => {}, () => "5 min left", doc, recOf, (t: string) => notes.push(t)) as () => Record<string, { rec: FakeEl }>;
+	const run = new Function("S", "$", "approvalCard", "fillRec", "stale", "sheet", "leftText", "document", "reviewedOf", "notify", `var cards = {}; ${render}; return function () { renderApprovals(); return cards; };`)(S, () => box, card, fillRec, () => false, () => {}, () => "5 min left", doc, (x: Record<string, unknown>) => x.reviewed === true || recOf(x), (t: string) => notes.push(t)) as () => Record<string, { rec: FakeEl }>;
 	const a = { id: "c1", summary: "run `git push origin main`", expiresAt: new Date(Date.now() + 60_000).toISOString() };
 	S.approvals = [a];
 	const first = run().c1!.rec;
@@ -1417,14 +1417,14 @@ test("page's approval card shows katy's recommendation under the call: a chip (g
 	RS.approvalReview = false;
 	assert.equal(show({}).hidden, true);
 	assert.ok(css.includes(".approval .recchip.reviewing{color:var(--mute)"));
-	// A card gone at its expiry with no recommendation, review on: a toast says so; recommended, decided here, still
+	// A card gone at its expiry with no recommendation, review on: a toast says so; reviewed (katy's `reviewed`, else a recommendation), a decision in flight here, still
 	// in time, or review off: nothing.
 	S.approvalReview = true;
 	const gone = (over: Record<string, unknown>, decided = false) => {
 		const b = { id: `g${notes.length}${built}`, summary: "run `npm publish`", expiresAt: new Date(Date.now() - 1_000).toISOString(), ...over };
 		S.approvals = [b];
 		run();
-		if (decided) S.decided[b.id] = true;
+		if (decided) S.deciding[b.id] = true;
 		S.approvals = [];
 		run();
 	};
@@ -1432,7 +1432,8 @@ test("page's approval card shows katy's recommendation under the call: a chip (g
 	assert.deepEqual(notes, ["Expired before Katy reviewed it: run `npm publish`"]);
 	gone({ recommendation: "deny", reason: "x", recommendedBy: "katy" });
 	gone({}, true);
-	gone({ expiresAt: new Date(Date.now() + 60_000).toISOString() });
+	gone({ reviewed: true });
+	gone({ expiresAt: new Date(Date.now() + 1_000).toISOString() });
 	S.approvalReview = false;
 	gone({});
 	assert.equal(notes.length, 1);
