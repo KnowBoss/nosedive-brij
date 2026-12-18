@@ -3839,7 +3839,8 @@ function renderApprovals() {
 		delete cards[id];
 	});
 	document.title = S.approvals.length ? "(" + S.approvals.length + ") approve? - Brij" : "Brij";
-	cardBadge(S.approvals.length);
+	// The icon's count, like the notification, only once the pilot allowed brij's notifications (the title's count stays).
+	cardBadge(notifyState() === "granted" ? S.approvals.length : 0);
 }
 // The close countdown (each close counts down from 10, its button turned to Keep, which or Esc cancels it): like the
 // send cooldown, nothing is sent until it ends. Close turns the button into "Keep (n)"; clicking it, or Esc (the most
