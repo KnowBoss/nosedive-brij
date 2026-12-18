@@ -1336,7 +1336,7 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 			const decision = b.decision === "approve" ? "allow" : b.decision === "deny" ? "deny" : null;
 			if (!id || !decision) return json(res, 400, { error: 'say which card (id) and decision: "approve" or "deny"', code: "invalid" });
 			// Only a card katy sent brij and that is still waiting: never an id from the request alone.
-			if (!approvalCards.some((card) => card.id === id)) return json(res, 404, { error: "no such approval card waiting: it may have expired or been answered in the terminal", code: "missing" });
+			if (!approvalCards.some((card) => card.id === id)) return json(res, 404, { error: "no such approval card waiting: it may have run out of time (with a katy that keeps the ask, it waits as an Allow or Deny Decide in Katy's threads) or been answered in the terminal", code: "missing" });
 			const link = katy.link();
 			if (link.state !== "ready") return json(res, 503, { error: `katy isn't serving brij (${link.why ?? link.state}): answer it in the terminal`, code: "no-katy" });
 			if (!supports(link.version, ...APPROVALS)) return json(res, 409, { error: `this katy (katy-rpc ${link.version ?? "?"}) predates approval cards (${APPROVALS.join(".")}): update the katy cape`, code: "katy-version" });
