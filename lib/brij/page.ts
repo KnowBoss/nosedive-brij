@@ -2249,27 +2249,39 @@ function showTab(id) {
 	renderNewIn();
 	renderCmds();
 	grow(box);
+	markReplying();
 }
-// Reply (and every other way in): the thread's tab, opened or shown, its thread expanded and its end in view, the box
-// focused. Where the feed was (back, else where it is now) is kept, for Esc to go back to.
-function openTab(id, back) {
-	if (typeof id !== "string" || !/^[A-Za-z0-9_.:-]{1,80}$/.test(id)) return;
-	if (id !== S.replyTo) { var b = back === undefined ? feedAnchor($("feed")) : back; if (b) S.tabBack[id] = b; }
-	if (S.tabs.indexOf(id) < 0) { S.tabs.push(id); saveTabs(); }
+// The thread the tab on show replies to is marked in the feed (renderFeed marks it too), and no other.
+function markReplying() {
+	var feed = $("feed");
+	if (!feed || !feed.querySelectorAll) return;
+	var ts = feed.querySelectorAll(".thread[data-thread]");
+	for (var i = 0; i < ts.length; i++) ts[i].classList.toggle("replying", ts[i].getAttribute("data-thread") === S.replyTo);
+}
+// Shows a reply tab and brings its thread, expanded, to its end above the composer. Where the feed was (back, else where
+// it is now) is kept for Esc to go back to; a visit with nowhere to keep clears an older one.
+function visitTab(id, back) {
+	if (id !== S.replyTo) {
+		var b = back === undefined ? feedAnchor($("feed")) : back;
+		if (b) S.tabBack[id] = b;
+		else delete S.tabBack[id];
+	}
 	if (Fold.folded(id)) Fold.set(id, false);
 	showTab(id);
 	renderFeed();
 	toThreadEnd(id);
+}
+// Reply (and every other way in): the thread's tab, opened or shown, its end in view, the box focused.
+function openTab(id, back) {
+	if (typeof id !== "string" || !/^[A-Za-z0-9_.:-]{1,80}$/.test(id)) return;
+	if (S.tabs.indexOf(id) < 0) { S.tabs.push(id); saveTabs(); }
+	visitTab(id, back);
 	$("text").focus({ preventScroll: true });
 }
-// A tab picked in the strip: shown, and a reply tab's thread brought to its end.
+// A tab picked in the strip: a reply tab as Reply shows it; the base tab, just shown.
 function pickTab(id, focusBox) {
-	if (id && id !== S.replyTo) { var back = feedAnchor($("feed")); if (back) S.tabBack[id] = back; }
-	if (id !== S.replyTo) showTab(id);
-	if (id) {
-		if (Fold.folded(id)) { Fold.set(id, false); renderFeed(); }
-		toThreadEnd(id);
-	}
+	if (id) visitTab(id);
+	else if (S.replyTo) showTab(null);
 	if (focusBox) $("text").focus({ preventScroll: true });
 }
 // Closes a reply tab (its draft stays saved for its thread; a countdown in it stops, unsent). Shown, the composer goes
@@ -2341,7 +2353,14 @@ function focusTab() {
 // keyboard is in the strip.
 var tabNamesShown = "";
 function tabNames() { return S.tabs.map(tabName).join("\n"); }
+// Whether a thread takes a reply in its tab: not closed, not deleted (brij has it open, or doesn't know it yet).
+function replyable(id) { var s = threadState(id); return s !== "resolved" && s !== "deleted"; }
 function renderTabNames() {
+	// A thread that closed (or went) takes its reply tab with it; its draft stays saved for when it reopens.
+	S.tabs.filter(function (id) { return !replyable(id); }).forEach(function (id) {
+		if (id === S.replyTo && loadDraft(id)) notify("That thread closed, so its reply tab did too. Your draft is kept for when it reopens.", "info");
+		closeTab(id);
+	});
 	if (tabNames() === tabNamesShown) return;
 	var bar = $("tabs");
 	if (bar.contains && bar.contains(document.activeElement)) return;
@@ -4247,6 +4266,8 @@ window.brijOpenThread = function (id) {
 	// approval or one brij hasn't heard of yet only shows, its top in view.
 	var t = threadList().filter(function (x) { return x.id === id; })[0];
 	if (t && t.state !== "resolved" && !isApproval(t)) { openTab(id, back); return; }
+	// Nothing to reply to here: the composer goes to its base tab, so no reply goes to the thread the pilot just left.
+	if (S.replyTo) showTab(null);
 	if (typeof Fold !== "undefined" && Fold.folded(id)) Fold.set(id, false);
 	renderFeed();
 	setTimeout(function () { var n = document.querySelector('[data-thread="' + id + '"]'); if (n) n.scrollIntoView({ block: "start", behavior: "smooth" }); }, 50);
@@ -4437,6 +4458,8 @@ setInterval(function () { if (Object.keys(S.cool).length) tickCool(); }, 100);
 function fireCool(key) {
 	var c = S.cool[key];
 	delete S.cool[key];
+	// A reply whose thread closed (or went) during the countdown isn't sent: its text stays its tab's draft.
+	if (c.thread && !replyable(c.thread)) { syncLocks(); notify("Not sent: that thread is closed now. Your reply is kept as its draft.", "info"); return; }
 	var box = visibleBox(key);
 	if (box) { box.value = ""; grow(box); }
 	saveDraft(key, "");
@@ -4528,7 +4551,9 @@ $("text").addEventListener("focus", renderCmds);
 $("text").addEventListener("blur", function () { CMD.err = ""; renderCmds(); });
 $("text").addEventListener("keydown", function (ev) {
 	if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); sendText($("text"), S.replyTo, false, ev.repeat); }
-	if (ev.key === "Escape" && composerEsc()) ev.preventDefault();
+	// A held Esc (key repeat) does nothing more: one press, one step, so holding it to stop a countdown never goes on to
+	// clear the draft or close the tab.
+	if (ev.key === "Escape" && (ev.repeat || composerEsc())) ev.preventDefault();
 });
 $("text").addEventListener("input", function () { S.lastReply = null; saveDraft(boxKey(S.replyTo), $("text").value); grow($("text")); typing(); });
 // The composer opens on its base tab, the reply tabs a reload kept in its strip.
