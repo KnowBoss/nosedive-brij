@@ -196,6 +196,12 @@ export function heroFacts(main: string, katy: KatyEfforts = null, opts: { servin
 	for (const k of katy?.efforts ?? []) {
 		const e = efforts.find((x) => x.name === k.name);
 		if (e) {
+			// The root file still names as hero-pr the PR katy says merged last (an iteration's close moved it out on
+			// another branch): /hero shows it as merged, as katy:efforts does, not as the effort's PR.
+			if (k.lastPr && k.heroPr === null && e.heroPr === k.lastPr.number) {
+				e.heroPr = null;
+				e.pr = null;
+			}
 			e.branch ??= k.branch;
 			e.heroPr ??= k.heroPr;
 			e.pr ??= k.heroPrUrl ?? null;

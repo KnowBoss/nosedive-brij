@@ -24,7 +24,7 @@ import { migrateBridgeChat } from "./migrate.ts";
 import { pilotCommands, resolvePilot } from "./pilot.ts";
 import { describeTaken, freePortNear, windowsReserved } from "./port.ts";
 import { deviceUi, patchUi } from "./ui.ts";
-import { EFFORT_LAST_PR, type EffortsView, effortsView, heroPrStateOf } from "./view.ts";
+import { EFFORT_LAST_PR, type EffortsView, effortsView, heroPrStateOf, prStateFresh, prStateKey, type PrStateRead } from "./view.ts";
 import { ageEfforts } from "./effort-age.ts";
 import { buildDir, manifestBuilds, newestBuilds, type PinWatchOpts, watchPins } from "./pin-notice.ts";
 import { type ActionThread, type DiscoverOpts, type Found, type HeaderCentre, OWNED, dayIn, discoverMounts, nosediveCommand, guard as mountGuard, pilotZone, readHeader, readMountContext, readThreadActions, serveMount, under } from "./mount.ts";
@@ -509,13 +509,17 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 	};
 	// The current effort's open PR, draft or open (katy:pr, cached by katy for 5 minutes), for the Focus popover: read after
 	// each efforts read from a katy at katy-rpc 1.28.17 (EFFORT_LAST_PR), one at a time; a failed read shows no state.
+	// What it read is reused for PR_STATE_MS while the effort and its PR stay the same (each katy:pr call still costs
+	// katy its mode and efforts reads); another effort or PR is read at once.
 	let prStateRun: Promise<void> | null = null;
+	let prStateRead: PrStateRead | null = null;
 	const readHeroPrState = () =>
 		(prStateRun ??= katy
 			.call("pr", {})
 			.then(
 				(r) => {
 					if (!efforts) return;
+					prStateRead = { key: prStateKey(efforts), at: Date.now() };
 					const { heroPrState: _was, ...rest } = efforts;
 					const state = heroPrStateOf(r, efforts);
 					efforts = state ? { ...rest, heroPrState: state } : rest;
@@ -534,7 +538,7 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 			const was = efforts?.heroPrState ?? null;
 			const row = next.efforts.find((e) => e.name === next.current);
 			efforts = was && was.effort === next.current && row?.heroPr === was.number ? { ...next, heroPrState: was } : next;
-			if (lastPr && next.mode === "effort" && row?.heroPr) void readHeroPrState();
+			if (lastPr && next.mode === "effort" && row?.heroPr && !prStateFresh(prStateRead, next, Date.now())) void readHeroPrState();
 			const sw = r?.switching;
 			katySwitching = sw && typeof sw.to === "string" ? { to: heroKey(sw.to), ...(typeof sw.thread === "string" ? { thread: sw.thread } : {}), ...(typeof sw.since === "string" ? { since: sw.since } : {}) } : null;
 			// A switch katy runs on its own supersedes brij's ended one: never shown (or said) again once it is over.

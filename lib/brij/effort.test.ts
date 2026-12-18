@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { call, tempDir, until, withServer } from "./test-hero.ts";
 import { toKaty } from "./chat.ts";
 import { heroKey, isHero } from "./hero-mode.ts";
-import { chatView, EFFORT_LAST_PR, effortsView, heroPrStateOf, lastPrOf } from "./view.ts";
+import { chatView, EFFORT_LAST_PR, effortsView, heroPrStateOf, lastPrOf, PR_STATE_MS, prStateFresh, prStateKey } from "./view.ts";
 import { closeIterationAsk } from "./server.ts";
 
 // Threads by effort (katy-rpc 1.3.0): katy tags each thread with an effort (null: main)
@@ -107,6 +107,13 @@ test("effortsView reads each row's lastPr only from a katy at katy-rpc 1.28.17 (
 	assert.deepEqual(heroPrStateOf({ effort: "a", pr: { status: "open", id: "12", draft: false } }, view), { effort: "a", number: 12, state: "open" });
 	for (const r of [{ effort: "b", pr: { status: "open", id: "12" } }, { effort: "a", pr: { status: "open", id: "13" } }, { effort: "a", pr: { status: "none" } }, { effort: "a" }, null]) assert.equal(heroPrStateOf(r, view), null, JSON.stringify(r));
 	assert.equal(heroPrStateOf({ effort: "a", pr: { status: "open", id: "12" } }, { ...view, mode: "hero" }), null, "the hero: no effort's PR");
+	// The read is reused for five minutes while the effort and its PR stay the same; another of either reads again.
+	const read = { key: prStateKey(view), at: 1_000 };
+	assert.deepEqual([read.key, PR_STATE_MS], ["a#12", 300_000]);
+	assert.deepEqual([prStateFresh(read, view, 1_000 + PR_STATE_MS - 1), prStateFresh(read, view, 1_000 + PR_STATE_MS), prStateFresh(null, view, 1_000)], [true, false, false]);
+	const nextPr = effortsView({ mode: "effort", effort: "a", efforts: [{ name: "a", heroPr: 13 }] }, true);
+	const other = effortsView({ mode: "effort", effort: "b", efforts: [{ name: "a", heroPr: 12 }, { name: "b", heroPr: 12 }] }, true);
+	assert.deepEqual([prStateFresh(read, nextPr, 1_001), prStateFresh(read, other, 1_001)], [false, false], "a new PR or another effort: read at once");
 });
 
 test("Close iteration's request (katy-rpc 1.27.1) shows as the pilot's message starting its thread: katy's title, else what follows the merge", () => {
