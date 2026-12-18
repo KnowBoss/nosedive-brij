@@ -5,7 +5,7 @@ import { isAbsolute, join, resolve } from "node:path";
 import { test } from "node:test";
 import { dayIn, discoverMounts, guard, mountBuilds, narrow, OWNED, parseDeclared, pilotZone, readThreadActions, under, untar, type Mount } from "./mount.ts";
 import { page } from "./page.ts";
-import { call, katyClient, until, withServer } from "./test-hero.ts";
+import { call, katyClient, tempDir, until, withServer } from "./test-hero.ts";
 
 // A cape that mounts a page (`<cape>:brij-mount`, contract version 1, kb/): a fake one here, committed in a throwaway git
 // repo under the hero's cape sources, the way the build manifest records an installed cape.
@@ -114,9 +114,9 @@ test("a mount's JSON line: version 1 is known, another is refused, and so are a 
 	assert.equal(parseDeclared('{"ok":false,"error":"boom"}').ok, false);
 });
 
-test("brij finds the capes that provide brij-mount from the build manifest, the newest build of each", () => {
+test("brij finds the capes that provide brij-mount from the build manifest, the newest build of each", (t) => {
 	withServer.length; // (imported for its type only)
-	const dir = join(process.env.TMPDIR ?? "/tmp", `brij-mount-${process.pid}`);
+	const dir = tempDir("brij-mount-", t);
 	mkdirSync(join(dir, ".nosedive", "capes"), { recursive: true });
 	const b = (shortName: string, builtAt: string, actions: object, commit = "a".repeat(40)) => ({ shortName, repo: shortName, commit, actions, builtAt });
 	writeFileSync(join(dir, ".nosedive", "capes", "manifest.json"), JSON.stringify([b("dash", "2026-12-01T00:00:00Z", { "brij-mount": "x" }, "1".repeat(40)), b("dash", "2026-12-05T00:00:00Z", { "brij-mount": "x" }, "2".repeat(40)), b("katy", "2026-12-05T00:00:00Z", { rpc: "x" }), b("old", "2026-12-01T00:00:00Z", { "brij-mount": "x" }), b("old", "2026-12-02T00:00:00Z", { other: "x" })]));
@@ -310,7 +310,7 @@ test("the module loads from the installed revision, not the checkout's working t
 	);
 });
 
-test("a refused contract version, a path brij owns and a module without its exports are rows on /brij, and nothing is mounted", async () => {
+test("a refused contract version, a path brij owns and a module without its exports are rows on /brij, and nothing is mounted", async (t) => {
 	await withServer(
 		async (s) => {
 			assert.equal((await call(s.port, "GET", "/dash/", headers(s))).status, 404, "nothing is mounted there");
@@ -336,8 +336,7 @@ test("a refused contract version, a path brij owns and a module without its expo
 		{ mount: { run: run() } },
 		(dir) => void fakeCape(dir, "export const nothing = 1;"),
 	);
-	const dir = join(process.env.TMPDIR ?? "/tmp", `brij-mount-x-${process.pid}`);
-	mkdirSync(dir, { recursive: true });
+	const dir = tempDir("brij-mount-x-", t);
 	const found = await discoverMounts(dir, { run: run() });
 	assert.deepEqual(found, { mounts: [], rows: [] }, "a hero with no such cape mounts nothing");
 });

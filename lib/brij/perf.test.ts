@@ -1,10 +1,9 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { call, until, withServer } from "./test-hero.ts";
+import { call, tempDir, until, withServer } from "./test-hero.ts";
 
 // What brij asks of katy, counted: katy:efforts and katy:status cost seconds of git work in katy on a big hero, so brij
 // asks for them only when their answer can have moved, one at a time, and keeps status's answer a while.
@@ -14,7 +13,7 @@ import { call, until, withServer } from "./test-hero.ts";
  * `effortsMs` and status after `statusMs`, and sends `events` (each `[ms after ready, event]`).
  */
 function countingKaty(opts: { effortsMs?: number; statusMs?: number; events?: [number, Record<string, unknown>][] } = {}) {
-	const dir = mkdtempSync(join(tmpdir(), "brij-counting-"));
+	const dir = tempDir("brij-counting-");
 	const log = join(dir, "calls.log");
 	writeFileSync(log, "");
 	const file = join(dir, "katy-counting.mjs");

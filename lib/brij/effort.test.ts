@@ -1,10 +1,9 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { call, until, withServer } from "./test-hero.ts";
+import { call, tempDir, until, withServer } from "./test-hero.ts";
 import { toKaty } from "./chat.ts";
 import { heroKey, isHero } from "./hero-mode.ts";
 import { chatView, effortsView } from "./view.ts";
@@ -236,7 +235,7 @@ test("Switch asks katy: a Switching thread with katy's stand-by, then ready, and
  * `after`, says nothing more ("silent") or exits ("exit"), as a katy:rpc that crashed mid-switch would.
  */
 function standIn(version: string, after: "silent" | "exit" | "ready", opts: { log?: string; mode?: "effort" | "main" | "hero" | "none"; switching?: { to: string; thread: string }; switchingLater?: boolean; switchingFor?: number } = {}) {
-	const dir = mkdtempSync(join(tmpdir(), "brij-standin-"));
+	const dir = tempDir("brij-standin-");
 	const file = join(dir, "katy-standin.mjs");
 	writeFileSync(file, `
 import { createInterface } from "node:readline";
@@ -335,10 +334,10 @@ test("katy:rpc stopping mid-switch fails the switch: no Switching forever, no 40
 	);
 });
 
-test("Switch forwards the pilot, from (the effort, the hero, or nothing on a branch no effort records to) and via brij", async () => {
+test("Switch forwards the pilot, from (the effort, the hero, or nothing on a branch no effort records to) and via brij", async (t) => {
 	// The hero as each katy names it: main before katy-rpc 1.26.22, hero from then on; brij shows it as hero either way.
 	for (const [version, mode, from] of [["1.11.0", "effort", "brij-ui"], ["1.11.0", "main", "main"], ["1.26.22", "hero", "hero"], ["1.11.0", "none", undefined]] as const) {
-		const log = join(mkdtempSync(join(tmpdir(), "brij-log-")), "switch.jsonl");
+		const log = join(tempDir("brij-log-", t), "switch.jsonl");
 		const shown = mode === "main" ? "hero" : mode;
 		await withServer(
 			async (s) => {
@@ -353,10 +352,10 @@ test("Switch forwards the pilot, from (the effort, the hero, or nothing on a bra
 	}
 });
 
-test("Focus on the hero sends katy the name it knows: hero to katy-rpc 1.26.22 and later, main before; either answer reads as hero", async () => {
+test("Focus on the hero sends katy the name it knows: hero to katy-rpc 1.26.22 and later, main before; either answer reads as hero", async (t) => {
 	for (const [version, named] of [["1.11.0", "main"], ["1.26.21", "main"], ["1.26.22", "hero"], ["1.27.0", "hero"]] as const) {
 		for (const to of ["hero", "main"]) {
-			const log = join(mkdtempSync(join(tmpdir(), "brij-log-")), "switch.jsonl");
+			const log = join(tempDir("brij-log-", t), "switch.jsonl");
 			await withServer(
 				async (s) => {
 					await until(() => state(s), (v) => v.brij.efforts?.mode === "effort", 8000, "the efforts");

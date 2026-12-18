@@ -1796,13 +1796,13 @@ test("/katy shows the repo and PR of an agent working outside the hero, and a he
 
 // A busy agent's card shows what katy thinks it is doing (or what katy told it), makes clear more will
 // come when it reports, and links its feat by title (falling back to its name) to open the doc.
-test("/katy says what a busy agent is on: Katy's task and its brief's line, expandable, a quiet note until it reports; feat and dive by title", async () => {
-	const { mkdtempSync, mkdirSync, writeFileSync } = await import("node:fs");
-	const { tmpdir } = await import("node:os");
+test("/katy says what a busy agent is on: Katy's task and its brief's line, expandable, a quiet note until it reports; feat and dive by title", async (t) => {
+	const { mkdirSync, writeFileSync } = await import("node:fs");
 	const { join } = await import("node:path");
 	const { poolView } = await import("./agents.ts");
-	const main = mkdtempSync(join(tmpdir(), "brij-pool-"));
-	const clone = mkdtempSync(join(tmpdir(), "brij-clone-"));
+	const { tempDir } = await import("./test-hero.ts");
+	const main = tempDir("brij-pool-", t);
+	const clone = tempDir("brij-clone-", t);
 	mkdirSync(join(main, "kb"));
 	mkdirSync(join(clone, "kb"));
 	const FEAT = "01a26133-0000-7000-8000-0000000000f1", NAMED = "01a26133-0000-7000-8000-0000000000f2", OUT = "01a26133-0000-7000-8000-0000000000f3", NONE = "01a26133-0000-7000-8000-0000000000f4";
