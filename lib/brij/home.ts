@@ -579,10 +579,10 @@ function waiting(v: HomeView, now: number): string {
 			? `<ul class="rows">${v.previews.map((x) => `<li class="row" data-testid="home-preview"><span class="chip">Preview</span><span class="grow">${x.branch ? `<code>${esc(x.branch)}</code>` : ""} <span class="mute">${esc(x.agent)}</span></span>${ext(x.pr, esc(prLabel(x.pr)), `${x.pr}: try it, then say merge`)}</li>`).join("")}</ul>`
 			: `<p class="mute">No brij PR is waiting on your preview.</p>`}`));
 	const total = d.length + (v.katy.serving ? v.previews.length : 0) + v.diffs.length;
-	// Decides unknown: the total is at least what brij knows ("2+"), or "?" with nothing known; stale Decides mark it stale.
+	// Decides unknown: the total is at least what brij knows ("2+"), or "?" with nothing known; stale Decides mark it stale, even none (a bare 0 would read as known).
 	const count = from?.state === "unknown"
 		? `<span class="n" data-testid="home-waiting-count" title="The Decides are unknown until brij reads katy's conversation">${total ? `${total}+` : "?"}</span>`
-		: `<span class="n" data-testid="home-waiting-count">${total}</span>${from?.state === "stale" && d.length ? ` <span class="chip warn" data-testid="home-waiting-stale" title="Counts the Decides as brij last read them, ${esc(asOf)}">stale</span>` : ""}`;
+		: `<span class="n" data-testid="home-waiting-count">${total}</span>${from?.state === "stale" ? ` <span class="chip warn" data-testid="home-waiting-stale" title="Counts the Decides as brij last read them, ${esc(asOf)}">stale</span>` : ""}`;
 	return `<section data-testid="home-waiting"><h2>Waiting on you ${count}</h2>${rows.join("")}</section>`;
 }
 
