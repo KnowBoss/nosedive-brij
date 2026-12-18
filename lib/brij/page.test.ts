@@ -3029,7 +3029,7 @@ test("page: a view in the frame opens a thread in the chat (brijOpenThread): eve
 	const html = page("n");
 	const start = html.indexOf("window.brijOpenThread = function (id) {");
 	const end = html.indexOf("};", start) + 2;
-	const S: Record<string, unknown> = { effort: "alpha", view: "resolved", replyTo: null, search: "215" };
+	const S: Record<string, unknown> = { effort: "alpha", view: "resolved", replyTo: null, search: "215", closed: {} };
 	const unfolded: string[] = [];
 	const opened: unknown[] = [];
 	let rendered = 0;
@@ -3051,6 +3051,7 @@ test("page: a view in the frame opens a thread in the chat (brijOpenThread): eve
 	window.brijOpenThread!('x"]{}');
 	assert.equal(opened.length, 1, "only a thread id");
 	window.brijOpenThread!("c-1");
+	assert.equal(S.view, "resolved", "a closed thread opens on the Closed tab, where it shows with its Reopen (brij#176)");
 	window.brijOpenThread!("a-1");
 	assert.deepEqual([opened.length, unfolded, rendered], [1, ["c-1", "a-1"], 2], "a closed thread or an approval only shows, unfolded: nothing to reply to");
 	window.brijOpenThread!("p-1");
@@ -3061,6 +3062,14 @@ test("page: a view in the frame opens a thread in the chat (brijOpenThread): eve
 	assert.deepEqual([S.view, opened.at(-1)], ["snoozed", ["z-1", "where the feed was"]]);
 	window.brijOpenThread!("t-1");
 	assert.equal(S.view, "open");
+	// A thread the session just closed still counts as open (its countdown runs there): it opens on Open, shown, no tab.
+	(S.closed as Record<string, unknown>)["c-1"] = { endsAt: 0 };
+	window.brijOpenThread!("c-1");
+	assert.deepEqual([S.view, opened.length, unfolded.at(-1)], ["open", 4, "c-1"]);
+	// One brij hasn't heard of yet (a thread just made) opens on Open, shown once it comes.
+	S.view = "resolved";
+	window.brijOpenThread!("n-1");
+	assert.deepEqual([S.view, opened.length], ["open", 4]);
 });
 
 test("page: the sheet gives focus back to what opened it: the Home button, or Katy", () => {

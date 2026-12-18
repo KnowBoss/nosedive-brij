@@ -4409,15 +4409,17 @@ window.brijOpenThread = function (id) {
 	// Where the feed was, for Esc to go back to once the thread's tab closes (a Sweep's row: the Sweep thread).
 	var back = feedAnchor($("feed"));
 	S.effort = "*";
-	// A snoozed thread opens on the Snoozed tab, where it shows (brij#91); any other on Open.
-	S.view = threadList().some(function (t) { return t.id === id && isSnoozed(t); }) ? "snoozed" : "open";
+	var t = threadList().filter(function (x) { return x.id === id; })[0];
+	// A closed thread opens on the Closed tab, where it shows with its Reopen (brij#176), unless the session just closed it
+	// and it still counts as open; a snoozed one on the Snoozed tab (brij#91); any other, or one brij hasn't heard of yet
+	// (a thread just made), on Open.
+	S.view = !t ? "open" : t.state === "resolved" && !S.closed[id] && !isApproval(t) ? "resolved" : isSnoozed(t) ? "snoozed" : "open";
 	clearSearch();
 	// A parked thread opened from elsewhere ticks Include parked, so it shows (and stays ticked till the pilot unticks it).
 	// The box then says a link ticked it (S.parkedByLink), so parked threads showing are explained.
-	if (!S.includeParked && threadList().some(function (t) { return t.id === id && isParked(t); })) { S.includeParked = true; S.parkedByLink = true; saveIncludeParked(); }
+	if (!S.includeParked && t && isParked(t)) { S.includeParked = true; S.parkedByLink = true; saveIncludeParked(); }
 	// An open thread brij has opens as a reply tab in the composer, its end just above it (brij#160); a closed one, an
 	// approval or one brij hasn't heard of yet only shows, its top in view.
-	var t = threadList().filter(function (x) { return x.id === id; })[0];
 	if (t && t.state !== "resolved" && !isApproval(t)) { openTab(id, back); return; }
 	// Nothing to reply to here: the composer goes to its base tab, so no reply goes to the thread the pilot just left.
 	if (S.replyTo) showTab(null);
