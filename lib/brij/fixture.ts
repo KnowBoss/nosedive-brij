@@ -269,10 +269,12 @@ async function write(p: Plan, hero: string, user: string, katy: string): Promise
 	let supportsPark = false;
 	try {
 		const mod = (await import(pathToFileURL(join(katy, "lib", "katy", "commands.ts")).href)) as { runCommand: RunCommand; BY_NAME: Map<string, unknown> };
-		// A katy that mints effort roots through core's crud (`npx nosedive crud katy:effort`) gets katy's own offline
-		// minter instead: importing its test-crud.ts installs it, so the fixture needs no core and no network.
+		// A katy that mints effort roots through core's crud (`npx nosedive crud katy:effort`, lib/katy/effort-mint.ts)
+		// gets katy's own offline minter instead: importing its test-crud.ts installs it, so the fixture needs no core and
+		// no network. One that mints through core with no test-crud.ts is refused here, before core refuses the mint.
 		const offlineMint = join(katy, "lib", "katy", "test-crud.ts");
 		if (existsSync(offlineMint)) await import(pathToFileURL(offlineMint).href);
+		else if (p.efforts.length > 1 && existsSync(join(katy, "lib", "katy", "effort-mint.ts"))) throw new BrijError("brij: this katy mints effort roots through core and has no lib/katy/test-crud.ts to mint them offline: give --katy <a checkout of nosedive-katy that has it>, or leave --efforts out", "unsupported");
 		supportsPark = mod.BY_NAME.has("park");
 		if (p.opts.parked && !supportsPark) throw new BrijError("brij: this katy predates parked threads (katy-rpc 1.26.68): give --katy <a newer checkout of nosedive-katy>, or leave --parked out", "unsupported");
 		let t = START;
