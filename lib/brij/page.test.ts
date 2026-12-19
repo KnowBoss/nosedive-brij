@@ -4911,6 +4911,13 @@ test("page: a brij:thread/ target with parentheses reads as its link text, with 
 		assert.ok(p.textContent.startsWith("Plan"), text);
 	}
 	assert.deepEqual([opened, asked], [[], []], "nothing opened or looked up");
+	// A brij:thread/ target never reaches the other links' branch as a reader link, even where an escaped "]" ends the label early.
+	for (const text of ["[Plan\\](brij:thread/notes.md)", `[Plan\\](brij:thread/${KNOWN_THREAD})`]) {
+		const p = render(text);
+		assert.ok(p.childNodes.every((n) => n.tagName === "#TEXT"), `${text}: no anchor`);
+		assert.equal(p.textContent, "Plan\\", text);
+	}
+	assert.deepEqual([opened, asked], [[], []], "nothing opened or looked up");
 	// Other links and bare .md paths, as before.
 	const other = render("[x](kb/a.md) and [y](https://example.org/a) and draft.md");
 	assert.deepEqual(other.childNodes.map((n) => [n.tagName, n.className, n.textContent]), [["A", "readlink", "x"], ["#TEXT", "", " and "], ["A", "", "y"], ["#TEXT", "", " and "], ["A", "readlink", "draft.md"]]);
