@@ -1058,7 +1058,7 @@ test("/katy, the left frame's default, shows katy's agent pool: busy first with 
 	assert.deepEqual([...html.matchAll(/<script([^>]*)>/g)].map((m) => m[1]), [' nonce="N0NCE"', ' nonce="N0NCE"'], "the layout's script and the page's, each with the response's nonce");
 	assert.ok(html.includes('<section data-testid="katy-pool" data-sum="2 agents: 1 busy, 1 idle">'), "Team's summary");
 	assert.equal(KATY_RELOAD_MS, 60_000);
-	assert.ok(html.includes('<noscript><meta http-equiv="refresh" content="60"></noscript>') && html.includes("function idle() { return !busy && !asking && !(waitIn && (document.activeElement === waitIn || waitIn.value !== waitIn.getAttribute(\"data-was\"))) && !(waitSay && waitSay.textContent) && !(input && (document.activeElement === input || input.value !== input.defaultValue)) && !(say && say.textContent) && !(findSay && findSay.textContent) && !(wurl && (document.activeElement === wurl || wurl.value)) && !(wthread && (document.activeElement === wthread || wthread.selectedIndex > 0)) && !(wsay && wsay.textContent); }") && html.includes("if (idle()) location.reload(); }, 60000);"), "it reloads itself every 60 s, not while the pilot types a name, a wait or a PR watch's URL, a request runs, a Fire question is open or a word shows");
+	assert.ok(html.includes('<noscript><meta http-equiv="refresh" content="60"></noscript>') && html.includes("function idle() { return !busy && !asking && !dragging() && !(waitIn && (document.activeElement === waitIn || waitIn.value !== waitIn.getAttribute(\"data-was\"))) && !(waitSay && waitSay.textContent) && !(input && (document.activeElement === input || input.value !== input.defaultValue)) && !(say && say.textContent) && !(findSay && findSay.textContent) && !(wurl && (document.activeElement === wurl || wurl.value)) && !(wthread && (document.activeElement === wthread || wthread.selectedIndex > 0)) && !(wsay && wsay.textContent); }") && html.includes("if (idle()) location.reload(); }, 60000);"), "it reloads itself every 60 s, not while the pilot types a name, a wait or a PR watch's URL, a request runs, a Fire question is open or a word shows");
 	assert.ok(html.includes("2 agents, 1 busy: katy runs up to 2 at once"));
 	assert.ok(html.indexOf('data-agent="milo-hart" data-busy="true"') < html.indexOf('data-agent="ada-voss" data-busy="false"'), "katy's order kept");
 	assert.ok(html.includes("<code>/w/feat-a</code>") && html.includes("<code>work/&lt;a&gt;</code>"), "worktree and branch, escaped");
@@ -3003,6 +3003,51 @@ test("brij's page hands a roster event to /katy in its left frame, and to nothin
 	assert.ok(KATY_JS.includes('if (typeof window.brijSum === "function") window.brijSum("pool");'), "and its summary goes into the Team pane's heading (brij#192)");
 	for (const call of ['prefSum(rtoggle, rtoggle.getAttribute(on ? "data-sum-on" : "data-sum-off"));', 'prefSum(waitIn, "cards wait " + r.wait.seconds + " s");', 'prefSum(stoggle, stoggle.checked ? "sound on" : "sound off");', 'prefSum(nsay, st === "granted" ? "notifications on"']) assert.ok(KATY_JS.includes(call), `each setting's switch updates Preferences' summary: ${call}`);
 	assert.ok(KATY_JS.includes('sec.setAttribute("data-sum", all.join(" · ") || "none");'), "from every part's words");
+});
+
+// nosedive-brij#192, moot round 1: a request turns the page's buttons off and on again, but never the layout's own.
+test("/katy's requests leave the layout's buttons alone: the ↑ at the top stays off after Find work answers", async () => {
+	const f = rosterFrame();
+	const up = poolEl("BUTTON", { "data-testid": "katy-up-team" }, [], { className: "mv up", disabled: true });
+	const down = poolEl("BUTTON", {}, [], { className: "mv down", disabled: false });
+	const disc = poolEl("BUTTON", {}, [], { className: "disc", disabled: false });
+	const reset = poolEl("BUTTON", { id: "resetlayout" }, [], { className: "lay", hidden: true, disabled: false });
+	for (const b of [up, down, disc, reset]) { f.body.children.push(b); b.parentNode = f.body; }
+	f.document.getElementById("findwork")!.on.click!();
+	assert.deepEqual([up.disabled, down.disabled, disc.disabled], [true, false, false], "the request didn't turn them off");
+	await settle();
+	assert.match(f.document.getElementById("findsay")!.textContent, /^Asked Katy to find work/);
+	assert.deepEqual([up.disabled, down.disabled, disc.disabled, reset.disabled], [true, false, false, false], "nor back on: ↑ at the top stays off");
+	assert.equal(f.document.querySelector('[data-fire="ada-voss"]')!.disabled, false, "the pool's own buttons come back");
+});
+
+test("/katy: Preferences' toggles come disabled until the script wires them; a drag holds the 60 s reload; a Drop rebuilds the watches' summary", () => {
+	const html = katyPage({ agents: [], why: null }, 0, "n", null, true, null, null, [], {}, false, { on: true });
+	assert.match(html, /id="reviewtoggle"[^>]* disabled>/, "the review toggle, until wired");
+	assert.match(html, /id="soundtoggle" data-testid="katy-sound-toggle" disabled>/);
+	assert.match(html, /id="soundtest" data-testid="katy-sound-test" disabled data-off>/, "Test sound, and the request loops leave it off");
+	assert.ok(KATY_JS.includes('if (host && typeof host.brijApprovalReview === "function") rtoggle.disabled = false;'));
+	assert.ok(KATY_JS.includes('stoggle.disabled = false;') && KATY_JS.includes('stest.removeAttribute("data-off");'));
+	assert.ok(KATY_JS.includes("function idle() { return !busy && !asking && !dragging() && "), "no reload under a drag");
+	assert.ok(KATY_JS.includes('function dragging() { return Boolean(typeof document.querySelector === "function" && document.querySelector(".pane.dragging")); }'));
+	assert.ok(KATY_JS.includes("if (row && row.parentNode) row.parentNode.removeChild(row);\n\t\t\t\twatchSum();"), "a Drop rebuilds the summary");
+	const rows = katyPage({ agents: [], why: null }, 0, "n", null, true, null, { rows: [{ id: "01a2861c-0000-7000-8000-00000000000a", pr: "https://github.com/acme/widgets/pull/42", host: "github", number: 42, thread: null, threadUrl: "https://github.com/acme/widgets/pull/42", katyThread: null, katyThreadTitle: null, asked: null, lastCheckedAt: null, expiresAt: null, replies: 3, lastError: "boom" }], why: null }, []);
+	assert.match(rows, /data-watch="01a2861c-0000-7000-8000-00000000000a" data-replies="3" data-failing>/, "each row carries what its summary counts");
+	// watchSum against a stand-in section: two rows, one dropped.
+	const start = KATY_JS.indexOf("function watchSum() {");
+	const body = KATY_JS.slice(start, KATY_JS.indexOf("\n\t}\n", start) + 3);
+	const attrs: Record<string, string> = { "data-sum": "2 PR threads, 4 replies", "data-hot": "1 failing" };
+	const row = (r: string, bad: boolean) => ({ getAttribute: (k: string) => (k === "data-replies" ? r : k === "data-failing" && bad ? "" : null) });
+	let left = [row("3", true), row("1", false)];
+	const sec = { querySelectorAll: () => left, setAttribute: (k: string, v: string) => void (attrs[k] = v), removeAttribute: (k: string) => void delete attrs[k] };
+	const sums: string[] = [];
+	const run = new Function("document", "window", `${body}; return watchSum;`)({ getElementById: (id: string) => (id === "slot-watches" ? { querySelector: () => sec } : null) }, { brijSum: (k: string) => sums.push(k) }) as () => void;
+	left = [row("1", false)];
+	run();
+	assert.deepEqual([attrs["data-sum"], attrs["data-hot"], sums], ["1 PR thread, 1 reply", undefined, ["watches"]]);
+	left = [];
+	run();
+	assert.equal(attrs["data-sum"], "none", "the last one dropped: none");
 });
 
 // A Help button on messages has katy explain the thing and recommend how to proceed safely.

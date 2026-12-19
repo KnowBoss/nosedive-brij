@@ -5144,13 +5144,13 @@ export const KATY_JS = String.raw`
 				busy = false;
 				if (r && r.ok) findAsked = true;
 				// Asked: the button stays off until the page reloads, so a repeat click can't open a second thread.
-				document.querySelectorAll("button").forEach(function (b) { if (b.getAttribute("data-off") === null && !(b === find && r && r.ok)) b.disabled = false; });
+				actions().forEach(function (b) { if (b.getAttribute("data-off") === null && !(b === find && r && r.ok)) b.disabled = false; });
 				if (!findSay) return;
 				findSay.className = r && r.ok ? "say" : "say err";
 				findSay.textContent = r && r.ok ? (r.auto ? "Katy is starting low-risk work in " : "Asked Katy to find work in ") + (r.effort === "hero" || r.effort === "main" ? "the hero" : "the " + r.effort + " effort") + (r.auto ? " itself (Tidy): each start is noted in the thread now open in the chat." : ": Katy answers in the thread now open in the chat.") : (r && r.error) || "brij isn't answering";
 			}, function () {
 				busy = false;
-				document.querySelectorAll("button").forEach(function (b) { if (b.getAttribute("data-off") === null) b.disabled = false; });
+				actions().forEach(function (b) { if (b.getAttribute("data-off") === null) b.disabled = false; });
 				if (findSay) { findSay.className = "say err"; findSay.textContent = "brij isn't answering"; }
 			});
 		});
@@ -5179,17 +5179,22 @@ export const KATY_JS = String.raw`
 		busy = false;
 		if (r && r.ok) { location.reload(); return; }
 		if (say) { say.className = "say err"; say.textContent = (r && r.error) || "brij isn't answering"; }
-		document.querySelectorAll("button").forEach(function (b) { if (b.getAttribute("data-off") === null) b.disabled = false; });
+		actions().forEach(function (b) { if (b.getAttribute("data-off") === null) b.disabled = false; });
 	}
+	// The buttons a request turns off and back on: all but the layout's own (a heading, ↑/↓, Reset layout), which only
+	// the layout's script sets (nosedive-brij#192), so the ↑ at the top and the ↓ at the bottom stay off.
+	function actions() { return Array.prototype.filter.call(document.querySelectorAll("button"), function (b) { return !/(^|\s)(disc|mv|lay)(\s|$)/.test(b.className || ""); }); }
 	function start() {
 		busy = true;
 		if (say) { say.className = "say"; say.textContent = ""; }
 		if (findSay) { findSay.className = "say"; findSay.textContent = ""; }
-		document.querySelectorAll("button").forEach(function (b) { b.disabled = true; });
+		actions().forEach(function (b) { b.disabled = true; });
 	}
 	wirePool();
+	// Not while a pane is dragged (nosedive-brij#192).
+	function dragging() { return Boolean(typeof document.querySelector === "function" && document.querySelector(".pane.dragging")); }
 	// Not while the pilot types or has typed a name, a request runs, or katy's refusal or Find work's word is showing.
-	function idle() { return !busy && !asking && !(waitIn && (document.activeElement === waitIn || waitIn.value !== waitIn.getAttribute("data-was"))) && !(waitSay && waitSay.textContent) && !(input && (document.activeElement === input || input.value !== input.defaultValue)) && !(say && say.textContent) && !(findSay && findSay.textContent) && !(wurl && (document.activeElement === wurl || wurl.value)) && !(wthread && (document.activeElement === wthread || wthread.selectedIndex > 0)) && !(wsay && wsay.textContent); }
+	function idle() { return !busy && !asking && !dragging() && !(waitIn && (document.activeElement === waitIn || waitIn.value !== waitIn.getAttribute("data-was"))) && !(waitSay && waitSay.textContent) && !(input && (document.activeElement === input || input.value !== input.defaultValue)) && !(say && say.textContent) && !(findSay && findSay.textContent) && !(wurl && (document.activeElement === wurl || wurl.value)) && !(wthread && (document.activeElement === wthread || wthread.selectedIndex > 0)) && !(wsay && wsay.textContent); }
 	// Nor while no one can see it: the tab is hidden, or brij's page hides this frame (another view in it, the phone's
 	// sheet closed). Each load asks katy for its status, which is costly, so a hidden frame asks nothing; a tick it
 	// skipped reloads it as soon as its tab shows again.
@@ -5241,6 +5246,8 @@ export const KATY_JS = String.raw`
 	}
 	var rtoggle = document.getElementById("reviewtoggle");
 	var rsay = document.getElementById("reviewsay");
+	// The toggle comes disabled (nosedive-brij#192): Preferences may stream in before this script, and a click then would
+	// switch the box without telling Katy. It turns on here, once its handler is in.
 	if (rtoggle) {
 		if (!host || typeof host.brijApprovalReview !== "function") {
 			rtoggle.disabled = true;
@@ -5258,6 +5265,7 @@ export const KATY_JS = String.raw`
 				prefSum(rtoggle, rtoggle.getAttribute(on ? "data-sum-on" : "data-sum-off"));
 			}, function () { busy = false; rtoggle.disabled = false; rtoggle.checked = !want; });
 		});
+		if (host && typeof host.brijApprovalReview === "function") rtoggle.disabled = false;
 	}
 	// "New approval cards" (nosedive-brij#180): the approve wait (katy-rpc 1.28.19), set through brij's page
 	// (brijApproveWait), which holds the approver key; the sound on new cards, off by default, kept per pilot in this
@@ -5300,6 +5308,10 @@ export const KATY_JS = String.raw`
 			soundSum();
 			stoggle.addEventListener("change", function () { stoggle.checked = host.brijCardSound(stoggle.checked) === true; soundSum(); });
 			stest.addEventListener("click", function () { if (!host.brijCardChime()) stest.title = "This browser can't play it"; });
+			// They come disabled, Test sound off to the request loops too (data-off): on once wired (nosedive-brij#192).
+			stoggle.disabled = false;
+			stest.disabled = false;
+			stest.removeAttribute("data-off");
 		}
 	}
 	var nsay = document.getElementById("notifysay");
@@ -5375,6 +5387,17 @@ export const KATY_JS = String.raw`
 	if (typeof host.brijWatchPr !== "function") return;
 	// A watch's add or drop: katy's refusal shows under the form; done, the frame reloads to list it as katy has it. Only
 	// an add that went through clears the form: a Drop leaves a draft being typed as it is.
+	// The PR watches' summary again from the rows left (nosedive-brij#192), worded as watchesSection words it, so a shut
+	// pane never counts a watch the pilot dropped.
+	function watchSum() {
+		var slot = document.getElementById("slot-watches"), sec = slot && slot.querySelector("[data-sum]");
+		if (!sec) return;
+		var n = 0, replies = 0, failing = 0;
+		sec.querySelectorAll("[data-watch]").forEach(function (w) { n++; replies += Number(w.getAttribute("data-replies")) || 0; if (w.getAttribute("data-failing") !== null) failing++; });
+		sec.setAttribute("data-sum", !n ? "none" : n + " PR " + (n === 1 ? "thread" : "threads") + (replies ? ", " + replies + " " + (replies === 1 ? "reply" : "replies") : ""));
+		if (failing) sec.setAttribute("data-hot", failing + " failing"); else sec.removeAttribute("data-hot");
+		if (typeof window.brijSum === "function") window.brijSum("watches");
+	}
 	function watched(adding) {
 		return function (r) {
 			busy = false;
@@ -5382,8 +5405,9 @@ export const KATY_JS = String.raw`
 				if (adding) { if (wurl) wurl.value = ""; if (wthread) wthread.selectedIndex = 0; location.reload(); return; }
 				var row = document.querySelector('[data-watch="' + r.dropped + '"]');
 				if (row && row.parentNode) row.parentNode.removeChild(row);
+				watchSum();
 			} else if (wsay) { wsay.className = "say err"; wsay.textContent = (r && r.error) || "brij isn't answering, so it may or may not have reached Katy: check the list before trying again"; }
-			document.querySelectorAll("button").forEach(function (b) { if (b.getAttribute("data-off") === null) b.disabled = false; });
+			actions().forEach(function (b) { if (b.getAttribute("data-off") === null) b.disabled = false; });
 		};
 	}
 	if (wform) wform.addEventListener("submit", function (ev) {
@@ -5603,7 +5627,7 @@ export function watchesSection(watches: Watches | null, threads: ThreadChoice[],
 			w.expiresAt ? `<dt>expires</dt><dd>${esc(untilWhen(w.expiresAt, now))}</dd>` : "",
 			w.lastError ? `<dt>error</dt><dd class="err">${esc(w.lastError)}</dd>` : "",
 		].join("");
-		return `<li class="watchrow" data-testid="katy-watch" data-watch="${esc(w.id)}"><div class="head"><a class="name" href="${esc(w.threadUrl)}" target="_blank" rel="noopener noreferrer" title="${esc(w.threadUrl)}">${esc(watchLabel(w.pr))}</a><span class="tag">${esc(threadLabel(w.thread))}</span><button type="button" class="fire" data-testid="katy-watch-drop" data-drop="${esc(w.id)}" aria-label="Stop watching ${esc(watchLabel(w.pr))}">Drop</button></div><dl>${rows}</dl></li>`;
+		return `<li class="watchrow" data-testid="katy-watch" data-watch="${esc(w.id)}" data-replies="${w.replies}"${w.lastError ? " data-failing" : ""}><div class="head"><a class="name" href="${esc(w.threadUrl)}" target="_blank" rel="noopener noreferrer" title="${esc(w.threadUrl)}">${esc(watchLabel(w.pr))}</a><span class="tag">${esc(threadLabel(w.thread))}</span><button type="button" class="fire" data-testid="katy-watch-drop" data-drop="${esc(w.id)}" aria-label="Stop watching ${esc(watchLabel(w.pr))}">Drop</button></div><dl>${rows}</dl></li>`;
 	};
 	const list = watches.rows.length ? `<ul class="watches">${watches.rows.map(row).join("")}</ul>` : `<p class="mute" data-testid="katy-watches-none">Katy watches no PR threads.</p>`;
 	const n = watches.rows.length;

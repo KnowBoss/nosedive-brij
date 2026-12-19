@@ -14,9 +14,9 @@ test("Preferences' alerts: the wait row under Approval cards from a katy that ha
 	assert.ok(!none.includes("Approval cards") && none.includes('<h3 class="sub" data-testid="katy-prefs-browser">This browser</h3>'), "no katy settings: only This browser");
 	assert.match(none, /<section data-testid="katy-prefs" data-sum="sound off">/, "the sound's words in the summary; the script adds the notifications'");
 	assert.deepEqual(alertPrefs().map((p) => p.sum), ["sound off", ""]);
-	assert.match(none, /<input type="checkbox" id="soundtoggle" data-testid="katy-sound-toggle">/, "the sound is off unless the pilot turns it on");
+	assert.match(none, /<input type="checkbox" id="soundtoggle" data-testid="katy-sound-toggle" disabled>/, "the sound is off unless the pilot turns it on (and disabled until the script wires it)");
 	assert.doesNotMatch(none, /soundtoggle"[^>]* checked/);
-	assert.match(none, /<button type="button" id="soundtest" data-testid="katy-sound-test">Test sound<\/button>/);
+	assert.match(none, /<button type="button" id="soundtest" data-testid="katy-sound-test" disabled data-off>Test sound<\/button>/);
 	assert.match(none, /id="notifyask" data-testid="katy-notify-ask" hidden>Allow notifications/, "brij asks only when the pilot clicks");
 	const wait = katyPrefs({ on: true }, { seconds: 120, minSeconds: 5, maxSeconds: 500, source: "katy-md" });
 	assert.match(wait, /<section data-testid="katy-prefs" data-sum="Katy reviews cards · cards wait 120 s · sound off"><h3 class="sub" data-testid="katy-prefs-cards">Approval cards<\/h3><div class="pref" data-pref-sum="Katy reviews cards">.*<div class="pref" data-pref-sum="cards wait 120 s"><form class="wait"/);

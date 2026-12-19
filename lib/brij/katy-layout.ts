@@ -1,9 +1,11 @@
 // `/katy`'s layout (nosedive-brij#192): four sections, Team, Preferences, PR watches and Brains, each a pane whose
 // heading is a disclosure button, with a one-line summary while it is shut (Team's always), and ↑/↓ buttons, Alt+↑/↓
-// on the heading and a grip to drag it into another place. The layout is kept in this browser only, per hero (brij's
-// port, as its other UI keys are), and applied by a script right after the panes, before the first paint, so a
-// streamed page never jumps; Reset layout puts the default back. Moving a pane moves its DOM node, so the Tab order is
-// always the order on screen.
+// on the heading and a grip to drag it into another place. The layout is kept in this browser only, per brij port (one
+// per hero, as brij's other UI keys are kept), and applied by a script right after the panes, before the first paint,
+// so a streamed page never jumps; Reset layout puts the default back. Moving a pane moves its DOM node, so the Tab
+// order is always the order on screen.
+
+import type { PrefPart, PrefParts } from "./pref-part.ts";
 
 const esc = (v: string) => v.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
@@ -44,13 +46,6 @@ export function katyPanes(bodyOf: (p: KatyPane) => string): string {
 	return `<main id="panes">\n${KATY_PANES.map((p) => katyPane(p, bodyOf(p))).join("\n")}\n</main><span class="sr" id="movesay" role="status" aria-live="polite" data-testid="katy-movesay"></span>`;
 }
 
-/**
- * One part of Preferences: its markup, and its words in the summary. Each group is a sub-heading: `cards` (Approval
- * cards: katy's settings, read over its rpc) and `browser` (This browser: what brij's page keeps here). A group with no
- * part is left out.
- */
-export type PrefPart = { html: string; sum: string };
-export type PrefParts = { cards: (PrefPart | null)[]; browser: (PrefPart | null)[] };
 
 /** `/katy`'s Preferences: each group under its sub-heading, the summary its parts' words; with none, a line saying why. */
 export function prefsSection(parts: PrefParts): string {
@@ -100,7 +95,7 @@ export const KATY_LAYOUT_CSS = String.raw`
 @media (pointer:coarse),(max-width:520px){
 .pane .mv,.pane .grip{width:40px;height:40px;font-size:15px}
 .pane .sum{order:3;flex-basis:100%;margin:-6px 0 8px 22px}
-#top .sess{flex-basis:100%}
+#top .lay{order:1}#top .sess{order:2;flex-basis:100%}
 }
 `;
 
