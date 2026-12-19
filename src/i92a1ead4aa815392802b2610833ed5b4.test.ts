@@ -318,6 +318,22 @@ test("fixture: warns past 5,000 messages", async () => {
 	}
 });
 
+test("fixture: a katy that mints effort roots through core with no offline minter (test-crud.ts) is refused before any effort", async () => {
+	const cwd = outside();
+	try {
+		const katy = join(cwd, "katy-core-mint");
+		mkdirSync(join(katy, "lib", "katy"), { recursive: true });
+		writeFileSync(join(katy, "lib", "katy", "commands.ts"), `export const BY_NAME = new Map();\nexport async function runCommand(name) {\n\treturn { ok: false, error: "ran " + name };\n}\n`);
+		writeFileSync(join(katy, "lib", "katy", "effort-mint.ts"), "");
+		writeFileSync(join(katy, "lib", "katy", "rpc-main.ts"), "");
+		const r = await runImpl(fixture, cwd, { threads: "1", messages: "1", efforts: "2", katy });
+		assert.deepEqual([r.failed, r.json.code], [true, "unsupported"], JSON.stringify(r.json));
+		assert.match(r.json.error, /mints effort roots through core and has no lib\/katy\/test-crud\.ts/);
+	} finally {
+		rmSync(cwd, { recursive: true, force: true });
+	}
+});
+
 test("fixture: parked threads, with a katy that parks (katy-rpc 1.26.68); refused with one that doesn't", async () => {
 	const cwd = outside();
 	try {
