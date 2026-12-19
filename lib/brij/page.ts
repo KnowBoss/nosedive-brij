@@ -184,8 +184,21 @@ button.approve{background:var(--ok);color:var(--on);border-color:var(--ok)}butto
 export const RICH = String.raw`
 var BT = String.fromCharCode(96);
 var FENCE = BT + BT + BT;
-// A link's target has no spaces, but a brij:thread/ one may (brij#185): it reaches threadLink, which reads a malformed one as its text.
-var INLINE = new RegExp("(" + BT + "[^" + BT + "\\n]+" + BT + ")|(\\*\\*[^*\\n]+\\*\\*)|(https?://[^\\s<>]*[^\\s<>.,;:!?)\\]'\"])|\\[([^\\]\\n]+)\\]\\((brij:thread\\/[^()\\n]*|[^\\s()]+)\\)|((?<![\\w/.:@-])(?:\\.\\/|\\/)?[\\w-][\\w.-]*(?:\\/[\\w.-]+)*\\.md)(?![\\w/-])", "g");
+// The brij:thread/ link rule, in one place (brij#185, #191). A thread link's target is THREAD_LINK and then anything up
+// to the link's balanced closing parenthesis (spaces and parentheses, two deep, included), so INLINE hands threadLink
+// the whole target and a malformed one reads as its link text, never its markup. threadTarget reads a target: null when
+// it isn't a thread link's, else { id }, the id null unless well formed: a lowercase UUID, as katy mints them and as
+// brijKnowsThread matches them exactly (an uppercase one names no thread brij knows).
+var THREAD_LINK = "brij:thread/";
+var THREAD_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+function threadTarget(target) {
+	target = String(target || "");
+	if (target.indexOf(THREAD_LINK) !== 0) return null;
+	var id = target.slice(THREAD_LINK.length);
+	return { id: THREAD_ID.test(id) ? id : null };
+}
+// A link's target has no spaces or parentheses, but a thread link's may (above).
+var INLINE = new RegExp("(" + BT + "[^" + BT + "\\n]+" + BT + ")|(\\*\\*[^*\\n]+\\*\\*)|(https?://[^\\s<>]*[^\\s<>.,;:!?)\\]'\"])|\\[([^\\]\\n]+)\\]\\((" + THREAD_LINK + "(?:[^()\\n]|\\((?:[^()\\n]|\\([^()\\n]*\\))*\\))*|[^\\s()]+)\\)|((?<![\\w/.:@-])(?:\\.\\/|\\/)?[\\w-][\\w.-]*(?:\\/[\\w.-]+)*\\.md)(?![\\w/-])", "g");
 // A path to a hero .md, as /read/<path>, or null: relative to the hero (a leading ./ dropped), or absolute under HERO.
 function heroMd(p) {
 	p = String(p || "");
@@ -241,15 +254,13 @@ function webLink(parent, text, href) {
 // in the composer (brijOpenThread, this window's or, in brij's frame, its parent's). Anywhere else it reads as its title.
 // It fails safe (brij#185): only a well-formed thread id (a UUID, as katy mints them) of a thread brij knows
 // (brijKnowsThread, beside the opener) links; any other target, malformed, forged or unknown, reads as its text.
-var THREAD_LINK = /^brij:thread\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
+// Its label is text only, linked or not (brij#190): an autolink, a link or an HTML tag in it is never a link of its own.
 function threadOpener(id) {
 	if (typeof brijOpenThread === "function") return typeof brijKnowsThread === "function" && brijKnowsThread(id) ? brijOpenThread : null;
 	try { if (window.parent !== window && typeof window.parent.brijOpenThread === "function") return typeof window.parent.brijKnowsThread === "function" && window.parent.brijKnowsThread(id) ? window.parent.brijOpenThread : null; } catch (e) {}
 	return null;
 }
-function threadLink(parent, text, target) {
-	var m = THREAD_LINK.exec(target);
-	var id = m ? m[1] : null;
+function threadLink(parent, text, id) {
 	var open = id ? threadOpener(id) : null;
 	if (!open) return parent.appendChild(document.createTextNode(text));
 	var a = document.createElement("a");
@@ -267,7 +278,7 @@ function threadLink(parent, text, target) {
 }
 function inline(parent, text) {
 	var last = 0;
-	var m;
+	var m, t;
 	INLINE.lastIndex = 0;
 	while ((m = INLINE.exec(text))) {
 		if (m.index > last) parent.appendChild(document.createTextNode(text.slice(last, m.index)));
@@ -281,7 +292,7 @@ function inline(parent, text) {
 		}
 		else if (m[2]) { var b = document.createElement("strong"); b.textContent = m[2].slice(2, -2); parent.appendChild(b); }
 		else if (m[3]) webLink(parent, m[3], m[3]);
-		else if (m[4] && m[5].indexOf("brij:thread/") === 0) threadLink(parent, m[4], m[5]);
+		else if (m[4] && (t = threadTarget(m[5]))) threadLink(parent, m[4], t.id);
 		else if (m[4]) {
 			var threadDoc = /^\/api\/doc\/[0-9a-f-]{36}\?thread=[0-9a-f-]{36}$/i.test(m[5]) ? m[5] : null;
 			var to = threadDoc || (/^https?:\/\//i.test(m[5]) ? null : heroMd(m[5]));
