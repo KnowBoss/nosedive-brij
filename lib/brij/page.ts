@@ -306,6 +306,8 @@ function inline(parent, text) {
 			threadLink(parent, m[4].replace(LABEL_ESC, "$1"), t.id);
 			INLINE.lastIndex = t.end;
 		}
+		// A brij:thread/ target whose label isn't a thread link's (an escaped "]" ends it early): its label, as text.
+		else if (m[5] && m[6].indexOf(THREAD_LINK) === 0) threadLink(parent, m[5], null);
 		else if (m[5]) {
 			var threadDoc = /^\/api\/doc\/[0-9a-f-]{36}\?thread=[0-9a-f-]{36}$/i.test(m[6]) ? m[6] : null;
 			var to = threadDoc || (/^https?:\/\//i.test(m[6]) ? null : heroMd(m[6]));
