@@ -4773,6 +4773,14 @@ test("page: a brij:thread/ target with parentheses reads as its link text, with 
 		assert.equal(p.textContent, shown, text);
 		assert.deepEqual(p.childNodes.filter((n) => n.tagName === "A").map((n) => n.textContent), text.includes("\n") ? ["draft.md"] : [], `${text}: no link inside the target`);
 	}
+	// An unclosed link never links, even to a known thread: its id counts only when the link closes.
+	asked.length = 0;
+	for (const text of [`[Plan](brij:thread/${KNOWN_THREAD}`, `[Plan](brij:thread/${KNOWN_THREAD}\nnext`, `[Plan](brij:thread/${KNOWN_THREAD}((x)`]) {
+		const p = render(text);
+		assert.ok(p.childNodes.every((n) => n.tagName === "#TEXT"), `${text}: no link`);
+		assert.ok(p.textContent.startsWith("Plan"), text);
+	}
+	assert.deepEqual([opened, asked], [[], []], "nothing opened or looked up");
 	// Other links and bare .md paths, as before.
 	const other = render("[x](kb/a.md) and [y](https://example.org/a) and draft.md");
 	assert.deepEqual(other.childNodes.map((n) => [n.tagName, n.className, n.textContent]), [["A", "readlink", "x"], ["#TEXT", "", " and "], ["A", "", "y"], ["#TEXT", "", " and "], ["A", "readlink", "draft.md"]]);
