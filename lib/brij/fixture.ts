@@ -269,6 +269,10 @@ async function write(p: Plan, hero: string, user: string, katy: string): Promise
 	let supportsPark = false;
 	try {
 		const mod = (await import(pathToFileURL(join(katy, "lib", "katy", "commands.ts")).href)) as { runCommand: RunCommand; BY_NAME: Map<string, unknown> };
+		// A katy that mints effort roots through core's crud (`npx nosedive crud katy:effort`) gets katy's own offline
+		// minter instead: importing its test-crud.ts installs it, so the fixture needs no core and no network.
+		const offlineMint = join(katy, "lib", "katy", "test-crud.ts");
+		if (existsSync(offlineMint)) await import(pathToFileURL(offlineMint).href);
 		supportsPark = mod.BY_NAME.has("park");
 		if (p.opts.parked && !supportsPark) throw new BrijError("brij: this katy predates parked threads (katy-rpc 1.26.68): give --katy <a newer checkout of nosedive-katy>, or leave --parked out", "unsupported");
 		let t = START;
