@@ -17,6 +17,7 @@ test("alertsSection: the wait row from a katy that has it; the sound off and its
 	const wait = alertsSection({ seconds: 120, minSeconds: 5, maxSeconds: 500, source: "katy-md" });
 	assert.match(wait, /<input type="number" id="waitsecs" data-testid="katy-wait" min="5" max="500" step="1" required value="120" data-was="120">/);
 	assert.match(wait, /\(from your KATY\.md; 5 to 500\)/);
+	assert.match(wait, /When an agent's permission request runs out of time unanswered, the agent is told to stop and report, and Katy keeps the ask for you to Allow or Deny\. A card made with katy:approval-request just expires\./, "only a hook's card is kept");
 	assert.deepEqual([
 		waitOf({ approveWait: { waitMs: 300_000, seconds: 300, source: "default", minSeconds: 5, maxSeconds: 500 } }),
 		waitOf({ approveWait: { seconds: "300", minSeconds: 5, maxSeconds: 500 } }),
