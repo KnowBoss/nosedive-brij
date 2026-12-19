@@ -189,7 +189,8 @@ var FENCE = BT + BT + BT;
 // writes titles ("[\[CI\] Fix build](...)"), and reads unescaped. threadTarget then reads the target from there to the
 // link's balanced closing parenthesis, at any depth; unbalanced, to the line's last ")", else to the line's end. So
 // threadLink gets the whole target, and a malformed one reads as its label, never its markup or a link inside it. The id
-// is the target only when it is a lowercase UUID, as katy mints them and as brijKnowsThread matches them exactly.
+// is the target only when the link closes (balanced) and the target is a lowercase UUID, as katy mints them and as
+// brijKnowsThread matches them exactly; an unclosed link never links, its fallbacks only say how much text it takes.
 var THREAD_LINK = "brij:thread/";
 var THREAD_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 var LABEL_ESC = /\\([!-\/:-@\[-\x60{-~])/g;
@@ -199,11 +200,13 @@ function threadTarget(text, from) {
 	for (; i < text.length && text.charAt(i) !== "\n"; i++) {
 		var c = text.charAt(i);
 		if (c === "(") depth++;
-		else if (c === ")") { if (!depth) { close = i; break; } depth--; close = i; }
+		else if (c === ")") {
+			if (!depth) { var target = text.slice(from, i); return { id: THREAD_ID.test(target) ? target : null, end: i + 1 }; }
+			depth--; close = i;
+		}
 	}
-	var to = close >= 0 ? close : i;
-	var target = text.slice(from, to);
-	return { id: THREAD_ID.test(target) ? target : null, end: close >= 0 ? close + 1 : i };
+	// Unclosed: no id; the link takes the text to the line's last ")", else to the line's end.
+	return { id: null, end: close >= 0 ? close + 1 : i };
 }
 // A link's target has no spaces or parentheses; a thread link's is read by threadTarget (above).
 var INLINE = new RegExp("(" + BT + "[^" + BT + "\\n]+" + BT + ")|(\\*\\*[^*\\n]+\\*\\*)|(https?://[^\\s<>]*[^\\s<>.,;:!?)\\]'\"])|\\[((?:\\\\[^\\n]|[^\\[\\]\\\\\\n]|\\[(?:\\\\[^\\n]|[^\\[\\]\\\\\\n])*\\])+)\\]\\(" + THREAD_LINK.replace(/\W/g, "\\$&") + "|\\[([^\\]\\n]+)\\]\\(([^\\s()]+)\\)|((?<![\\w/.:@-])(?:\\.\\/|\\/)?[\\w-][\\w.-]*(?:\\/[\\w.-]+)*\\.md)(?![\\w/-])", "g");
