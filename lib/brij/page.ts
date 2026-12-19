@@ -181,7 +181,8 @@ button.approve{background:var(--ok);color:var(--on);border-color:var(--ok)}butto
 export const RICH = String.raw`
 var BT = String.fromCharCode(96);
 var FENCE = BT + BT + BT;
-var INLINE = new RegExp("(" + BT + "[^" + BT + "\\n]+" + BT + ")|(\\*\\*[^*\\n]+\\*\\*)|(https?://[^\\s<>]*[^\\s<>.,;:!?)\\]'\"])|\\[([^\\]\\n]+)\\]\\(([^\\s()]+)\\)|((?<![\\w/.:@-])(?:\\.\\/|\\/)?[\\w-][\\w.-]*(?:\\/[\\w.-]+)*\\.md)(?![\\w/-])", "g");
+// A link's target has no spaces, but a brij:thread/ one may (brij#185): it reaches threadLink, which reads a malformed one as its text.
+var INLINE = new RegExp("(" + BT + "[^" + BT + "\\n]+" + BT + ")|(\\*\\*[^*\\n]+\\*\\*)|(https?://[^\\s<>]*[^\\s<>.,;:!?)\\]'\"])|\\[([^\\]\\n]+)\\]\\((brij:thread\\/[^()\\n]*|[^\\s()]+)\\)|((?<![\\w/.:@-])(?:\\.\\/|\\/)?[\\w-][\\w.-]*(?:\\/[\\w.-]+)*\\.md)(?![\\w/-])", "g");
 // A path to a hero .md, as /read/<path>, or null: relative to the hero (a leading ./ dropped), or absolute under HERO.
 function heroMd(p) {
 	p = String(p || "");

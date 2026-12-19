@@ -4673,7 +4673,9 @@ test("page: a [title](brij:thread/<id>) link in the chat opens its thread throug
 	assert.deepEqual([opened, prevented], [[KNOWN_THREAD], true], "a plain click opens the thread in brij");
 	a.onclick!({ button: 0, ctrlKey: true, preventDefault: () => {} });
 	assert.equal(opened.length, 1, "a modified click is the browser's");
-	assert.ok(p.textContent.endsWith("And [bad](brij:thread/x y) stays."), "no id, no link");
+	assert.ok(p.textContent.endsWith("And bad stays."), "no id, no link: its text, never its markup (brij#185)");
+	assert.ok(p.childNodes.slice(2).every((n) => n.tagName !== "A"));
+	assert.equal(runThreadLinks((id: string) => opened.push(id))("see [x](a b) now").textContent, "see [x](a b) now", "any other link with a space in its target is plain text, as before");
 	const q = runThreadLinks(undefined)(`[Fix the flaky test](brij:thread/${KNOWN_THREAD})`);
 	assert.deepEqual([q.childNodes.length, q.textContent], [1, "Fix the flaky test"], "no opener (outside brij's chat): the title, as text");
 	// In brij's frame, the parent's opener and knower.
@@ -4697,6 +4699,8 @@ test("page: a malformed, forged or unknown brij:thread/ target opens nothing and
 		`${KNOWN_THREAD}%22onclick`,
 		"javascript:void0",
 		"",
+		"x y",
+		`${KNOWN_THREAD} x`,
 		"0193f6a2-0000-7000-8000-000000000000", // well formed, but no thread brij knows
 	]) {
 		const p = render(`see [the plan](brij:thread/${target}) now`);
