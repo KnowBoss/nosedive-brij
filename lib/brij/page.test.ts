@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { FIND_WORK_AGENTS, findWorkIdle, findWorkWho, findWorkWhy, rosterFull, suggestName } from "./agents.ts";
 import { supports } from "./chat.ts";
 import { BUSY_NOTE } from "./katy.ts";
-import { brainsSection, FEAT_LINE, KATY_JS, KATY_RELOAD_MS, KATY_SLOTS, katyClose, katyFill, katyScript, katyPage, katyShell, page, poolSection, RICH, THREAD_SEARCH, TOAST, TOAST_MS } from "./page.ts";
+import { brainsSection, FEAT_LINE, KATY_AGE_TICK_MS, KATY_JS, KATY_RELOAD_MS, KATY_SLOTS, katyClose, katyFill, katyScript, katyPage, katyShell, page, poolSection, RICH, THREAD_SEARCH, TOAST, TOAST_MS } from "./page.ts";
 import { THREAD_NAME } from "./thread-name.ts";
 
 // Ported from the earlier bridge cape's page tests with brij's names.
@@ -2617,7 +2617,7 @@ test("/katy's script: standalone it hides Hire and Fire; in brij's frame Hire ca
 		if (parent === undefined) win.parent = win;
 		const document = { getElementById: (id: string) => els[id] ?? null, querySelectorAll: () => [fire], activeElement: null as unknown };
 		let tick = () => {};
-		new Function("window", "document", "location", "setInterval", "askPilot", KATY_JS)(win, document, location, (f: () => void) => (tick = f), (o: { title: string; text: string }) => (confirms.push(`${o.title} ${o.text}`), Promise.resolve(true)));
+		new Function("window", "document", "location", "setInterval", "askPilot", KATY_JS)(win, document, location, (f: () => void, ms: number) => void (ms === KATY_RELOAD_MS && (tick = f)), (o: { title: string; text: string }) => (confirms.push(`${o.title} ${o.text}`), Promise.resolve(true)));
 		return { els, fire, document, tick: () => tick(), reloads: () => reloads, confirms };
 	};
 	const lone = run(undefined);
@@ -2674,7 +2674,7 @@ test("/katy's script doesn't reload while hidden (its tab, or brij's frame), eve
 			get visibilityState() { return opts.visibility; },
 			addEventListener: (e: string, f: () => void) => { on[e] = f; },
 		};
-		new Function("window", "document", "location", "setInterval", "askPilot", KATY_JS)(win, document, location, (f: () => void, ms: number) => { tick = f; every = ms; }, () => Promise.resolve(true));
+		new Function("window", "document", "location", "setInterval", "askPilot", KATY_JS)(win, document, location, (f: () => void, ms: number) => { if (ms !== KATY_AGE_TICK_MS) { tick = f; every = ms; } }, () => Promise.resolve(true));
 		return { tick: () => tick(), every: () => every, reloads: () => reloads, show: () => on.visibilitychange?.() };
 	};
 	const shown = { visibility: "visible", rects: 1 };
@@ -2793,7 +2793,7 @@ function findWorkFrame(parent: unknown) {
 	const win: Record<string, unknown> = { parent: parent && { ...(parent as object), location } };
 	if (parent === undefined) win.parent = win;
 	const document = { getElementById: (id: string) => els[id] ?? null, querySelectorAll: (q: string) => (q === "[data-fire]" ? [] : [els.findwork]), activeElement: null };
-	new Function("window", "document", "location", "setInterval", "askPilot", KATY_JS)(win, document, location, (f: () => void) => { tick = f; }, () => Promise.resolve(true));
+	new Function("window", "document", "location", "setInterval", "askPilot", KATY_JS)(win, document, location, (f: () => void, ms: number) => { if (ms === KATY_RELOAD_MS) tick = f; }, () => Promise.resolve(true));
 	return { els, tick: () => tick(), reloads: () => reloads };
 }
 const settle = () => new Promise((r) => setTimeout(r, 0));
@@ -3941,14 +3941,16 @@ test("shortAge says a chip's age: <1m, minutes, hours, days, and nothing for a d
 // nosedive-brij#187: between roster draws and reloads (a reload waits while the pilot types; roster events may stop),
 // /katy's script moves each waiting chip's and stale note's age on, counted as shortAge counts, while it is shown.
 test("/katy's script moves a waiting chip's and a stale note's age on between roster draws, as shortAge counts, only while shown", async () => {
-	const { shortAge, KATY_AGE_TICK_MS } = await import("./page.ts");
+	const { shortAge } = await import("./page.ts");
 	const now = Date.now();
 	// Off each rounding edge by 20 s, so the few ms the test takes can't tip one.
 	const offsets = [20_000, 50_000, 7 * 60_000 + 20_000, 59 * 60_000 + 20_000, 2 * 3_600_000 + 20_000, 47 * 3_600_000, 3 * 86_400_000];
 	const iso = (ms: number) => new Date(now - ms).toISOString();
 	const spans = offsets.flatMap((ms) => [poolEl("SPAN", { "data-since": iso(ms), "data-age": "chip" }, [], { textContent: "· stale" }), poolEl("SPAN", { "data-since": iso(ms), "data-age": "note" }, [], { textContent: "· stale" })]);
 	const odd = poolEl("SPAN", { "data-since": "not a date", "data-age": "chip" }, [], { textContent: "· 4m" });
-	const body = poolEl("BODY", {}, [...spans, odd]);
+	// Some other element with a data-since but no data-age: not an age the tick draws, so it keeps its text.
+	const other = poolEl("TIME", { "data-since": iso(50_000) }, [], { textContent: "kept" });
+	const body = poolEl("BODY", {}, [...spans, odd, other]);
 	const document = { visibilityState: "visible", activeElement: null, getElementById: () => null, querySelector: (q: string) => body.querySelector(q), querySelectorAll: (q: string) => body.querySelectorAll(q), addEventListener() {} };
 	const intervals: [() => void, number][] = [];
 	new Function("window", "document", "location", "setInterval", "askPilot", "sessionStorage", "setTimeout", "navigator", KATY_JS)({}, document, { reload() {} }, (f: () => void, ms: number) => intervals.push([f, ms]), () => Promise.resolve(true), { getItem: () => null, setItem() {} }, () => 0, {});
@@ -3967,6 +3969,7 @@ test("/katy's script moves a waiting chip's and a stale note's age on between ro
 	assert.deepEqual(spans.map((s) => s.textContent), want);
 	assert.deepEqual(want.slice(0, 6), ["· <1m", "· just now", "· 1m", "· 1m ago", "· 7m", "· 7m ago"]);
 	assert.equal(odd.textContent, "· 4m", "a since that doesn't parse is left as drawn");
+	assert.equal(other.textContent, "kept", "only the age spans move");
 });
 
 // Parked threads (katy-rpc 1.26.68): ideas or specs kept for later, out of the sweep's way.
