@@ -4663,7 +4663,7 @@ const runThreadLinks = (opener: unknown, knows: unknown = (id: string) => id ===
 
 test("page: a [title](brij:thread/<id>) link in the chat opens its thread through brijOpenThread; with no opener it reads as its title (brij#160)", () => {
 	const html = page("n");
-	assert.ok(html.includes('else if (m[4] && m[5].indexOf("brij:thread/") === 0) threadLink(parent, m[4], m[5]);'));
+	assert.ok(html.includes("else if (m[4] && (t = threadTarget(m[5]))) threadLink(parent, m[4], t.id);"));
 	const opened: string[] = [];
 	const p = runThreadLinks((id: string) => opened.push(id))(`1. [Fix the flaky test](brij:thread/${KNOWN_THREAD}): fixed. And [bad](brij:thread/x y) stays.`);
 	const a = p.childNodes[1]!;
@@ -4712,6 +4712,47 @@ test("page: a malformed, forged or unknown brij:thread/ target opens nothing and
 	// An opener with no way to tell which threads brij knows (an older parent page) links nothing.
 	const blind = runThreadLinks((id: string) => opened.push(id), null)(`[the plan](brij:thread/${KNOWN_THREAD})`);
 	assert.deepEqual([blind.childNodes.length, blind.childNodes[0]!.tagName, blind.textContent, opened], [1, "#TEXT", "the plan", []]);
+});
+
+test("page: a thread link's label is text only, so the row's one link is to the thread (brij#190)", () => {
+	const opened: string[] = [];
+	const render = runThreadLinks((id: string) => opened.push(id));
+	const links = (p: FakeEl): FakeEl[] => p.childNodes.flatMap((n) => [...(n.tagName === "A" ? [n] : []), ...links(n)]);
+	for (const label of ["<https://example.org>", '<a href="https://example.org">site</a>', "see https://example.org", "**kb/a.md** and `kb/b.md`"]) {
+		const p = render(`1. [${label}](brij:thread/${KNOWN_THREAD}): done`);
+		const all = links(p);
+		assert.deepEqual(all.map((a) => [a.className, a.attrs["data-open-thread"], a.textContent, a.childNodes.length]), [["threadlink", KNOWN_THREAD, label, 0]], `${label}: one link, to the thread, its label as text`);
+		all[0]!.onclick!({ button: 0, preventDefault: () => {} });
+	}
+	assert.deepEqual(opened, Array(4).fill(KNOWN_THREAD));
+	const unknown = render(`[<https://example.org>](brij:thread/0193f6a2-0000-7000-8000-000000000000)`);
+	assert.deepEqual([links(unknown).length, unknown.textContent], [0, "<https://example.org>"], "unlinked, the label is still text");
+});
+
+test("page: a brij:thread/ target with parentheses reads as its link text, with no reader link inside it; other links as before (brij#191)", () => {
+	const opened: string[] = [];
+	const asked: string[] = [];
+	const render = runThreadLinks((id: string) => opened.push(id), (id: string) => { asked.push(id); return id === KNOWN_THREAD; });
+	for (const target of ["foo(1)", "notes(draft.md)", "a(b(c))", `${KNOWN_THREAD}(x)`, `(${KNOWN_THREAD})`]) {
+		const p = render(`see [Plan](brij:thread/${target}) now`);
+		assert.deepEqual([p.childNodes.length, p.textContent], [3, "see Plan now"], `brij:thread/${target}: the link text, plain`);
+		assert.ok(p.childNodes.every((n) => n.tagName === "#TEXT"), `brij:thread/${target}: no anchor, no reader link`);
+	}
+	assert.deepEqual([opened, asked], [[], []], "none is an id, so none is looked up");
+	// The link ends at its balanced closing parenthesis: what follows is the message's text.
+	const after = render(`[Plan](brij:thread/foo(1)) (see notes) and [Go](brij:thread/${KNOWN_THREAD}).`);
+	assert.deepEqual([after.textContent, after.childNodes.map((n) => n.tagName)], ["Plan (see notes) and Go.", ["#TEXT", "#TEXT", "A", "#TEXT"]]);
+	// Other links and bare .md paths, as before.
+	const other = render("[x](kb/a.md) and [y](https://example.org/a) and draft.md");
+	assert.deepEqual(other.childNodes.map((n) => [n.tagName, n.className, n.textContent]), [["A", "readlink", "x"], ["#TEXT", "", " and "], ["A", "", "y"], ["#TEXT", "", " and "], ["A", "readlink", "draft.md"]]);
+});
+
+test("page: the thread id rule is lowercase, as brijKnowsThread matches ids (brij#191)", () => {
+	const asked: string[] = [];
+	const render = runThreadLinks(() => {}, (id: string) => { asked.push(id); return id.toLowerCase() === KNOWN_THREAD; });
+	const p = render(`[Plan](brij:thread/${KNOWN_THREAD.toUpperCase()})`);
+	assert.deepEqual([p.childNodes.length, p.childNodes[0]!.tagName, p.textContent, asked], [1, "#TEXT", "Plan", []], "an uppercase id is never looked up: it names no thread brij knows");
+	assert.equal(render(`[Plan](brij:thread/${KNOWN_THREAD})`).childNodes[0]!.tagName, "A");
 });
 
 test("page: brijKnowsThread knows a thread brij has state or messages for, and nothing else (brij#185)", () => {
