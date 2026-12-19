@@ -130,7 +130,7 @@ test("a seat changing in katy (a name placed in a worktree, a hire) sends a rost
 					const html = await until(() => rosters().slice(before), (r) => r.some((h) => h.includes('data-agent="milo-hart" data-busy="true"')), 5000, "a roster event with milo-hart busy");
 					assert.ok(Date.now() - t0 < 3000, `within a second or two (${Date.now() - t0} ms)`);
 					const pool = html.find((h) => h.includes('data-agent="milo-hart" data-busy="true"'))!;
-					assert.ok(pool.startsWith('<section data-testid="katy-pool">') && pool.includes(`<code>${wt}</code>`), "the pool section as /katy draws it");
+					assert.ok(pool.startsWith('<section data-testid="katy-pool" data-sum="') && pool.includes(`<code>${wt}</code>`), "the pool section as /katy draws it");
 					assert.ok(!pool.includes("katy-brains") && !pool.includes("katy-watches"), "the pool only");
 					const n = rosters().length;
 					// A hire: the roster's names in the local config, as katy:hire writes them.

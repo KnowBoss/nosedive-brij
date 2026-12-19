@@ -47,8 +47,10 @@ test("/katy's PR watches: left out with no katy that has them; a list with Drop,
 	const pool: Parameters<typeof katyPage>[0] = { agents: [], why: null };
 	const now = Date.parse("2026-12-17T10:30:00Z");
 	assert.doesNotMatch(katyPage(pool, now, "n"), /katy-watches/, "no watches (an older katy): no section");
+	assert.match(katyPage(pool, now, "n"), /<section data-testid="katy-empty-watches" data-sum="none"><p class="mute">Katy&#39;s PR watches show here once a katy that has them \(katy-rpc 1.27.0\) serves brij.<\/p><\/section>/, "its pane says why");
 	const html = katyPage(pool, now, "n", null, true, null, { rows: [row({ lastError: "gh isn't logged in: run gh auth login", katyThreadTitle: "<b>Review</b>" })], why: null }, [{ id: T, title: "Review on widgets#42" }]);
-	assert.match(html, /<h2>PR watches<\/h2>/);
+	assert.match(html, /<h2><button type="button" class="disc" id="h-watches" aria-expanded="true" aria-controls="b-watches" data-testid="katy-disc-watches"><svg[^>]*>.*?<\/svg>PR watches<\/button><\/h2>/, "the pane's heading");
+	assert.match(html, /<section data-testid="katy-watches" data-sum="1 PR thread, 1 reply" data-hot="1 failing">/, "its summary: how many, their replies, and one failing in --warn");
 	assert.match(html, /<a class="name" href="https:\/\/github.com\/acme\/widgets\/pull\/42#discussion_r1001" target="_blank" rel="noopener noreferrer"[^>]*>acme\/widgets#42<\/a><span class="tag">review r1001<\/span><button type="button" class="fire" data-testid="katy-watch-drop" data-drop="01a2861c-0000-7000-8000-00000000000a"/);
 	assert.match(html, /<dt>thread<\/dt><dd><a href="\/" data-thread="01a2861c-0000-7000-8000-0000000000b1" data-testid="katy-watch-thread-link" title="Open in the chat \(thread 01a2861c-0000-7000-8000-0000000000b1\)">&lt;b&gt;Review&lt;\/b&gt;<\/a><\/dd><dt>asked<\/dt><dd>octocat<\/dd><dt>checked<\/dt><dd>30 min ago · 1 reply<\/dd><dt>expires<\/dt><dd>in 48 h<\/dd><dt>error<\/dt><dd class="err">gh isn&#39;t logged in: run gh auth login<\/dd>/);
 	assert.match(html, /<select id="watchthread"[^>]*><option value="" selected>Replies go to…<\/option><option value="01a2861c-0000-7000-8000-0000000000b1">Review on widgets#42<\/option><\/select><button type="submit">Watch<\/button>/);

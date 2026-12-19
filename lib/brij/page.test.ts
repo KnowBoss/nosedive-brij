@@ -438,13 +438,17 @@ test("page shows the frame loading from the moment it navigates: a bar, a placeh
 
 test("/katy streamed: its top and a busy placeholder per section first, each section moved in as it comes, then the page's script and close", () => {
 	const shell = katyShell("n1", null, 0);
-	assert.ok(shell.startsWith("<!doctype html>") && shell.includes("<h1>Katy's agents</h1>") && !shell.includes("</body>"), "the top, the document left open");
+	assert.ok(shell.startsWith("<!doctype html>") && shell.includes("<h1>Katy is ") && !shell.includes("</body>"), "the top, the document left open");
+	assert.deepEqual(KATY_SLOTS.map((s) => s.key), ["pool", "prefs", "watches", "brains"]);
 	for (const s of KATY_SLOTS) assert.ok(shell.includes(`<div class="slot" id="slot-${s.key}" data-testid="katy-slot-${s.key}" aria-busy="true"><section><p class="mute loading" data-testid="katy-loading">Reading ${s.label.replace("'", "&#39;")}…</p></section></div>`), s.key);
-	assert.ok(shell.indexOf("slot-pool") < shell.indexOf("slot-watches") && shell.indexOf("slot-watches") < shell.indexOf("slot-brains"), "in the page's order");
+	assert.ok(shell.indexOf("slot-pool") < shell.indexOf("slot-prefs") && shell.indexOf("slot-prefs") < shell.indexOf("slot-watches") && shell.indexOf("slot-watches") < shell.indexOf("slot-brains"), "in the page's order");
+	assert.ok(shell.includes('<div class="pbody" id="b-team"><div class="slot" id="slot-pool"'), "each placeholder in its pane");
 	assert.ok(shell.includes("<noscript><style>.slot{display:none}.fill[hidden]{display:block!important}</style></noscript>"), "without script the sections show as they come");
 	assert.ok(shell.includes("@media (prefers-reduced-motion:reduce){.slot[aria-busy=true] .loading{animation:none;opacity:1}}"));
 	const scripts = (html: string) => [...html.matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/g)];
-	assert.deepEqual(scripts(shell).map((m) => m[1]), [' nonce="n1"'], "brijFill, under this response's nonce");
+	assert.deepEqual(scripts(shell).map((m) => m[1]), [' nonce="n1"', ' nonce="n1"'], "brijFill, then the layout's script, under this response's nonce");
+	assert.ok(shell.indexOf("</main>") < shell.lastIndexOf("<script"), "the layout's script right after the panes, before any section comes");
+	assert.ok(scripts(shell)[0]![2]!.includes('if(typeof window.brijSum==="function")window.brijSum(k);'), "each fill's summary goes into its pane's heading");
 	const fill = katyFill("n1", "brains", "<section>B</section>");
 	assert.equal(fill, '<div class="fill" id="fill-brains" hidden><section>B</section></div><script nonce="n1">brijFill("brains")</script>\n');
 	assert.ok(katyScript("n1").includes('<script nonce="n1">') && katyScript("n1").includes('id="copysay"') && !katyScript("n1").includes("</body>"));
@@ -474,6 +478,7 @@ test("/katy streamed: its top and a busy placeholder per section first, each sec
 	const pool = { agents: [{ name: "ada-voss", busy: false, worktree: null, branch: null, repo: null, pr: null, feat: null, dive: null, since: null, activeAt: null }] } as unknown as NonNullable<Parameters<typeof katyPage>[0]>;
 	const whole = katyPage(pool, 0, "n1", null, true, { rows: [], why: null } as unknown as Parameters<typeof katyPage>[5]);
 	assert.ok(whole.includes(poolSection(pool, 0, true)) && whole.includes(brainsSection({ rows: [], why: null } as unknown as Parameters<typeof brainsSection>[0], 0)));
+	assert.ok(whole.includes('<div class="slot" id="slot-pool" data-testid="katy-slot-pool"><section data-testid="katy-pool"'), "in its pane's slot, as the streamed page fills it");
 });
 
 test("page cools a send down: the box locks with a countdown, a second Enter or Send sends now, Esc unlocks, then it sends", () => {
@@ -1049,8 +1054,9 @@ test("/katy, the left frame's default, shows katy's agent pool: busy first with 
 			{ name: "ada-voss", busy: false, worktree: null, branch: null, repo: null, pr: null, external: false, since: null, activeAt: null, feat: null, dive: null },
 		],
 	}, now, "N0NCE");
-	assert.ok(html.includes('data-testid="katy-pool"') && html.includes("<title>katy - Brij</title>"));
-	assert.deepEqual([...html.matchAll(/<script([^>]*)>/g)].map((m) => m[1]), [' nonce="N0NCE"'], "one script, with the response's nonce");
+	assert.ok(html.includes('data-testid="katy-pool"') && html.includes("<title>Katy - Brij</title>"));
+	assert.deepEqual([...html.matchAll(/<script([^>]*)>/g)].map((m) => m[1]), [' nonce="N0NCE"', ' nonce="N0NCE"'], "the layout's script and the page's, each with the response's nonce");
+	assert.ok(html.includes('<section data-testid="katy-pool" data-sum="2 agents: 1 busy, 1 idle">'), "Team's summary");
 	assert.equal(KATY_RELOAD_MS, 60_000);
 	assert.ok(html.includes('<noscript><meta http-equiv="refresh" content="60"></noscript>') && html.includes("function idle() { return !busy && !asking && !(waitIn && (document.activeElement === waitIn || waitIn.value !== waitIn.getAttribute(\"data-was\"))) && !(waitSay && waitSay.textContent) && !(input && (document.activeElement === input || input.value !== input.defaultValue)) && !(say && say.textContent) && !(findSay && findSay.textContent) && !(wurl && (document.activeElement === wurl || wurl.value)) && !(wthread && (document.activeElement === wthread || wthread.selectedIndex > 0)) && !(wsay && wsay.textContent); }") && html.includes("if (idle()) location.reload(); }, 60000);"), "it reloads itself every 60 s, not while the pilot types a name, a wait or a PR watch's URL, a request runs, a Fire question is open or a word shows");
 	assert.ok(html.includes("2 agents, 1 busy: katy runs up to 2 at once"));
@@ -2938,8 +2944,11 @@ test("/katy redraws its pool in place on brij's roster event: no reload, the scr
 	f.document.activeElement = old.querySelector('[data-fire="ada-voss"]');
 	const fresh = poolTree("milo-hart", "ada-voss");
 	fresh.children.push(poolEl("LI", { "data-agent": "bo-reed" }, [poolEl("BUTTON", { "data-fire": "bo-reed" })]));
+	const sums: string[] = [];
+	f.win.brijSum = (k: string) => sums.push(k);
 	f.roster("<pool 2>", fresh);
 	assert.equal(f.pool(), fresh, "the pool section replaced, in place");
+	assert.deepEqual(sums, ["pool"], "its summary into the Team pane's heading (brij#192)");
 	assert.equal(f.body.children[0], fresh, "where it was: above the other sections");
 	assert.equal(f.body.querySelector('[data-testid="katy-brains"]')!.parentNode, f.body, "the other sections untouched");
 	assert.equal(fresh.querySelector("details")!.open, true, "the expanded task stays expanded");
@@ -2991,6 +3000,9 @@ test("brij's page hands a roster event to /katy in its left frame, and to nothin
 	assert.ok(on.includes("w.brijRoster(JSON.parse(ev.data).html);"));
 	assert.ok(on.includes("if (es !== src) return;"), "a stream it replaced says nothing");
 	assert.ok(KATY_JS.includes("window.brijRoster = function (html) {") && KATY_JS.indexOf("window.brijRoster") < KATY_JS.indexOf("if (!host) return;"), "/katy takes it");
+	assert.ok(KATY_JS.includes('if (typeof window.brijSum === "function") window.brijSum("pool");'), "and its summary goes into the Team pane's heading (brij#192)");
+	for (const call of ['prefSum(rtoggle, rtoggle.getAttribute(on ? "data-sum-on" : "data-sum-off"));', 'prefSum(waitIn, "cards wait " + r.wait.seconds + " s");', 'prefSum(stoggle, stoggle.checked ? "sound on" : "sound off");', 'prefSum(nsay, st === "granted" ? "notifications on"']) assert.ok(KATY_JS.includes(call), `each setting's switch updates Preferences' summary: ${call}`);
+	assert.ok(KATY_JS.includes('sec.setAttribute("data-sum", all.join(" · ") || "none");'), "from every part's words");
 });
 
 // A Help button on messages has katy explain the thing and recommend how to proceed safely.
@@ -3131,12 +3143,20 @@ test("page: the sheet gives focus back to what opened it: the Home button, or Ka
 	assert.equal(focused, "leftkaty", "a reader link's sheet goes back to Katy, not to whatever opened the last one");
 });
 
-test("/katy's top line says katy's session in full: who holds it, since when, its state; or that there is none", () => {
+test("/katy's one-line header: Katy is <state>, with the session faded beside it; away, gone quiet or not connected", () => {
 	const now = Date.parse("2026-12-10T16:00:00Z");
-	const html = katyPage({ agents: [], why: null }, now, "n", { state: "listening", session: "abcdef0123456", harness: "claude-code", host: "devbox", since: "2026-12-10T15:00:00Z", mode: "hook" });
-	assert.ok(html.includes('<span class="st listening">listening</span> katy · claude-code session <code>abcdef01</code>, connected 1 h ago (hook mode)'));
-	assert.ok(katyPage({ agents: [], why: null }, now, "n", { state: "disconnected" }).includes("No katy session: messages wait for the next katy."));
-	assert.ok(katyPage({ agents: [], why: null }, now, "n", null).includes("katy:rpc isn't serving brij yet."));
+	const top = (s: Parameters<typeof katyPage>[3]) => {
+		const html = katyPage({ agents: [], why: null }, now, "n", s);
+		return html.slice(html.indexOf('<div id="top">'), html.indexOf("</div>", html.indexOf('<div id="top">')) + 6);
+	};
+	const who = { session: "abcdef0123456", harness: "claude-code", host: "devbox", since: "2026-12-10T15:00:00Z", mode: "hook" };
+	assert.ok(top({ state: "listening", ...who }).startsWith('<div id="top"><h1>Katy is <span class="st listening" data-testid="katy-state">listening</span></h1><span class="sess mute" data-testid="katy-session">claude-code session <code>abcdef01</code>, connected 1 h ago · hook mode</span>'), top({ state: "listening", ...who }));
+	assert.ok(top({ state: "busy", ...who }).includes('<h1>Katy is <span class="st busy" data-testid="katy-state">busy</span></h1><span class="sess mute" data-testid="katy-session">claude-code session <code>abcdef01</code>, connected 1 h ago · hook mode · messages queue until it is free</span>'));
+	assert.ok(top({ state: "stale", ...who }).includes('<h1>Katy has <span class="st stale" data-testid="katy-state">gone quiet</span></h1>') && top({ state: "stale", ...who }).includes("· not heard from lately</span>"));
+	assert.ok(top({ state: "disconnected" }).includes('<h1>Katy is <span class="st" data-testid="katy-state">away</span></h1><span class="sess mute" data-testid="katy-session">no katy session: messages wait for the next Katy</span>'));
+	assert.ok(top(null).includes('<h1>Katy is <span class="st" data-testid="katy-state">not connected</span></h1><span class="sess mute" data-testid="katy-session">katy:rpc isn\'t serving brij yet</span>'));
+	assert.ok(top(null).includes('<button type="button" class="lay" id="resetlayout" data-testid="katy-reset-layout" title="Put every section back in its first place, Preferences shut" hidden>Reset layout</button></div>'), "Reset layout, hidden until the layout isn't the default");
+	assert.ok(katyPage({ agents: [], why: null }, now, "n").includes("<title>Katy - Brij</title>"));
 });
 
 // The current-effort pill is an icon showing the effort katy has in focus, and it says that this is mechanical, from the

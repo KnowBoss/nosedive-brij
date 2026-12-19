@@ -1,20 +1,26 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { alertsSection, APPROVE_WAIT, waitOf } from "./card-alerts.ts";
-import { katyPage, page } from "./page.ts";
+import { alertPrefs, APPROVE_WAIT, waitOf, waitPref } from "./card-alerts.ts";
+import { katyPage, katyPrefs, page } from "./page.ts";
 import { call, katyRpcAtLeast, until, withServer } from "./test-hero.ts";
 
 // New approval cards, noticed (nosedive-brij#180): a notification once granted, a tab badge, an opt-in sound (off by
 // default), and /katy's approve wait over katy:approve-wait (katy-rpc 1.28.19, nosedive-katy#305).
 
-test("alertsSection: the wait row from a katy that has it; the sound off and its test; notifications' state", () => {
-	const none = alertsSection(null);
+test("Preferences' alerts: the wait row under Approval cards from a katy that has it; the sound off and its test, and notifications' state, under This browser", () => {
+	const none = katyPrefs(null, null);
 	assert.doesNotMatch(none, /katy-wait/, "an older katy: no wait row");
+	assert.equal(waitPref(null), null);
+	assert.ok(!none.includes("Approval cards") && none.includes('<h3 class="sub" data-testid="katy-prefs-browser">This browser</h3>'), "no katy settings: only This browser");
+	assert.match(none, /<section data-testid="katy-prefs" data-sum="sound off">/, "the sound's words in the summary; the script adds the notifications'");
+	assert.deepEqual(alertPrefs().map((p) => p.sum), ["sound off", ""]);
 	assert.match(none, /<input type="checkbox" id="soundtoggle" data-testid="katy-sound-toggle">/, "the sound is off unless the pilot turns it on");
 	assert.doesNotMatch(none, /soundtoggle"[^>]* checked/);
 	assert.match(none, /<button type="button" id="soundtest" data-testid="katy-sound-test">Test sound<\/button>/);
 	assert.match(none, /id="notifyask" data-testid="katy-notify-ask" hidden>Allow notifications/, "brij asks only when the pilot clicks");
-	const wait = alertsSection({ seconds: 120, minSeconds: 5, maxSeconds: 500, source: "katy-md" });
+	const wait = katyPrefs({ on: true }, { seconds: 120, minSeconds: 5, maxSeconds: 500, source: "katy-md" });
+	assert.match(wait, /<section data-testid="katy-prefs" data-sum="Katy reviews cards · cards wait 120 s · sound off"><h3 class="sub" data-testid="katy-prefs-cards">Approval cards<\/h3><div class="pref" data-pref-sum="Katy reviews cards">.*<div class="pref" data-pref-sum="cards wait 120 s"><form class="wait"/);
+	assert.ok(wait.indexOf("katy-wait-form") < wait.indexOf("This browser") && wait.indexOf("This browser") < wait.indexOf("soundtoggle"), "the wait under Approval cards, the sound under This browser");
 	assert.match(wait, /<input type="number" id="waitsecs" data-testid="katy-wait" min="5" max="500" step="1" required value="120" data-was="120">/);
 	assert.match(wait, /\(from your KATY\.md; 5 to 500\)/);
 	assert.match(wait, /When an agent's permission request runs out of time unanswered, the agent is told to stop and report, and Katy keeps the ask for you to Allow or Deny\. A card made with katy:approval-request just expires\./, "only a hook's card is kept");
