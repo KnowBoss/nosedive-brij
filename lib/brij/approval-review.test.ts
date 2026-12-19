@@ -1,21 +1,30 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { APPROVAL_REVIEW, reviewOf, reviewSection } from "./approval-review.ts";
-import { page } from "./page.ts";
+import { APPROVAL_REVIEW, reviewOf, reviewPref } from "./approval-review.ts";
+import { katyPrefs, page } from "./page.ts";
+import { prefsSection } from "./katy-layout.ts";
 import { call, katyRpcAtLeast, until, withServer } from "./test-hero.ts";
 
 // /katy's "Katy reviews approval cards" (nosedive-katy#292): katy keeps the setting and does the reviewing
 // (katy:approval-review, katy-rpc 1.28.12); brij shows the toggle, sets it over its rpc, and marks the cards.
 
-test("reviewSection: the toggle, checked as katy says; nothing from a katy without it", () => {
-	assert.equal(reviewSection(null), "");
-	const on = reviewSection({ on: true });
-	assert.match(on, /<input type="checkbox" id="reviewtoggle" data-testid="katy-review-toggle" checked/);
-	assert.match(on, /Katy reviews approval cards/);
-	assert.match(on, /<p class="mute" id="reviewsay"[^>]*>On: Katy recommends/);
-	const off = reviewSection({ on: false });
-	assert.doesNotMatch(off, / checked/);
-	assert.match(off, />Off: cards still reach Katy/);
+test("reviewPref: the toggle, checked as katy says, and its words in Preferences' summary; nothing from a katy without it", () => {
+	assert.equal(reviewPref(null), null);
+	const on = reviewPref({ on: true })!;
+	assert.match(on.html, /<input type="checkbox" id="reviewtoggle" data-testid="katy-review-toggle" checked/);
+	assert.match(on.html, /Katy reviews approval cards/);
+	assert.match(on.html, /<p class="mute" id="reviewsay"[^>]*>On: Katy recommends/);
+	assert.match(on.html, /data-sum-on="Katy reviews cards" data-sum-off="Katy doesn&#39;t review cards"/, "the script swaps the summary's words as it switches");
+	assert.equal(on.sum, "Katy reviews cards");
+	const off = reviewPref({ on: false })!;
+	assert.doesNotMatch(off.html, / checked/);
+	assert.match(off.html, />Off: cards still reach Katy/);
+	assert.equal(off.sum, "Katy doesn't review cards");
+	// In Preferences, under its Approval cards sub-heading, its words the pane's summary.
+	const prefs = katyPrefs({ on: false });
+	assert.ok(prefs.startsWith(`<section data-testid="katy-prefs" data-sum="Katy doesn&#39;t review cards · sound off"><h3 class="sub" data-testid="katy-prefs-cards">Approval cards</h3><div class="pref" data-pref-sum="Katy doesn&#39;t review cards"><div data-testid="katy-review">`), prefs);
+	assert.ok(!katyPrefs(null).includes("Approval cards"), "a group with nothing in it is left out");
+	assert.match(prefsSection({ cards: [null], browser: [] }), /data-sum="none"><p class="mute" data-testid="katy-prefs-none">Nothing to set here yet/);
 	assert.deepEqual([reviewOf({ approvalReview: { on: false, pending: [] } }), reviewOf({ approvalReview: { on: "yes" } }), reviewOf(null)], [{ on: false }, null, null]);
 	assert.deepEqual(APPROVAL_REVIEW, [1, 28, 12]);
 });

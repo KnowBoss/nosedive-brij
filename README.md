@@ -55,10 +55,14 @@ focus and its PR, the busy agents, and the open PRs grouped by repo:
 
 ![/brij, where things stand](docs/screenshots/home.png)
 
-**`/katy`**: katy's session, the agent pool (Hire, Fire, Find work for idle agents), whether Katy reviews approval
-cards (a toggle; with a katy at katy-rpc 1.28.12 or later), new approval cards (how long a card waits, with a katy at
-katy-rpc 1.28.19 or later; a sound on each new card, off by default; browser notifications), the PR comment threads
-Katy watches (add one by its URL, Drop one; with a katy at katy-rpc 1.27.0 or later), and Katy's brains:
+**`/katy`**: "Katy is listening" (or busy, gone quiet, away) with katy's session beside it, then four sections:
+**Team**, the agent pool (Hire, Fire, Find work for idle agents); **Preferences**, under Approval cards whether Katy
+reviews them (a toggle; with a katy at katy-rpc 1.28.12 or later) and how long a card waits (with a katy at katy-rpc
+1.28.19 or later), and under This browser a sound on each new card (off by default) and browser notifications; **PR
+watches**, the PR comment threads Katy watches (add one by its URL, Drop one; with a katy at katy-rpc 1.27.0 or later);
+and Katy's **Brains**. Each section collapses to a one-line summary (Team's shows while it is open too) and moves up or
+down by its ↑/↓ buttons, Alt+↑/↓ on its heading, or its grip. This browser keeps the layout for each hero; Preferences
+starts shut, and Reset layout puts that back:
 
 ![/katy: the agent pool and the PR watches](docs/screenshots/katy.png)
 

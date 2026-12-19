@@ -7,6 +7,9 @@ import { AGENT_NAME, findWorkWhy, prLabel, repoName, rosterFull, suggestName, ty
 import { brainHref, brainLabel, type BrainRow, type Brains, LEFTOVER_TITLE, ORPHANED_TITLE, size } from "./brains.ts";
 import { THREAD_NAME } from "./thread-name.ts";
 import { NO_THREAD_YET, type ThreadChoice, threadLabel, type WatchRow, type Watches, watchLabel, watchThreadName } from "./watches.ts";
+import { type ApprovalReview, reviewPref } from "./approval-review.ts";
+import { alertPrefs, type ApproveWait, waitPref } from "./card-alerts.ts";
+import { KATY_LAYOUT_CSS, KATY_LAYOUT_JS, KATY_LAYOUT_NOSCRIPT, KATY_PANES, katyPanes, orEmpty, prefsSection, sumAttrs } from "./katy-layout.ts";
 
 const CSS = String.raw`
 :root{--bg:#f7f7f5;--panel:#fff;--ink:#1d1f23;--mute:#666b75;--line:#e3e3df;--accent:#2a63cc;--ok:#17703d;--warn:#8a5a00;--bad:#c53030;--chip:#eef0f3;--mine:#e6f0ff;--new:#b33c00;--rest:#6b46c1;--on:#fff;color-scheme:light}
@@ -5224,6 +5227,18 @@ export const KATY_JS = String.raw`
 	}
 	// "Katy reviews approval cards" (nosedive-katy#292): switched through brij's page (brijApprovalReview), which holds
 	// the approver key; standalone, or a page older than this view, it only shows the setting.
+	// A setting's words in Preferences' summary (nosedive-brij#192), for when the pane is shut: its part's data-pref-sum,
+	// then the section's data-sum from every part's, into the pane's heading.
+	function prefSum(el, words) {
+		var part = el && el.closest ? el.closest("[data-pref-sum]") : null;
+		var sec = document.querySelector('[data-testid="katy-prefs"]');
+		if (!part || !sec) return;
+		part.setAttribute("data-pref-sum", words || "");
+		var all = [];
+		sec.querySelectorAll("[data-pref-sum]").forEach(function (p) { var w = p.getAttribute("data-pref-sum"); if (w) all.push(w); });
+		sec.setAttribute("data-sum", all.join(" · ") || "none");
+		if (typeof window.brijSum === "function") window.brijSum("prefs");
+	}
 	var rtoggle = document.getElementById("reviewtoggle");
 	var rsay = document.getElementById("reviewsay");
 	if (rtoggle) {
@@ -5240,6 +5255,7 @@ export const KATY_JS = String.raw`
 				var on = r && r.ok ? r.on : !want;
 				rtoggle.checked = on;
 				if (rsay) rsay.textContent = rsay.getAttribute(on ? "data-on" : "data-off") || "";
+				prefSum(rtoggle, rtoggle.getAttribute(on ? "data-sum-on" : "data-sum-off"));
 			}, function () { busy = false; rtoggle.disabled = false; rtoggle.checked = !want; });
 		});
 	}
@@ -5266,7 +5282,7 @@ export const KATY_JS = String.raw`
 			host.brijApproveWait(secs).then(function (r) {
 				busy = false;
 				waitIn.disabled = false;
-				if (r && r.ok) { waitIn.value = String(r.wait.seconds); waitIn.setAttribute("data-was", String(r.wait.seconds)); if (waitSrc) waitSrc.textContent = "(set here; " + min + " to " + max + ")"; if (waitSay) { waitSay.className = "say"; waitSay.textContent = ""; } }
+				if (r && r.ok) { waitIn.value = String(r.wait.seconds); waitIn.setAttribute("data-was", String(r.wait.seconds)); if (waitSrc) waitSrc.textContent = "(set here; " + min + " to " + max + ")"; prefSum(waitIn, "cards wait " + r.wait.seconds + " s"); if (waitSay) { waitSay.className = "say"; waitSay.textContent = ""; } }
 				else if (waitSay) { waitSay.className = "say err"; waitSay.textContent = (r && r.error) || "brij isn't answering"; }
 			}, function () { busy = false; waitIn.disabled = false; });
 		});
@@ -5279,8 +5295,10 @@ export const KATY_JS = String.raw`
 			stest.disabled = true;
 			stoggle.title = framed ? "Reload brij to set this here: its page is older than this view" : "Open this in brij's left frame to set it";
 		} else {
+			var soundSum = function () { prefSum(stoggle, stoggle.checked ? "sound on" : "sound off"); };
 			stoggle.checked = host.brijCardSound() === true;
-			stoggle.addEventListener("change", function () { stoggle.checked = host.brijCardSound(stoggle.checked) === true; });
+			soundSum();
+			stoggle.addEventListener("change", function () { stoggle.checked = host.brijCardSound(stoggle.checked) === true; soundSum(); });
 			stest.addEventListener("click", function () { if (!host.brijCardChime()) stest.title = "This browser can't play it"; });
 		}
 	}
@@ -5291,6 +5309,7 @@ export const KATY_JS = String.raw`
 		var st = typeof Notification === "undefined" ? "unsupported" : Notification.permission;
 		nsay.textContent = st === "granted" ? "Browser notifications for new cards: on, while brij isn't in front." : st === "denied" ? "Browser notifications for new cards: blocked in this browser's site settings." : st === "unsupported" ? "Browser notifications for new cards: this browser has none." : "Browser notifications for new cards: off until you allow them.";
 		if (nask) nask.hidden = st !== "default";
+		prefSum(nsay, st === "granted" ? "notifications on" : st === "denied" ? "notifications blocked" : st === "unsupported" ? "" : "notifications off");
 	}
 	notifyShow();
 	if (nask) nask.addEventListener("click", function () {
@@ -5336,6 +5355,8 @@ export const KATY_JS = String.raw`
 		wireCopy(fresh);
 		wireTasks(fresh);
 		wirePool();
+		// Its summary into the Team pane's heading (nosedive-brij#192).
+		if (typeof window.brijSum === "function") window.brijSum("pool");
 		words.forEach(function (w) { var s = w && document.getElementById(w.id); if (s) { s.textContent = w.text; s.className = w.cls; } });
 		var f = focus ? fresh.querySelector(focus) : null;
 		if (f && typeof f.focus === "function") f.focus({ preventScroll: true });
@@ -5524,16 +5545,20 @@ export function brainsSection(brains: Brains | null, now: number, staleSince: nu
 	if (!brains) return "";
 	// A kept answer shown while brij reads katy:status again (nosedive-brij#164) says how old it is.
 	const age = staleSince === null ? "" : `<p class="mute lead" data-testid="katy-brains-age">As Katy listed them ${esc(ago(new Date(staleSince).toISOString(), now))}; brij is reading them again for the next load.</p>`;
-	const head = `<h2>Brains</h2>${age}`;
-	if (!brains.rows) return `<section data-testid="katy-brains">${head}<p class="mute" data-testid="katy-brains-why">Katy's brains: ${esc(brains.why)}.</p></section>`;
-	if (!brains.rows.length) return `<section data-testid="katy-brains">${head}<p class="mute">Katy keeps no brains yet.</p></section>`;
+	// The pane's heading says Brains (nosedive-brij#192); its summary, how many and the current one.
+	const head = age;
+	if (!brains.rows) return `<section data-testid="katy-brains"${sumAttrs("not read")}>${head}<p class="mute" data-testid="katy-brains-why">Katy's brains: ${esc(brains.why)}.</p></section>`;
+	if (!brains.rows.length) return `<section data-testid="katy-brains"${sumAttrs("none")}>${head}<p class="mute">Katy keeps no brains yet.</p></section>`;
+	const current = brains.rows.find((b) => b.current);
+	const n = brains.rows.length;
+	const sum = `${n} ${n === 1 ? "brain" : "brains"}${current ? `, current: ${brainLabel(current)}` : ""}`;
 	const row = (b: BrainRow) => {
 		const tag = b.current ? `<span class="tag current">current</span>` : b.orphaned ? `<span class="tag orphaned" title="${esc(ORPHANED_TITLE)}">orphaned</span>` : b.leftover ? `<span class="tag leftover" title="${esc(LEFTOVER_TITLE)}">leftover</span>` : "";
 		const when = [b.changedAt ? `changed ${ago(b.changedAt, now)}` : "", size(b.bytes)].filter(Boolean).join(" · ");
 		const label = brainLabel(b);
 		return `<li class="brain" data-testid="katy-brain" data-key="${esc(b.key)}" data-current="${b.current}" data-orphaned="${b.orphaned}" data-leftover="${b.leftover}" data-legacy="${b.legacy}"><a href="${esc(brainHref(b.key))}" title="Open ${esc(label)}'s brain, read-only"><span class="name">${esc(label)}</span>${tag}${when ? `<span class="when">${esc(when)}</span>` : ""}</a></li>`;
 	};
-	return `<section data-testid="katy-brains">${head}<ul class="brains">${brains.rows.map(row).join("")}</ul></section>`;
+	return `<section data-testid="katy-brains"${sumAttrs(sum)}>${head}<ul class="brains">${brains.rows.map(row).join("")}</ul></section>`;
 }
 
 /** How long until `iso`, from `now`: "in 12 min", "in 3 h", "in 2 d", or "now" once past. */
@@ -5557,7 +5582,8 @@ export function untilWhen(iso: string | null, now: number): string {
  */
 export function watchesSection(watches: Watches | null, threads: ThreadChoice[], now: number, names: Record<string, string> = {}, newThread = false): string {
 	if (!watches) return "";
-	const head = `<h2>PR watches</h2><p class="mute lead">Katy turns each new reply on these PR comment threads into an item in its own thread.</p>`;
+	// The pane's heading says PR watches (nosedive-brij#192); its summary, how many, their replies and any failing.
+	const head = `<p class="mute lead">Katy turns each new reply on these PR comment threads into an item in its own thread.</p>`;
 	const options = threads.map((t) => `<option value="${esc(t.id)}">${esc(t.title)}</option>`).join("");
 	// The first option is the select's default: New thread when katy can start one (katy-rpc 1.28.0), else a prompt to pick.
 	const first = newThread ? `<option value="new" selected data-testid="katy-watch-newthread">New thread</option>` : `<option value="" selected>Replies go to…</option>`;
@@ -5566,7 +5592,7 @@ export function watchesSection(watches: Watches | null, threads: ThreadChoice[],
 		? `<span class="say mute" data-testid="katy-watch-nothread">${newThread ? "No open katy thread: the replies go to a new one." : "No open katy thread to send replies to: start one in the chat first."}</span>`
 		: "";
 	const form = `<form class="watch" id="watchform" data-testid="katy-watch-add" novalidate><label for="watchurl">Watch a PR thread</label><input id="watchurl" name="url" type="url" inputmode="url" placeholder="PR or comment URL (GitHub or Azure DevOps)" autocomplete="off" spellcheck="false" aria-describedby="watchsay"${none ? " disabled" : ""}><select id="watchthread" name="thread" aria-label="The katy thread its replies go to" data-testid="katy-watch-thread"${none ? " disabled" : ""}>${first}${options}</select><button type="submit"${none ? " disabled data-off" : ""}>Watch</button><span class="say" id="watchsay" role="status"></span>${note}</form>`;
-	if (!watches.rows) return `<section data-testid="katy-watches">${head}<p class="mute" data-testid="katy-watches-why">Katy's PR watches: ${esc(watches.why)}.</p></section>`;
+	if (!watches.rows) return `<section data-testid="katy-watches"${sumAttrs("not read")}>${head}<p class="mute" data-testid="katy-watches-why">Katy's PR watches: ${esc(watches.why)}.</p></section>`;
 	const row = (w: WatchRow) => {
 		const rows = [
 			w.katyThread
@@ -5580,7 +5606,11 @@ export function watchesSection(watches: Watches | null, threads: ThreadChoice[],
 		return `<li class="watchrow" data-testid="katy-watch" data-watch="${esc(w.id)}"><div class="head"><a class="name" href="${esc(w.threadUrl)}" target="_blank" rel="noopener noreferrer" title="${esc(w.threadUrl)}">${esc(watchLabel(w.pr))}</a><span class="tag">${esc(threadLabel(w.thread))}</span><button type="button" class="fire" data-testid="katy-watch-drop" data-drop="${esc(w.id)}" aria-label="Stop watching ${esc(watchLabel(w.pr))}">Drop</button></div><dl>${rows}</dl></li>`;
 	};
 	const list = watches.rows.length ? `<ul class="watches">${watches.rows.map(row).join("")}</ul>` : `<p class="mute" data-testid="katy-watches-none">Katy watches no PR threads.</p>`;
-	return `<section data-testid="katy-watches">${head}${form}${list}</section>`;
+	const n = watches.rows.length;
+	const replies = watches.rows.reduce((t, w) => t + w.replies, 0);
+	const failing = watches.rows.filter((w) => w.lastError).length;
+	const sum = !n ? "none" : `${n} PR ${n === 1 ? "thread" : "threads"}${replies ? `, ${replies} ${replies === 1 ? "reply" : "replies"}` : ""}`;
+	return `<section data-testid="katy-watches"${sumAttrs(sum, failing ? `${failing} failing` : "")}>${head}${form}${list}</section>`;
 }
 
 /**
@@ -5597,34 +5627,60 @@ export function watchesSection(watches: Watches | null, threads: ThreadChoice[],
  * "Roster full" (katy-rpc 1.26.38's `full`, else derived from the roster), worded by katy's `limit` (soft or hard).
  * Under the pool, katy's PR watches (watchesSection), then its Brains (brainsSection).
  */
-export function katyPage(pool: Pool = { agents: null, why: "brij hasn't read katy's agents yet" }, now = Date.now(), nonce = "", session: KatySession | null = null, serving = session !== null, brains: Brains | null = null, watches: Watches | null = null, threads: ThreadChoice[] = [], chatNames: Record<string, string> = {}, newThread = false): string {
+export function katyPage(pool: Pool = { agents: null, why: "brij hasn't read katy's agents yet" }, now = Date.now(), nonce = "", session: KatySession | null = null, serving = session !== null, brains: Brains | null = null, watches: Watches | null = null, threads: ThreadChoice[] = [], chatNames: Record<string, string> = {}, newThread = false, review: ApprovalReview = null, wait: ApproveWait = null): string {
+	const body: Record<KatySlot, string> = {
+		pool: poolSection(pool, now, serving),
+		prefs: katyPrefs(review, wait),
+		watches: orEmpty("watches", watchesSection(watches, threads, now, chatNames, newThread)),
+		brains: orEmpty("brains", brainsSection(brains, now)),
+	};
 	return `${katyHead(session, now)}
-${poolSection(pool, now, serving)}
-${watchesSection(watches, threads, now, chatNames, newThread)}
-${brainsSection(brains, now)}
+${katyPanes((p) => `<div class="slot" id="slot-${p.slot}" data-testid="katy-slot-${p.slot}">${body[p.slot]}</div>`)}
+${katyLayoutScript(nonce)}
 ${katyTail(nonce)}`;
 }
 
-/** `/katy`'s top: the document's head, then its title and katy's session, all it can show before katy answers. */
+/**
+ * `/katy`'s Preferences: under Approval cards, katy's settings, the review toggle and the approve wait (each from a katy
+ * that has it); under This browser, the new cards' sound and notifications (nosedive-brij#180), always.
+ */
+export function katyPrefs(review: ApprovalReview, wait: ApproveWait = null): string {
+	return prefsSection({ cards: [reviewPref(review), waitPref(wait)], browser: alertPrefs() });
+}
+
+/**
+ * The header's one line, "Katy is <state>", and katy's session faded beside it (nosedive-brij#192): listening, busy
+ * (messages queue), gone quiet (stale), away (no session) or not connected (katy:rpc isn't serving brij).
+ */
+function katyState(session: KatySession | null, now: number): { h1: string; sess: string } {
+	const chip = (cls: string, word: string) => `<span class="st${cls ? ` ${cls}` : ""}" data-testid="katy-state">${esc(word)}</span>`;
+	if (!session) return { h1: `Katy is ${chip("", "not connected")}`, sess: "katy:rpc isn't serving brij yet" };
+	if (!session.session) return { h1: `Katy is ${chip("", "away")}`, sess: "no katy session: messages wait for the next Katy" };
+	const who = `${esc(session.harness ?? "")} session <code>${esc(String(session.session).slice(0, 8))}</code>${session.since ? `, connected ${esc(ago(session.since, now))}` : ""}${session.mode ? ` · ${esc(session.mode)} mode` : ""}`;
+	if (session.state === "stale") return { h1: `Katy has ${chip("stale", "gone quiet")}`, sess: `${who} · not heard from lately` };
+	if (session.state === "busy") return { h1: `Katy is ${chip("busy", "busy")}`, sess: `${who} · messages queue until it is free` };
+	return { h1: `Katy is ${chip(esc(session.state), SESSION_STATE[session.state] ?? session.state)}`, sess: who };
+}
+
+/** `/katy`'s top: the document's head, then its one-line header, all it can show before katy answers. */
 function katyHead(session: KatySession | null, now: number, extraHead = ""): string {
-	// katy's session in full: the header shows it only as the Katy button's dot.
-	const state = session ? (SESSION_STATE[session.state] ?? session.state) : null;
-	const who = !session
-		? `<p class="mute" data-testid="katy-session">katy:rpc isn't serving brij yet.</p>`
-		: !session.session
-			? `<p class="mute" data-testid="katy-session"><span class="st">no session</span> No katy session: messages wait for the next katy.</p>`
-			: `<p data-testid="katy-session"><span class="st ${esc(session.state)}">${esc(state ?? "")}</span> katy · ${esc(session.harness ?? "")} session <code>${esc(String(session.session).slice(0, 8))}</code>${session.since ? `, connected ${esc(ago(session.since, now))}` : ""}${session.mode ? ` (${esc(session.mode)} mode)` : ""}</p>`;
+	const { h1, sess } = katyState(session, now);
 	return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <noscript><meta http-equiv="refresh" content="${KATY_RELOAD_MS / 1000}"></noscript>
-<title>katy - Brij</title>
-<style>${KATY_CSS}${DIALOG_CSS}</style>${extraHead}
+<title>Katy - Brij</title>
+<style>${KATY_CSS}${KATY_LAYOUT_CSS}${DIALOG_CSS}</style>${KATY_LAYOUT_NOSCRIPT}${extraHead}
 </head>
 <body>
-<div id="top"><h1>Katy's agents</h1>${who}</div>`;
+<div id="top"><h1>${h1}</h1><span class="sess mute" data-testid="katy-session">${sess}</span><button type="button" class="lay" id="resetlayout" data-testid="katy-reset-layout" title="Put every section back in its first place, Preferences shut" hidden>Reset layout</button></div>`;
+}
+
+/** The layout's script (KATY_LAYOUT_JS), right after the panes, under this response's nonce: it runs before the first paint. */
+function katyLayoutScript(nonce: string): string {
+	return `<script nonce="${esc(nonce)}">${KATY_LAYOUT_JS}</script>`;
 }
 
 /** `/katy`'s end: the copy announcer and its one script (Hire, Fire, the reload), then the document's close. */
@@ -5647,13 +5703,12 @@ export function katyClose(): string {
 `;
 }
 
-/** `/katy`'s three sections, each read from katy on its own: the pool (katy:agents), PR watches, Brains (katy:status). */
-export const KATY_SLOTS = [
-	{ key: "pool", label: "Katy's agents" },
-	{ key: "watches", label: "Katy's PR watches" },
-	{ key: "brains", label: "Katy's brains" },
-] as const;
-export type KatySlot = (typeof KATY_SLOTS)[number]["key"];
+/**
+ * `/katy`'s four sections, each read from katy on its own: the pool (katy:agents), Preferences (katy's settings), PR
+ * watches, Brains (katy:status), in their panes' default order (KATY_PANES).
+ */
+export const KATY_SLOTS = KATY_PANES.map((p) => ({ key: p.slot, label: p.label }));
+export type KatySlot = (typeof KATY_PANES)[number]["slot"];
 
 /**
  * `/katy` streamed (nosedive-brij#164): its top and a placeholder per section go out at once, so the frame paints the
@@ -5666,14 +5721,16 @@ export type KatySlot = (typeof KATY_SLOTS)[number]["key"];
 export function katyShell(nonce: string, session: KatySession | null, now = Date.now()): string {
 	// The placeholders' text fades in only after a moment, so a quick read (a reload, katy warm) doesn't flash it.
 	const head = `<style>.slot[aria-busy=true] .loading{opacity:0;animation:slotin .2s .3s forwards}@keyframes slotin{to{opacity:1}}@media (prefers-reduced-motion:reduce){.slot[aria-busy=true] .loading{animation:none;opacity:1}}</style><noscript><style>.slot{display:none}.fill[hidden]{display:block!important}</style></noscript>`;
-	const slots = KATY_SLOTS.map((s) => `<div class="slot" id="slot-${s.key}" data-testid="katy-slot-${s.key}" aria-busy="true"><section><p class="mute loading" data-testid="katy-loading">Reading ${esc(s.label)}…</p></section></div>`).join("\n");
-	// brijFill: one section's block into its placeholder, then the placeholder no longer busy. brijRoster, until the page's
-	// script replaces it: a roster event (nosedive-brij#169) that comes before the script is kept for it to draw, unless
-	// the pool section is filled after it, which is then as new.
-	const fill = `window.brijRosterEarly=null;window.brijRoster=function(h){window.brijRosterEarly=h;};function brijFill(k){var f=document.getElementById("fill-"+k),s=document.getElementById("slot-"+k);if(!f||!s)return;s.textContent="";while(f.firstChild)s.appendChild(f.firstChild);f.parentNode.removeChild(f);s.removeAttribute("aria-busy");if(k==="pool")window.brijRosterEarly=null;}`;
+	// Each placeholder in its pane (nosedive-brij#192), so the layout is applied before any section comes.
+	const slots = katyPanes((p) => `<div class="slot" id="slot-${p.slot}" data-testid="katy-slot-${p.slot}" aria-busy="true"><section><p class="mute loading" data-testid="katy-loading">Reading ${esc(p.label)}…</p></section></div>`);
+	// brijFill: one section's block into its placeholder, then the placeholder no longer busy, and its summary into its
+	// pane's heading. brijRoster, until the page's script replaces it: a roster event (nosedive-brij#169) that comes before
+	// the script is kept for it to draw, unless the pool section is filled after it, which is then as new.
+	const fill = `window.brijRosterEarly=null;window.brijRoster=function(h){window.brijRosterEarly=h;};function brijFill(k){var f=document.getElementById("fill-"+k),s=document.getElementById("slot-"+k);if(!f||!s)return;s.textContent="";while(f.firstChild)s.appendChild(f.firstChild);f.parentNode.removeChild(f);s.removeAttribute("aria-busy");if(k==="pool")window.brijRosterEarly=null;if(typeof window.brijSum==="function")window.brijSum(k);}`;
 	return `${katyHead(session, now, head)}
 ${slots}
 <script nonce="${esc(nonce)}">${fill}</script>
+${katyLayoutScript(nonce)}
 `;
 }
 
@@ -5708,5 +5765,21 @@ export function poolSection(pool: Pool, now: number, serving: boolean): string {
 				: `<p class="full" data-testid="katy-full" role="status">Roster full: hire one or wait. Every agent is busy, so katy starts no new subagent until one is free.</p>`;
 		body = `${find}${hire}${full}<p class="mute" data-testid="katy-limit">${n} ${n === 1 ? "agent" : "agents"}, ${busy} busy: katy runs up to ${n} at once (hiring adds one, firing takes one off).</p><ul class="agents">${pool.agents.map((a) => poolAgent(a, now, n > 1)).join("")}</ul>`;
 	}
-	return `<section data-testid="katy-pool">${body}</section>`;
+	const { sum, hot } = poolSum(pool);
+	return `<section data-testid="katy-pool"${sumAttrs(sum, hot)}>${body}</section>`;
+}
+
+/**
+ * The Team pane's summary (nosedive-brij#192), shown even while it is open: "2 agents: 1 busy, 1 idle", and what wants
+ * the pilot, "1 waiting · 1 blocked · roster full", in `--warn`.
+ */
+export function poolSum(pool: Pool): { sum: string; hot: string } {
+	if (!pool.agents) return { sum: "not read yet", hot: "" };
+	const n = pool.agents.length;
+	if (!n) return { sum: "no agents", hot: "" };
+	const busy = pool.agents.filter((a) => a.busy).length;
+	const waiting = pool.agents.filter((a) => a.busy && a.waiting).length;
+	const blocked = pool.agents.filter((a) => a.blocked).length;
+	const hot = [waiting ? `${waiting} waiting` : "", blocked ? `${blocked} blocked` : "", rosterFull(pool) ? "roster full" : ""].filter(Boolean).join(" · ");
+	return { sum: `${n} ${n === 1 ? "agent" : "agents"}: ${busy} busy, ${n - busy} idle`, hot };
 }

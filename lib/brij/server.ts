@@ -9,7 +9,8 @@ import { body, chatFeed, chatRoute, imageRoute, katyView, pruneImages, supports,
 import { BrijError, brijDir, git, mainCheckout, pidAlive, readText, startTicks } from "./hero.ts";
 import { HERO, heroKey, isHero } from "./hero-mode.ts";
 import { busyTicks, isBusy, type KatyLaunch, NO_KATY_CAPE, type SwitchEvent, startKaty } from "./katy.ts";
-import { brainsSection, katyClose, katyFill, katyScript, katyShell, type KatySlot, page, poolSection, watchesSection } from "./page.ts";
+import { brainsSection, katyClose, katyFill, katyPrefs, katyScript, katyShell, type KatySlot, page, poolSection, watchesSection } from "./page.ts";
+import { orEmpty } from "./katy-layout.ts";
 import { servingOf } from "./pins.ts";
 import { checkoutFacts, heroFacts, heroName, heroPage, homeEffort, type HomeView, homePage, prRows, type PrRow } from "./home.ts";
 import { AGENT_NAME, EFFORT_NAME, FIND_WORK_AGENTS, findWorkIdle, findWorkWho, findWorkWhy, type Pool, poolView, repoName } from "./agents.ts";
@@ -19,8 +20,8 @@ import { brainMissing, readMissing, readPage, type ReadVendor } from "./reader.t
 import { type Brains, brainsView } from "./brains.ts";
 import { threadNames } from "./thread-name.ts";
 import { PR_WATCH_NEW_THREAD, PR_WATCHES, threadChoices, type Watches, watchesView, watchThreadName, watchThreadParam } from "./watches.ts";
-import { APPROVAL_REVIEW, type ApprovalReview, reviewOf, reviewSection } from "./approval-review.ts";
-import { alertsSection, APPROVE_WAIT, type ApproveWait, waitOf } from "./card-alerts.ts";
+import { APPROVAL_REVIEW, type ApprovalReview, reviewOf } from "./approval-review.ts";
+import { APPROVE_WAIT, type ApproveWait, waitOf } from "./card-alerts.ts";
 import { rosterFeed, watchRoster } from "./roster-live.ts";
 import { migrateBridgeChat } from "./migrate.ts";
 import { pilotCommands, resolvePilot } from "./pilot.ts";
@@ -978,28 +979,31 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 				const kn = randomBytes(16).toString("base64");
 				res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-frame-options": "SAMEORIGIN", "referrer-policy": "no-referrer", "content-security-policy": `default-src 'none'; script-src 'nonce-${kn}'; style-src 'unsafe-inline'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'` });
 				// Streamed (nosedive-brij#164): the top and a placeholder per section go out at once, so the frame paints the
-				// moment it navigates; the pool (katy:agents), the PR watches and the brains (katy:status, the slow one) are
-				// read in parallel, each section sent as its read ends. The page's script, which wires the pool's and the
-				// watches' controls, follows once those two are in, so they never sit there dead while katy:status runs.
+				// moment it navigates; the pool (katy:agents), Preferences, the PR watches and the brains (katy:status, the
+				// slow one) are read in parallel, each section sent as its read ends into its pane (nosedive-brij#192). The
+				// page's script, which wires the pool's, Preferences' and the watches' controls, follows once those three are
+				// in, so they never sit there dead while katy:status runs.
 				res.write(katyShell(kn, katyView(katy.link()).katy));
 				const section = async (key: KatySlot): Promise<string> => {
 					switch (key) {
 						case "pool":
 							return poolSection(await readPool(), Date.now(), katy.link().state === "ready");
+						case "prefs":
+							// Preferences (nosedive-brij#192): katy's settings (the review toggle, the approve wait) under Approval
+							// cards, this browser's (the new cards' sound and notifications, nosedive-brij#180) under This browser.
+							return katyPrefs(...(await Promise.all([readApprovalReview(), readApproveWait()])));
 						case "watches": {
-							// The approval review toggle and the new cards' settings (nosedive-brij#180) go above the PR watches:
-							// the page's script wires them all.
-							const [watches, review, wait] = await Promise.all([readWatches(), readApprovalReview(), readApproveWait()]);
+							const watches = await readWatches();
 							const chat = feed.view();
 							const names = watches ? threadNames(chat) : {};
-							return reviewSection(review) + alertsSection(wait) + watchesSection(watches, watches ? threadChoices(chat.threads, names) : [], Date.now(), names, supports(katy.link().version, ...PR_WATCH_NEW_THREAD));
+							return orEmpty("watches", watchesSection(watches, watches ? threadChoices(chat.threads, names) : [], Date.now(), names, supports(katy.link().version, ...PR_WATCH_NEW_THREAD)));
 						}
 						case "brains": {
 							const brains = await readBrains();
 							const kept = brainsKept;
 							// A kept answer past statusCacheMs (read again in the background) says how old it is.
 							const stale = kept && brains === kept.brains && Date.now() - kept.at >= statusCacheMs ? kept.at : null;
-							return brainsSection(brains, Date.now(), stale);
+							return orEmpty("brains", brainsSection(brains, Date.now(), stale));
 						}
 						default:
 							return key satisfies never;
@@ -1013,7 +1017,7 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 						})
 						.then((html) => void (res.destroyed || res.write(katyFill(kn, key, html))));
 				const brains = fill("brains");
-				await Promise.all([fill("pool"), fill("watches")]);
+				await Promise.all([fill("pool"), fill("prefs"), fill("watches")]);
 				if (!res.destroyed) res.write(katyScript(kn));
 				await brains;
 				return res.end(katyClose());
