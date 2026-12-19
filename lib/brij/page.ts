@@ -2060,11 +2060,9 @@ function cardNotification(a) {
 	if (notifyState() !== "granted") return;
 	if (document.visibilityState === "visible" && typeof document.hasFocus === "function" && document.hasFocus()) return;
 	try {
-		// Silent: the only sound a card makes is the pilot's opt-in chime, never the browser's own. The body names the call
-		// only from a katy that scrubs a summary before clipping it (katy-rpc 1.28.19): an older one's could carry the cut
-		// end of a credential onto the lock screen.
-		var body = S.brij && S.brij.keepsExpired ? (a.summary || a.label || "an approval card") : "An approval card waits in brij";
-		var n = new Notification("Approve? " + (a.askerShort || "An agent") + " asks", { body: body, tag: "brij-card-" + a.id, silent: true });
+		// Silent: the only sound a card makes is the pilot's opt-in chime, never the browser's own. The body never names the
+		// call: the card may come from a katy that clipped its summary before scrubbing it, and the lock screen shows this.
+		var n = new Notification("Approve? " + (a.askerShort || "An agent") + " asks", { body: "An approval card waits in brij", tag: "brij-card-" + a.id, silent: true });
 		n.onclick = function () { try { window.focus(); } catch (e) {} n.close(); };
 	} catch (e) {}
 }
