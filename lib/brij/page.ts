@@ -5203,9 +5203,10 @@ export const KATY_JS = String.raw`
 		var m = Math.max(0, Math.round((now - t) / 60000));
 		return m < 1 ? "<1m" : m < 60 ? m + "m" : m < 2880 ? Math.round(m / 60) + "h" : Math.round(m / 1440) + "d";
 	}
+	// Only the age spans tickingAge draws (span[data-age]): another element with a data-since keeps its text.
 	function tickAges() {
 		var now = Date.now();
-		document.querySelectorAll("[data-since]").forEach(function (s) {
+		document.querySelectorAll("span[data-age]").forEach(function (s) {
 			var short = shortAge(s.getAttribute("data-since"), now);
 			if (!short) return;
 			var text = "· " + (s.getAttribute("data-age") === "note" ? (short === "<1m" ? "just now" : short + " ago") : short);
@@ -5456,7 +5457,8 @@ function utcTime(iso: string): string {
 }
 /**
  * An age that /katy's script moves on between roster draws (KATY_JS's tick): " · 4m" on a chip, " · 2h ago" on a note
- * ("just now" under a minute), with the moment it counts from in `data-since`; "" when it doesn't parse.
+ * ("just now" while the age rounds to under a minute, as shortAge's "<1m": under 30 s), with the moment it counts from
+ * in `data-since`; "" when it doesn't parse.
  */
 function tickingAge(iso: string, now: number, kind: "chip" | "note"): string {
 	const short = shortAge(iso, now);
