@@ -513,6 +513,8 @@ const oneLine = (t: string, n: number) => {
 	const g = t.replace(/\s+/g, " ").trim();
 	return g.length > n ? `${g.slice(0, n - 1)}\u2026` : g;
 };
+/** A title as a markdown link's text: brackets, which would end the link early, become parentheses. */
+const linkText = (t: string) => t.replace(/\[/g, "(").replace(/\]/g, ")");
 
 /**
  * Sweep's message to Katy (ask Katy for their take on all open threads in view, in a new thread, with a chance for the
@@ -546,11 +548,12 @@ export function sweepRequest(all: { id: string; title: string; state?: string; p
 		"5. Then post a summary in this thread: closed N, kept M, each by its title, linked the same way. On Hold off, close nothing and say so.",
 		"Never close this Sweep thread while its question is pending; the pilot can reopen any closed thread.",
 		...(parkedOnly && all.some((t) => t.parked) ? ["This is a sweep of parked threads (ideas or specs kept for later): review each row as above."] : []),
-		...(parked.length ? ["The Parked line after the list names threads kept for later: leave them out of the rows, carry that line into your proposal as it is, and review them row by row only in a sweep of parked threads."] : []),
+		...(parked.length ? ["The Parked line after the list names threads kept for later, each title already a thread link: leave them out of the rows, carry that line into your proposal as it is, and review them row by row only in a sweep of parked threads."] : []),
 		"",
 		`Threads (${oneLine(scope, 80)}${first ? `, the ${first}: run Sweep again for the rest` : ""}):`,
 		...threads.map((t, i) => `${i + 1}. ${t.id}${t.state === "resolved" ? " (closed)" : ""}: ${oneLine(t.title, 120)}`),
-		...(parked.length ? [`Parked (${parked.length}): ${parked.map((t) => oneLine(t.title, 40)).join(", ")}`] : []),
+		// Each parked thread already a link (brij#185), so Katy carries the line as it is, with no lookup of its id.
+		...(parked.length ? [`Parked (${parked.length}): ${parked.map((t) => `[${linkText(oneLine(t.title, 40))}](brij:thread/${t.id})`).join(", ")}`] : []),
 	].join("\n");
 	return { text, instruction };
 }

@@ -235,14 +235,18 @@ function webLink(parent, text, href) {
 }
 // A thread link, "[title](brij:thread/<id>)" (brij#160; a Sweep's rows): a plain click opens the thread as a reply tab
 // in the composer (brijOpenThread, this window's or, in brij's frame, its parent's). Anywhere else it reads as its title.
-var THREAD_LINK = /^brij:thread\/([A-Za-z0-9_.:-]{1,80})$/;
-function threadOpener() {
-	if (typeof brijOpenThread === "function") return brijOpenThread;
-	try { if (window.parent !== window && typeof window.parent.brijOpenThread === "function") return window.parent.brijOpenThread; } catch (e) {}
+// It fails safe (brij#185): only a well-formed thread id (a UUID, as katy mints them) of a thread brij knows
+// (brijKnowsThread, beside the opener) links; any other target, malformed, forged or unknown, reads as its text.
+var THREAD_LINK = /^brij:thread\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
+function threadOpener(id) {
+	if (typeof brijOpenThread === "function") return typeof brijKnowsThread === "function" && brijKnowsThread(id) ? brijOpenThread : null;
+	try { if (window.parent !== window && typeof window.parent.brijOpenThread === "function") return typeof window.parent.brijKnowsThread === "function" && window.parent.brijKnowsThread(id) ? window.parent.brijOpenThread : null; } catch (e) {}
 	return null;
 }
-function threadLink(parent, text, id) {
-	var open = threadOpener();
+function threadLink(parent, text, target) {
+	var m = THREAD_LINK.exec(target);
+	var id = m ? m[1] : null;
+	var open = id ? threadOpener(id) : null;
 	if (!open) return parent.appendChild(document.createTextNode(text));
 	var a = document.createElement("a");
 	a.textContent = text;
@@ -273,7 +277,7 @@ function inline(parent, text) {
 		}
 		else if (m[2]) { var b = document.createElement("strong"); b.textContent = m[2].slice(2, -2); parent.appendChild(b); }
 		else if (m[3]) webLink(parent, m[3], m[3]);
-		else if (m[4] && THREAD_LINK.test(m[5])) threadLink(parent, m[4], THREAD_LINK.exec(m[5])[1]);
+		else if (m[4] && m[5].indexOf("brij:thread/") === 0) threadLink(parent, m[4], m[5]);
 		else if (m[4]) {
 			var threadDoc = /^\/api\/doc\/[0-9a-f-]{36}\?thread=[0-9a-f-]{36}$/i.test(m[5]) ? m[5] : null;
 			var to = threadDoc || (/^https?:\/\//i.test(m[5]) ? null : heroMd(m[5]));
@@ -4457,6 +4461,12 @@ window.brijOpenThread = function (id) {
 	if (typeof Fold !== "undefined" && Fold.folded(id)) Fold.set(id, false);
 	renderFeed();
 	setTimeout(function () { var n = document.querySelector('[data-thread="' + id + '"]'); if (n) n.scrollIntoView({ block: "start", behavior: "smooth" }); }, 50);
+};
+// Whether brij knows a thread with this id: a thread link (RICH's threadLink) links only to one it does (brij#185).
+window.brijKnowsThread = function (id) {
+	if (typeof id !== "string") return false;
+	if (Object.prototype.hasOwnProperty.call(S.threads, id)) return true;
+	return threadList().some(function (t) { return t.id === id; });
 };
 // Below 900 px the left frame is hidden, so it opens as a full-screen sheet over the chat: from the
 // header's Katy button or a reader link; Close or Esc goes back to the chat, which stays inert meanwhile. A new approve

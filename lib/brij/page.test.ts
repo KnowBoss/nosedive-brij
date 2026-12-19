@@ -4653,26 +4653,70 @@ test("page: the composer's tab strip is a tablist the keyboard works: arrows, Ho
 	assert.equal(t.strip(), "[New thread] | Flaky test fixed");
 });
 
-test("page: a [title](brij:thread/<id>) link in the chat opens its thread through brijOpenThread; with no opener it reads as its title (brij#160)", () => {
-	const html = page("n");
-	assert.ok(html.includes("else if (m[4] && THREAD_LINK.test(m[5])) threadLink(parent, m[4], THREAD_LINK.exec(m[5])[1]);"));
+const KNOWN_THREAD = "0193f6a2-7c1e-7b40-9a3d-5e8f1c2b4d60";
+const runThreadLinks = (opener: unknown, knows: unknown = (id: string) => id === KNOWN_THREAD, parent: unknown = null) => {
 	const dom = fakeDom();
 	const doc = { createElement: (tag: string) => dom.el(tag), createTextNode: (t: string) => Object.assign(dom.el("#text"), { own: t }) };
+	const inline = new Function("document", "brijOpenThread", "brijKnowsThread", "window", `${RICH}; return inline;`)(doc, opener, knows, { parent }) as (p: FakeEl, t: string) => void;
+	return (text: string) => { const p = dom.el("div"); inline(p, text); return p; };
+};
+
+test("page: a [title](brij:thread/<id>) link in the chat opens its thread through brijOpenThread; with no opener it reads as its title (brij#160)", () => {
+	const html = page("n");
+	assert.ok(html.includes('else if (m[4] && m[5].indexOf("brij:thread/") === 0) threadLink(parent, m[4], m[5]);'));
 	const opened: string[] = [];
-	const run = (opener: unknown) => new Function("document", "brijOpenThread", "window", `${RICH}; return inline;`)(doc, opener, { parent: null }) as (p: FakeEl, t: string) => void;
-	const p = dom.el("div");
-	run((id: string) => opened.push(id))(p, "1. [Fix the flaky test](brij:thread/01a2-b_c.d:e): fixed. And [bad](brij:thread/x y) stays.");
+	const p = runThreadLinks((id: string) => opened.push(id))(`1. [Fix the flaky test](brij:thread/${KNOWN_THREAD}): fixed. And [bad](brij:thread/x y) stays.`);
 	const a = p.childNodes[1]!;
-	assert.deepEqual([a.tagName, a.textContent, a.attrs["data-open-thread"], a.className], ["A", "Fix the flaky test", "01a2-b_c.d:e", "threadlink"]);
+	assert.deepEqual([a.tagName, a.textContent, a.attrs["data-open-thread"], a.className], ["A", "Fix the flaky test", KNOWN_THREAD, "threadlink"]);
 	let prevented = false;
 	a.onclick!({ button: 0, preventDefault: () => { prevented = true; } });
-	assert.deepEqual([opened, prevented], [["01a2-b_c.d:e"], true], "a plain click opens the thread in brij");
+	assert.deepEqual([opened, prevented], [[KNOWN_THREAD], true], "a plain click opens the thread in brij");
 	a.onclick!({ button: 0, ctrlKey: true, preventDefault: () => {} });
 	assert.equal(opened.length, 1, "a modified click is the browser's");
 	assert.ok(p.textContent.endsWith("And [bad](brij:thread/x y) stays."), "no id, no link");
-	const q = dom.el("div");
-	run(undefined)(q, "[Fix the flaky test](brij:thread/abc)");
+	const q = runThreadLinks(undefined)(`[Fix the flaky test](brij:thread/${KNOWN_THREAD})`);
 	assert.deepEqual([q.childNodes.length, q.textContent], [1, "Fix the flaky test"], "no opener (outside brij's chat): the title, as text");
+	// In brij's frame, the parent's opener and knower.
+	const framed: string[] = [];
+	const top = { brijOpenThread: (id: string) => framed.push(id), brijKnowsThread: (id: string) => id === KNOWN_THREAD };
+	const f = runThreadLinks(undefined, undefined, top)(`[Fix the flaky test](brij:thread/${KNOWN_THREAD}) and [Gone](brij:thread/0193f6a2-0000-7000-8000-000000000000)`);
+	f.childNodes[0]!.onclick!({ button: 0, preventDefault: () => {} });
+	assert.deepEqual([f.childNodes[0]!.tagName, framed, f.childNodes.length, f.textContent], ["A", [KNOWN_THREAD], 3, "Fix the flaky test and Gone"], "the frame links only the thread its parent knows");
+});
+
+test("page: a malformed, forged or unknown brij:thread/ target opens nothing and reads as its link text (brij#185)", () => {
+	const opened: string[] = [];
+	const asked: string[] = [];
+	const render = runThreadLinks((id: string) => opened.push(id), (id: string) => { asked.push(id); return id === KNOWN_THREAD; });
+	for (const target of [
+		"abc",
+		"01a2-b_c.d:e",
+		`${KNOWN_THREAD}x`,
+		`${KNOWN_THREAD}/../x`,
+		`${KNOWN_THREAD.slice(0, -1)}`,
+		`${KNOWN_THREAD}%22onclick`,
+		"javascript:void0",
+		"",
+		"0193f6a2-0000-7000-8000-000000000000", // well formed, but no thread brij knows
+	]) {
+		const p = render(`see [the plan](brij:thread/${target}) now`);
+		assert.deepEqual([p.childNodes.length, p.textContent], [3, "see the plan now"], `brij:thread/${target}: the link text, plain`);
+		assert.ok(p.childNodes.every((n) => n.tagName !== "A" && !n.onclick), `brij:thread/${target}: nothing to click`);
+	}
+	assert.equal(opened.length, 0, "nothing opened");
+	assert.deepEqual(asked, ["0193f6a2-0000-7000-8000-000000000000"], "only a well-formed id is looked up; an unknown one stays text");
+	// An opener with no way to tell which threads brij knows (an older parent page) links nothing.
+	const blind = runThreadLinks((id: string) => opened.push(id), null)(`[the plan](brij:thread/${KNOWN_THREAD})`);
+	assert.deepEqual([blind.childNodes.length, blind.childNodes[0]!.tagName, blind.textContent, opened], [1, "#TEXT", "the plan", []]);
+});
+
+test("page: brijKnowsThread knows a thread brij has state or messages for, and nothing else (brij#185)", () => {
+	const html = page("n");
+	const src = html.slice(html.indexOf("// Whether brij knows a thread with this id"), html.indexOf("// Below 900 px the left frame is hidden"));
+	const S = { threads: { [KNOWN_THREAD]: { state: "resolved" } } as Record<string, unknown> };
+	const win: Record<string, (id: unknown) => boolean> = {};
+	new Function("window", "S", "threadList", `${src}`)(win, S, () => [{ id: "0193f6a2-1111-7000-8000-000000000001" }]);
+	assert.deepEqual([KNOWN_THREAD, "0193f6a2-1111-7000-8000-000000000001", "0193f6a2-0000-7000-8000-000000000000", "__proto__", 42].map((id) => win.brijKnowsThread!(id)), [true, true, false, false, false]);
 });
 
 // Moot fixes on PR 163: a reply never goes to a thread that closed meanwhile, and a closed thread takes its tab with it.
