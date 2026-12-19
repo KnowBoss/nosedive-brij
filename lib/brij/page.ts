@@ -184,21 +184,29 @@ button.approve{background:var(--ok);color:var(--on);border-color:var(--ok)}butto
 export const RICH = String.raw`
 var BT = String.fromCharCode(96);
 var FENCE = BT + BT + BT;
-// The brij:thread/ link rule, in one place (brij#185, #191). A thread link's target is THREAD_LINK and then anything up
-// to the link's balanced closing parenthesis (spaces and parentheses, two deep, included), so INLINE hands threadLink
-// the whole target and a malformed one reads as its link text, never its markup. threadTarget reads a target: null when
-// it isn't a thread link's, else { id }, the id null unless well formed: a lowercase UUID, as katy mints them and as
-// brijKnowsThread matches them exactly (an uppercase one names no thread brij knows).
+// The brij:thread/ link rule, in one place (brij#185, #190, #191). A thread link is "[label](brij:thread/<id>)". INLINE
+// finds its start, the label and "](" THREAD_LINK; the label may hold balanced brackets and backslash escapes, as katy
+// writes titles ("[\[CI\] Fix build](...)"), and reads unescaped. threadTarget then reads the target from there to the
+// link's balanced closing parenthesis, at any depth; unbalanced, to the line's last ")", else to the line's end. So
+// threadLink gets the whole target, and a malformed one reads as its label, never its markup or a link inside it. The id
+// is the target only when it is a lowercase UUID, as katy mints them and as brijKnowsThread matches them exactly.
 var THREAD_LINK = "brij:thread/";
 var THREAD_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-function threadTarget(target) {
-	target = String(target || "");
-	if (target.indexOf(THREAD_LINK) !== 0) return null;
-	var id = target.slice(THREAD_LINK.length);
-	return { id: THREAD_ID.test(id) ? id : null };
+var LABEL_ESC = /\\([!-\/:-@\[-\x60{-~])/g;
+// The target that starts at text[from] (just past THREAD_LINK): { id, the id or null; end, the index past the link }.
+function threadTarget(text, from) {
+	var depth = 0, close = -1, i = from;
+	for (; i < text.length && text.charAt(i) !== "\n"; i++) {
+		var c = text.charAt(i);
+		if (c === "(") depth++;
+		else if (c === ")") { if (!depth) { close = i; break; } depth--; close = i; }
+	}
+	var to = close >= 0 ? close : i;
+	var target = text.slice(from, to);
+	return { id: THREAD_ID.test(target) ? target : null, end: close >= 0 ? close + 1 : i };
 }
-// A link's target has no spaces or parentheses, but a thread link's may (above).
-var INLINE = new RegExp("(" + BT + "[^" + BT + "\\n]+" + BT + ")|(\\*\\*[^*\\n]+\\*\\*)|(https?://[^\\s<>]*[^\\s<>.,;:!?)\\]'\"])|\\[([^\\]\\n]+)\\]\\((" + THREAD_LINK + "(?:[^()\\n]|\\((?:[^()\\n]|\\([^()\\n]*\\))*\\))*|[^\\s()]+)\\)|((?<![\\w/.:@-])(?:\\.\\/|\\/)?[\\w-][\\w.-]*(?:\\/[\\w.-]+)*\\.md)(?![\\w/-])", "g");
+// A link's target has no spaces or parentheses; a thread link's is read by threadTarget (above).
+var INLINE = new RegExp("(" + BT + "[^" + BT + "\\n]+" + BT + ")|(\\*\\*[^*\\n]+\\*\\*)|(https?://[^\\s<>]*[^\\s<>.,;:!?)\\]'\"])|\\[((?:\\\\[^\\n]|[^\\[\\]\\\\\\n]|\\[(?:\\\\[^\\n]|[^\\[\\]\\\\\\n])*\\])+)\\]\\(" + THREAD_LINK.replace(/\W/g, "\\$&") + "|\\[([^\\]\\n]+)\\]\\(([^\\s()]+)\\)|((?<![\\w/.:@-])(?:\\.\\/|\\/)?[\\w-][\\w.-]*(?:\\/[\\w.-]+)*\\.md)(?![\\w/-])", "g");
 // A path to a hero .md, as /read/<path>, or null: relative to the hero (a leading ./ dropped), or absolute under HERO.
 function heroMd(p) {
 	p = String(p || "");
@@ -292,16 +300,21 @@ function inline(parent, text) {
 		}
 		else if (m[2]) { var b = document.createElement("strong"); b.textContent = m[2].slice(2, -2); parent.appendChild(b); }
 		else if (m[3]) webLink(parent, m[3], m[3]);
-		else if (m[4] && (t = threadTarget(m[5]))) threadLink(parent, m[4], t.id);
 		else if (m[4]) {
-			var threadDoc = /^\/api\/doc\/[0-9a-f-]{36}\?thread=[0-9a-f-]{36}$/i.test(m[5]) ? m[5] : null;
-			var to = threadDoc || (/^https?:\/\//i.test(m[5]) ? null : heroMd(m[5]));
-			if (to) readLink(parent, m[4], to);
-			else if (/^https?:\/\//i.test(m[5])) webLink(parent, m[4], m[5]);
+			// A thread link: its target runs past the match, so the scan goes on after it.
+			t = threadTarget(text, INLINE.lastIndex);
+			threadLink(parent, m[4].replace(LABEL_ESC, "$1"), t.id);
+			INLINE.lastIndex = t.end;
+		}
+		else if (m[5]) {
+			var threadDoc = /^\/api\/doc\/[0-9a-f-]{36}\?thread=[0-9a-f-]{36}$/i.test(m[6]) ? m[6] : null;
+			var to = threadDoc || (/^https?:\/\//i.test(m[6]) ? null : heroMd(m[6]));
+			if (to) readLink(parent, m[5], to);
+			else if (/^https?:\/\//i.test(m[6])) webLink(parent, m[5], m[6]);
 			else parent.appendChild(document.createTextNode(m[0]));
 		}
-		else { var md = heroMd(m[6]); if (md) readLink(parent, m[6], md); else parent.appendChild(document.createTextNode(m[6])); }
-		last = m.index + m[0].length;
+		else { var md = heroMd(m[7]); if (md) readLink(parent, m[7], md); else parent.appendChild(document.createTextNode(m[7])); }
+		last = INLINE.lastIndex;
 	}
 	if (last < text.length) parent.appendChild(document.createTextNode(text.slice(last)));
 }
