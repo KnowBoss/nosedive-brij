@@ -3,7 +3,7 @@
 // katy-rpc 1.28.12); brij shows the toggle on /katy, sets it over its rpc, and marks a card Katy hasn't reviewed yet
 // ("Katy reviewing…"), or one that expired before Katy did. An older katy has none of it: no toggle, cards as before.
 
-import type { PrefPart } from "./katy-layout.ts";
+import type { PrefPart } from "./pref-part.ts";
 
 /** The katy-rpc version that has `approval-review` and sends `approvalReview` and each card's `reviewed`. */
 export const APPROVAL_REVIEW = [1, 28, 12] as const;
@@ -30,7 +30,7 @@ const SUM_OFF = "Katy doesn't review cards";
 export function reviewPref(review: ApprovalReview): PrefPart | null {
 	if (!review) return null;
 	return {
-		html: `<div data-testid="katy-review"><label class="review" for="reviewtoggle"><input type="checkbox" id="reviewtoggle" data-testid="katy-review-toggle"${review.on ? " checked" : ""} aria-describedby="reviewsay" data-sum-on="${SUM_ON}" data-sum-off="${SUM_OFF.replace("'", "&#39;")}"> Katy reviews approval cards</label><p class="mute" id="reviewsay" data-testid="katy-review-say" data-on="${SAY_ON}" data-off="${SAY_OFF}">${review.on ? SAY_ON : SAY_OFF}</p></div>`,
+		html: `<div data-testid="katy-review"><label class="review" for="reviewtoggle"><input type="checkbox" id="reviewtoggle" data-testid="katy-review-toggle"${review.on ? " checked" : ""} aria-describedby="reviewsay" data-sum-on="${SUM_ON}" data-sum-off="${SUM_OFF.replace("'", "&#39;")}" disabled> Katy reviews approval cards</label><p class="mute" id="reviewsay" data-testid="katy-review-say" data-on="${SAY_ON}" data-off="${SAY_OFF}">${review.on ? SAY_ON : SAY_OFF}</p></div>`,
 		sum: review.on ? SUM_ON : SUM_OFF,
 	};
 }

@@ -5,7 +5,7 @@
 // when the pilot turns it on, plays a short sound (off by default, kept per pilot in this browser). `/katy` shows those
 // settings and, from a katy that has it, the approve wait, set over katy:approve-wait.
 
-import type { PrefPart } from "./katy-layout.ts";
+import type { PrefPart } from "./pref-part.ts";
 
 /** The katy-rpc version that has `approve-wait`, and the deny-and-Decide on a card that runs out of time. */
 export const APPROVE_WAIT = [1, 28, 19] as const;
@@ -48,7 +48,7 @@ export function waitPref(wait: ApproveWait): PrefPart | null {
  */
 export function alertPrefs(): PrefPart[] {
 	return [
-		{ html: `<div data-testid="katy-card-alerts"><label class="review" for="soundtoggle"><input type="checkbox" id="soundtoggle" data-testid="katy-sound-toggle"> Play a sound for each new card</label> <button type="button" id="soundtest" data-testid="katy-sound-test">Test sound</button><p class="mute">Off unless you turn it on; this browser keeps it for you.</p></div>`, sum: "sound off" },
+		{ html: `<div data-testid="katy-card-alerts"><label class="review" for="soundtoggle"><input type="checkbox" id="soundtoggle" data-testid="katy-sound-toggle" disabled> Play a sound for each new card</label> <button type="button" id="soundtest" data-testid="katy-sound-test" disabled data-off>Test sound</button><p class="mute">Off unless you turn it on; this browser keeps it for you.</p></div>`, sum: "sound off" },
 		{ html: `<div data-testid="katy-notify"><p class="mute" id="notifysay" data-testid="katy-notify-say">Browser notifications for new cards: checking…</p><button type="button" id="notifyask" data-testid="katy-notify-ask" hidden>Allow notifications</button></div>`, sum: "" },
 	];
 }

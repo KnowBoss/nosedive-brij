@@ -142,6 +142,7 @@ test("katy layout markup: each heading a disclosure button with aria-expanded an
 	assert.ok(KATY_LAYOUT_CSS.includes(".pane:not(.shut) .sum:not(.always){display:none}"), "an open pane's summary hides, Team's stays");
 	assert.ok(KATY_LAYOUT_CSS.includes("@media (prefers-reduced-motion:reduce){.pane .disc svg{transition:none}}"));
 	assert.ok(KATY_LAYOUT_CSS.includes("@media (pointer:coarse),(max-width:520px){\n.pane .mv,.pane .grip{width:40px;height:40px;"), "touch-sized controls at 390 px");
+	assert.ok(KATY_LAYOUT_CSS.includes("#top .lay{order:1}#top .sess{order:2;flex-basis:100%}"), "at 390 px, Reset layout stays on the first line beside the state; the session wraps under them");
 	assert.ok(KATY_LAYOUT_CSS.includes(".pane .grip{cursor:grab;touch-action:none;"), "a finger drags the grip without scrolling the page");
 	assert.doesNotThrow(() => new Function(KATY_LAYOUT_JS));
 	assert.ok(!KATY_LAYOUT_JS.includes("uiPush") && !KATY_LAYOUT_JS.includes("fetch("), "kept in this browser only: never synced, never sent");
