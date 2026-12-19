@@ -229,8 +229,10 @@ test("sweepRequest: the pilot's line and Katy's instruction: numbered keep-or-cl
 test("sweepRequest: parked threads leave the rows for one compact Parked line; only parked ones in view make a sweep of parked threads", async () => {
 	const { sweepRequest } = await import("./chat.ts");
 	const r = sweepRequest([{ id: "t1", title: "is the deploy done?" }, { id: "p1", title: "an idea: " + "y".repeat(60), parked: true }, { id: "t2", title: "review the PR" }, { id: "p2", title: "a spec", parked: true }], "open threads in launchpad");
-	assert.ok(r.instruction.endsWith(`\n\nThreads (open threads in launchpad):\n1. t1: is the deploy done?\n2. t2: review the PR\nParked (2): an idea: ${"y".repeat(30)}…, a spec`), "the rows are the threads in play, numbered as before; the titles cut short");
-	assert.ok(r.instruction.includes("carry that line into your proposal as it is, and review them row by row only in a sweep of parked threads"));
+	assert.ok(r.instruction.endsWith(`\n\nThreads (open threads in launchpad):\n1. t1: is the deploy done?\n2. t2: review the PR\nParked (2): [an idea: ${"y".repeat(30)}…](brij:thread/p1), [a spec](brij:thread/p2)`), "the rows are the threads in play, numbered as before; each parked title cut short and already a thread link (brij#185)");
+	assert.ok(r.instruction.includes("The Parked line after the list names threads kept for later, each title already a thread link: leave them out of the rows, carry that line into your proposal as it is, and review them row by row only in a sweep of parked threads"));
+	const bracket = sweepRequest([{ id: "t1", title: "a" }, { id: "p1", title: "[draft] the ]] plan", parked: true }], "s");
+	assert.ok(bracket.instruction.endsWith("\nParked (1): [(draft) the )) plan](brij:thread/p1)"), "brackets in a title can't end its link early");
 	assert.ok(!r.instruction.includes("This is a sweep of parked threads"));
 	assert.equal(r.text, "Sweep: review these 2 threads (open threads in launchpad; 2 parked listed apart) and propose keep or close for each", "the count is the numbered rows'; the parked named apart");
 	assert.equal(sweepRequest([{ id: "t1", title: "a" }, { id: "p1", title: "b", parked: true }], "s").text, "Sweep: review this thread (s; 1 parked listed apart) and propose keep or close for each");
