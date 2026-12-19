@@ -39,6 +39,14 @@ test("the page: a new card notifies (once granted, while brij isn't in front), b
 	assert.deepEqual(ids(fresh.freshCards([{ id: "b" }, { id: "c" }, { id: "c" }])), ["c"]);
 	assert.ok(p.includes('if (notifyState() !== "granted") return;'), "no notification without the pilot's grant");
 	assert.ok(p.includes('tag: "brij-card-" + a.id, silent: true });'), "a silent notification: the opt-in chime is the only sound");
+	// cardNotification, run: the call in the body only from a katy that scrubs before it clips (1.28.19).
+	const shown: { title: string; body: string }[] = [];
+	const notifyOf = (brij: Record<string, unknown>) => new Function("S", "Notification", "document", "window", "notifyState", `${p.slice(p.indexOf("function cardNotification("), p.indexOf("// The tab's icon"))}; return cardNotification;`)(
+		{ brij }, function (this: unknown, title: string, o: { body: string }) { shown.push({ title, body: o.body }); return { close() {} }; }, { visibilityState: "hidden" }, { focus() {} }, () => "granted",
+	) as (a: Record<string, unknown>) => void;
+	notifyOf({ keepsExpired: true })({ id: "c1", askerShort: "ada", summary: "run `git push`" });
+	notifyOf({})({ id: "c2", askerShort: "ada", summary: "run `curl https://bob:hunt`" });
+	assert.deepEqual(shown, [{ title: "Approve? ada asks", body: "run `git push`" }, { title: "Approve? ada asks", body: "An approval card waits in brij" }]);
 	assert.ok(!/Notification\.requestPermission/.test(p), "the main page never asks for notifications");
 	assert.ok(p.includes("if (cardSoundOn()) cardChime();"), "the sound only when on");
 	assert.ok(p.includes('function cardSoundOn() { try { return localStorage.getItem(cardSoundKey()) === "on"; } catch (e) { return false; } }'), "off by default: on only once set");
