@@ -3835,6 +3835,30 @@ test("/katy shows a blocked agent (its card waiting over 2 minutes); a roster wi
 	assert.match(html, /data-agent="ada-voss"[^]*?<span class="st blocked" data-testid="katy-blocked" title="Its approval card has waited since 3 min ago: it waits for you; in Tidy katy fills a free slot meanwhile">blocked<\/span>/);
 });
 
+/**
+ * The first element in `html` whose start tag has `attr="value"`, wherever the attribute sits in the tag (nosedive-brij#187):
+ * its tag, its attributes (as written, still escaped), its content and the whole of it, the end found by counting the
+ * same tag's nesting. Null when there's none.
+ */
+function tagged(html: string, attr: string, value: string): { tag: string; attrs: Record<string, string>; inner: string; outer: string } | null {
+	const starts = /<([a-z][a-z0-9]*)\b([^>]*)>/g;
+	for (let m = starts.exec(html); m; m = starts.exec(html)) {
+		const attrs = Object.fromEntries([...m[2]!.matchAll(/([\w-]+)="([^"]*)"/g)].map((a) => [a[1]!, a[2]!]));
+		if (attrs[attr] !== value) continue;
+		const tag = m[1]!;
+		const open = m.index + m[0].length;
+		const edges = new RegExp(`<(/?)${tag}\\b[^>]*>`, "g");
+		edges.lastIndex = open;
+		let depth = 1;
+		for (let e = edges.exec(html); e; e = edges.exec(html)) {
+			depth += e[1] ? -1 : 1;
+			if (!depth) return { tag, attrs, inner: html.slice(open, e.index), outer: html.slice(m.index, e.index + e[0].length) };
+		}
+		return null;
+	}
+	return null;
+}
+
 // A busy agent waiting on background work of its own carries `waiting` (katy-rpc 1.27.5, nosedive-brij#153); an idle one
 // whose wait timed out carries `staleWait`. /katy shows a chip and a quiet note, their state in their text.
 test("/katy shows a waiting agent's chip with what and age, an idle one's stale wait as a note, and neither without them", async () => {
@@ -3864,28 +3888,35 @@ test("/katy shows a waiting agent's chip with what and age, an idle one's stale 
 	// An element's accessible name, as accname computes it for these: a role that can be named (a generic span or a p
 	// can't), then its aria-labelledby, here its own id, so the text of its own content (hidden `.sr` text counts, a title
 	// doesn't).
-	const accName = (attrs: string, inner: string) => {
-		const role = /\brole="([^"]+)"/.exec(attrs)?.[1];
+	const accName = (el: { attrs: Record<string, string>; inner: string }) => {
+		const role = el.attrs.role;
 		assert.ok(role && ["note", "group", "status", "region"].includes(role), `a nameable role, not ${role}`);
-		const id = /\bid="([^"]+)"/.exec(attrs)?.[1];
-		assert.equal(/\baria-labelledby="([^"]+)"/.exec(attrs)?.[1], id, "named by aria-labelledby, its own id");
-		return text(inner);
+		assert.equal(el.attrs["aria-labelledby"], el.attrs.id, "named by aria-labelledby, its own id");
+		return text(el.inner);
 	};
-	const row = (name: string) => new RegExp(`<li class="agent [^"]*" data-testid="katy-agent" data-agent="${name}"[^]*?</li>`).exec(html)![0];
-	const chip = /<span (class="st waiting" id="katy-wait-ada-voss"[^>]*)>([^]*?<\/time><\/span>)<\/span>/.exec(row("ada-voss"))!;
+	const row = (name: string) => tagged(html, "data-agent", name)!.outer;
+	const chip = tagged(row("ada-voss"), "id", "katy-wait-ada-voss")!;
 	assert.ok(chip, "ada-voss's row has the chip");
+	assert.deepEqual([chip.tag, chip.attrs.class, chip.attrs["data-testid"]], ["span", "st waiting", "katy-waiting"]);
 	// Readable without colour: it names itself from its own content, the state, what, age and since when, visible but for
-	// the start (`.sr`); the age never wraps away from its dot; the tooltip says it too.
-	assert.match(chip[1]!, /\baria-labelledby="katy-wait-ada-voss"/);
-	assert.equal(accName(chip[1]!, chip[2]!), `waiting: CI on 1c4dcf6 · 4m, since ${utc(since)}`);
-	assert.ok(chip[2]!.startsWith(`waiting: CI on 1c4dcf6 <span class="age">· 4m</span><span class="sr">, since <time datetime="${since}">`), chip[2]);
-	assert.equal(/\btitle="([^"]*)"/.exec(chip[1]!)![1], `Waiting on CI on 1c4dcf6, since ${since} (4 min ago): background work of its own; Katy counts it busy until that work ends`);
-	const note = /<p (class="note mute" id="katy-stale-iris-quill"[^>]*)>([^]*?)<\/p>/.exec(row("iris-quill"))!;
+	// the start (`.sr`); the age never wraps away from its dot, and /katy's script moves it on (data-since); the tooltip
+	// words since when as the accessible name does, never a raw ISO string.
+	assert.equal(accName(chip), `waiting: CI on 1c4dcf6 · 4m, since ${utc(since)}`);
+	const chipAge = tagged(chip.inner, "class", "age")!;
+	assert.deepEqual([chipAge.attrs["data-since"], chipAge.attrs["data-age"], text(chipAge.inner)], [since, "chip", "· 4m"]);
+	assert.equal(text(tagged(chip.inner, "class", "sr")!.inner), `, since ${utc(since)}`);
+	assert.equal(tagged(chip.inner, "datetime", since)?.tag, "time");
+	assert.equal(text(chip.attrs.title!), `Waiting on CI on 1c4dcf6, since ${utc(since)}: background work of its own; Katy counts it busy until that work ends`);
+	const note = tagged(row("iris-quill"), "id", "katy-stale-iris-quill")!;
 	assert.ok(note, "iris-quill's row has the note");
-	assert.match(note[1]!, /\baria-labelledby="katy-stale-iris-quill"/);
-	assert.equal(accName(note[1]!, note[2]!), `wait went stale: VM <booting>, waiting since ${utc(since)}, stale since ${utc(at)}`);
-	assert.ok(note[2]!.startsWith('wait went stale: VM &lt;booting&gt;<span class="sr">'), note[2]);
-	assert.match(/\btitle="([^"]*)"/.exec(note[1]!)![1]!, /^It waited on VM &lt;booting&gt; since [^"]+, until Katy&#39;s waiting timeout turned it idle 30 min ago$/);
+	assert.deepEqual([note.tag, note.attrs.class, note.attrs["data-testid"]], ["p", "note mute", "katy-stale-wait"]);
+	// On a touch screen too (no tooltip): when it went stale is in plain sight, with its age, and moves on.
+	assert.equal(accName(note), `wait went stale: VM <booting> · 30m ago, waiting since ${utc(since)}, stale since ${utc(at)}`);
+	assert.equal(text(note.inner.replace(tagged(note.inner, "class", "sr")!.outer, "")), "wait went stale: VM <booting> · 30m ago", "visible text");
+	const noteAge = tagged(note.inner, "class", "age")!;
+	assert.deepEqual([noteAge.attrs["data-since"], noteAge.attrs["data-age"]], [at, "note"]);
+	assert.equal(text(note.attrs.title!), `It waited on VM <booting> since ${utc(since)}, until Katy's waiting timeout turned it idle at ${utc(at)}`);
+	for (const t of [chip.attrs.title!, note.attrs.title!]) assert.doesNotMatch(t, /\d{4}-\d\d-\d\dT/, "no raw ISO in a tooltip");
 	// Neither in any other row.
 	for (const n of ["milo-hart", "otto-marsh", "nell-keane", "felix-lund", "june-pryce"]) assert.doesNotMatch(row(n), /katy-waiting|katy-stale-wait/, n);
 	// An older katy (no waiting field): no chip, no note.
@@ -3905,6 +3936,37 @@ test("shortAge says a chip's age: <1m, minutes, hours, days, and nothing for a d
 	assert.equal(shortAge(new Date(now + 60_000).toISOString(), now), "<1m");
 	assert.equal(shortAge("not a date", now), "");
 	assert.equal(shortAge(null, now), "");
+});
+
+// nosedive-brij#187: between roster draws and reloads (a reload waits while the pilot types; roster events may stop),
+// /katy's script moves each waiting chip's and stale note's age on, counted as shortAge counts, while it is shown.
+test("/katy's script moves a waiting chip's and a stale note's age on between roster draws, as shortAge counts, only while shown", async () => {
+	const { shortAge, KATY_AGE_TICK_MS } = await import("./page.ts");
+	const now = Date.now();
+	// Off each rounding edge by 20 s, so the few ms the test takes can't tip one.
+	const offsets = [20_000, 50_000, 7 * 60_000 + 20_000, 59 * 60_000 + 20_000, 2 * 3_600_000 + 20_000, 47 * 3_600_000, 3 * 86_400_000];
+	const iso = (ms: number) => new Date(now - ms).toISOString();
+	const spans = offsets.flatMap((ms) => [poolEl("SPAN", { "data-since": iso(ms), "data-age": "chip" }, [], { textContent: "· stale" }), poolEl("SPAN", { "data-since": iso(ms), "data-age": "note" }, [], { textContent: "· stale" })]);
+	const odd = poolEl("SPAN", { "data-since": "not a date", "data-age": "chip" }, [], { textContent: "· 4m" });
+	const body = poolEl("BODY", {}, [...spans, odd]);
+	const document = { visibilityState: "visible", activeElement: null, getElementById: () => null, querySelector: (q: string) => body.querySelector(q), querySelectorAll: (q: string) => body.querySelectorAll(q), addEventListener() {} };
+	const intervals: [() => void, number][] = [];
+	new Function("window", "document", "location", "setInterval", "askPilot", "sessionStorage", "setTimeout", "navigator", KATY_JS)({}, document, { reload() {} }, (f: () => void, ms: number) => intervals.push([f, ms]), () => Promise.resolve(true), { getItem: () => null, setItem() {} }, () => 0, {});
+	const tick = intervals.find(([, ms]) => ms === KATY_AGE_TICK_MS)?.[0];
+	assert.ok(tick && KATY_AGE_TICK_MS < KATY_RELOAD_MS, "a tick of its own, more often than the reload");
+	document.visibilityState = "hidden";
+	tick!();
+	assert.ok(spans.every((s) => s.textContent === "· stale"), "hidden: nothing moves");
+	document.visibilityState = "visible";
+	tick!();
+	const t = Date.now();
+	const want = offsets.flatMap((ms) => {
+		const s = shortAge(iso(ms), t);
+		return [`· ${s}`, `· ${s === "<1m" ? "just now" : `${s} ago`}`];
+	});
+	assert.deepEqual(spans.map((s) => s.textContent), want);
+	assert.deepEqual(want.slice(0, 6), ["· <1m", "· just now", "· 1m", "· 1m ago", "· 7m", "· 7m ago"]);
+	assert.equal(odd.textContent, "· 4m", "a since that doesn't parse is left as drawn");
 });
 
 // Parked threads (katy-rpc 1.26.68): ideas or specs kept for later, out of the sweep's way.

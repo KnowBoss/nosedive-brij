@@ -4996,7 +4996,7 @@ section{padding:10px 16px}.mute{color:var(--mute)}a{color:var(--accent)}
 .agent .head{display:flex;flex-wrap:wrap;gap:8px;align-items:baseline}.agent .name{font-weight:600}
 .agent .st{font-size:12px;border-radius:9px;padding:0 7px;border:1px solid var(--line);color:var(--mute)}.agent .st.blocked{border-color:var(--warn);color:var(--warn)}
 .agent.busy .st{color:var(--on);background:var(--busy);border-color:var(--busy)}
-.agent.busy .st.waiting{min-width:0;max-width:100%;overflow-wrap:anywhere;color:var(--ink);background:none;border-style:dashed}.agent .st.waiting .age{white-space:nowrap}
+.agent.busy .st.waiting{min-width:0;max-width:100%;overflow-wrap:anywhere;color:var(--ink);background:none;border-style:dashed}.agent .st.waiting .age,.agent .note .age{white-space:nowrap}
 .agent .when{margin-left:auto;font-size:12px;color:var(--mute)}
 .agent dl{display:grid;grid-template-columns:max-content 1fr;gap:2px 10px;margin:6px 0 0;font-size:13px}
 .agent dt{color:var(--mute)}.agent dd{margin:0;overflow-wrap:anywhere}.agent code{font-size:12px}
@@ -5042,6 +5042,8 @@ button:focus-visible,summary:focus-visible,a:focus-visible{outline:2px solid var
 
 /** How often `/katy` reloads itself while shown: each load reads katy:agents and katy:status (the latter costly). */
 export const KATY_RELOAD_MS = 60_000;
+/** How often `/katy` moves on its waiting chips' and stale notes' ages while shown, between reloads and roster draws. */
+export const KATY_AGE_TICK_MS = 15_000;
 // /katy's script: Hire and Fire through brij's page (the frame's parent, same origin), and the reload while shown; a
 // doc's copy button, an expanded task kept open across reloads, and the pool redrawn in place when brij's page hands it
 // a new one (brijRoster, from brij's `roster` event).
@@ -5193,6 +5195,24 @@ export const KATY_JS = String.raw`
 		try { var f = window.frameElement; if (f && typeof f.getClientRects === "function" && !f.getClientRects().length) return false; } catch (e) {}
 		return true;
 	}
+	// A waiting chip's age and a stale note's (nosedive-brij#187) move on between roster draws and reloads (a reload
+	// waits while the pilot types, and roster events may stop): counted as page.ts's shortAge counts, from data-since.
+	function shortAge(iso, now) {
+		var t = Date.parse(iso);
+		if (!isFinite(t)) return "";
+		var m = Math.max(0, Math.round((now - t) / 60000));
+		return m < 1 ? "<1m" : m < 60 ? m + "m" : m < 2880 ? Math.round(m / 60) + "h" : Math.round(m / 1440) + "d";
+	}
+	function tickAges() {
+		var now = Date.now();
+		document.querySelectorAll("[data-since]").forEach(function (s) {
+			var short = shortAge(s.getAttribute("data-since"), now);
+			if (!short) return;
+			var text = "· " + (s.getAttribute("data-age") === "note" ? (short === "<1m" ? "just now" : short + " ago") : short);
+			if (s.textContent !== text) s.textContent = text;
+		});
+	}
+	setInterval(function () { if (shown()) tickAges(); }, ${KATY_AGE_TICK_MS});
 	var missed = false;
 	setInterval(function () { if (!shown()) { missed = true; return; } if (idle()) location.reload(); }, ${KATY_RELOAD_MS});
 	if (typeof document.addEventListener === "function") document.addEventListener("visibilitychange", function () { if (missed && shown() && idle()) location.reload(); });
@@ -5422,43 +5442,61 @@ export function shortAge(iso: string | null, now: number): string {
 	const a = age(iso, now);
 	return !a ? "" : a.n < 1 ? "<1m" : `${a.n}${a.unit === "min" ? "m" : a.unit}`;
 }
-/** A moment as a `<time>`, "2026-12-18 22:36 UTC" (the frame's clock may be elsewhere), or "" when it doesn't parse. */
-function utcTime(iso: string): string {
+/** A moment as "2026-12-18 22:36 UTC" (the frame's clock may be elsewhere), or "" when it doesn't parse. */
+function utcText(iso: string): string {
 	const t = Date.parse(iso);
 	if (!Number.isFinite(t)) return "";
 	const d = new Date(t).toISOString();
-	return `<time datetime="${esc(d)}">${d.slice(0, 10)} ${d.slice(11, 16)} UTC</time>`;
+	return `${d.slice(0, 10)} ${d.slice(11, 16)} UTC`;
+}
+/** A moment as a `<time>` worded as `utcText` words it, or "" when it doesn't parse. */
+function utcTime(iso: string): string {
+	const text = utcText(iso);
+	return text ? `<time datetime="${esc(new Date(Date.parse(iso)).toISOString())}">${text}</time>` : "";
+}
+/**
+ * An age that /katy's script moves on between roster draws (KATY_JS's tick): " · 4m" on a chip, " · 2h ago" on a note
+ * ("just now" under a minute), with the moment it counts from in `data-since`; "" when it doesn't parse.
+ */
+function tickingAge(iso: string, now: number, kind: "chip" | "note"): string {
+	const short = shortAge(iso, now);
+	if (!short) return "";
+	const text = kind === "chip" ? short : short === "<1m" ? "just now" : `${short} ago`;
+	return ` <span class="age" data-since="${esc(new Date(Date.parse(iso)).toISOString())}" data-age="${kind}">· ${esc(text)}</span>`;
 }
 /**
  * A busy agent waiting on background work of its own (katy-rpc 1.27.5; poolView keeps `waiting` on busy agents only): a
- * chip "waiting: <what> · <age>" that wraps rather than clips, and, hidden to the eye but in its accessible name, since
- * when; the tooltip says the same for the mouse. A note named by its own content (role and aria-labelledby).
+ * chip "waiting: <what> · <age>" that wraps rather than clips, its age moving on between roster draws, and, hidden to the
+ * eye but in its accessible name, since when; the tooltip words since when the same way, for the mouse. A note named by
+ * its own content (role and aria-labelledby).
  */
 function waitChip(a: PoolAgent, now: number): string {
 	const w = a.waiting;
 	if (!w) return "";
-	const short = shortAge(w.since, now);
-	const when = ago(w.since, now);
+	const sinceText = utcText(w.since);
 	const since = utcTime(w.since);
-	const tip = `Waiting on ${w.what}, since ${w.since}${when ? ` (${when})` : ""}: background work of its own; Katy counts it busy until that work ends`;
+	const tip = `Waiting on ${w.what}${sinceText ? `, since ${sinceText}` : ""}: background work of its own; Katy counts it busy until that work ends`;
 	// role="note" can be named, and aria-labelledby its own id names it from its own content: one wording, no label to drift.
 	const id = `katy-wait-${esc(a.name)}`;
-	return `<span class="st waiting" id="${id}" role="note" aria-labelledby="${id}" data-testid="katy-waiting" title="${esc(tip)}">waiting: ${esc(w.what)}${short ? ` <span class="age">· ${esc(short)}</span>` : ""}${since ? `<span class="sr">, since ${since}</span>` : ""}</span>`;
+	return `<span class="st waiting" id="${id}" role="note" aria-labelledby="${id}" data-testid="katy-waiting" title="${esc(tip)}">waiting: ${esc(w.what)}${tickingAge(w.since, now, "chip")}${since ? `<span class="sr">, since ${since}</span>` : ""}</span>`;
 }
 /**
  * An idle agent whose wait went stale (katy's waiting timeout turned it idle; poolView keeps `staleWait` on idle agents
- * only): a quiet note, for as long as katy sends it, with when the wait began and went stale in its accessible name.
+ * only): a quiet note, for as long as katy sends it, "wait went stale: <what> · 2h ago" in plain sight (a touch screen
+ * has no tooltip), the age moving on between roster draws; when the wait began and went stale in its accessible name,
+ * and in its tooltip worded the same way.
  */
 function staleNote(a: PoolAgent, now: number): string {
 	const w = a.staleWait;
 	if (!w) return "";
-	const when = ago(w.at, now);
+	const sinceText = utcText(w.since);
+	const atText = utcText(w.at);
 	const since = utcTime(w.since);
 	const at = utcTime(w.at);
-	const tip = `It waited on ${w.what} since ${w.since}, until Katy's waiting timeout turned it idle${when ? ` ${when}` : ""}`;
+	const tip = `It waited on ${w.what}${sinceText ? ` since ${sinceText}` : ""}, until Katy's waiting timeout turned it idle${atText ? ` at ${atText}` : ""}`;
 	const sr = since || at ? `<span class="sr">${since ? `, waiting since ${since}` : ""}${at ? `, stale since ${at}` : ""}</span>` : "";
 	const id = `katy-stale-${esc(a.name)}`;
-	return `<p class="note mute" id="${id}" role="note" aria-labelledby="${id}" data-testid="katy-stale-wait" title="${esc(tip)}">wait went stale: ${esc(w.what)}${sr}</p>`;
+	return `<p class="note mute" id="${id}" role="note" aria-labelledby="${id}" data-testid="katy-stale-wait" title="${esc(tip)}">wait went stale: ${esc(w.what)}${tickingAge(w.at, now, "note")}${sr}</p>`;
 }
 function poolAgent(a: PoolAgent, now: number, canFire = false): string {
 	const rows: string[] = [];
