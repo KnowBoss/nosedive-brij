@@ -69,6 +69,11 @@ per hero); Preferences starts shut, and Reset layout puts that back:
 **`/hero`**: the team's view of the hero, read from its files: its efforts with their branch, PR and lead, its repos,
 its capes with where each pin is (at main, N behind, or off main), its pilots and KATY.md.
 
+**Helm** (opt-in: `brij.helm: true` in `.nosedive/local/config.yaml`, then `brij:helm --login`): brij dials the relay at
+helm.nosedive.dev, and the pilot opens it from their helm page, end to end encrypted, after GitHub login and this brij's
+TOTP once per device. The header's Helm item shows the link and the paired devices, and the TOTP secret as a QR code on
+this machine only.
+
 How each of these behaves (threads and cards, approval cards and Katy's recommendation, Sweep and parked threads,
 search, Focus and switching, presence and auto-return, previews and restart notices, what brij keeps on disk) is in
 [How brij works](kb/01a28669-ed73-7af8-8dde-ea9e485baaf4.md).
@@ -83,6 +88,7 @@ Every command prints one line of JSON: `{"ok":true,...}`, or `{"ok":false,"error
 | [`brij:stop`](kb/01a25ba1-29dd-73a6-83bc-79fc700db339.md) | Stops the hero's brij |
 | [`brij:restart [--checkout <dir>] [--port <n>] [--dry-run] [--pilot]`](kb/01a26577-b13f-74d9-80f3-7d4157a8e0c6.md) | Stops brij and its `katy:rpc`, and starts them again on the same port and token; in Rest it only starts a brij that is down, unless the pilot asked (`--pilot`) |
 | [`brij:status`](kb/01a25ba1-2c9e-7b78-aead-6659a6de998d.md) | Whether brij runs, and its link |
+| [`brij:helm --login`, `--status`, `--revoke <device>`](kb/01a29a09-c024-7290-962b-cfa1b6a2a3ed.md) | Opens this brij from anywhere through helm (opt-in, `brij.helm: true`): signs it in to the relay, says how its link stands and which devices are paired, and revokes them |
 | [`brij:fixture [...]`](kb/01a2845b-019c-785e-948f-b3329046c33a.md) | Makes a scratch hero full of invented threads, and prints the command that serves brij on it |
 
 A cape can mount a page of its own under brij: the contract is [the mount memo](kb/01a2656f-be27-7a52-b930-59d5c698650b.md).
