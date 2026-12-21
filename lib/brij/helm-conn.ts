@@ -13,6 +13,14 @@ import type { totpGuard } from "./helm-totp.ts";
 export const MAX_IN_FLIGHT = 16;
 /** Raw bytes per chunk frame: their base64 stays under 512 KiB. */
 export const CHUNK_BYTES = 384 * 1024 - 3;
+/**
+ * How long a response's bytes wait to be sent together: a socket read is 16-64 KiB, and the relay counts frames
+ * (900 a minute per channel, 300 at once), so a large body goes in full CHUNK_BYTES frames, not one per read. A body
+ * that pauses (SSE) still goes out within this.
+ */
+export const COALESCE_MS = 20;
+/** The largest request body a page may send, as base64 (slice 1: one `req` frame; chunked uploads come later). */
+export const MAX_BODY_BASE64 = 512 * 1024;
 /** The headers a page's request may carry to brij: these, and any `x-brij-*` (but the ones brij sets itself). */
 const ALLOWED = new Set(["accept", "content-type", "last-event-id", "cache-control"]);
 /** Brij sets these itself on every replay: a page never chooses them. */
@@ -118,6 +126,7 @@ export function serveChannel(o: ConnOptions): ChannelHandlers & { authed(): bool
 		if (inFlight.size >= MAX_IN_FLIGHT) return fail(`too many requests in flight (${MAX_IN_FLIGHT})`);
 		let body: Buffer | undefined;
 		if (frame.body !== undefined) {
+			if (typeof frame.body === "string" && frame.body.length > MAX_BODY_BASE64) return fail(`request body too large: at most ${MAX_BODY_BASE64 / 1024} KiB of base64 through helm`);
 			if (typeof frame.body !== "string" || !/^[A-Za-z0-9+/]*={0,2}$/.test(frame.body)) return fail("body is not base64");
 			body = Buffer.from(frame.body, "base64");
 		}
@@ -151,14 +160,36 @@ export function serveChannel(o: ConnOptions): ChannelHandlers & { authed(): bool
 				out[k] = Array.isArray(v) ? v.join(", ") : v;
 			}
 			sendPlain({ type: "res", id, status: res.statusCode ?? 502, headers: out });
+			// Bytes wait up to COALESCE_MS, or until a full chunk, so a large body costs few relay frames.
+			let held: Buffer[] = [];
+			let heldBytes = 0;
+			let timer: ReturnType<typeof setTimeout> | undefined;
+			const send = (all: boolean) => {
+				clearTimeout(timer);
+				timer = undefined;
+				if (!heldBytes) return;
+				let data = held.length === 1 ? held[0]! : Buffer.concat(held, heldBytes);
+				let at = 0;
+				for (; data.length - at >= CHUNK_BYTES || (all && at < data.length); at += CHUNK_BYTES) sendPlain({ type: "chunk", id, data: data.subarray(at, at + CHUNK_BYTES).toString("base64") });
+				data = data.subarray(at);
+				held = data.length ? [data] : [];
+				heldBytes = data.length;
+			};
 			res.on("data", (data: Buffer) => {
 				if (inFlight.get(id) !== req) return;
-				for (let at = 0; at < data.length; at += CHUNK_BYTES) sendPlain({ type: "chunk", id, data: data.subarray(at, at + CHUNK_BYTES).toString("base64") });
+				held.push(data);
+				heldBytes += data.length;
+				if (heldBytes >= CHUNK_BYTES) send(false);
+				if (heldBytes && !timer) timer = setTimeout(() => (inFlight.get(id) === req ? send(true) : clearTimeout(timer)), COALESCE_MS);
 			});
+			res.on("close", () => clearTimeout(timer));
 			res.on("end", () => {
-				if (done()) sendPlain({ type: "end", id });
+				if (!done()) return clearTimeout(timer);
+				send(true);
+				sendPlain({ type: "end", id });
 			});
 			res.on("error", () => {
+				clearTimeout(timer);
 				if (done()) fail("brij's response broke off");
 			});
 		});

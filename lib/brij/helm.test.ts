@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { fingerprint } from "./helm-channel.ts";
-import { CHUNK_BYTES, MAX_IN_FLIGHT } from "./helm-conn.ts";
+import { CHUNK_BYTES, MAX_BODY_BASE64, MAX_IN_FLIGHT } from "./helm-conn.ts";
 import { addSession, devicesFile, readDevices, SESSION_MS } from "./helm-devices.ts";
 import { relayBase, saveSignIn } from "./helm-relay.ts";
 import { fakeRelay, makeDevice, pageChannel, type PageDevice } from "./helm-test-kit.ts";
@@ -256,6 +256,34 @@ test("a large body comes in chunks, each under 512 KiB of base64, and reassemble
 	assert.ok(chunks.every((c) => c.data.length < 512 * 1024));
 	assert.ok(CHUNK_BYTES % 3 === 0 && Math.ceil(CHUNK_BYTES / 3) * 4 < 512 * 1024);
 	assert.ok(Buffer.concat(chunks.map((c) => Buffer.from(c.data, "base64"))).equals(big));
+	// The relay counts frames: the socket's 16-64 KiB reads go together in full chunks, not a frame each.
+	assert.ok(chunks.length <= Math.ceil(big.length / CHUNK_BYTES) + 1, `${chunks.length} chunks for ${big.length} bytes`);
+});
+
+test("a body written in many small pieces goes in few chunk frames, and in order", async (t) => {
+	const s = await setup(t);
+	const pieces = Array.from({ length: 400 }, (_, i) => Buffer.alloc(2048, i % 251));
+	s.target.routes.set("/many", (_req, res) => {
+		res.writeHead(200, { "content-type": "application/javascript" });
+		for (const piece of pieces) res.write(piece);
+		res.end();
+	});
+	const p = await authed(s);
+	await p.send({ type: "req", id: "many", method: "GET", path: "/many", headers: {} });
+	const chunks = (await collect(p, "many")).filter((f) => f.type === "chunk");
+	assert.ok(Buffer.concat(chunks.map((c) => Buffer.from(c.data, "base64"))).equals(Buffer.concat(pieces)));
+	assert.ok(chunks.length <= 6, `${chunks.length} chunk frames for 400 writes`);
+});
+
+test("a request body over 512 KiB of base64 is refused with a res-error and never reaches brij; one at the limit passes", async (t) => {
+	const s = await setup(t);
+	const p = await authed(s);
+	await p.send({ type: "req", id: "big-up", method: "POST", path: "/api/message", headers: { "content-type": "application/octet-stream" }, body: "A".repeat(MAX_BODY_BASE64 + 4) });
+	assert.deepEqual(await p.next(), { type: "res-error", id: "big-up", message: "request body too large: at most 512 KiB of base64 through helm" });
+	assert.equal(s.target.hits.length, 0);
+	await p.send({ type: "req", id: "at-limit", method: "POST", path: "/api/message", headers: { "content-type": "application/octet-stream" }, body: "A".repeat(MAX_BODY_BASE64) });
+	assert.equal((await collect(p, "at-limit")).at(-1)!.type, "end");
+	assert.equal(s.target.hits[0]!.body.length, (MAX_BODY_BASE64 / 4) * 3);
 });
 
 test("SSE streams as chunks while it runs; cancel ends it at brij; closing the channel ends what's in flight", async (t) => {
