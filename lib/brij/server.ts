@@ -30,7 +30,7 @@ import { deviceUi, patchUi } from "./ui.ts";
 import { EFFORT_LAST_PR, type EffortsView, effortsView, heroPrStateOf, prStateFresh, prStateKey, type PrStateRead } from "./view.ts";
 import { ageEfforts } from "./effort-age.ts";
 import { buildDir, manifestBuilds, newestBuilds, type PinWatchOpts, watchPins } from "./pin-notice.ts";
-import { type ActionThread, type DiscoverOpts, type Found, type HeaderCentre, OWNED, dayIn, discoverMounts, nosediveCommand, guard as mountGuard, pilotZone, readHeader, readMountContext, readThreadActions, serveMount, under } from "./mount.ts";
+import { type ActionThread, type DiscoverOpts, type Found, type HeaderCentre, OWNED, dayIn, discoverMounts, nosediveCommand, guard as mountGuard, pilotZone, readHeader, readMountContext, readThreadActions, serveMount, startMounts, type Started, under } from "./mount.ts";
 
 // brij:serve's server, ported from the earlier bridge cape (`bridge --serve`) with its behaviour
 // kept: a token-guarded page on 127.0.0.1, on the hero's fixed port, one per hero. What changed: it
@@ -1392,6 +1392,9 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 		server.listen(wanted, "127.0.0.1", () => ok());
 	});
 	port = (server.address() as AddressInfo).port;
+	// A mount's optional start(ctx) (mount.ts, the lifecycle): once brij listens and its mounts are found, never awaited
+	// here, so a slow or failing start never holds brij up; its stop() runs when brij stops.
+	let mountLife: Started | null = null;
 	let timer: NodeJS.Timeout | null = null;
 	let watcher: FSWatcher | null = null;
 	try {
@@ -1449,12 +1452,18 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 				unlinkSync(holderFile(main));
 			} catch {}
 		}
-		server.close(() => finish());
+		// The mounts' stop()s run alongside the close; brij is done when both are (a stuck stop() is cut off at its timeout).
+		const closed = new Promise<void>((ok) => server.close(() => ok()));
+		void Promise.all([closed, mountLife?.stop()]).then(() => finish());
 		server.closeAllConnections();
 	};
 	for (const s of SIGNALS) process.on(s, onSignal);
 	for (const s of EARLY_SIGNALS) process.off(s, onEarlySignal);
 	if (earlySignal) stop("signal");
+	void discovery.then(() => {
+		if (stopped) return;
+		mountLife = startMounts(mounted.mounts, { main, port, token, refresh: () => void refreshHeader() }, err);
+	});
 	timers.push(setInterval(() => {
 		checkDay();
 		refresh();
