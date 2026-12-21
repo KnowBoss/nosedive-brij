@@ -2,6 +2,7 @@
 // CSS and JS, no build step and no dependencies: a header, a left frame and the chat in a right-hand panel. The client builds its DOM with createElement (text, never HTML).
 // Kept as String.raw so the client's regexes stay as written; the client avoids backticks and "${".
 
+import { HELM_BUTTON, HELM_CSS, HELM_JS } from "./helm-ui.ts";
 import { PARKED_SWEEP_WEIGHT, SWEEP_MAX, TITLE_MAX } from "./chat.ts";
 import { AGENT_NAME, findWorkWhy, prLabel, repoName, rosterFull, suggestName, type Pool, type PoolAgent, type PoolDoc } from "./agents.ts";
 import { brainHref, brainLabel, type BrainRow, type Brains, LEFTOVER_TITLE, ORPHANED_TITLE, size } from "./brains.ts";
@@ -4665,7 +4666,7 @@ function liveFeed() {
 	}
 	renderFeed();
 }
-function liveRender() { renderHeader(); renderApprovals(); liveFeed(); }
+function liveRender() { renderHeader(); renderHelm(); renderApprovals(); liveFeed(); }
 // A redraw held while the mouse was down: now, or, with a selection left in the feed, at the hold's end.
 function releaseFeed() {
 	if (!selHold.pending) return;
@@ -4983,11 +4984,11 @@ export function page(nonce: string, approverKey = "", meta: { boot?: string; ver
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Brij</title>
-<style>${CSS}${TOAST_CSS}${DIALOG_CSS}</style>
+<style>${CSS}${TOAST_CSS}${DIALOG_CSS}${HELM_CSS}</style>
 </head>
 <body>
 <div id="connstrip" role="alert" data-testid="conn-strip" hidden><span id="conntext"><b id="connmsg"></b><span id="conndetail" aria-live="off"></span></span><button type="button" id="connretry" data-testid="conn-retry">Retry now</button></div>
-<header id="bar"><div id="hl" class="hside"><button type="button" id="home" data-testid="home" aria-label="Brij home" title="Home: where things stand"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 10.5V6.8Q12 1.6 21 6.8v3.7Q12 6.2 3 10.5Z"/><path d="M1.8 19.5Q12 12.2 22.2 19.5"/><path d="M9.2 21.5v-5.2a2.8 2.8 0 0 1 5.6 0v5.2"/></svg><span class="brand">Brij</span></button><span class="sep" aria-hidden="true">\u00b7</span><a id="heroname" data-testid="hero-name" href="/hero" title="${esc(heroTip)}">${esc(heroName)}</a></div><a id="dashtitle" data-testid="dash-title"></a><div id="hr" class="hside"><span id="conn" class="conn">connecting...</span><span id="presence" role="radiogroup" aria-label="Your presence" data-testid="presence"></span><span id="focuswrap" class="focuswrap" hidden><button type="button" id="focus" data-testid="focus" aria-haspopup="dialog" aria-expanded="false" aria-controls="focuspop"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="5"/><circle cx="8" cy="8" r="1.6" fill="currentColor" stroke="none"/><path d="M8 .8v2.6M8 12.6v2.6M.8 8h2.6M12.6 8h2.6"/></svg><span class="helper" id="focushelp" data-testid="focus-helper" aria-hidden="true" hidden>\u{1F91D}</span><span class="fname" id="focusname"></span></button><div id="focuspop" class="focuspop" role="dialog" aria-label="Katy's focus: the main checkout, and Focus on" data-testid="focus-pop" hidden></div></span><button type="button" class="glyph" id="leftkaty" data-testid="left-katy" title="Katy: connecting..." aria-label="Katy (connecting...)"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg><span class="dot" id="session" data-testid="katy-status"></span></button></div></header>
+<header id="bar"><div id="hl" class="hside"><button type="button" id="home" data-testid="home" aria-label="Brij home" title="Home: where things stand"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 10.5V6.8Q12 1.6 21 6.8v3.7Q12 6.2 3 10.5Z"/><path d="M1.8 19.5Q12 12.2 22.2 19.5"/><path d="M9.2 21.5v-5.2a2.8 2.8 0 0 1 5.6 0v5.2"/></svg><span class="brand">Brij</span></button><span class="sep" aria-hidden="true">\u00b7</span><a id="heroname" data-testid="hero-name" href="/hero" title="${esc(heroTip)}">${esc(heroName)}</a></div><a id="dashtitle" data-testid="dash-title"></a><div id="hr" class="hside"><span id="conn" class="conn">connecting...</span><span id="presence" role="radiogroup" aria-label="Your presence" data-testid="presence"></span><span id="focuswrap" class="focuswrap" hidden><button type="button" id="focus" data-testid="focus" aria-haspopup="dialog" aria-expanded="false" aria-controls="focuspop"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="5"/><circle cx="8" cy="8" r="1.6" fill="currentColor" stroke="none"/><path d="M8 .8v2.6M8 12.6v2.6M.8 8h2.6M12.6 8h2.6"/></svg><span class="helper" id="focushelp" data-testid="focus-helper" aria-hidden="true" hidden>\u{1F91D}</span><span class="fname" id="focusname"></span></button><div id="focuspop" class="focuspop" role="dialog" aria-label="Katy's focus: the main checkout, and Focus on" data-testid="focus-pop" hidden></div></span>${HELM_BUTTON}<button type="button" class="glyph" id="leftkaty" data-testid="left-katy" title="Katy: connecting..." aria-label="Katy (connecting...)"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg><span class="dot" id="session" data-testid="katy-status"></span></button></div></header>
 <div id="banner" role="status"></div>
 <div id="body">
 <main id="main" aria-label="View">
@@ -5011,7 +5012,7 @@ export function page(nonce: string, approverKey = "", meta: { boot?: string; ver
 </aside>
 </div>
 <div id="toasts" data-testid="toasts"></div>
-<script nonce="${nonce}">var APPROVER = ${JSON.stringify(approverKey)};var BOOT = ${JSON.stringify(meta.boot ?? "")};var VERSION = ${JSON.stringify(meta.version ?? "")};var HERO = ${JSON.stringify(meta.hero ?? "").replace(/</g, "\\u003c")};var SWEEP_MAX = ${SWEEP_MAX};var PARKED_SWEEP_WEIGHT = ${PARKED_SWEEP_WEIGHT};var TITLE_MAX = ${TITLE_MAX};${RICH}${FEAT_LINE}${THREAD_NAME}${THREAD_SEARCH}${TOAST}${DIALOG}${JS}</script>
+<script nonce="${nonce}">var APPROVER = ${JSON.stringify(approverKey)};var BOOT = ${JSON.stringify(meta.boot ?? "")};var VERSION = ${JSON.stringify(meta.version ?? "")};var HERO = ${JSON.stringify(meta.hero ?? "").replace(/</g, "\\u003c")};var SWEEP_MAX = ${SWEEP_MAX};var PARKED_SWEEP_WEIGHT = ${PARKED_SWEEP_WEIGHT};var TITLE_MAX = ${TITLE_MAX};${RICH}${FEAT_LINE}${THREAD_NAME}${THREAD_SEARCH}${TOAST}${DIALOG}${JS}${HELM_JS}</script>
 </body>
 </html>
 `;

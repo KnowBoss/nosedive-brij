@@ -27,6 +27,8 @@ import { migrateBridgeChat } from "./migrate.ts";
 import { pilotCommands, resolvePilot } from "./pilot.ts";
 import { describeTaken, freePortNear, windowsReserved } from "./port.ts";
 import { deviceUi, patchUi } from "./ui.ts";
+import { type HelmOpts, helmInfo, helmSecret, startHelm } from "./helm.ts";
+import { revokeDevices } from "./helm-devices.ts";
 import { EFFORT_LAST_PR, type EffortsView, effortsView, heroPrStateOf, prStateFresh, prStateKey, type PrStateRead } from "./view.ts";
 import { ageEfforts } from "./effort-age.ts";
 import { buildDir, manifestBuilds, newestBuilds, type PinWatchOpts, watchPins } from "./pin-notice.ts";
@@ -94,6 +96,8 @@ export type ServeOpts = {
 	 * (default every 10 minutes, the first 30 s after start); `brij` stands for the commit this brij runs (tests).
 	 */
 	pins?: PinWatchOpts & { brij?: string | null };
+	/** Helm's relay link (helm.ts), when the hero turns `brij.helm` on: the relay, its socket and clock (tests). */
+	helm?: Pick<HelmOpts, "relay" | "open" | "backoff" | "keepaliveMs" | "now">;
 };
 export type Served = {
 	url: string;
@@ -659,7 +663,9 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 		const h = katy.link().hero;
 		return { name: (h?.name || ownHero).slice(0, 200), title: h?.title ? h.title.slice(0, 400) : null };
 	};
-	const build = () => ({ brij: { pid: process.pid, port, since, boot, version, update, ...katyView(katy.link()), pilot: pilot.user, commands: pilotCommands(pilot), efforts, switching: shownSwitching(), hero: shownHero(), header: headerCentre, pins: pins.notice(), preview: preview ? { branch: preview.branch, sha: version?.hash ?? preview.sha, dir: CAPE_DIR, pinned: pinned?.hash ?? null } : null } });
+	// Helm (helm.ts): started once brij listens, when the hero turned it on.
+	let helm: ReturnType<typeof startHelm> = null;
+	const build = () => ({ brij: { pid: process.pid, port, since, boot, version, update, helm: helm?.view() ?? { enabled: false }, ...katyView(katy.link()), pilot: pilot.user, commands: pilotCommands(pilot), efforts, switching: shownSwitching(), hero: shownHero(), header: headerCentre, pins: pins.notice(), preview: preview ? { branch: preview.branch, sha: version?.hash ?? preview.sha, dir: CAPE_DIR, pinned: pinned?.hash ?? null } : null } });
 	const refresh = () => {
 		const j = JSON.stringify(build());
 		if (j === stateJson) return;
@@ -1130,6 +1136,7 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 				return json(res, 400, { error: (e as Error).message });
 			}
 		}
+		if (req.method === "GET" && url.pathname === "/api/helm") return json(res, 200, helmInfo(main, helm?.view() ?? { enabled: false }));
 		if (await imageRoute(main, req, res, url, json)) return;
 		if (req.method !== "POST" || !url.pathname.startsWith("/api/")) return deny(res, 404, "no such endpoint");
 		let b: Record<string, unknown>;
@@ -1147,6 +1154,20 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 			}
 		}
 		const pageOnly = fromPage(req) && eq(typeof b.key === "string" ? b.key.slice(0, 200) : "", approverKey);
+		if (url.pathname === "/api/helm/secret") {
+			// The TOTP secret opens this brij from anywhere: brij's own page shows it, on this machine only. Never the token
+			// alone (a session's curl), and never through helm (every request helm replays carries x-brij-helm).
+			if (req.headers["x-brij-helm"] !== undefined) return json(res, 403, { error: "the TOTP secret is shown only in brij on its own machine, never through helm", code: "local-only" });
+			if (!pageOnly) return json(res, 403, { error: "only brij's page can show the TOTP secret: reload it", reload: true });
+			return json(res, 200, helmSecret(main));
+		}
+		if (url.pathname === "/api/helm/revoke") {
+			if (!pageOnly) return json(res, 403, { error: "only brij's page can revoke a device: reload it", reload: true });
+			if (typeof b.device !== "string" || !b.device) return json(res, 400, { error: "say which device (its fingerprint) or all", code: "invalid" });
+			const revoked = revokeDevices(main, b.device);
+			refresh();
+			return json(res, revoked.length || b.device === "all" ? 200 : 404, { revoked });
+		}
 		if (url.pathname === "/api/effort-switch") {
 			// The picker's Switch: a request to katy, never a switch of brij's own. Katy answers with the thread it opened.
 			// The pilot's own word, so page-only, as choosing and deciding are: the token alone (a session's curl) can't.
@@ -1392,6 +1413,11 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 		server.listen(wanted, "127.0.0.1", () => ok());
 	});
 	port = (server.address() as AddressInfo).port;
+	try {
+		helm = startHelm({ main, port, token, err, onChange: () => refresh(), ...opts.helm });
+	} catch (e) {
+		err(`brij: helm did not start: ${(e as Error).message}`);
+	}
 	let timer: NodeJS.Timeout | null = null;
 	let watcher: FSWatcher | null = null;
 	try {
@@ -1427,6 +1453,7 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 		err(`brij: stopping (${why})`);
 		for (const t of timers) clearInterval(t);
 		pins.stop();
+		helm?.stop();
 		clearInterval(katyPoll);
 		if (effortsTimer) clearTimeout(effortsTimer);
 		if (switchTimer) clearTimeout(switchTimer);
