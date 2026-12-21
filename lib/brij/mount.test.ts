@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import { test } from "node:test";
-import { dayIn, discoverMounts, guard, mountBuilds, narrow, OWNED, parseDeclared, pilotZone, readThreadActions, under, untar, type Mount } from "./mount.ts";
+import { dayIn, discoverMounts, guard, mountBuilds, narrow, OWNED, parseDeclared, pilotZone, readThreadActions, startMounts, under, untar, type Mount, type MountModule } from "./mount.ts";
 import { page } from "./page.ts";
 import { call, katyClient, tempDir, until, withServer } from "./test-hero.ts";
 
@@ -452,4 +452,160 @@ test("untar: tar runs in the folder it extracts to, the archive named relative t
 	assert.ok(!isAbsolute(t.args[1]!), `a relative archive path, not ${t.args[1]}`);
 	assert.ok(!t.args.some((a) => a.includes(":")), "nothing tar could read as host:path");
 	assert.equal(resolve(t.cwd, t.args[1]!), archive);
+});
+
+// ---- the lifecycle: a module's optional start(ctx) and the stop() it gives back ----
+
+/** A mount module with a lifecycle: `start` as given (its body sees `ctx` and `life`, this test's record on globalThis). */
+const lifecycleModule = (key: string, start: string) => `
+const life = (globalThis[${JSON.stringify(key)}] ??= { starts: 0, stops: 0 });
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+export async function handle(req, res, ctx) {
+	res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+	res.end("<!doctype html><title>Fake</title><p>served</p>");
+}
+export function header(ctx) {
+	let title = "";
+	try { title = readFileSync(join(ctx.main, "title.txt"), "utf8").trim(); } catch {}
+	return { centre: title ? { text: title, href: "/dash/", tooltip: title } : { text: "No dash", href: "/dash/", tooltip: "none", tone: "muted" } };
+}
+export async function start(ctx) {
+	life.starts++;
+	${start}
+}
+`;
+const lifeOf = (key: string) => (globalThis as any)[key] as Record<string, any>;
+
+test("a mount's start(ctx) is called once after brij listens, with the hero's main, brij's port and token, a log and a refresh that re-reads the header; its stop() runs when brij stops", async () => {
+	const key = `__life_${Date.now()}_a`;
+	const start = `
+	life.ctx = { main: ctx.main, port: ctx.port, token: ctx.token, log: typeof ctx.log, refresh: typeof ctx.refresh };
+	// brij answers already, and the token is its own.
+	life.listening = (await fetch("http://127.0.0.1:" + ctx.port + "/hero", { headers: { "x-brij-token": ctx.token } })).status;
+	life.refresh = ctx.refresh;
+	ctx.log("started");
+	return { stop() { life.stops++; } };`;
+	let stopped = false;
+	await withServer(
+		async (s, t, dir) => {
+			await until(() => lifeOf(key)?.listening, (v) => v !== undefined);
+			const life = lifeOf(key);
+			assert.equal(life.starts, 1);
+			assert.deepEqual(life.ctx, { main: s.main, port: s.port, token: s.token, log: "function", refresh: "function" });
+			assert.equal(life.listening, 200, "brij serves before start is called");
+			await until(() => t.err, (lines) => lines.includes("brij: /dash: started"), 5000, "the mount's log line, prefixed with its path");
+			// refresh() reads header() again and pushes it.
+			await until(() => state(s), (b) => b.header?.text === "No dash");
+			writeFileSync(join(dir, "title.txt"), "Fresh\n");
+			life.refresh();
+			assert.equal((await until(() => state(s), (b) => b.header?.text === "Fresh")).header.label, "Dash: Fresh");
+			assert.equal(life.stops, 0);
+			s.stop("test");
+			await s.done;
+			assert.equal(life.stops, 1, "stop() ran before brij was done");
+			assert.equal(life.starts, 1, "started once");
+			stopped = true;
+		},
+		{ mount: { run: run() } },
+		(dir) => void fakeCape(dir, lifecycleModule(key, start)),
+	);
+	assert.ok(stopped);
+	assert.equal(lifeOf(key).stops, 1, "stopped once, though brij's stop was called twice");
+});
+
+test("a start that throws or rejects, or a stop that throws, is logged and never fatal: brij and the mount's page go on serving", async () => {
+	for (const [name, body] of [
+		["throws", "throw new Error('no luck');"],
+		["rejects", "await new Promise((_, no) => setTimeout(() => no(new Error('no luck')), 10));"],
+	] as const) {
+		const key = `__life_${Date.now()}_${name}`;
+		await withServer(
+			async (s, t) => {
+				await until(() => t.err, (lines) => lines.some((l) => /dash's start failed: no luck/.test(l)), 5000, `the ${name} start logged`);
+				assert.equal((await call(s.port, "GET", "/dash/", headers(s))).status, 200, "the mount still serves");
+				assert.equal((await call(s.port, "GET", "/hero", headers(s))).status, 200, "brij still serves");
+				assert.equal(lifeOf(key).starts, 1);
+			},
+			{ mount: { run: run() } },
+			(dir) => void fakeCape(dir, lifecycleModule(key, body)),
+		);
+	}
+	const key = `__life_${Date.now()}_badstop`;
+	await withServer(
+		async (s, t) => {
+			await until(() => lifeOf(key)?.starts, (n) => n === 1);
+			await new Promise((ok) => setTimeout(ok, 50));
+			s.stop("test");
+			await s.done;
+			assert.ok(t.err.some((l) => /dash's stop failed: stuck/.test(l)), t.err.join("\n"));
+		},
+		{ mount: { run: run() } },
+		(dir) => void fakeCape(dir, lifecycleModule(key, "return { stop() { throw new Error('stuck'); } };")),
+	);
+});
+
+test("a slow start never holds brij up, and one still running when brij stops is stopped as soon as it gives back its stop()", async () => {
+	const key = `__life_${Date.now()}_slow`;
+	await withServer(
+		async (s) => {
+			await until(() => lifeOf(key)?.starts, (n) => n === 1);
+			// start hasn't returned: brij serves anyway.
+			assert.equal((await call(s.port, "GET", "/dash/", headers(s))).status, 200);
+			assert.equal((await call(s.port, "GET", "/hero", headers(s))).status, 200);
+			s.stop("test");
+			lifeOf(key).go();
+			await s.done;
+			assert.equal(lifeOf(key).stops, 1, "its stop() ran once start answered, before brij was done");
+		},
+		{ mount: { run: run() } },
+		(dir) => void fakeCape(dir, lifecycleModule(key, "await new Promise((ok) => (life.go = ok)); return { stop: async () => { life.stops++; } };")),
+	);
+});
+
+test("a mount without start is unchanged: served, its header read, and nothing logged of a lifecycle", async () => {
+	await withServer(
+		async (s, t) => {
+			await until(() => state(s), (b) => b.header !== null);
+			assert.equal((await call(s.port, "GET", "/dash/", headers(s))).status, 200);
+			s.stop("test");
+			await s.done;
+			assert.ok(!t.err.some((l) => /'s (start|stop) failed|brij: \/dash:/.test(l)), t.err.join("\n"));
+		},
+		{ mount: { run: run() } },
+		(dir) => void fakeCape(dir),
+	);
+});
+
+test("startMounts: only mounts that export start are started; each failure is its own; stop() waits for the stops, cut off at its timeout", async () => {
+	const lines: string[] = [];
+	const seen: string[] = [];
+	const mount = (cape: string, start?: MountModule["start"]) => ({ cape, path: `/${cape}`, title: cape, version: 1, commit: "c", dir: "d", pageKey: "k", mod: { handle: () => {}, header: () => null, ...(start ? { start } : {}) } }) as Mount;
+	const life = startMounts(
+		[
+			mount("plain"),
+			mount("bad", () => {
+				throw new Error("boom");
+			}),
+			mount("good", (ctx) => {
+				seen.push(`${ctx.main} ${ctx.port} ${ctx.token}`);
+				ctx.log("up");
+				return { stop: () => void seen.push("good stopped") };
+			}),
+			mount("stuck", () => ({ stop: () => new Promise<void>(() => {}) })),
+		],
+		{ main: "/hero", port: 1234, token: "tok", refresh: () => {} },
+		(l) => lines.push(l),
+	);
+	await new Promise((ok) => setTimeout(ok, 10));
+	assert.deepEqual(seen, ["/hero 1234 tok"]);
+	assert.ok(lines.includes("brij: bad's start failed: boom"), lines.join("\n"));
+	assert.ok(lines.includes("brij: /good: up"), lines.join("\n"));
+	const at = Date.now();
+	await life.stop(100);
+	assert.ok(Date.now() - at < 2000, "a stuck stop() doesn't hold brij");
+	assert.deepEqual(seen, ["/hero 1234 tok", "good stopped"]);
+	assert.ok(lines.some((l) => /didn't finish/.test(l)), lines.join("\n"));
+	await life.stop(100);
+	assert.equal(seen.filter((x) => x === "good stopped").length, 1, "stopped once");
 });

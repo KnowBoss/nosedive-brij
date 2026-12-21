@@ -10,7 +10,8 @@ import { brijDir } from "./hero.ts";
 // reads it). brij finds the hero's worn capes that provide the action, asks each for its one JSON line, refuses a version
 // it doesn't know or a path it can't give, loads the cape's module from the installed revision (never a working tree),
 // and serves the module's path in its own process behind its own token. This file is brij's side of it: discovery, the
-// narrowed request, the one guard every mount goes through, and the header centre a module reports.
+// narrowed request, the one guard every mount goes through, the header centre a module reports, and the optional
+// start/stop lifecycle a module may export.
 
 /** The contract versions brij knows. */
 export const MOUNT_VERSIONS = [1];
@@ -49,8 +50,25 @@ export type MountCtx = {
 	/** Called after a write the module made, so brij reads the header again. */
 	onSaved?: () => void;
 };
+/** What brij hands a module's optional `start(ctx)`, once, after brij listens. */
+export type MountStartContext = {
+	/** The hero's main worktree (where `.nosedive/local` lives). */
+	main: string;
+	/** brij's own 127.0.0.1 port. */
+	port: number;
+	/** brij's access token: the module already runs in brij's process, with brij's trust. */
+	token: string;
+	/** Writes a line to brij's log (its err), prefixed with the mount's path. */
+	log: (msg: string) => void;
+	/** Asks brij to read `header()` again and push its state to open pages. */
+	refresh: () => void;
+};
+/** What a module's `start(ctx)` may give back: a `stop()` brij calls when it stops. */
+export type MountStarted = { stop: () => void | Promise<void> };
 export type MountModule = {
 	handle: (req: NarrowReq, res: ServerResponse, ctx: MountCtx) => Promise<void> | void;
+	/** Optional lifecycle hook (additive to contract v1): called once after brij listens; its `stop()` when brij stops. */
+	start?: (ctx: MountStartContext) => Promise<MountStarted | void | undefined> | MountStarted | void | undefined;
 	header: (ctx: Partial<MountCtx>) => Promise<{ centre?: Centre } | null | undefined> | { centre?: Centre } | null | undefined;
 	threadActions?: (thread: ActionThread, ctx: Partial<MountCtx>) => Promise<ThreadAction[] | null | undefined> | ThreadAction[] | null | undefined;
 	context?: (href: string, ctx: Partial<MountCtx>) => Promise<MountContext | null | undefined> | MountContext | null | undefined;
@@ -496,6 +514,70 @@ export async function readThreadActions(mounts: Mount[], thread: ActionThread, c
 		}
 	};
 	return (await Promise.all(mounts.map(each))).flat();
+}
+
+// ---- the lifecycle ----
+
+/** How long brij waits, when it stops, for the mounts' `stop()`s before it closes anyway. */
+export const MOUNT_STOP_TIMEOUT_MS = 5_000;
+
+/** The running mounts' lifecycle: `stop()` stops each started mount once, and is safe to call before every start settled. */
+export type Started = { stop: (timeoutMs?: number) => Promise<void> };
+
+/**
+ * Calls `start(ctx)` on each mount whose module exports it, concurrently and without waiting: a slow start never holds
+ * brij up. A start that throws or rejects, or a `stop()` that does, is logged and nothing else: other mounts, and brij,
+ * go on. A start still running when brij stops is stopped as soon as it gives back its `stop()`.
+ */
+export function startMounts(mounts: Mount[], ctx: Omit<MountStartContext, "log">, err: (line: string) => void): Started {
+	let stopping = false;
+	const pending: Promise<void>[] = [];
+	const stops: (() => Promise<void>)[] = [];
+	const stopOne = (mount: Mount, started: MountStarted) => async () => {
+		try {
+			await started.stop();
+		} catch (e) {
+			err(`brij: ${mount.cape}'s stop failed: ${(e as Error).message}`);
+		}
+	};
+	for (const mount of mounts) {
+		const start = mount.mod.start;
+		if (typeof start !== "function") continue;
+		const log = (msg: string) => err(`brij: ${mount.path}: ${String(msg)}`);
+		const run = (async () => {
+			let started: MountStarted | void | undefined;
+			try {
+				started = await start.call(mount.mod, { ...ctx, log });
+			} catch (e) {
+				err(`brij: ${mount.cape}'s start failed: ${(e as Error).message}`);
+				return;
+			}
+			if (!started || typeof started.stop !== "function") return;
+			const stop = stopOne(mount, started);
+			// Stopped while starting: its stop runs now, as part of brij's stop.
+			if (stopping) await stop();
+			else stops.push(stop);
+		})();
+		pending.push(run);
+	}
+	return {
+		stop: async (timeoutMs = MOUNT_STOP_TIMEOUT_MS) => {
+			if (stopping) return;
+			stopping = true;
+			let timer: NodeJS.Timeout | undefined;
+			const timed = new Promise<void>((ok) => {
+				timer = setTimeout(() => {
+					err(`brij: a mounted cape's stop didn't finish in ${Math.round(timeoutMs / 1000)} s; closing anyway`);
+					ok();
+				}, timeoutMs);
+				timer.unref?.();
+			});
+			// The ones already started stop now; the ones still starting stop when their start gives back a stop().
+			const all = Promise.allSettled([...stops.splice(0).map((s) => s()), ...pending]);
+			await Promise.race([all, timed]);
+			if (timer) clearTimeout(timer);
+		},
+	};
 }
 
 /** A valid IANA zone, else undefined. */
