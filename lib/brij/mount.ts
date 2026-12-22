@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameS
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { type CoreFind, provideCore } from "./core.ts";
 import { brijDir } from "./hero.ts";
 
 // A cape's page under brij: `<cape>:brij-mount` (contract version 1, written down in kb/, the one place a cape author
@@ -244,17 +245,27 @@ export type DiscoverOpts = {
 	/** The text a cape's `brij-mount` action prints (default: runs `<cape>:brij-mount`). */
 	run?: (cape: string, main: string) => Promise<string>;
 	err?: (line: string) => void;
+	/** Where the core mount modules import is found (default: this process's; see `provideCore`), or false for none. */
+	core?: CoreFind | false;
 };
 
-/** Finds, checks, installs and loads the hero's mounts. A cape that fails is a refused row, never a thrown error. */
+/**
+ * Finds, checks, installs and loads the hero's mounts. A cape that fails is a refused row, never a thrown error. Before any
+ * module is imported, `nosedive-core` is made to resolve to the core brij runs in (`provideCore`).
+ */
 export async function discoverMounts(main: string, opts: DiscoverOpts = {}): Promise<Found> {
 	const run = opts.run ?? ((cape, dir) => runMountAction(dir, cape));
 	const found: Found = { mounts: [], rows: [] };
+	const builds = mountBuilds(main);
+	if (builds.length && opts.core !== false) {
+		const core = await provideCore(opts.core ?? { command: nosediveCommand() });
+		if (core.error) opts.err?.(`brij: ${core.error}`);
+	}
 	const refuse = (b: Build, why: string, d?: Declared) => {
 		opts.err?.(`brij: not mounting ${b.cape}: ${why}`);
 		found.rows.push({ cape: b.cape, path: d?.path ?? null, title: d?.title ?? null, version: d?.version ?? null, commit: b.commit, refused: why });
 	};
-	for (const b of mountBuilds(main)) {
+	for (const b of builds) {
 		let declared: Declared;
 		try {
 			const r = parseDeclared(await run(b.cape, main));
