@@ -10,8 +10,8 @@ import { brijDir } from "./hero.ts";
 // reads it). brij finds the hero's worn capes that provide the action, asks each for its one JSON line, refuses a version
 // it doesn't know or a path it can't give, loads the cape's module from the installed revision (never a working tree),
 // and serves the module's path in its own process behind its own token. This file is brij's side of it: discovery, the
-// narrowed request, the one guard every mount goes through, the header centre a module reports, and the optional
-// start/stop lifecycle a module may export.
+// narrowed request, the one guard every mount goes through, the header centre a module reports, the optional
+// start/stop lifecycle a module may export, and the mounts a module's start adds (`ctx.mounts.add`).
 
 /** The contract versions brij knows. */
 export const MOUNT_VERSIONS = [1];
@@ -45,8 +45,11 @@ export type MountCtx = {
 	timeZone?: string;
 	/** The page key brij requires, in `x-page-key`, on every write. */
 	pageKey: string;
-	/** How the module runs nosedive (the nosedive brij runs in, or `BRIJ_NOSEDIVE`), for the commands it writes through. */
-	nosedive?: { command: string; args: string[] };
+	/**
+	 * How the module runs nosedive (the nosedive brij runs in, or `BRIJ_NOSEDIVE`), for the commands it writes through: in
+	 * `cwd` with `env` added (the mount's main as its `NOSEDIVE_HERO`).
+	 */
+	nosedive?: NosediveRun;
 	/** Called after a write the module made, so brij reads the header again. */
 	onSaved?: () => void;
 };
@@ -62,21 +65,41 @@ export type MountStartContext = {
 	log: (msg: string) => void;
 	/** Asks brij to read `header()` again and push its state to open pages. */
 	refresh: () => void;
+	/** Adds a mount of the module's own making; see `MountSpec`. */
+	mounts: MountAdder;
 };
+/** How a mount runs nosedive: the command and its leading args, run in `cwd` with `env` added. */
+export type NosediveRun = { command: string; args: string[]; cwd?: string; env?: Record<string, string> };
+/** The hero a mount serves for, as `/api/apps` names it. */
+export type HeroRef = { id: string; name: string };
+/**
+ * A mount a module's `start(ctx)` adds with `ctx.mounts.add(spec)`, served exactly like a discovered one. `path` is one or
+ * more segments (lowercase letters, digits, `.`, `_`, `-`), a trailing slash dropped; `main` is its `MountCtx.main`, its
+ * `start` ctx's `main`, and the cwd and `NOSEDIVE_HERO` of its nosedive runs.
+ */
+export type MountSpec = { path: string; title: string; cape: string; hero?: HeroRef; main: string; module: AddedModule };
+/** An added mount's module: a mount module whose `header` is optional too. */
+export type AddedModule = Omit<MountModule, "header"> & { header?: MountModule["header"] };
+/** `ctx.mounts`: `add(spec)` mounts it now (throwing when it can't) and gives back `remove()`, which unmounts it. */
+export type MountAdder = { add: (spec: MountSpec) => () => void };
 /** What a module's `start(ctx)` may give back: a `stop()` brij calls when it stops. */
 export type MountStarted = { stop: () => void | Promise<void> };
 export type MountModule = {
 	handle: (req: NarrowReq, res: ServerResponse, ctx: MountCtx) => Promise<void> | void;
 	/** Optional lifecycle hook (additive to contract v1): called once after brij listens; its `stop()` when brij stops. */
 	start?: (ctx: MountStartContext) => Promise<MountStarted | void | undefined> | MountStarted | void | undefined;
-	header: (ctx: Partial<MountCtx>) => Promise<{ centre?: Centre } | null | undefined> | { centre?: Centre } | null | undefined;
+	/** Required of a discovered mount; optional for an added one (the header centre skips a mount without it). */
+	header?: (ctx: Partial<MountCtx>) => Promise<{ centre?: Centre } | null | undefined> | { centre?: Centre } | null | undefined;
 	threadActions?: (thread: ActionThread, ctx: Partial<MountCtx>) => Promise<ThreadAction[] | null | undefined> | ThreadAction[] | null | undefined;
 	context?: (href: string, ctx: Partial<MountCtx>) => Promise<MountContext | null | undefined> | MountContext | null | undefined;
 };
-/** A cape's page brij serves. */
-export type Mount = { cape: string; path: string; title: string; version: number; commit: string; dir: string; pageKey: string; mod: MountModule };
+/**
+ * A cape's page brij serves. An added mount (`ctx.mounts.add`) has its own `main`, the `hero` it names (null: brij's own)
+ * and the mount whose start added it (`owner`), and `added` set.
+ */
+export type Mount = { cape: string; path: string; title: string; version: number; commit: string; dir: string; pageKey: string; mod: MountModule; main?: string; hero?: HeroRef | null; added?: boolean; owner?: Mount | null };
 /** What `/brij` says of each cape that provides the action: served, or why not. */
-export type MountRow = { cape: string; path: string | null; title: string | null; version: number | null; commit: string | null; refused: string | null };
+export type MountRow = { cape: string; path: string | null; title: string | null; version: number | null; commit: string | null; refused: string | null; /** An added mount's hero (another than brij's own). */ hero?: HeroRef | null };
 export type Found = { mounts: Mount[]; rows: MountRow[] };
 
 /** The paths brij owns, and its own routes: no cape may mount over them. */
@@ -268,6 +291,12 @@ export async function discoverMounts(main: string, opts: DiscoverOpts = {}): Pro
 
 // ---- serving ----
 
+/** The ctx brij hands one mount: its own `main` (an added mount's), and nosedive run in that main as its hero. */
+export function ctxFor<C extends { main: string; nosedive?: NosediveRun }>(mount: Mount, ctx: C): C {
+	const main = mount.main ?? ctx.main;
+	return { ...ctx, main, ...(ctx.nosedive ? { nosedive: { ...ctx.nosedive, cwd: main, env: { ...ctx.nosedive.env, NOSEDIVE_HERO: main } } } : {}) };
+}
+
 /** The mount a URL path falls under (`/dash` or `/dash/...`), and the path under it (`/` for the mount itself). */
 export function under(mounts: Mount[], pathname: string): { mount: Mount; rest: string } | null {
 	for (const m of mounts) {
@@ -380,7 +409,7 @@ export async function serveMount(req: IncomingMessage, res: ServerResponse, url:
 	const setHeader = res.setHeader.bind(res);
 	(res as { setHeader: unknown }).setHeader = (k: string, v: number | string | readonly string[]) => (["content-type", "cache-control"].includes(k.toLowerCase()) ? setHeader(k, v) : res);
 	try {
-		await mount.mod.handle(narrow(req, url, rest, raw), res, { ...ctx, base: `${mount.path}/`, nonce, pageKey: mount.pageKey });
+		await mount.mod.handle(narrow(req, url, rest, raw), res, { ...ctxFor(mount, ctx), base: `${mount.path}/`, nonce, pageKey: mount.pageKey });
 	} catch (e) {
 		err(`brij: ${mount.cape}'s page failed on ${req.method} ${url.pathname}: ${(e as Error).message}`);
 		if (!res.headersSent) {
@@ -406,7 +435,7 @@ export async function readHeader(mount: Mount, ctx: Omit<MountCtx, "nonce" | "ba
 	const base = `${mount.path}/`;
 	let centre: Partial<Centre> | undefined;
 	try {
-		centre = (await mount.mod.header({ ...ctx, base, pageKey: mount.pageKey }))?.centre;
+		centre = typeof mount.mod.header === "function" ? (await mount.mod.header({ ...ctxFor(mount, ctx), base, pageKey: mount.pageKey }))?.centre : undefined;
 	} catch (e) {
 		err(`brij: ${mount.cape}'s header failed: ${(e as Error).message}`);
 	}
@@ -451,7 +480,7 @@ export async function readMountContext(
 			timer = setTimeout(() => no(new Error(`didn't answer in ${timeoutMs} ms`)), timeoutMs);
 			timer.unref?.();
 		});
-		const reported = await Promise.race([Promise.resolve(context(href, { ...ctx, base: `${mount.path}/`, pageKey: mount.pageKey })), timed]);
+		const reported = await Promise.race([Promise.resolve(context.call(mount.mod, href, { ...ctxFor(mount, ctx), base: `${mount.path}/`, pageKey: mount.pageKey })), timed]);
 		if (!reported || typeof reported !== "object") return null;
 		const title = clip(reported.title, 160).trim();
 		if (!title) return null;
@@ -498,7 +527,7 @@ export async function readThreadActions(mounts: Mount[], thread: ActionThread, c
 				timer = setTimeout(() => no(new Error(`didn't answer in ${timeoutMs} ms`)), timeoutMs);
 				timer.unref?.();
 			});
-			const reported = await Promise.race([Promise.resolve(mount.mod.threadActions(thread, { ...ctx, base, pageKey: mount.pageKey })), timed]);
+			const reported = await Promise.race([Promise.resolve(mount.mod.threadActions(thread, { ...ctxFor(mount, ctx), base, pageKey: mount.pageKey })), timed]);
 			if (!Array.isArray(reported)) return [];
 			return reported.flatMap((a) => {
 				const label = clip(a?.label, 60).trim();
@@ -524,61 +553,198 @@ export const MOUNT_STOP_TIMEOUT_MS = 5_000;
 /** The running mounts' lifecycle: `stop()` stops each started mount once, and is safe to call before every start settled. */
 export type Started = { stop: (timeoutMs?: number) => Promise<void> };
 
+/** What starting mounts takes from brij: its main, port, token and refresh, and the added mounts `ctx.mounts` adds to. */
+export type StartBase = Omit<MountStartContext, "log" | "mounts"> & { added?: AddedMounts };
+
+/** Waits for `work`, up to `timeoutMs`; past it, logs that brij closes anyway. */
+async function within(work: Promise<unknown>, timeoutMs: number, err: (line: string) => void): Promise<void> {
+	let timer: NodeJS.Timeout | undefined;
+	const timed = new Promise<void>((ok) => {
+		timer = setTimeout(() => {
+			err(`brij: a mounted cape's stop didn't finish in ${Math.round(timeoutMs / 1000)} s; closing anyway`);
+			ok();
+		}, timeoutMs);
+		timer.unref?.();
+	});
+	await Promise.race([work, timed]);
+	if (timer) clearTimeout(timer);
+}
+
+/** The `start(ctx)` ctx for one mount: its own main, a log prefixed with its path, and `mounts` adding mounts it owns. */
+function startCtx(mount: Mount, base: StartBase, err: (line: string) => void): MountStartContext {
+	const { added, ...rest } = base;
+	const refuse: MountAdder = {
+		add: () => {
+			throw new Error("this brij can't add mounts here");
+		},
+	};
+	return { ...rest, main: mount.main ?? base.main, log: (msg: string) => err(`brij: ${mount.path}: ${String(msg)}`), mounts: added ? added.adder(mount) : refuse };
+}
+
+/**
+ * Calls one mount's `start(ctx)`, when its module exports it, without waiting. Gives back its stop: once, at once when the
+ * start gave back a `stop()`, else as soon as it does. A throwing or rejecting start or stop is logged, nothing else.
+ */
+function startOne(mount: Mount, ctx: MountStartContext, err: (line: string) => void): () => Promise<void> {
+	const start = mount.mod.start;
+	if (typeof start !== "function") return async () => {};
+	let stopping = false;
+	let stopIt: (() => Promise<void>) | null = null;
+	const run = (async () => {
+		let started: MountStarted | void | undefined;
+		try {
+			started = await start.call(mount.mod, ctx);
+		} catch (e) {
+			err(`brij: ${mount.cape}'s start failed: ${(e as Error).message}`);
+			return;
+		}
+		if (!started || typeof started.stop !== "function") return;
+		const given = started;
+		stopIt = async () => {
+			try {
+				await given.stop();
+			} catch (e) {
+				err(`brij: ${mount.cape}'s stop failed: ${(e as Error).message}`);
+			}
+		};
+		// Stopped while starting: its stop runs now, as part of that stop.
+		if (stopping) await stopIt();
+	})();
+	return async () => {
+		if (stopping) return;
+		stopping = true;
+		// The started one stops now; one still starting stops when its start gives back a stop().
+		if (stopIt) await (stopIt as () => Promise<void>)();
+		else await run;
+	};
+}
+
 /**
  * Calls `start(ctx)` on each mount whose module exports it, concurrently and without waiting: a slow start never holds
  * brij up. A start that throws or rejects, or a `stop()` that does, is logged and nothing else: other mounts, and brij,
  * go on. A start still running when brij stops is stopped as soon as it gives back its `stop()`.
  */
-export function startMounts(mounts: Mount[], ctx: Omit<MountStartContext, "log">, err: (line: string) => void): Started {
-	let stopping = false;
-	const pending: Promise<void>[] = [];
-	const stops: (() => Promise<void>)[] = [];
-	const stopOne = (mount: Mount, started: MountStarted) => async () => {
-		try {
-			await started.stop();
-		} catch (e) {
-			err(`brij: ${mount.cape}'s stop failed: ${(e as Error).message}`);
-		}
-	};
-	for (const mount of mounts) {
-		const start = mount.mod.start;
-		if (typeof start !== "function") continue;
-		const log = (msg: string) => err(`brij: ${mount.path}: ${String(msg)}`);
-		const run = (async () => {
-			let started: MountStarted | void | undefined;
-			try {
-				started = await start.call(mount.mod, { ...ctx, log });
-			} catch (e) {
-				err(`brij: ${mount.cape}'s start failed: ${(e as Error).message}`);
-				return;
-			}
-			if (!started || typeof started.stop !== "function") return;
-			const stop = stopOne(mount, started);
-			// Stopped while starting: its stop runs now, as part of brij's stop.
-			if (stopping) await stop();
-			else stops.push(stop);
-		})();
-		pending.push(run);
-	}
+export function startMounts(mounts: Mount[], base: StartBase, err: (line: string) => void): Started {
+	const stops = mounts.map((m) => startOne(m, startCtx(m, base, err), err));
+	let stopped = false;
 	return {
 		stop: async (timeoutMs = MOUNT_STOP_TIMEOUT_MS) => {
-			if (stopping) return;
-			stopping = true;
-			let timer: NodeJS.Timeout | undefined;
-			const timed = new Promise<void>((ok) => {
-				timer = setTimeout(() => {
-					err(`brij: a mounted cape's stop didn't finish in ${Math.round(timeoutMs / 1000)} s; closing anyway`);
-					ok();
-				}, timeoutMs);
-				timer.unref?.();
-			});
-			// The ones already started stop now; the ones still starting stop when their start gives back a stop().
-			const all = Promise.allSettled([...stops.splice(0).map((s) => s()), ...pending]);
-			await Promise.race([all, timed]);
-			if (timer) clearTimeout(timer);
+			if (stopped) return;
+			stopped = true;
+			await within(Promise.allSettled(stops.map((s) => s())), timeoutMs, err);
 		},
 	};
 }
+
+// ---- added mounts ----
+
+const SEGMENT = /^[a-z0-9_-][a-z0-9._-]{0,63}$/;
+/** Whether two mount paths overlap: the same, or one beneath the other (`under` would give one's requests to the other). */
+const overlaps = (a: string, b: string) => a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
+
+/**
+ * An added mount's path, normalized: starts with "/", one or more segments of lowercase letters, digits, `.`, `_` and
+ * `-` (none empty, none starting with `.`), a trailing slash dropped. Throws a clear error otherwise.
+ */
+export function mountPath(path: unknown): string {
+	if (typeof path !== "string" || !path.startsWith("/")) throw new Error(`brij: a mount's path must start with "/" (got ${JSON.stringify(String(path).slice(0, 80))})`);
+	const p = path.replace(/\/+$/, "");
+	if (!p || p.length > 200 || !p.slice(1).split("/").every((s) => SEGMENT.test(s))) throw new Error(`brij: a mount's path ${JSON.stringify(path.slice(0, 80))} isn't "/" and segments of lowercase letters, digits, ".", "_" and "-" (none empty, none starting with ".")`);
+	return p;
+}
+
+/** A spec checked into a Mount, or a clear error: its path normalized and free, its module one brij can serve. */
+export function addedMount(spec: MountSpec, taken: Mount[]): Mount {
+	if (!spec || typeof spec !== "object") throw new Error("brij: mounts.add takes a spec { path, title, cape, hero?, main, module }");
+	const path = mountPath(spec.path);
+	const own = OWNED.find((o) => o !== "/" && overlaps(path, o));
+	if (own) throw new Error(`brij: can't mount ${path}: it collides with brij's own ${own}`);
+	const other = taken.find((m) => overlaps(path, m.path));
+	if (other) throw new Error(`brij: can't mount ${path}: it collides with ${other.cape}'s mount at ${other.path}`);
+	const text = (v: unknown, name: string, n: number) => {
+		const t = clip(v, n).trim();
+		if (!t) throw new Error(`brij: can't mount ${path}: its ${name} isn't a non-empty string`);
+		return t;
+	};
+	const title = text(spec.title, "title", 60);
+	const cape = text(spec.cape, "cape", 60);
+	if (typeof spec.main !== "string" || !isAbsolute(spec.main)) throw new Error(`brij: can't mount ${path}: its main isn't an absolute path`);
+	let hero: HeroRef | null = null;
+	if (spec.hero !== undefined && spec.hero !== null) hero = { id: text(spec.hero.id, "hero id", 200), name: text(spec.hero.name, "hero name", 200) };
+	const mod = spec.module;
+	if (!mod || typeof mod.handle !== "function") throw new Error(`brij: can't mount ${path}: its module has no handle(req, res, ctx)`);
+	for (const k of ["header", "start", "threadActions", "context"] as const) if (mod[k] !== undefined && typeof mod[k] !== "function") throw new Error(`brij: can't mount ${path}: its module's ${k} isn't a function`);
+	return { cape, path, title, version: MOUNT_VERSIONS[MOUNT_VERSIONS.length - 1]!, commit: "", dir: spec.main, pageKey: newPageKey(), mod: mod as MountModule, main: spec.main, hero, added: true, owner: null };
+}
+
+/** The mounts modules added (`ctx.mounts.add`): brij serves them after its own. */
+export type AddedMounts = {
+	/** The added mounts, in the order added. */
+	list: () => Mount[];
+	/** The `ctx.mounts` a mount's start gets: what it adds is its own, removed with it. */
+	adder: (owner: Mount | null) => MountAdder;
+	/** Stops every added mount's lifecycle (waited up to the timeout); no mount is added after. */
+	stop: (timeoutMs?: number) => Promise<void>;
+};
+
+/**
+ * Where added mounts live. `own` gives brij's own (discovered) mounts, so an added path never collides with one; `base`
+ * the start ctx (read when a mount is added); `changed` runs after each add and remove, so brij reads its header again and
+ * pushes its state. An added mount is started as soon as it's added; `remove()` takes it (and the mounts its start added)
+ * out at once, so a later request is a 404 while one in flight finishes, and stops it.
+ */
+export function addedMounts(o: { own: () => Mount[]; base: () => Omit<StartBase, "added">; changed: () => void; err: (line: string) => void }): AddedMounts {
+	const list: Mount[] = [];
+	const lives = new Map<Mount, () => Promise<void>>();
+	const stopping = new Set<Promise<void>>();
+	let closed = false;
+	const take = (m: Mount) => {
+		if (!list.includes(m)) return;
+		for (const child of list.filter((x) => x.owner === m)) take(child);
+		list.splice(list.indexOf(m), 1);
+		const life = lives.get(m);
+		lives.delete(m);
+		if (life) {
+			const p: Promise<void> = life().finally(() => stopping.delete(p));
+			stopping.add(p);
+		}
+	};
+	const self: AddedMounts = {
+		list: () => [...list],
+		adder: (owner) => ({
+			add: (spec) => {
+				if (closed) throw new Error("brij: it is stopping, so no mount can be added");
+				if (owner?.added && !list.includes(owner)) throw new Error(`brij: ${owner.path} was removed, so it can't add a mount`);
+				const m = addedMount(spec, [...o.own(), ...list]);
+				m.owner = owner;
+				list.push(m);
+				lives.set(m, startOne(m, startCtx(m, { ...o.base(), added: self }, o.err), o.err));
+				o.changed();
+				let removed = false;
+				return () => {
+					if (removed) return;
+					removed = true;
+					if (!list.includes(m)) return;
+					take(m);
+					// Once brij is stopping there is no page left to tell.
+					if (!closed) o.changed();
+				};
+			},
+		}),
+		stop: async (timeoutMs = MOUNT_STOP_TIMEOUT_MS) => {
+			if (closed) return;
+			closed = true;
+			const all = [...lives.values()];
+			lives.clear();
+			await within(Promise.allSettled([...all.map((s) => s()), ...stopping]), timeoutMs, o.err);
+		},
+	};
+	return self;
+}
+
+/** What `GET /api/apps` lists of a mount: own (`hero` brij's own) and added alike. */
+export type App = { path: string; title: string; cape: string; hero: HeroRef | null };
+export const appOf = (m: Mount, ownHero: HeroRef): App => ({ path: m.path, title: m.title, cape: m.cape, hero: m.added ? (m.hero ?? null) : ownHero });
 
 /** A valid IANA zone, else undefined. */
 function zoneOk(z: string | null | undefined): string | undefined {

@@ -30,7 +30,7 @@ import { deviceUi, patchUi } from "./ui.ts";
 import { EFFORT_LAST_PR, type EffortsView, effortsView, heroPrStateOf, prStateFresh, prStateKey, type PrStateRead } from "./view.ts";
 import { ageEfforts } from "./effort-age.ts";
 import { buildDir, manifestBuilds, newestBuilds, type PinWatchOpts, watchPins } from "./pin-notice.ts";
-import { type ActionThread, type DiscoverOpts, type Found, type HeaderCentre, OWNED, dayIn, discoverMounts, nosediveCommand, guard as mountGuard, pilotZone, readHeader, readMountContext, readThreadActions, serveMount, startMounts, type Started, under } from "./mount.ts";
+import { type ActionThread, addedMounts, appOf, type DiscoverOpts, type Found, type HeaderCentre, type HeroRef, type Mount, OWNED, dayIn, discoverMounts, nosediveCommand, guard as mountGuard, pilotZone, readHeader, readMountContext, readThreadActions, serveMount, startMounts, type Started, under } from "./mount.ts";
 
 // brij:serve's server, ported from the earlier bridge cape (`bridge --serve`) with its behaviour
 // kept: a token-guarded page on 127.0.0.1, on the hero's fixed port, one per hero. What changed: it
@@ -395,15 +395,27 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 	// The conversation is katy's: one katy:rpc for brij's life, its `changed` events rebuilding the chat (chat.ts).
 	const pilot = resolvePilot(main);
 	// The pages capes mount (mount.ts): found once brij listens (the cape's action runs nosedive), the header centre read
-	// from the first mount on start, after a save, on focus and when the pilot's date changes, never on a timer.
+	// from the first mount on start, after a save, on focus and when the pilot's date changes, never on a timer. A mount's
+	// start may add mounts of its own (ctx.mounts.add): served after the discovered ones, exactly like them.
 	let mounted: Found = { mounts: [], rows: [] };
+	const added = addedMounts({
+		own: () => mounted.mounts,
+		base: () => ({ main, port, token, refresh: () => void refreshHeader() }),
+		changed: () => {
+			threadActionCache.clear();
+			void refreshHeader().then(refresh);
+		},
+		err,
+	});
+	const allMounts = (): Mount[] => [...mounted.mounts, ...added.list()];
 	let discovered = false;
 	let headerCentre: HeaderCentre | null = null;
 	let headerDay = "";
 	const today = () => dayIn(pilotZone(pilot.doc), opts.mount?.now?.());
 	const mountCtx = () => ({ main, timeZone: pilotZone(pilot.doc), nosedive: nosediveCommand(), onSaved: () => void refreshHeader() });
 	const refreshHeader = async () => {
-		const m = mounted.mounts[0];
+		// The first mount that reports a header: brij's own first (each discovered mount has one), then an added one's.
+		const m = allMounts().find((x) => typeof x.mod.header === "function");
 		const day = today();
 		if (!m) {
 			headerCentre = null;
@@ -428,7 +440,7 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 	// A new day for the pilot (their zone's midnight) reads the header again; checked on the state poll that already runs, so
 	// it needs no timer of its own.
 	const checkDay = () => {
-		if (discovered && mounted.mounts.length && today() !== headerDay) void refreshHeader();
+		if (discovered && allMounts().length && today() !== headerDay) void refreshHeader();
 	};
 	// The conversation crosses machines through katy's state code (katy:restore-state on start, katy:save-state after
 	// brij's writes): brij holds no state-ref code of its own.
@@ -655,6 +667,8 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 	const shownSwitching = () => (switching?.state === "preparing" || !katySwitching || katySwitching.thread === switching?.thread ? switching : { thread: katySwitching.thread ?? "", to: katySwitching.to, from: null, state: "preparing" as const, at: katySwitching.since ?? now(), byKaty: true });
 	// The hero brij's header names: the one katy ships from (its ready event's hero), else brij's own.
 	const ownHero = heroName(main);
+	/** brij's own hero, as /api/apps names it for brij's own mounts: its config's id, and its name. */
+	const ownHeroRef: HeroRef = { id: readText(join(main, ".nosedive", "config.yaml"))?.match(/^id:[ \t]*(\S+)/m)?.[1] ?? "", name: ownHero };
 	const shownHero = () => {
 		const h = katy.link().hero;
 		return { name: (h?.name || ownHero).slice(0, 200), title: h?.title ? h.title.slice(0, 400) : null };
@@ -698,7 +712,7 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 	const actionsFor = (thread: ActionThread) => {
 		let answer = threadActionCache.get(thread.id);
 		if (!answer) {
-			answer = readThreadActions(mounted.mounts, thread, mountCtx(), err);
+			answer = readThreadActions(allMounts(), thread, mountCtx(), err);
 			threadActionCache.set(thread.id, answer);
 		}
 		return answer;
@@ -916,7 +930,7 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 			diffsWhy: process.platform === "linux" ? null : "brij finds running difits through /proc, which this system lacks: katy:agent --difit would name them",
 			previews: [],
 			previewing: previewing(),
-			mounts: mounted.rows,
+			mounts: [...mounted.rows, ...added.list().map((m) => ({ cape: m.cape, path: m.path, title: m.title, version: m.version, commit: null, refused: null, hero: m.hero ?? null }))],
 		};
 		const [pool, pr] = serving ? await Promise.all([readPool(), readPrs()]) : [{ agents: null, why: "katy is not here" } as Pool, null];
 		const agents = pool.agents ?? [];
@@ -955,7 +969,7 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 		}
 		// A cape's mounted page (mount.ts): known once the hero's mounts are found, so a path brij doesn't own waits for that.
 		if (!discovered && !OWNED.some((o) => o !== "/" && (url.pathname === o || url.pathname.startsWith(`${o}/`)))) await discovery;
-		const hit = under(mounted.mounts, url.pathname);
+		const hit = under(allMounts(), url.pathname);
 		const brainGet = url.pathname.startsWith("/katy/brain/");
 		const pageGet = req.method === "GET" && (url.pathname === "/" || url.pathname === "/katy" || brainGet || url.pathname === "/brij" || url.pathname === "/hero" || reading || Boolean(hit));
 		if (!sameOrigin(req, pageGet)) return deny(res, 403, "requests from other origins are refused");
@@ -1061,6 +1075,11 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 			await refreshHeader();
 			return json(res, 200, { header: headerCentre });
 		}
+		if (req.method === "GET" && url.pathname === "/api/apps") {
+			// Every mount brij serves, its own and those a mount's start added: where each is, and for which hero.
+			await discovery;
+			return json(res, 200, allMounts().map((m) => appOf(m, ownHeroRef)));
+		}
 		if (req.method === "GET" && url.pathname === "/api/context") {
 			await discovery;
 			let href = url.searchParams.get("href") ?? "";
@@ -1071,7 +1090,7 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 				const parsed = new URL(href, origin);
 				if (parsed.origin === origin) href = `${parsed.pathname}${parsed.search}${parsed.hash}`;
 			} catch {}
-			return json(res, 200, { context: await readMountContext(mounted.mounts, href, mountCtx(), err) });
+			return json(res, 200, { context: await readMountContext(allMounts(), href, mountCtx(), err) });
 		}
 		const threadActions = req.method === "GET" ? url.pathname.match(/^\/api\/thread-actions\/([A-Za-z0-9_.:-]{1,80})$/) : null;
 		if (threadActions) {
@@ -1454,7 +1473,7 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 		}
 		// The mounts' stop()s run alongside the close; brij is done when both are (a stuck stop() is cut off at its timeout).
 		const closed = new Promise<void>((ok) => server.close(() => ok()));
-		void Promise.all([closed, mountLife?.stop()]).then(() => finish());
+		void Promise.all([closed, mountLife?.stop(), added.stop()]).then(() => finish());
 		server.closeAllConnections();
 	};
 	for (const s of SIGNALS) process.on(s, onSignal);
@@ -1462,7 +1481,7 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 	if (earlySignal) stop("signal");
 	void discovery.then(() => {
 		if (stopped) return;
-		mountLife = startMounts(mounted.mounts, { main, port, token, refresh: () => void refreshHeader() }, err);
+		mountLife = startMounts(mounted.mounts, { main, port, token, refresh: () => void refreshHeader(), added }, err);
 	});
 	timers.push(setInterval(() => {
 		checkDay();

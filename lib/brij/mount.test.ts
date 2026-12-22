@@ -3,9 +3,9 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import { test } from "node:test";
-import { dayIn, discoverMounts, guard, mountBuilds, narrow, OWNED, parseDeclared, pilotZone, readThreadActions, startMounts, under, untar, type Mount, type MountModule } from "./mount.ts";
+import { type AddedModule, addedMounts, ctxFor, dayIn, discoverMounts, guard, mountBuilds, type MountAdder, type MountCtx, mountPath, type MountSpec, narrow, OWNED, parseDeclared, pilotZone, readHeader, readThreadActions, startMounts, under, untar, type Mount, type MountModule } from "./mount.ts";
 import { page } from "./page.ts";
-import { call, katyClient, tempDir, until, withServer } from "./test-hero.ts";
+import { call, katyClient, ROOT, tempDir, until, withServer } from "./test-hero.ts";
 
 // A cape that mounts a page (`<cape>:brij-mount`, contract version 1, kb/): a fake one here, committed in a throwaway git
 // repo under the hero's cape sources, the way the build manifest records an installed cape.
@@ -608,4 +608,204 @@ test("startMounts: only mounts that export start are started; each failure is it
 	assert.ok(lines.some((l) => /didn't finish/.test(l)), lines.join("\n"));
 	await life.stop(100);
 	assert.equal(seen.filter((x) => x === "good stopped").length, 1, "stopped once");
+});
+
+// ---- added mounts: a module's start adds mounts of its own (ctx.mounts.add) ----
+
+/** A discovered mount whose start hands the test its `ctx.mounts` (and its ctx) on `globalThis[key]`. */
+const adderModule = (key: string) => lifecycleModule(key, "life.mounts = ctx.mounts; life.main = ctx.main; return { stop() { life.stops++; } };");
+/** An added module: serves its page (its key, nonce and base in it), echoes its ctx at /echo, and saves on a POST. */
+const appModule = (name: string, extra: Partial<AddedModule> = {}): AddedModule => ({
+	handle(req, res, ctx) {
+		if (req.path === "/echo") {
+			res.writeHead(200, { "content-type": "application/json" });
+			return void res.end(JSON.stringify({ name, req, main: ctx.main, base: ctx.base, nosedive: ctx.nosedive }));
+		}
+		if (req.method === "POST") {
+			ctx.onSaved?.();
+			res.writeHead(200, { "content-type": "application/json" });
+			return void res.end(JSON.stringify({ ok: true, name, body: req.body }));
+		}
+		res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+		res.end(`<!doctype html><title>${name}</title><p data-key="${ctx.pageKey}" data-nonce="${ctx.nonce}" data-base="${ctx.base}">${name}</p>`);
+	},
+	...extra,
+});
+const ELSEWHERE = resolve("/elsewhere/hero");
+const spec = (path: string, extra: Partial<MountSpec> = {}): MountSpec => ({ path, title: "App", cape: "app", main: ELSEWHERE, module: appModule(path), ...extra });
+
+test("mountPath: starts with /, segments of lowercase letters, digits, . _ -, a trailing slash dropped; anything else is a clear error", () => {
+	assert.equal(mountPath("/x"), "/x");
+	assert.equal(mountPath("/x/"), "/x");
+	assert.equal(mountPath("/01a2-hero/podcast.tools_2/"), "/01a2-hero/podcast.tools_2");
+	for (const bad of ["x", "", "/", "//", "/a//b", "/../x", "/a/./b", "/.hidden", "/A", "/a b", "/a?b", "/a#b", "/a\\b", 7, null]) assert.throws(() => mountPath(bad), /brij: a mount's path/, String(bad));
+});
+
+test("addedMounts: add serves at once and starts the module; remove() takes it (and what its start added) out and stops it; a path that collides is refused", async () => {
+	const lines: string[] = [];
+	let changes = 0;
+	const own: Mount = { cape: "dash", path: "/dash", title: "Dash", version: 1, commit: "c", dir: "d", pageKey: "k", mod: { handle() {}, header: () => null } };
+	const seen: string[] = [];
+	const added = addedMounts({ own: () => [own], base: () => ({ main: "/hero", port: 1, token: "tok", refresh: () => {} }), changed: () => void changes++, err: (l) => lines.push(l) });
+	const add = added.adder(own).add;
+	const removeA = add(
+		spec("/a/", {
+			hero: { id: "h1", name: "Other" },
+			module: appModule("a", {
+				start(ctx) {
+					seen.push(`a started in ${ctx.main}`);
+					// Nested: a's start adds a mount of its own, removed with a.
+					ctx.mounts.add(spec("/a-child", { module: appModule("child", { start: () => ({ stop: () => void seen.push("child stopped") }) }) }));
+					return { stop: () => void seen.push("a stopped") };
+				},
+			}),
+		}),
+	);
+	assert.deepEqual(added.list().map((m) => [m.path, m.cape, m.hero, m.main, m.added, m.owner?.path]), [
+		["/a", "app", { id: "h1", name: "Other" }, ELSEWHERE, true, "/dash"],
+		["/a-child", "app", null, ELSEWHERE, true, "/a"],
+	]);
+	assert.deepEqual(seen, [`a started in ${ELSEWHERE}`]);
+	assert.equal(under(added.list(), "/a")?.mount.path, "/a");
+	assert.equal(under(added.list(), "/a/")?.rest, "/");
+	// Collisions: brij's own routes and beneath them, the discovered mount and beneath it, another added mount, above or beneath.
+	for (const [path, why] of [
+		["/katy", /brij's own \/katy/],
+		["/api/apps", /brij's own \/api/],
+		["/read/x", /brij's own \/read/],
+		["/favicon.ico", /brij's own/],
+		["/dash", /dash's mount at \/dash/],
+		["/dash/sub", /dash's mount at \/dash/],
+		["/a", /app's mount at \/a/],
+		["/a/", /app's mount at \/a/],
+		["/a/deeper", /app's mount at \/a/],
+	] as const)
+		assert.throws(() => add(spec(path)), why, path);
+	assert.throws(() => add({ ...spec("/b"), module: {} as AddedModule }), /no handle/);
+	assert.throws(() => add({ ...spec("/b"), main: "relative" }), /main isn't an absolute path/);
+	assert.throws(() => add({ ...spec("/b"), title: " " }), /title/);
+	assert.throws(() => add({ ...spec("/b"), cape: "" }), /cape/);
+	assert.throws(() => add({ ...spec("/b"), module: appModule("b", { header: "no" as never }) }), /header isn't a function/);
+	assert.equal(added.list().length, 2, "a refused spec adds nothing");
+	const before = changes;
+	removeA();
+	assert.deepEqual(added.list(), [], "a and the mount its start added are gone");
+	assert.equal(under(added.list(), "/a"), null);
+	assert.equal(changes, before + 1, "brij is told once");
+	await new Promise((ok) => setTimeout(ok, 10));
+	assert.deepEqual(seen.slice(1).sort(), ["a stopped", "child stopped"]);
+	removeA();
+	assert.equal(changes, before + 1, "remove() is idempotent");
+	// The path is free again; after brij stops nothing more can be added, and the live ones are stopped.
+	add(spec("/a", { module: appModule("again", { start: () => ({ stop: () => void seen.push("again stopped") }) }) }));
+	await added.stop(100);
+	assert.ok(seen.includes("again stopped"));
+	assert.throws(() => add(spec("/c")), /stopping/);
+	assert.deepEqual(lines, []);
+});
+
+test("readHeader and the ctx of an added mount: its own main, nosedive run in it as NOSEDIVE_HERO; a header that throws is a muted chip", async () => {
+	const own: Mount = { cape: "dash", path: "/dash", title: "Dash", version: 1, commit: "c", dir: "d", pageKey: "k", mod: { handle() {}, header: () => null } };
+	const added = addedMounts({ own: () => [own], base: () => ({ main: "/hero", port: 1, token: "t", refresh: () => {} }), changed: () => {}, err: () => {} });
+	let got: Partial<MountCtx> | null = null;
+	added.adder(own).add(spec("/x", { module: appModule("x", { header: (ctx) => ((got = ctx), { centre: { text: "Hi", href: "/x/1", tooltip: "t" } }) }) }));
+	added.adder(own).add(spec("/y", { module: appModule("y", { header: () => { throw new Error("bad"); } }) }));
+	const [x, y] = added.list();
+	const errs: string[] = [];
+	const c = await readHeader(x!, { main: "/hero", nosedive: { command: "node", args: ["cli"] } }, (l) => errs.push(l));
+	assert.equal(c.text, "Hi");
+	assert.equal(c.href, "/x/1");
+	assert.equal(got!.main, ELSEWHERE);
+	assert.deepEqual(got!.nosedive, { command: "node", args: ["cli"], cwd: ELSEWHERE, env: { NOSEDIVE_HERO: ELSEWHERE } });
+	assert.equal((await readHeader(y!, { main: "/hero" }, (l) => errs.push(l))).tone, "muted");
+	assert.ok(errs.some((l) => /app's header failed: bad/.test(l)));
+	// The hero's own mount keeps brij's main.
+	assert.equal(ctxFor(own, { main: "/hero" }).main, "/hero");
+	await added.stop(100);
+});
+
+test("a mount's start adds a mount: served like brij's own (narrowed request, CSP, page key, its own main), in /api/apps, a throwing one isolated, and removed cleanly", async () => {
+	const key = `__life_${Date.now()}_adds`;
+	await withServer(
+		async (s, t, dir) => {
+			const life = await until(() => lifeOf(key), (l) => Boolean(l?.mounts), 5000, "the start's ctx.mounts");
+			assert.equal(life.main, s.main);
+			const mounts = life.mounts as MountAdder;
+			// /api/apps needs the token; lists brij's own mount with brij's own hero.
+			assert.equal((await call(s.port, "GET", "/api/apps")).status, 401);
+			const apps = async () => JSON.parse((await call(s.port, "GET", "/api/apps", headers(s))).body);
+			assert.deepEqual(await apps(), [{ path: "/dash", title: "Dash", cape: "dash", hero: { id: ROOT, name: "team" } }]);
+			const appStops: string[] = [];
+			const remove = mounts.add({
+				path: "/01a2-other/tools/",
+				title: "Tools",
+				cape: "tools",
+				hero: { id: "01a2-other", name: "Other" },
+				main: dir,
+				module: appModule("tools", { start: (ctx) => ((life.appCtx = { main: ctx.main, port: ctx.port }), { stop: () => void appStops.push("tools") }) }),
+			});
+			mounts.add({ path: "/boom", title: "Boom", cape: "boom", main: dir, module: { handle() { throw new Error("kaboom"); }, start() { throw new Error("no start"); } } });
+			assert.throws(() => mounts.add({ path: "/katy/x", title: "X", cape: "x", main: dir, module: appModule("x") }), /collides with brij's own \/katy/);
+			assert.throws(() => mounts.add({ path: "/dash/x", title: "X", cape: "x", main: dir, module: appModule("x") }), /collides with dash's mount/);
+			assert.deepEqual(await apps(), [
+				{ path: "/dash", title: "Dash", cape: "dash", hero: { id: ROOT, name: "team" } },
+				{ path: "/01a2-other/tools", title: "Tools", cape: "tools", hero: { id: "01a2-other", name: "Other" } },
+				{ path: "/boom", title: "Boom", cape: "boom", hero: null },
+			]);
+			assert.deepEqual(life.appCtx, { main: dir, port: s.port }, "its start ran, with its own main");
+			// Served at /x and /x/, behind the token, with brij's headers.
+			assert.equal((await call(s.port, "GET", "/01a2-other/tools/")).status, 401, "behind brij's token");
+			for (const p of ["/01a2-other/tools", "/01a2-other/tools/"]) {
+				const r = await call(s.port, "GET", p, headers(s));
+				assert.equal(r.status, 200, p);
+				assert.match(String(r.headers["content-security-policy"]), /script-src 'nonce-/);
+				assert.match(r.body, /data-base="\/01a2-other\/tools\/"/);
+			}
+			const page = (await call(s.port, "GET", "/01a2-other/tools/", headers(s))).body;
+			const echoed = JSON.parse((await call(s.port, "GET", "/01a2-other/tools/echo?q=1", headers(s))).body);
+			assert.deepEqual(echoed.req.query, { q: "1" }, "the narrowed query");
+			assert.equal(echoed.req.headers.cookie, undefined);
+			assert.equal(echoed.main, dir);
+			assert.equal(echoed.nosedive.cwd, dir);
+			assert.equal(echoed.nosedive.env.NOSEDIVE_HERO, dir);
+			// A write needs the page key; with it, the module's onSaved reads the header again.
+			const post = (h: Record<string, string>) => call(s.port, "POST", "/01a2-other/tools/save", { ...h, "content-type": "application/json" }, { a: 1 });
+			assert.equal((await post(headers(s))).status, 403, "token alone: no page key");
+			assert.equal((await post(fromPage(s, "wrong"))).status, 403);
+			await until(() => state(s), (b) => b.header?.text === "No dash");
+			writeFileSync(join(dir, "title.txt"), "Saved\n");
+			const ok = await post(fromPage(s, keyOf(page)));
+			assert.equal(ok.status, 200);
+			assert.deepEqual(JSON.parse(ok.body).body, { a: 1 });
+			await until(() => state(s), (b) => b.header?.text === "Saved", 5000, "the header read again after the added mount saved");
+			// A throwing added module: a 500 naming its cape, logged; brij and the other mounts go on.
+			const boom = await call(s.port, "GET", "/boom/", headers(s));
+			assert.equal(boom.status, 500);
+			assert.match(boom.body, /the boom page failed/);
+			assert.ok(!boom.body.includes("kaboom"));
+			await until(() => t.err, (l) => l.some((x) => /boom's start failed: no start/.test(x)), 5000, "the throwing start logged");
+			assert.ok(t.err.some((x) => /boom's page failed on GET \/boom\/: kaboom/.test(x)));
+			assert.equal((await call(s.port, "GET", "/dash/", headers(s))).status, 200);
+			assert.equal((await call(s.port, "GET", "/01a2-other/tools/", headers(s))).status, 200);
+			// /brij lists it, for its hero.
+			assert.match((await call(s.port, "GET", "/brij", headers(s))).body, /Tools for Other/);
+			// remove(): stopped, gone from /api/apps, and a later request is a 404.
+			remove();
+			await until(() => appStops, (a) => a.length === 1, 5000, "its stop ran");
+			assert.equal((await call(s.port, "GET", "/01a2-other/tools/", headers(s))).status, 404);
+			assert.equal((await call(s.port, "GET", "/01a2-other/tools", headers(s))).status, 404);
+			assert.deepEqual((await apps()).map((a: { path: string }) => a.path), ["/dash", "/boom"]);
+			// The path is free again; one still mounted at brij's stop is stopped with it.
+			const again: string[] = [];
+			mounts.add({ path: "/01a2-other/tools", title: "Tools", cape: "tools", main: dir, module: appModule("again", { start: () => ({ stop: () => void again.push("stopped") }) }) });
+			assert.equal((await call(s.port, "GET", "/01a2-other/tools/", headers(s))).status, 200);
+			s.stop("test");
+			await s.done;
+			assert.deepEqual(again, ["stopped"]);
+			assert.equal(life.stops, 1);
+			assert.throws(() => mounts.add({ path: "/late", title: "Late", cape: "late", main: dir, module: appModule("late") }), /stopping/);
+		},
+		{ mount: { run: run() } },
+		(dir) => void fakeCape(dir, adderModule(key)),
+	);
 });
