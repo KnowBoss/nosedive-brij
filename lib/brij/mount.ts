@@ -48,7 +48,9 @@ export type MountCtx = {
 	pageKey: string;
 	/**
 	 * How the module runs nosedive (the nosedive brij runs in, or `BRIJ_NOSEDIVE`), for the commands it writes through: in
-	 * `cwd` with `env` added (the mount's main as its `NOSEDIVE_HERO`).
+	 * `cwd` with `env` added (the mount's main as its `NOSEDIVE_HERO`). While brij's katy:rpc runs, `env` carries its token
+	 * (`KATY_TOKEN`), so a write to katy run this way counts as brij's (katy takes it while a katy session holds the claim).
+	 * Read it fresh per call: it changes when the rpc restarts and is gone while none runs. Never show or log it.
 	 */
 	nosedive?: NosediveRun;
 	/** Called after a write the module made, so brij reads the header again. */
@@ -154,6 +156,14 @@ export function nosediveCommand(env: NodeJS.ProcessEnv = process.env, argv: stri
 	const entry = argv[1];
 	if (entry && !resolve(entry).startsWith(here + sep)) return { command: process.execPath, args: [...process.execArgv, entry] };
 	return { command: "nosedive", args: [] };
+}
+
+/**
+ * The nosedive a mount runs (`MountCtx.nosedive`): `nosediveCommand()`, with brij's katy:rpc token as `KATY_TOKEN` in its
+ * env while that rpc runs (`token`, read at call time), so the mount's writes to katy count as brij's.
+ */
+export function mountNosedive(token: string | null, env: NodeJS.ProcessEnv = process.env, argv: string[] = process.argv): NosediveRun {
+	return { ...nosediveCommand(env, argv), ...(token ? { env: { KATY_TOKEN: token } } : {}) };
 }
 
 /** Runs `<cape>:brij-mount` in the hero and answers what it printed. */
@@ -302,10 +312,16 @@ export async function discoverMounts(main: string, opts: DiscoverOpts = {}): Pro
 
 // ---- serving ----
 
-/** The ctx brij hands one mount: its own `main` (an added mount's), and nosedive run in that main as its hero. */
+/**
+ * The ctx brij hands one mount: its own `main` (an added mount's), and nosedive run in that main as its hero. brij's katy
+ * token (`KATY_TOKEN`) is its own hero's: a mount serving another hero doesn't get it.
+ */
 export function ctxFor<C extends { main: string; nosedive?: NosediveRun }>(mount: Mount, ctx: C): C {
 	const main = mount.main ?? ctx.main;
-	return { ...ctx, main, ...(ctx.nosedive ? { nosedive: { ...ctx.nosedive, cwd: main, env: { ...ctx.nosedive.env, NOSEDIVE_HERO: main } } } : {}) };
+	if (!ctx.nosedive) return { ...ctx, main };
+	const { KATY_TOKEN, ...env } = ctx.nosedive.env ?? {};
+	const keep = KATY_TOKEN && main === ctx.main ? { KATY_TOKEN } : {};
+	return { ...ctx, main, nosedive: { ...ctx.nosedive, cwd: main, env: { ...env, ...keep, NOSEDIVE_HERO: main } } };
 }
 
 /** The mount a URL path falls under (`/dash` or `/dash/...`), and the path under it (`/` for the mount itself). */

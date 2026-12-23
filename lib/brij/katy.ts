@@ -205,6 +205,9 @@ export function startKaty(main: string, opts: { launch?: KatyLaunch; onChange?: 
 	const err = opts.err ?? (() => {});
 	const link: KatyLink = { state: "starting", why: null, presence: null, version: null, hero: null, pilot: null };
 	let child: ChildProcess | null = null;
+	// The token the running rpc's `ready` gave (a named rpc's, katy-rpc's "for the app's other processes"): what brij's
+	// mounts pass as KATY_TOKEN, so their writes to katy count as brij's. Null while no rpc serves. Never logged or shown.
+	let token: string | null = null;
 	let stopped = false;
 	let attempt = 0;
 	// When the current run of rpc-running refusals began (null once an rpc served, or refused otherwise).
@@ -252,6 +255,7 @@ export function startKaty(main: string, opts: { launch?: KatyLaunch; onChange?: 
 			}
 			if (m.event === "ready") {
 				ready = true;
+				token = typeof m.token === "string" && m.token ? m.token : null;
 				attempt = 0;
 				refusedSince = null;
 				setLink({ state: "ready", why: null, presence: m.katy ?? null, version: m.version ?? null, hero: m.hero ?? null, pilot: m.presence ? pilotOf(m.presence) : null });
@@ -308,7 +312,11 @@ export function startKaty(main: string, opts: { launch?: KatyLaunch; onChange?: 
 		});
 		proc.on("close", (code) => {
 			live.delete(proc);
-			if (child === proc) child = null;
+			if (child === proc) {
+				child = null;
+				// Its token stopped counting with it.
+				token = null;
+			}
 			if (stopped) {
 				if (!live.size) process.off("exit", onExit);
 				return;
@@ -393,6 +401,7 @@ export function startKaty(main: string, opts: { launch?: KatyLaunch; onChange?: 
 	 */
 	const stop = (graceMs = STOP_GRACE_MS): Promise<void> => {
 		stopped = true;
+		token = null;
 		if (timer) clearTimeout(timer);
 		for (const [, p] of inflight) p.reject(new BrijError("brij is stopping", "stopping", 503));
 		inflight.clear();
@@ -432,6 +441,8 @@ export function startKaty(main: string, opts: { launch?: KatyLaunch; onChange?: 
 		closing = setTimeout(() => tell(false), opts.closeGraceMs ?? 3000);
 		closing.unref?.();
 	};
-	return { link: () => ({ ...link }), call, stop, pid: () => child?.pid ?? null, setPilot, setShowing };
+	/** The running rpc's token, for the env of the nosedive brij runs for mounts only (`KATY_TOKEN`); null with no rpc serving. */
+	const katyToken = () => (child ? token : null);
+	return { link: () => ({ ...link }), call, stop, pid: () => child?.pid ?? null, setPilot, setShowing, token: katyToken };
 }
 export type Katy = ReturnType<typeof startKaty>;
