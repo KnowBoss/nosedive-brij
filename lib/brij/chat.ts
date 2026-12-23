@@ -246,8 +246,8 @@ export async function chatRoute(deps: ChatDeps & { feed: ChatFeed; json: Json; p
 		const view = feed.view();
 		const ids = Array.isArray(b.threads) ? [...new Set(b.threads.map((x) => String(x).slice(0, 80)))] : [];
 		// Parked threads (katy-rpc 1.26.68) go last, so a full Sweep's rows are the threads in play.
-		const shown = ids.filter((id) => view.threads[id]).sort((x, y) => Number(Boolean(view.threads[x]!.parked)) - Number(Boolean(view.threads[y]!.parked)));
-		const threads = shown.slice(0, SWEEP_MAX).map((id) => ({ id, title: view.threads[id]!.title ?? view.messages.find((m) => m.thread === id)?.text ?? id, state: view.threads[id]!.state, ...(view.threads[id]!.parked ? { parked: true } : {}) }));
+		const shown = ids.filter((id) => view.threads[id]).sort((x, y) => Number(Boolean(view.threads[x]!.parked || view.threads[x]!.draft)) - Number(Boolean(view.threads[y]!.parked || view.threads[y]!.draft)));
+		const threads = shown.slice(0, SWEEP_MAX).map((id) => ({ id, title: view.threads[id]!.title ?? view.messages.find((m) => m.thread === id)?.text ?? id, state: view.threads[id]!.state, ...(view.threads[id]!.parked ? { parked: true } : {}), ...(view.threads[id]!.draft ? { draft: true } : {}) }));
 		if (!threads.length) return (json(res, 400, { error: "no threads to sweep: the ones in view are gone; reload", code: "invalid" }), true);
 		const scope = str(b.scope, 120).trim() || "the threads in view";
 		const effort = typeof b.effort === "string" && /^(main|[a-z0-9][a-z0-9-]{0,39})$/.test(b.effort) ? b.effort : undefined;
@@ -532,19 +532,21 @@ const linkText = (t: string) => t.replace(/\[/g, "(").replace(/\]/g, ")");
  * before closing, close only what the pilot agreed, each with its finding, then sum up. With more threads in view than
  * it sends (`total`, past SWEEP_MAX), both say it takes the first N of them.
  */
-export function sweepRequest(all: { id: string; title: string; state?: string; parked?: boolean }[], scope: string, total = all.length): { text: string; instruction: string } {
+export function sweepRequest(all: { id: string; title: string; state?: string; parked?: boolean; draft?: boolean }[], scope: string, total = all.length): { text: string; instruction: string } {
 	const n = all.length;
+	const drafts = all.filter((t) => t.draft);
+	const visible = all.filter((t) => !t.draft);
 	// Parked threads (katy-rpc 1.26.68) are left out of the rows: one compact line closes the list. Only parked ones in
 	// view: a sweep of parked threads, reviewed row by row.
-	const inPlay = all.filter((t) => !t.parked);
+	const inPlay = visible.filter((t) => !t.parked);
 	const parkedOnly = !inPlay.length;
-	const threads = parkedOnly ? all : inPlay;
-	const parked = parkedOnly ? [] : all.filter((t) => t.parked);
+	const threads = parkedOnly ? visible : inPlay;
+	const parked = parkedOnly ? [] : visible.filter((t) => t.parked);
 	const first = total > n ? `first ${n} of ${total}` : "";
 	// The count is the numbered rows'; parked ones are named apart.
 	const rows = threads.length;
-	const apart = parked.length ? `; ${parked.length} parked listed apart` : "";
-	const text = `Sweep: review ${first ? `the ${first} threads` : rows === 1 ? "this thread" : `these ${rows} threads`} (${oneLine(scope, 80)}${apart}) and propose keep or close for each`;
+	const apart = `${parked.length ? `; ${parked.length} parked listed apart` : ""}${drafts.length ? `; ${drafts.length} ${drafts.length === 1 ? "draft" : "drafts"} listed apart` : ""}`;
+	const text = rows ? `Sweep: review ${first ? `the ${first} threads` : rows === 1 ? "this thread" : `these ${rows} threads`} (${oneLine(scope, 80)}${apart}) and propose keep or close for each` : `Sweep: no threads to review (${oneLine(scope, 80)}${apart})`;
 	const instruction = [
 		"Sweep, from the pilot's Sweep button in brij. Nothing closes until the pilot agrees.",
 		"1. In this thread, post one message proposing close or keep for each thread below, laid out so it reads at a glance:",
@@ -558,11 +560,13 @@ export function sweepRequest(all: { id: string; title: string; state?: string; p
 		"Never close this Sweep thread while its question is pending; the pilot can reopen any closed thread.",
 		...(parkedOnly && all.some((t) => t.parked) ? ["This is a sweep of parked threads (ideas or specs kept for later): review each row as above."] : []),
 		...(parked.length ? ["The Parked line after the list names threads kept for later, each title already a thread link: leave them out of the rows, carry that line into your proposal as it is, and review them row by row only in a sweep of parked threads."] : []),
+		...(drafts.length ? ["The Drafts line names messages the pilot has not sent: leave them out of every row and do not act on them."] : []),
 		"",
 		`Threads (${oneLine(scope, 80)}${first ? `, the ${first}: run Sweep again for the rest` : ""}):`,
 		...threads.map((t, i) => `${i + 1}. ${t.id}${t.state === "resolved" ? " (closed)" : ""}: ${oneLine(t.title, 120)}`),
 		// Each parked thread already a link (brij#185), so Katy carries the line as it is, with no lookup of its id.
 		...(parked.length ? [`Parked (${parked.length}): ${parked.map((t) => `[${linkText(oneLine(t.title, 40))}](brij:thread/${t.id})`).join(", ")}`] : []),
+		...(drafts.length ? [`Drafts (${drafts.length}): ${drafts.map((t) => `[${linkText(oneLine(t.title, 40))}](brij:thread/${t.id})`).join(", ")}`] : []),
 	].join("\n");
 	return { text, instruction };
 }

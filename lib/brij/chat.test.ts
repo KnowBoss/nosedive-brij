@@ -262,6 +262,15 @@ test("sweepRequest: parked threads leave the rows for one compact Parked line; o
 	assert.ok(!/parked threads|Parked \(/.test(none.instruction), "no parked threads (or an older katy): the instruction as before");
 });
 
+test("sweepRequest: drafts are listed apart and never become rows", async () => {
+	const { sweepRequest } = await import("./chat.ts");
+	const r = sweepRequest([{ id: "t1", title: "ship it" }, { id: "d1", title: "unsent thought", draft: true }], "Open");
+	assert.match(r.text, /review this thread \(Open; 1 draft listed apart\)/);
+	assert.match(r.instruction, /Drafts \(1\): \[unsent thought\]\(brij:thread\/d1\)$/);
+	assert.match(r.instruction, /leave them out of every row and do not act on them/);
+	assert.doesNotMatch(r.instruction, /\n\d+\. d1:/);
+});
+
 test("katyView says parking only for a ready katy-rpc 1.26.68 or later: an older katy's page offers no Park", async () => {
 	const { katyView } = await import("./chat.ts");
 	const view = (version: string | null, state = "ready") => katyView({ state, version, presence: null } as any);
