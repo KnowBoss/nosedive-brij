@@ -80,7 +80,7 @@ textarea.locked{border-style:dashed;border-color:var(--warn);background:var(--ch
 .state.draft{color:var(--warn)}.state.active{color:var(--ok)}.state.queued{color:var(--warn)}
 .msg.queued{border-style:dotted;border-color:var(--warn)}
 #efforts{display:flex;gap:6px;padding:10px 12px 0;flex-wrap:wrap}#efforts[hidden]{display:none}#efforts button{display:inline-flex;gap:6px;align-items:center}#efforts button.on{background:var(--accent);color:#fff;border-color:var(--accent)}#efforts .cur{font-size:9px;color:var(--accent)}#efforts button.on .cur{color:#fff}#efforts .badge{background:#d9480f;color:#fff;border-radius:9px;padding:0 6px;font-size:11px}#efforts button.switch{border-style:dashed}#efforts button.switch:disabled{opacity:.7;cursor:progress}#efforts .where{flex-basis:100%;font-size:12px;color:var(--muted,#666)}
-#efforts .cur{display:inline-flex;align-items:center;flex:none;color:var(--accent);line-height:0}#efforts .cur svg{display:block}#efforts button.here{box-shadow:inset 0 0 0 1px var(--accent)}:is(#efforts,#focuspop) .where{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12px;color:var(--mute)}:is(#efforts,#focuspop) .where .branch{display:inline-flex;gap:4px;align-items:center;padding:1px 8px;border-radius:999px;background:var(--chip);color:var(--ink);font-size:12px}:is(#efforts,#focuspop) .where .branch code{font-weight:600}:is(#efforts,#focuspop) button.checkout{margin-left:auto}:is(#efforts,#focuspop) .checkoutbox{flex-basis:100%;display:flex;flex-direction:column;gap:6px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}:is(#efforts,#focuspop) .checkoutbox .say{margin:0;font-size:12.5px}:is(#efforts,#focuspop) .checkoutbox .acts{display:flex;gap:6px}:is(#efforts,#focuspop) .checkoutbox select{font:inherit;padding:3px 6px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink);max-width:100%}#viewsnote{padding:6px 12px 0}#viewsnote:empty{display:none}.hidden-note{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px;color:var(--mute)}button.linkish{border:0;background:none;padding:0;white-space:nowrap;color:var(--accent);text-decoration:underline;cursor:pointer;font-size:inherit}.state.failed{color:var(--bad)}#views label.inclparked{display:inline-flex;gap:6px;align-items:center;padding:0 4px;font-size:12.5px;color:var(--mute);white-space:nowrap;cursor:pointer}#views label.inclparked input{margin:0;accent-color:var(--accent)}#views label.inclparked:focus-within{outline:2px solid var(--accent);outline-offset:2px;border-radius:6px}.parkchip{display:inline-block;flex:none;font-size:11px;font-weight:600;color:var(--mute);border:1px dashed var(--mute);border-radius:999px;padding:0 6px;white-space:nowrap}.thread.parked{border-style:dotted}.thread.parked button.line{background:none}.thread.parked .line .gist{color:var(--mute)}@media (pointer:coarse){#views label.inclparked{min-height:44px}}@media (hover:hover){.hidden-note.parkedwhy{display:none}#viewsnote:has(>.parkedwhy:only-child){display:none}}
+#efforts .cur{display:inline-flex;align-items:center;flex:none;color:var(--accent);line-height:0}#efforts .cur svg{display:block}#efforts button.here{box-shadow:inset 0 0 0 1px var(--accent)}:is(#efforts,#focuspop) .where{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12px;color:var(--mute)}:is(#efforts,#focuspop) .where .branch{display:inline-flex;gap:4px;align-items:center;padding:1px 8px;border-radius:999px;background:var(--chip);color:var(--ink);font-size:12px}:is(#efforts,#focuspop) .where .branch code{font-weight:600}:is(#efforts,#focuspop) button.checkout{margin-left:auto}:is(#efforts,#focuspop) .checkoutbox{flex-basis:100%;display:flex;flex-direction:column;gap:6px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}:is(#efforts,#focuspop) .checkoutbox .say{margin:0;font-size:12.5px}:is(#efforts,#focuspop) .checkoutbox .acts{display:flex;gap:6px}:is(#efforts,#focuspop) .checkoutbox select{font:inherit;padding:3px 6px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink);max-width:100%}#viewsnote{padding:6px 12px 0}#viewsnote:empty{display:none}.hidden-note{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px;color:var(--mute)}button.linkish{border:0;background:none;padding:0;white-space:nowrap;color:var(--accent);text-decoration:underline;cursor:pointer;font-size:inherit}.state.failed{color:var(--bad)}#views label.inclparked{display:inline-flex;gap:6px;align-items:center;padding:0 4px;font-size:12.5px;color:var(--mute);white-space:nowrap;cursor:pointer}#views label.inclparked input{margin:0;accent-color:var(--accent)}#views label.inclparked:focus-within{outline:2px solid var(--accent);outline-offset:2px;border-radius:6px}.parkchip{display:inline-block;flex:none;font-size:11px;font-weight:600;color:var(--mute);border:1px dashed var(--mute);border-radius:999px;padding:0 6px;white-space:nowrap}.draftchip{display:inline-block;flex:none;font-size:11px;font-weight:600;color:var(--warn);border:1px dashed var(--warn);border-radius:999px;padding:0 6px;white-space:nowrap}.thread.parked{border-style:dotted}.thread.parked button.line{background:none}.thread.parked .line .gist{color:var(--mute)}@media (pointer:coarse){#views label.inclparked{min-height:44px}}@media (hover:hover){.hidden-note.parkedwhy{display:none}#viewsnote:has(>.parkedwhy:only-child){display:none}}
 #commshead{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;padding:8px 12px 6px;border-bottom:1px solid var(--line);background:var(--panel)}#commshead h2{margin:0;font-size:14px;font-weight:700;color:var(--ink)}#commshead .with{font-weight:400;color:var(--mute)}#commshead .tsearch{display:inline-flex;gap:6px;align-items:center;flex:1 1 160px;min-width:0;max-width:340px}#commshead .tsearch input{flex:1 1 auto;min-width:0;font:inherit;font-size:12.5px;padding:3px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)}#commshead .tsearch input:focus-visible{outline:2px solid var(--accent);outline-offset:1px}#tsearchn{flex:none;font-size:12px;color:var(--mute);white-space:nowrap}mark{background:var(--warn);color:var(--on);border-radius:2px;padding:0 1px}button.line .snip{color:var(--mute);font-weight:400}#commshead{align-items:center}#commshead .sweep{margin-left:auto;display:inline-flex;gap:6px;align-items:center;padding:3px 10px;font-size:12.5px}#commshead .sweep svg{flex:none}#commshead .sweep.near{border-color:var(--warn);color:var(--warn);font-weight:700}#commshead .sweep.over{border-color:var(--bad);color:var(--bad);font-weight:700}#commshead .sweep.near::after{content:"\2022"}#commshead .sweep.over::after{content:"!"}#commshead .sweep:focus-visible{outline:2px solid var(--accent);outline-offset:2px}@media (pointer:coarse){#commshead .sweep{min-height:44px;min-width:44px}}@media (pointer:coarse){#commshead .tsearch input{min-height:40px}}@media (max-width:600px){#commshead{padding:6px 10px 4px}#commshead .tsearch{max-width:none}}
 #efforts{align-items:center}#efforts .lbl{font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--mute)}#efforts .viewpick{position:relative;display:flex;gap:6px;align-items:center;flex:none}#efforts .viewbtn{max-width:min(46vw,280px)}#efforts .viewbtn .name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}#efforts .viewbtn .caret{font-size:10px;color:var(--mute)}#efforts .viewmenu{position:absolute;left:0;top:100%;margin-top:4px;z-index:20;width:min(340px,calc(100vw - 24px));display:flex;flex-direction:column;gap:4px;padding:6px;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,.18)}#efforts .viewmenu[hidden]{display:none}#efforts .viewmenu input{font:inherit;font-size:16px;padding:6px 8px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}#efforts .opts{max-height:min(55vh,360px);overflow:auto;overscroll-behavior:contain}#efforts .opts .grp{padding:6px 8px 2px;font-size:11px;font-weight:600;color:var(--mute);text-transform:uppercase;letter-spacing:.04em}#efforts .opt{display:flex;gap:6px;align-items:center;min-height:34px;padding:4px 8px;border-radius:6px;cursor:pointer;font-size:13px}#efforts .opt .name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#efforts .opt:hover,#efforts .opt.active{background:var(--chip)}#efforts .opt.active{outline:2px solid var(--accent);outline-offset:-2px}#efforts .opt.on .name{font-weight:700}#efforts .opt .tag.branch-only{padding:0 6px;border:1px dashed var(--line);border-radius:999px;color:var(--mute);font-size:11px;white-space:nowrap}#efforts .opt.on .name::before{content:"\2713  "}#efforts .opts .none{padding:8px;font-size:12.5px;color:var(--mute)}#efforts .badge{white-space:nowrap}#efforts .where{flex:1 1 100%;min-width:0;flex-wrap:nowrap;white-space:nowrap}#efforts .where .branch{flex-shrink:0;max-width:55%;overflow:hidden}#efforts .where .branch code{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#efforts .where .about{min-width:0;overflow:hidden;text-overflow:ellipsis}#efforts .where button.checkout{flex:none}.newin{font-size:12px;color:var(--mute);padding:0 2px 4px}.newin[hidden]{display:none}.newin strong{color:var(--ink)}@media (max-width:600px){#efforts .viewbtn{max-width:calc(100vw - 80px)}}
 #views{display:flex;gap:6px;padding:10px 12px 0;flex-wrap:wrap}#views button.on{background:var(--accent);color:var(--on);border-color:var(--accent)}
@@ -2963,6 +2963,7 @@ function foldedLine(t) {
 	var kind = kinds.indexOf("decide") >= 0 && openDecides ? "decide" : kinds.length ? kinds[kinds.length - 1] : null;
 	if (kind) line.appendChild(kindChip(kind, kind === "decide" ? openDecides : 0));
 	if (isParked(t)) line.appendChild(parkChip());
+	if (isDraft(t)) line.appendChild(draftChip());
 
 	// A thread katy started with a title (katy:say --title) reads as its title, not its first line.
 	line.appendChild(gistLine(t, threadName(t)));
@@ -3001,6 +3002,36 @@ function parkChip() {
 	c.setAttribute("data-testid", "parked-chip");
 	c.title = "Kept for later, out of the sweep's way; your next word here unparks it";
 	return c;
+}
+// A thread an app stored for the pilot to send (katy-rpc 1.29.0): katy has not received it yet.
+function isDraft(t) { return Boolean(S.threads && S.threads[t.id] && S.threads[t.id].draft); }
+function draftChip() {
+	var c = el("span", "draftchip", "Draft");
+	c.setAttribute("data-testid", "draft-chip");
+	c.title = "Stored for you to send; katy has not received it";
+	return c;
+}
+function sendDraftButton(t) {
+	var b = el("button", "", "Send to katy");
+	b.setAttribute("data-testid", "send-draft");
+	b.title = "Hand this thread's message to katy now";
+	b.onclick = function (ev) {
+		ev.stopPropagation();
+		b.disabled = true;
+		// Page-only, as Park is: katy clears the draft, and the next changed event agrees; cleared here at once meanwhile.
+		api("/api/send-draft", { thread: t.id, key: APPROVER }).then(function (r) {
+			if (r.ok) {
+				if (S.threads[t.id]) delete S.threads[t.id].draft;
+				renderFeed();
+				toast("Sent to katy", "info");
+				return;
+			}
+			b.disabled = false;
+			if (r.body && r.body.reload) { notify("this page is older than brij: reloading", "info"); setTimeout(function () { location.reload(); }, 800); return; }
+			notify((r.body && r.body.error) || "not sent");
+		}).catch(function () { b.disabled = false; notify("brij isn't answering"); });
+	};
+	return b;
 }
 // Why Include parked is ticked, when a link ticked it: the one wording its tooltip, its aria-label and the touch line
 // under the tabs all use, so they can't drift apart.
@@ -3510,6 +3541,7 @@ function renderFeed() {
 			var fb = el("div", "thread folded " + t.state + pkc);
 			fb.setAttribute("data-thread", t.id);
 			fb.appendChild(foldedLine(t));
+			if (isDraft(t)) fb.appendChild(sendDraftButton(t));
 			feed.appendChild(fb);
 			return;
 		}
@@ -3519,6 +3551,7 @@ function renderFeed() {
 			var hr = el("div", "headrow");
 			hr.appendChild(S.editTitle === t.id ? renameForm(t) : threadHead(t));
 			if (pkc) hr.appendChild(parkChip());
+			if (isDraft(t)) { hr.appendChild(draftChip()); hr.appendChild(sendDraftButton(t)); }
 			if (!isApproval(t)) {
 				if (t.state === "open") hr.appendChild(threadMountActions(t));
 				hr.appendChild(helpButton(t.id, null, "thread"));

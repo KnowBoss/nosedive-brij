@@ -7,7 +7,7 @@ import { heroKey, HERO, isHero, OLD_HERO } from "./hero-mode.ts";
 
 /** katy's item shapes, as `katy:thread` returns them (katy-rpc 1.0.0). */
 export type KatyItem = { kind: string; id?: string; at: string; [key: string]: any };
-export type KatyThread = { id: string; title?: string; state: "open" | "resolved" | "deleted"; checking: boolean; asked?: string | null; snoozed?: string | null; new: boolean; at: string; updatedAt: string; effort?: string | null; feat?: unknown; parked?: unknown; parkedAt?: unknown; parkedBy?: unknown };
+export type KatyThread = { id: string; title?: string; state: "open" | "resolved" | "deleted"; checking: boolean; asked?: string | null; snoozed?: string | null; new: boolean; at: string; updatedAt: string; effort?: string | null; feat?: unknown; parked?: unknown; parkedAt?: unknown; parkedBy?: unknown; draft?: unknown; draftAt?: unknown; sentAt?: unknown };
 /** A thread's feat as the page shows it: the doc's id and name (its id when katy knows no name). */
 export type ThreadFeat = { id: string; name: string };
 const QUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -110,6 +110,8 @@ export type ThreadView = {
 	 * and always from an older katy, which sends no `parked`.
 	 */
 	parked?: { at: string | null; by: "pilot" | "katy" | null };
+	/** An app-authored thread the pilot has not sent to katy yet. */
+	draft?: true;
 };
 export type ChatView = { messages: Message[]; threads: Record<string, ThreadView>; lastAck: null; decisions: Decision[]; newByEffort: Record<string, number> };
 
@@ -288,6 +290,7 @@ export function chatView(result: KatyThreadResult): ChatView {
 			effort: isHero(t.effort) ? null : t.effort ?? null,
 			...(feat ? { feat } : {}),
 			...(t.parked === true && t.state === "open" ? { parked: { at: typeof t.parkedAt === "string" && !Number.isNaN(Date.parse(t.parkedAt)) ? t.parkedAt.slice(0, 40) : null, by: t.parkedBy === "pilot" || t.parkedBy === "katy" ? t.parkedBy : null } } : {}),
+			...(t.draft === true && t.state === "open" ? { draft: true as const } : {}),
 		};
 	}
 	/** Whether the pilot answered a Decide: its option picked, or for a plain one katy's word after the pilot's (brij#119). */

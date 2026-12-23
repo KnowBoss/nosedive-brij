@@ -33,6 +33,13 @@ test("page sends on Enter, keeps Shift+Enter for a newline, and offers Undo and 
 	for (const gone of ['"/api/prompt"', '"/api/push"', '"/api/mode"', '"/api/pick"']) assert.ok(!html.includes(gone), gone);
 });
 
+test("draft threads carry a Draft badge and a page-only Send to katy action", () => {
+	const html = page("n", "page-key");
+	assert.match(html, /el\("span", "draftchip", "Draft"\)/);
+	assert.match(html, /el\("button", "", "Send to katy"\)/);
+	assert.ok(html.includes('api("/api/send-draft", { thread: t.id, key: APPROVER })'));
+});
+
 test("page shows its connection plainly, reconnects with backoff, and queues messages while disconnected", () => {
 	const html = page("n");
 	for (const id of ["bar", "conn"]) assert.ok(html.includes(`id="${id}"`), id);

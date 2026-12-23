@@ -94,6 +94,13 @@ test("a parked thread reaches the page as parked { at, by }; not parked, an olde
 	assert.equal("parked" in one({ parked: true, parkedAt: at, parkedBy: "pilot" }, "resolved"), false, "a closed thread is never listed as parked");
 });
 
+test("an open draft thread reaches the page with its draft marker", () => {
+	const at = "2026-12-22T10:00:00.000Z";
+	const one = (extra: Record<string, unknown>) => chatView({ threads: [{ id: T, state: "open", checking: false, new: false, at, updatedAt: at, ...extra }], items: [] }).threads[T]!;
+	assert.equal(one({ draft: true, draftAt: at }).draft, true);
+	for (const older of [{}, { draft: false }, { draft: "true" }, { draft: true, state: "resolved" }]) assert.equal("draft" in one(older), false, JSON.stringify(older));
+});
+
 // brij#101: a second open Decide in a thread spent the first one's buttons, though katy still held it open.
 const QA = "f1f1f1f1-0000-4000-8000-000000000001";
 const QB = "f2f2f2f2-0000-4000-8000-000000000002";
