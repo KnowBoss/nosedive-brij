@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { BrijError, pidAlive } from "./hero.ts";
 import { defaultLaunch, type Katy, whyNoReady } from "./katy.ts";
 import { call, gone, katyClient, until, withServer } from "./test-hero.ts";
+import { chatRoute } from "./chat.ts";
 
 // brij's chat over katy:rpc (katy owns the conversation): the earlier bridge's chat tests, carried over to a
 // conversation katy keeps. Where the bridge printed a `bridge-message` line for the session that held it, a hooked
@@ -22,6 +23,23 @@ const post = async (s: Served, path: string, body: unknown) => {
 /** The page's view of one message, once `ok` holds for it. */
 const message = (s: Served, id: string, ok: (m: any) => boolean, what = `message ${id}`) =>
 	until(async () => (await state(s)).messages.find((m: any) => m.id === id), (m) => Boolean(m) && ok(m), 5000, what);
+
+test("send-draft is a page-only pilot action and forwards the thread through katy rpc", async () => {
+	const calls: Array<[string, Record<string, unknown>]> = [];
+	let answer: { code: number; data: any } | undefined;
+	const deps = {
+		katy: { call: async (method: string, params: Record<string, unknown>) => { calls.push([method, params]); return { sentAt: "2026-12-22T12:00:00.000Z", changed: true }; }, link: () => ({ state: "ready", version: "1.0.0" }) },
+		pilot: { user: "dan", device: "desk" }, send() {}, err() {},
+		feed: { view: () => ({ messages: [], threads: { draft1: { draft: true } }, lastAck: null, decisions: [], newByEffort: {} }), fresh: async () => ({ messages: [], threads: { draft1: { draft: true } }, lastAck: null, decisions: [], newByEffort: {} }), refresh() {} },
+		json: (_res: unknown, code: number, data: unknown) => { answer = { code, data }; }, pageOnly: true,
+	};
+	assert.equal(await chatRoute(deps as never, "/api/send-draft", { thread: "draft1" }, {} as never), true);
+	assert.deepEqual(calls, [["send-draft", { thread: "draft1", pilot: "dan", device: "desk", via: "brij" }]]);
+	assert.deepEqual(answer, { code: 200, data: { thread: "draft1", draft: false, sentAt: "2026-12-22T12:00:00.000Z", changed: true } });
+	answer = undefined;
+	await chatRoute({ ...deps, pageOnly: false } as never, "/api/send-draft", { thread: "draft1" }, {} as never);
+	assert.equal((answer as { code: number } | undefined)?.code, 403);
+});
 
 test("a message sent with no katy waits in katy's queue, shown as waiting; a hooked katy's wait gets it, and its say --reply-to shows under it", async () => {
 	await withServer(async (s, _t, dir) => {

@@ -48,7 +48,8 @@ down to the PR watches (13 s, no sound; the picture links to the clip, a webm th
 
 **The page**: the left frame (`/brij`, `/katy`, `/hero`, a Markdown reader at `/read/<path>`, or any URL) and the chat,
 **Comms with katy**, with its Threads picker, search and Sweep. The header holds the pilot's presence (Ship, Tidy,
-Rest), Katy's Focus (the effort the main checkout is on) and the Katy button.
+Rest), Katy's Focus (the effort the main checkout is on) and the Katy button. An unsent thread carries a **Draft**
+badge and a page-only **Send to katy** button; sending clears the badge and hands the original message to Katy.
 
 **`/brij`, Brij home**: what waits on the pilot (Decides, diffs to review, brij PRs to preview), their presence, the
 focus and its PR, the busy agents, and the open PRs grouped by repo:

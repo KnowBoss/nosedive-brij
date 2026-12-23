@@ -309,7 +309,7 @@ export async function chatRoute(deps: ChatDeps & { feed: ChatFeed; json: Json; p
 		}
 		return true;
 	}
-	const PAGE_ONLY: Record<string, string> = { "/api/close-request": "ask to close a thread", "/api/help-request": "ask katy for help", "/api/thread-request": "ask katy about a thread", "/api/unsettle": "undo a settled answer", "/api/seen": "mark a thread seen", "/api/choose": "pick an option", "/api/proposal": "approve a proposal", "/api/park": "park a thread", "/api/rename": "rename a thread" };
+	const PAGE_ONLY: Record<string, string> = { "/api/send-draft": "send a draft to katy", "/api/close-request": "ask to close a thread", "/api/help-request": "ask katy for help", "/api/thread-request": "ask katy about a thread", "/api/unsettle": "undo a settled answer", "/api/seen": "mark a thread seen", "/api/choose": "pick an option", "/api/proposal": "approve a proposal", "/api/park": "park a thread", "/api/rename": "rename a thread" };
 	if (PAGE_ONLY[path] && !deps.pageOnly) return (json(res, 403, { error: `only brij's page can ${PAGE_ONLY[path]}: reload it`, reload: true }), true);
 	let view = feed.view();
 	const thread = str(b.thread, 80);
@@ -319,6 +319,11 @@ export async function chatRoute(deps: ChatDeps & { feed: ChatFeed; json: Json; p
 		return (refused(res, json, e), true);
 	}
 	const known = (t: string) => Boolean(view.threads[t]) || view.messages.some((m) => m.thread === t);
+	if (path === "/api/send-draft") {
+		if (!known(thread)) return (json(res, 404, { error: `no thread ${thread}` }), true);
+		if (!view.threads[thread]?.draft) return (json(res, 409, { error: "that thread is not a draft", code: "not-draft" }), true);
+		return run("send-draft", { thread, ...who }, (r) => ({ thread, draft: false, sentAt: r.sentAt ?? null, changed: Boolean(r.changed) }));
+	}
 	if (path === "/api/close-request") {
 		// Close is a request, "close this if it's done", never a close itself: katy hears a close request; the thread is
 		// checking until katy replies there or closes it. A second click while checking asks nothing more (katy's rule).
