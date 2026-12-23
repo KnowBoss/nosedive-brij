@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { BUSY_BUDGET_MS, BUSY_NOTE, BUSY_RETRY_MS, BUSY_TICKS_NOTED, busyTicks, busyWait, isBusy, type KatyLaunch, pilotOf, refusedWait, startKaty } from "./katy.ts";
 import { BrijError, pidAlive } from "./hero.ts";
-import { gone, makeHero, SERVE_MAIN, until } from "./test-hero.ts";
+import { ctxFor, type Mount, mountNosedive } from "./mount.ts";
+import { gone, katyClient, katyDir, katyLaunch, makeHero, SERVE_MAIN, until } from "./test-hero.ts";
 
 // brij's katy:rpc behind a launcher's layers, as `npx -y nosedive@dev katy:rpc` runs it (node, then `sh -c`, then katy's
 // node): a plain kill of the child brij spawned reaches only the first layer, and a katy:rpc left running holds brij's
@@ -329,4 +330,97 @@ test("the pilot's presence from katy: Ship / Tidy / Rest labels only when katy s
 	assert.equal(pilotOf({ presence: "away", labels: { here: labels.here, away: labels.away } }).labels, undefined, "a state missing");
 	assert.equal(pilotOf({ presence: "away", labels: "Ship" }).labels, undefined);
 	assert.equal(pilotOf({ presence: "away", labels: { ...labels, here: { name: "x".repeat(99), meaning: " m " } } }).labels!.here.name.length, 24, "names cut short, meanings trimmed");
+});
+
+// Mounts run nosedive through `ctx.nosedive`; while a katy session holds the claim, katy takes a conversation write from
+// that process only when it carries the token brij's named katy:rpc gave in its `ready` (KATY_TOKEN).
+
+/** A stand-in rpc whose `ready` carries `token: tok-<run>`; its first run ends a moment after, so brij restarts it. */
+function tokenRpc(dir: string): KatyLaunch {
+	const count = join(dir, "runs");
+	const stub = join(dir, "rpc-token.mjs");
+	writeFileSync(
+		stub,
+		`import { readFileSync, writeFileSync } from "node:fs";
+let runs = 0;
+try { runs = Number(readFileSync(${JSON.stringify(count)}, "utf8")); } catch {}
+writeFileSync(${JSON.stringify(count)}, String(runs + 1));
+process.stdout.write(JSON.stringify({ event: "ready", protocol: "katy-rpc", version: "1.0.0", app: "brij", token: "tok-" + (runs + 1), katy: { state: "disconnected" } }) + "\\n");
+process.stdin.resume();
+if (runs === 0) setTimeout(() => process.exit(0), 400);
+else setInterval(() => {}, 1000);
+`,
+	);
+	return { command: process.execPath, args: [stub] };
+}
+
+const mountAt = (main?: string) => ({ cape: "c", path: "/c", title: "C", version: 1, commit: "", dir: "/c", pageKey: "k", mod: { handle: () => {} }, ...(main ? { main } : {}) }) as Mount;
+const mountEnv = (main: string, token: string | null, mount = mountAt()) => ctxFor(mount, { main, nosedive: mountNosedive(token) }).nosedive!.env!;
+
+test("a mount's nosedive carries brij's katy:rpc token as KATY_TOKEN: the latest ready's, none while no rpc runs", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "brij-katy-"));
+	const katy = startKaty(dir, { launch: tokenRpc(dir) });
+	try {
+		assert.equal(mountEnv(dir, katy.token()).KATY_TOKEN, undefined, "no rpc serving yet: no token");
+		await until(() => katy.token(), (t) => t === "tok-1", 10_000, "the first rpc's token");
+		assert.equal(mountEnv(dir, katy.token()).KATY_TOKEN, "tok-1");
+		assert.equal(mountEnv(dir, katy.token()).NOSEDIVE_HERO, dir);
+		await until(() => katy.token(), (t) => t === null, 10_000, "the token gone with its rpc");
+		assert.equal(mountEnv(dir, katy.token()).KATY_TOKEN, undefined, "the rpc gone: no token");
+		await until(() => katy.token(), (t) => t === "tok-2", 10_000, "the restarted rpc's token");
+		assert.equal(mountEnv(dir, katy.token()).KATY_TOKEN, "tok-2", "the restarted rpc's token, not the stale one");
+		assert.equal(mountEnv(dir, katy.token(), mountAt(join(dir, "other"))).KATY_TOKEN, undefined, "a mount serving another hero doesn't get it");
+		assert.ok(!JSON.stringify(katy.link()).includes("tok-"), "the token is never in the link brij shows");
+	} finally {
+		await katy.stop(0);
+		assert.equal(katy.token(), null, "stopped: no token");
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+/** The last line a katy CLI printed, as JSON (`{}` for none). */
+const lastJson = (text: string): Record<string, any> => JSON.parse(text.trim().split(/\r?\n/).pop() || "{}");
+
+/** Whether katy's `tell` takes `--draft` (katy-rpc 1.29.0). */
+const katyDrafts = () => {
+	try {
+		return /\[--draft\]/.test(readFileSync(join(katyDir(), "lib", "katy", "commands.ts"), "utf8"));
+	} catch {
+		return false;
+	}
+};
+
+test("real katy: a mount's draft write counts as brij's while brij's katy:rpc runs (KATY_TOKEN), and is refused without it", { skip: katyDrafts() ? false : "this katy has no tell --draft (katy-rpc 1.29.0): npm ci for katy main", timeout: 30_000 }, async () => {
+	const hero = makeHero();
+	// brij is running, as its serve does: `.nosedive/local/brij/serve.json` naming this process (startKaty's KATY_APP_PID).
+	mkdirSync(join(hero, ".nosedive", "local", "brij"), { recursive: true });
+	writeFileSync(join(hero, ".nosedive", "local", "brij", "serve.json"), JSON.stringify({ pid: process.pid, port: 1, since: new Date().toISOString() }));
+	const session = katyClient(hero);
+	const katy = startKaty(hero, { launch: katyLaunch() });
+	try {
+		await session.call("connect", { session: "s-claim", harness: "test", mode: "chat" });
+		await until(() => katy.token(), (t) => typeof t === "string" && t.length > 0, 15_000, "brij's katy:rpc token");
+		const run = mountNosedive(katy.token(), {}, ["node", join(katyDir(), "lib", "katy", "cli-main.ts")]);
+		const nosedive = ctxFor(mountAt(), { main: hero, nosedive: run }).nosedive!;
+		// Nothing of the caller's katy session or hero reaches the command: only what the mount's env gives it.
+		const base = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(KATY_|NOSEDIVE_|BRIJ_)/.test(k)));
+		const tell = (env: Record<string, string>) => {
+			const r = spawnSync(nosedive.command, [...nosedive.args, "tell", JSON.stringify({ text: "Draft from a mount", draft: true, via: "test", pilot: "test-pilot" })], { cwd: nosedive.cwd, env: { ...base, ...env }, encoding: "utf8", timeout: 15_000 });
+			return lastJson(r.stdout);
+		};
+		const { KATY_TOKEN: _token, ...without } = nosedive.env!;
+		const refused = tell(without);
+		assert.equal(refused.ok, false, "no token: katy refuses it");
+		assert.equal(refused.code, "not-katy");
+		assert.ok(!String(refused.error).includes(katy.token()!), "the refusal never names the token");
+		const told = tell(nosedive.env!);
+		assert.equal(told.ok, true, `with brij's token katy takes it: ${JSON.stringify(told)}`);
+		const thread = String(told.thread ?? told.id);
+		const read = spawnSync(nosedive.command, [...nosedive.args, "thread", JSON.stringify({})], { cwd: nosedive.cwd, env: { ...base, NOSEDIVE_HERO: hero }, encoding: "utf8", timeout: 15_000 });
+		const list = lastJson(read.stdout) as { threads?: { id: string; draft?: boolean }[] };
+		assert.equal(list.threads?.find((t) => t.id === thread)?.draft, true, `a draft thread: ${read.stdout.slice(0, 600)}`);
+	} finally {
+		await katy.stop(0);
+		await session.close();
+	}
 });

@@ -30,7 +30,7 @@ import { deviceUi, patchUi } from "./ui.ts";
 import { EFFORT_LAST_PR, type EffortsView, effortsView, heroPrStateOf, prStateFresh, prStateKey, type PrStateRead } from "./view.ts";
 import { ageEfforts } from "./effort-age.ts";
 import { buildDir, manifestBuilds, newestBuilds, type PinWatchOpts, watchPins } from "./pin-notice.ts";
-import { type ActionThread, addedMounts, appOf, type DiscoverOpts, type Found, type HeaderCentre, type HeroRef, type Mount, OWNED, dayIn, discoverMounts, nosediveCommand, guard as mountGuard, pilotZone, readHeader, readMountContext, readThreadActions, serveMount, startMounts, type Started, under } from "./mount.ts";
+import { type ActionThread, addedMounts, appOf, type DiscoverOpts, type Found, type HeaderCentre, type HeroRef, type Mount, OWNED, dayIn, discoverMounts, mountNosedive, guard as mountGuard, pilotZone, readHeader, readMountContext, readThreadActions, serveMount, startMounts, type Started, under } from "./mount.ts";
 
 // brij:serve's server, ported from the earlier bridge cape (`bridge --serve`) with its behaviour
 // kept: a token-guarded page on 127.0.0.1, on the hero's fixed port, one per hero. What changed: it
@@ -412,7 +412,9 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 	let headerCentre: HeaderCentre | null = null;
 	let headerDay = "";
 	const today = () => dayIn(pilotZone(pilot.doc), opts.mount?.now?.());
-	const mountCtx = () => ({ main, timeZone: pilotZone(pilot.doc), nosedive: nosediveCommand(), onSaved: () => void refreshHeader() });
+	// brij's katy:rpc token, read per call (set once katy starts, below): mounts run nosedive with it as KATY_TOKEN.
+	let katyToken: () => string | null = () => null;
+	const mountCtx = () => ({ main, timeZone: pilotZone(pilot.doc), nosedive: mountNosedive(katyToken()), onSaved: () => void refreshHeader() });
 	const refreshHeader = async () => {
 		// The first mount that reports a header: brij's own first (each discovered mount has one), then an added one's.
 		const m = allMounts().find((x) => typeof x.mod.header === "function");
@@ -662,6 +664,7 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 			} else if (back) void loadEfforts(); // katy:rpc back (restarted): the efforts may have moved meanwhile.
 		},
 	});
+	katyToken = katy.token;
 	const feed = chatFeed({ katy, pilot, send: (event, data) => send(event, data), err });
 	// brij's own switch while it prepares; else one katy runs without brij; else brij's last (ended) one.
 	const shownSwitching = () => (switching?.state === "preparing" || !katySwitching || katySwitching.thread === switching?.thread ? switching : { thread: katySwitching.thread ?? "", to: katySwitching.to, from: null, state: "preparing" as const, at: katySwitching.since ?? now(), byKaty: true });
