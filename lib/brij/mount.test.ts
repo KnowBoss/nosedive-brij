@@ -734,7 +734,8 @@ test("a mount's start adds a mount: served like brij's own (narrowed request, CS
 			// /api/apps needs the token; lists brij's own mount with brij's own hero.
 			assert.equal((await call(s.port, "GET", "/api/apps")).status, 401);
 			const apps = async () => JSON.parse((await call(s.port, "GET", "/api/apps", headers(s))).body);
-			assert.deepEqual(await apps(), [{ path: "/dash", title: "Dash", cape: "dash", hero: { id: ROOT, name: "team" } }]);
+			const app = (path: string, title: string, cape: string, hero: unknown) => ({ path, title, cape, hero, demo: false, forcedDemo: false, stores: [], banner: null });
+			assert.deepEqual(await apps(), [app("/dash", "Dash", "dash", { id: ROOT, name: "team" })]);
 			const appStops: string[] = [];
 			const remove = mounts.add({
 				path: "/01a2-other/tools/",
@@ -748,9 +749,9 @@ test("a mount's start adds a mount: served like brij's own (narrowed request, CS
 			assert.throws(() => mounts.add({ path: "/katy/x", title: "X", cape: "x", main: dir, module: appModule("x") }), /collides with brij's own \/katy/);
 			assert.throws(() => mounts.add({ path: "/dash/x", title: "X", cape: "x", main: dir, module: appModule("x") }), /collides with dash's mount/);
 			assert.deepEqual(await apps(), [
-				{ path: "/dash", title: "Dash", cape: "dash", hero: { id: ROOT, name: "team" } },
-				{ path: "/01a2-other/tools", title: "Tools", cape: "tools", hero: { id: "01a2-other", name: "Other" } },
-				{ path: "/boom", title: "Boom", cape: "boom", hero: null },
+				app("/dash", "Dash", "dash", { id: ROOT, name: "team" }),
+				app("/01a2-other/tools", "Tools", "tools", { id: "01a2-other", name: "Other" }),
+				app("/boom", "Boom", "boom", null),
 			]);
 			assert.deepEqual(life.appCtx, { main: dir, port: s.port }, "its start ran, with its own main");
 			// Served at /x and /x/, behind the token, with brij's headers.
