@@ -96,6 +96,7 @@ button.danger{color:var(--bad)}
 #body{flex:1;display:flex;min-height:0}
 #main{flex:1;min-width:0;display:flex;flex-direction:column;min-height:0}
 form#leftbar{display:flex;gap:6px;align-items:center;padding:6px 10px;border-top:0;background:var(--panel);border-bottom:1px solid var(--line)}
+#storebanner{flex:none;padding:9px 12px;border-bottom:1px solid #d97706;background:#fff4d6;color:#5f3700;font-size:13px}#storebanner[hidden]{display:none}#storebanner .storeline{display:flex;gap:8px;align-items:center;flex-wrap:wrap}#storebanner .storestate{margin-top:5px;padding-top:5px;border-top:1px solid #e6bd72}#storebanner a,#storebanner button.link{color:#8a3d00;font-weight:700;text-decoration:underline}#storebanner button{font:inherit}#storebanner code{overflow-wrap:anywhere}
 #lefturl{flex:1;min-width:0;padding:4px 8px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:12.5px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 #leftbar button{padding:3px 10px;font-size:12.5px}#leftbar button:disabled{opacity:.45;cursor:default}
 .glyph{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border-radius:7px;border:1px solid var(--line);background:var(--chip);color:var(--ink)}.glyph:hover{border-color:var(--accent);color:var(--accent)}.glyph svg{display:block}#leftbar .glyph{height:auto;align-self:stretch}
@@ -902,6 +903,7 @@ function renderHeader() {
 	renderConnStrip();
 	renderPresence();
 	renderBanner();
+	if (b && Array.isArray(b.apps) && typeof leftCur !== "undefined" && leftCur !== null) renderStoreBanner(mountApp(b.apps, leftCur));
 }
 // Lost brij: the strip above the header says so, the header keeps its one row (it squeezed the message and Retry in
 // before). Its text updates in place, so Retry keeps focus through the once-a-second countdown, and the countdown
@@ -4419,6 +4421,57 @@ function keepLeft(u) {
 	$("lefturl").value = u;
 	$("leftopen").href = u;
 	loadMountContext(u);
+	loadStoreBanner(u);
+}
+
+// Store status is brij-owned and lives outside the cape iframe, so mounted code cannot hide it. /api/apps supplies only
+// the resolved store facts brij already holds; navigating the frame refreshes them.
+var storeRequest = 0;
+function mountApp(apps, href) {
+	try {
+		var p = new URL(href, location.href);
+		if (p.origin !== location.origin) return null;
+		for (var i = 0; i < apps.length; i++) if (p.pathname === apps[i].path || p.pathname.indexOf(apps[i].path + "/") === 0) return apps[i];
+	} catch (e) {}
+	return null;
+}
+// The words are brij's (storeBanner in store-ui.ts, carried on each app); the page only draws them.
+function renderStoreBanner(app) {
+	var box = $("storebanner"); box.textContent = "";
+	var b = app && app.banner;
+	if (!b) { box.hidden = true; return; }
+	if (b.text) {
+		var line = el("div", "storeline");
+		line.appendChild(el("strong", "", b.text));
+		if (b.setup) {
+			var setup = el("a", "", "Set up for real"); setup.href = b.setup; setup.setAttribute("data-testid", "store-setup");
+			setup.onclick = function (ev) { if (!plainClick(ev)) return; ev.preventDefault(); setLeft(setup.href); };
+			line.appendChild(setup);
+		}
+		box.appendChild(line);
+	}
+	(b.states || []).forEach(function (s) {
+		var state = el("div", "storeline storestate");
+		state.appendChild(el("strong", "", s.store + ": " + s.text)); state.appendChild(el("span", "", s.next));
+		if (s.push) {
+			var push = el("button", "link", "Push now"); push.type = "button";
+			push.onclick = function () {
+				push.disabled = true;
+				api("/api/stores/push", { app: app.path, store: s.store, key: APPROVER }).then(function (r) {
+					var o = r && r.body && r.body.outcome;
+					if (typeof toast === "function") toast(o ? o.line : (r && r.body && r.body.error) || "Push failed", o && (o.code === 0 || o.code === 10) ? "ok" : "error");
+					loadStoreBanner(app.path);
+				}).finally(function () { push.disabled = false; });
+			};
+			state.appendChild(push);
+		}
+		box.appendChild(state);
+	});
+	box.hidden = false;
+}
+function loadStoreBanner(href) {
+	var request = ++storeRequest;
+	fetch("/api/apps", { cache: "no-store" }).then(function (r) { return r.ok ? r.json() : []; }).then(function (apps) { if (request === storeRequest) renderStoreBanner(mountApp(Array.isArray(apps) ? apps : [], href)); }).catch(function () { if (request === storeRequest) renderStoreBanner(null); });
 }
 function contextMount(u) {
 	try {
@@ -5028,6 +5081,7 @@ export function page(nonce: string, approverKey = "", meta: { boot?: string; ver
 <div id="leftload" class="leftload" data-testid="left-loading-bar" hidden><span></span></div>
 <div id="leftwait" data-testid="left-wait" hidden><p>Loading <code id="leftwaiturl"></code>…</p></div>
 <span id="leftsay" class="sr" role="status" aria-live="polite" data-testid="left-say"></span>
+<aside id="storebanner" data-testid="store-banner" role="status" hidden></aside>
 <iframe id="left" data-testid="left-frame" title="View" referrerpolicy="no-referrer"></iframe>
 <details id="leftcontext" data-testid="pane-context" hidden></details>
 </main>

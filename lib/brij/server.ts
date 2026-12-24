@@ -3,7 +3,7 @@ import { chmodSync, existsSync, type FSWatcher, mkdirSync, readFileSync, statSyn
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { dirname, join } from "node:path";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { body, chatFeed, chatRoute, imageRoute, katyView, pruneImages, supports, toKaty } from "./chat.ts";
 import { BrijError, brijDir, git, mainCheckout, pidAlive, readText, startTicks } from "./hero.ts";
@@ -30,7 +30,8 @@ import { deviceUi, patchUi } from "./ui.ts";
 import { EFFORT_LAST_PR, type EffortsView, effortsView, heroPrStateOf, prStateFresh, prStateKey, type PrStateRead } from "./view.ts";
 import { ageEfforts } from "./effort-age.ts";
 import { buildDir, manifestBuilds, newestBuilds, type PinWatchOpts, watchPins } from "./pin-notice.ts";
-import { type ActionThread, addedMounts, appOf, type DiscoverOpts, type Found, type HeaderCentre, type HeroRef, type Mount, OWNED, dayIn, discoverMounts, mountNosedive, guard as mountGuard, pilotZone, readHeader, readMountContext, readThreadActions, serveMount, startMounts, type Started, under } from "./mount.ts";
+import { type ActionThread, addedMounts, appOf, type DiscoverOpts, type Found, type HeaderCentre, type HeroRef, type Mount, OWNED, dayIn, discoverMounts, mountNosedive, guard as mountGuard, pilotZone, pushMountStore, readHeader, readMountContext, readThreadActions, resolveMountStores, serveMount, startMounts, type Started, under } from "./mount.ts";
+import { setupPage } from "./store-ui.ts";
 
 // brij:serve's server, ported from the earlier bridge cape (`bridge --serve`) with its behaviour
 // kept: a token-guarded page on 127.0.0.1, on the hero's fixed port, one per hero. What changed: it
@@ -317,6 +318,21 @@ export function sameOrigin(req: IncomingMessage, navigation = false): boolean {
 }
 
 const eq = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
+
+/** Runs `stores:bind` without blocking brij, answering core's demo-data confirm with yes; a slow bind is stopped. */
+function bindStore(command: string, args: string[], cwd: string, env: NodeJS.ProcessEnv, timeoutMs = 120_000): Promise<{ status: number | null; out: string; err: string }> {
+	return new Promise((done) => {
+		const p = spawn(command, args, { cwd, env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+		let out = "", err = "";
+		const t = setTimeout(() => { err += `\nstores:bind took longer than ${timeoutMs / 1000}s and was stopped`; p.kill(); }, timeoutMs);
+		p.stdout.on("data", (d) => (out += d));
+		p.stderr.on("data", (d) => (err += d));
+		p.stdin.on("error", () => {});
+		p.on("error", (e) => { clearTimeout(t); done({ status: null, out, err: e.message }); });
+		p.on("close", (status) => { clearTimeout(t); done({ status, out, err }); });
+		p.stdin.end("yes\n");
+	});
+}
 const cookieOf = (req: IncomingMessage, name: string) =>
 	(req.headers.cookie ?? "")
 		.split(";")
@@ -676,7 +692,7 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 		const h = katy.link().hero;
 		return { name: (h?.name || ownHero).slice(0, 200), title: h?.title ? h.title.slice(0, 400) : null };
 	};
-	const build = () => ({ brij: { pid: process.pid, port, since, boot, version, update, ...katyView(katy.link()), pilot: pilot.user, commands: pilotCommands(pilot), efforts, switching: shownSwitching(), hero: shownHero(), header: headerCentre, pins: pins.notice(), preview: preview ? { branch: preview.branch, sha: version?.hash ?? preview.sha, dir: CAPE_DIR, pinned: pinned?.hash ?? null } : null } });
+	const build = () => ({ brij: { pid: process.pid, port, since, boot, version, update, ...katyView(katy.link()), pilot: pilot.user, commands: pilotCommands(pilot), efforts, switching: shownSwitching(), hero: shownHero(), header: headerCentre, apps: allMounts().map((m) => appOf(m, ownHeroRef)), pins: pins.notice(), preview: preview ? { branch: preview.branch, sha: version?.hash ?? preview.sha, dir: CAPE_DIR, pinned: pinned?.hash ?? null } : null } });
 	const refresh = () => {
 		const j = JSON.stringify(build());
 		if (j === stateJson) return;
@@ -974,7 +990,7 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 		if (!discovered && !OWNED.some((o) => o !== "/" && (url.pathname === o || url.pathname.startsWith(`${o}/`)))) await discovery;
 		const hit = under(allMounts(), url.pathname);
 		const brainGet = url.pathname.startsWith("/katy/brain/");
-		const pageGet = req.method === "GET" && (url.pathname === "/" || url.pathname === "/katy" || brainGet || url.pathname === "/brij" || url.pathname === "/hero" || reading || Boolean(hit));
+		const pageGet = req.method === "GET" && (url.pathname === "/" || url.pathname === "/katy" || brainGet || url.pathname === "/brij" || url.pathname === "/hero" || url.pathname === "/stores/setup" || reading || Boolean(hit));
 		if (!sameOrigin(req, pageGet)) return deny(res, 403, "requests from other origins are refused");
 		const given = url.searchParams.get("t") ?? (req.headers["x-brij-token"] as string | undefined) ?? cookieOf(req, cookie());
 		const ok = Boolean(given && eq(given, token));
@@ -990,6 +1006,15 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 				return res.end();
 			}
 			if (hit) return serveMount(req, res, url, hit, mountCtx(), err);
+			if (url.pathname === "/stores/setup") {
+				// One app by its mount path (`?app=/dash`): an added mount of the same cape may serve another hero.
+				await discovery;
+				const mount = allMounts().find((m) => m.path === url.searchParams.get("app") && m.stores?.length);
+				if (!mount) return deny(res, 404, "no mounted app with stores at that path");
+				const sn = randomBytes(16).toString("base64");
+				res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-frame-options": "SAMEORIGIN", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff", "content-security-policy": `default-src 'none'; script-src 'nonce-${sn}'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'` });
+				return res.end(setupPage(mount, sn));
+			}
 			if (url.pathname === "/katy") {
 				// The left frame's default: framable by this origin only (brij's page), and standalone too.
 				// Its one script (Hire, Fire, the reload) carries this response's nonce; it posts nothing itself (brij's page does).
@@ -1159,6 +1184,40 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 			b = await body(req);
 		} catch (e) {
 			return json(res, (e as BrijError).status ?? 400, { error: (e as Error).message });
+		}
+		if (url.pathname === "/api/stores/bind" || url.pathname === "/api/stores/push") {
+			await discovery;
+			// The app by its mount path, as /api/apps lists it: an added mount of the same cape may serve another hero.
+			const name = typeof b.store === "string" ? b.store : "";
+			const mount = allMounts().find((m) => m.path === b.app && m.stores?.some((s) => s.name === name));
+			if (!mount) return json(res, 404, { error: "no mounted app at that path declares that store" });
+			const cape = mount.manifest?.shortName ?? mount.cape;
+			// Push comes from brij's page (its approver key), bind from the setup page (the mount's page key).
+			const expectedKey = url.pathname === "/api/stores/push" ? approverKey : mount.pageKey;
+			const pageOnly = fromPage(req) && eq(typeof b.key === "string" ? b.key.slice(0, 200) : "", expectedKey);
+			if (!pageOnly) return json(res, 403, { error: "only brij's own pages can change a store: reload the page" });
+			try {
+				if (url.pathname === "/api/stores/push") {
+					const outcome = await pushMountStore(mount, name, mount.main ?? main, refresh);
+					return json(res, outcome.code === 0 || outcome.code === 10 ? 200 : 409, { outcome });
+				}
+				const repo = typeof b.repo === "string" ? b.repo.trim().slice(0, 200) : "";
+				if (!repo || repo.startsWith("-") || /[\r\n\0]/.test(repo)) return json(res, 400, { error: "name the repository to create or pick" });
+				const before = mount.stores?.find((s) => s.name === name);
+				const demoDir = before?.mode === "demo" ? before.dir : null;
+				const launch = mountNosedive(null);
+				const args = [...launch.args, "stores:bind", `${cape}/${name}`, repo, ...(b.create === true ? ["--create"] : [])];
+				// The setup page names where demo data stays before the pilot binds, so its Bind answers core's confirm.
+				const run = await bindStore(launch.command, args, mount.main ?? main, { ...process.env, ...(launch.env ?? {}), NOSEDIVE_HERO: mount.main ?? main });
+				if (run.status !== 0) return json(res, 409, { error: (run.err || run.out || `stores:bind exited ${run.status}`).trim().split(/\r?\n/).pop() });
+				resolveMountStores(mount, mount.main ?? main);
+				const row = mounted.rows.find((candidate) => candidate.path === mount.path && !candidate.refused);
+				if (row) { row.demo = mount.stores?.some((s) => s.mode === "demo") ?? false; row.forcedDemo = mount.stores?.some((s) => s.forced) ?? false; }
+				refresh();
+				return json(res, 200, { message: `Bound ${cape}/${name} to ${repo}.${demoDir ? ` Demo data stays at ${demoDir} and was not copied.` : ""}` });
+			} catch (e) {
+				return json(res, 409, { error: (e as Error).message });
+			}
 		}
 		if (url.pathname === "/api/ui") {
 			// This device's UI state (ui.ts): a patch merged in; brij's own, never the state ref's.

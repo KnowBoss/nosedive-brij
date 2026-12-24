@@ -6,6 +6,8 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { type CoreFind, provideCore } from "./core.ts";
 import { brijDir } from "./hero.ts";
+import { type StoreBanner, storeBanner } from "./store-ui.ts";
+import type { Cape, CapeStore, CapeStoreDeclaration, SaveOutcome } from "nosedive-core";
 
 // A cape's page under brij: `<cape>:brij-mount` (contract version 1, written down in kb/, the one place a cape author
 // reads it). brij finds the hero's worn capes that provide the action, asks each for its one JSON line, refuses a version
@@ -55,6 +57,8 @@ export type MountCtx = {
 	nosedive?: NosediveRun;
 	/** Called after a write the module made, so brij reads the header again. */
 	onSaved?: () => void;
+	/** Resolves one store declared by this cape through the running nosedive-core. */
+	store: (name: string) => CapeStore;
 };
 /** What brij hands a module's optional `start(ctx)`, once, after brij listens. */
 export type MountStartContext = {
@@ -100,13 +104,23 @@ export type MountModule = {
  * A cape's page brij serves. An added mount (`ctx.mounts.add`) has its own `main`, the `hero` it names (null: brij's own)
  * and the mount whose start added it (`owner`), and `added` set.
  */
-export type Mount = { cape: string; path: string; title: string; version: number; commit: string; dir: string; pageKey: string; mod: MountModule; main?: string; hero?: HeroRef | null; added?: boolean; owner?: Mount | null };
+export type StoreState =
+	| { kind: "held"; unpushed: number; next: string }
+	| { kind: "offline"; unpushed: number; reason: string; next: string }
+	| { kind: "conflict"; dock: string; files: string[]; next: string };
+export type MountStore = CapeStore & { name: string; kind: string; purpose: string; state: StoreState | null; raw: CapeStore };
+type StoreCore = {
+	store: (cape: Cape, name: string, options?: { ctx?: { cwd: string; out: (line: string) => void }; quiet?: boolean }) => CapeStore;
+	pushStore?: (cape: Cape, name: string, ctx?: { cwd: string; out: (line: string) => void }) => Promise<SaveOutcome>;
+	conflictMarker?: (dock: string, key: string) => string;
+};
+export type Mount = { cape: string; path: string; title: string; version: number; commit: string; dir: string; pageKey: string; mod: MountModule; main?: string; hero?: HeroRef | null; added?: boolean; owner?: Mount | null; manifest?: Cape; stores?: MountStore[]; storeCore?: StoreCore };
 /** What `/brij` says of each cape that provides the action: served, or why not. */
-export type MountRow = { cape: string; path: string | null; title: string | null; version: number | null; commit: string | null; refused: string | null; /** An added mount's hero (another than brij's own). */ hero?: HeroRef | null };
+export type MountRow = { cape: string; path: string | null; title: string | null; version: number | null; commit: string | null; refused: string | null; demo?: boolean; forcedDemo?: boolean; /** An added mount's hero (another than brij's own). */ hero?: HeroRef | null };
 export type Found = { mounts: Mount[]; rows: MountRow[] };
 
 /** The paths brij owns, and its own routes: no cape may mount over them. */
-export const OWNED = ["/", "/katy", "/brij", "/hero", "/read", "/api", "/vendor", "/bridge", "/home", "/favicon.ico"];
+export const OWNED = ["/", "/katy", "/brij", "/hero", "/stores", "/read", "/api", "/vendor", "/bridge", "/home", "/favicon.ico"];
 const PATH = /^\/[a-z][a-z0-9-]{0,31}$/;
 const SHORT_HEADERS = ["content-type", "accept", "x-page-key"];
 /** A request body larger than this is refused (413). */
@@ -120,7 +134,30 @@ const eq = (a: string, b: string) => a.length === b.length && timingSafeEqual(Bu
 // ---- discovery ----
 
 /** One worn cape's newest build that provides the action, from `.nosedive/capes/manifest.json`. */
-export type Build = { cape: string; commit: string; dir: string };
+export type Build = { cape: string; commit: string; dir: string; id?: string; owner?: string; name?: string; version?: string; minimumCore?: string; stores?: CapeStoreDeclaration[] };
+
+type ManifestBuild = { id?: string; owner?: string; name?: string; shortName?: string; source?: string; repo?: string; commit?: string; version?: string; minimumCore?: string; stores?: CapeStoreDeclaration[]; builtAt?: string; actions?: Record<string, unknown> };
+
+function newestBuilds(main: string): Map<string, { build: Build; actions?: Record<string, unknown> }> {
+	let builds: ManifestBuild[] = [];
+	try {
+		builds = JSON.parse(readFileSync(join(main, ".nosedive", "capes", "manifest.json"), "utf8"));
+	} catch {
+		return new Map();
+	}
+	if (!Array.isArray(builds)) return new Map();
+	const newest = new Map<string, { build: Build; actions?: Record<string, unknown> }>();
+	const seen = new Set<string>();
+	for (const b of [...builds].sort((x, y) => String(y.builtAt).localeCompare(String(x.builtAt)))) {
+		if (typeof b.shortName !== "string" || !/^[a-z][a-z0-9-]*$/.test(b.shortName) || seen.has(b.shortName)) continue;
+		// The newest build of a cape is the one the hero wears: an older one never stands in for it.
+		seen.add(b.shortName);
+		const dir = b.source ?? (b.repo ? join(main, ".nosedive", "capes", "src", b.repo) : null);
+		if (!dir || typeof b.commit !== "string") continue;
+		newest.set(b.shortName, { build: { cape: b.shortName, commit: b.commit, dir, ...(b.id ? { id: b.id } : {}), ...(b.owner ? { owner: b.owner } : {}), ...(b.name ? { name: b.name } : {}), ...(b.version ? { version: b.version } : {}), ...(b.minimumCore ? { minimumCore: b.minimumCore } : {}), ...(Array.isArray(b.stores) ? { stores: b.stores } : {}) }, actions: b.actions });
+	}
+	return newest;
+}
 
 /**
  * The hero's worn capes that provide `brij-mount`, from the build manifest (the newest build of each, by `builtAt`): the
@@ -128,22 +165,7 @@ export type Build = { cape: string; commit: string; dir: string };
  * under `.nosedive/capes/src/<repo>`).
  */
 export function mountBuilds(main: string): Build[] {
-	let builds: { shortName?: string; source?: string; repo?: string; commit?: string; builtAt?: string; actions?: Record<string, unknown> }[] = [];
-	try {
-		builds = JSON.parse(readFileSync(join(main, ".nosedive", "capes", "manifest.json"), "utf8"));
-	} catch {
-		return [];
-	}
-	if (!Array.isArray(builds)) return [];
-	const newest = new Map<string, Build | null>();
-	for (const b of [...builds].sort((x, y) => String(y.builtAt).localeCompare(String(x.builtAt)))) {
-		if (typeof b.shortName !== "string" || !/^[a-z][a-z0-9-]*$/.test(b.shortName) || newest.has(b.shortName)) continue;
-		// The newest build of a cape is the one the hero wears: an older one that provided the action doesn't count if the
-		// newest doesn't.
-		const dir = b.source ?? (b.repo ? join(main, ".nosedive", "capes", "src", b.repo) : null);
-		newest.set(b.shortName, b.actions && "brij-mount" in b.actions && dir && typeof b.commit === "string" ? { cape: b.shortName, commit: b.commit, dir } : null);
-	}
-	return [...newest.values()].filter((b): b is Build => b !== null).sort((a, b) => a.cape.localeCompare(b.cape));
+	return [...newestBuilds(main).values()].filter(({ actions }) => actions && "brij-mount" in actions).map(({ build }) => build).sort((a, b) => a.cape.localeCompare(b.cape));
 }
 
 /** How brij runs nosedive for a cape's action: `BRIJ_NOSEDIVE` (a JSON list), else the nosedive brij runs in, else `nosedive`. */
@@ -267,9 +289,14 @@ export async function discoverMounts(main: string, opts: DiscoverOpts = {}): Pro
 	const run = opts.run ?? ((cape, dir) => runMountAction(dir, cape));
 	const found: Found = { mounts: [], rows: [] };
 	const builds = mountBuilds(main);
+	let storeCore: StoreCore | undefined;
 	if (builds.length && opts.core !== false) {
 		const core = await provideCore(opts.core ?? { command: nosediveCommand() });
 		if (core.error) opts.err?.(`brij: ${core.error}`);
+		if (core.url) {
+			const loaded = (await import(core.url)) as Partial<StoreCore>;
+			if (typeof loaded.store === "function") storeCore = loaded as StoreCore;
+		}
 	}
 	const refuse = (b: Build, why: string, d?: Declared) => {
 		opts.err?.(`brij: not mounting ${b.cape}: ${why}`);
@@ -301,13 +328,107 @@ export async function discoverMounts(main: string, opts: DiscoverOpts = {}): Pro
 			if (inside.startsWith("..") || isAbsolute(inside)) throw new Error(`its module ${declared.module} resolves outside the cape's installed revision`);
 			const mod = (await import(pathToFileURL(file).href)) as Partial<MountModule>;
 			if (typeof mod.handle !== "function" || typeof mod.header !== "function") throw new Error("its module doesn't export handle(req, res, ctx) and header(ctx)");
-			found.mounts.push({ cape: b.cape, path: declared.path, title: declared.title, version: declared.version, commit: b.commit, dir, pageKey: newPageKey(), mod: mod as MountModule });
-			found.rows.push({ cape: b.cape, path: declared.path, title: declared.title, version: declared.version, commit: b.commit, refused: null });
+			const manifest = buildCape(b);
+			let stores: MountStore[];
+			if (manifest.stores?.length && !storeCore) {
+				refuse(b, `it declares stores, but the core brij runs has no store(); it needs nosedive-core ${manifest.minimumCore ?? "with stores"}`, declared);
+				continue;
+			}
+			try {
+				// A broken binding refuses the mount with core's error: it never falls back to demo.
+				stores = manifest.stores?.map((d) => mountStoreFromCore(storeCore!, manifest, d, main)) ?? [];
+			} catch (e) {
+				refuse(b, `its stores: ${(e as Error).message}`, declared);
+				continue;
+			}
+			found.mounts.push({ cape: b.cape, path: declared.path, title: declared.title, version: declared.version, commit: b.commit, dir, pageKey: newPageKey(), mod: mod as MountModule, manifest, stores, ...(storeCore ? { storeCore } : {}) });
+			found.rows.push({ cape: b.cape, path: declared.path, title: declared.title, version: declared.version, commit: b.commit, refused: null, ...(stores.some((s) => s.mode === "demo") ? { demo: true } : {}), ...(stores.some((s) => s.forced) ? { forcedDemo: true } : {}) });
 		} catch (e) {
 			refuse(b, `couldn't load its module: ${(e as Error).message}`, declared);
 		}
 	}
 	return found;
+}
+
+function buildCape(b: Build): Cape {
+	return { id: b.id ?? b.cape, owner: b.owner ?? "", name: b.name ?? b.cape, shortName: b.cape, commit: b.commit, version: b.version ?? "0.0.0", ...(b.minimumCore ? { minimumCore: b.minimumCore } : {}), ...(b.stores ? { stores: b.stores } : {}), docs: {}, index: {}, kinds: {} };
+}
+
+function nextFor(cape: string, name: string): string {
+	return `Run nosedive stores:push ${cape}/${name} when the repo is reachable.`;
+}
+
+const conflictNext = (cape: string, name: string) => `Resolve the conflict in the dock (or pull the other change in), then run nosedive stores:push ${cape}/${name}.`;
+/** A held push whose reason is the remote being out of reach, not a refusal. */
+const OFFLINE = /could not resolve|unable to access|could not read from remote|connection|network|timed out|offline|no route to host/i;
+
+/** The save state brij shows: from a save outcome, else what the store's dock holds (held saves, a stopped conflict). */
+export function stateOf(cape: string, name: string, store: Pick<CapeStore, "unpushed">, outcome?: SaveOutcome, stopped?: { dock: string; files: string[] } | null): StoreState | null {
+	if (!outcome) {
+		if (stopped) return { kind: "conflict", dock: stopped.dock, files: stopped.files, next: conflictNext(cape, name) };
+		return store.unpushed ? { kind: "held", unpushed: store.unpushed, next: nextFor(cape, name) } : null;
+	}
+	if (outcome.kind === "conflict") return { kind: "conflict", dock: outcome.line.replace(/^conflict, save stopped:\s*/, ""), files: outcome.files, next: conflictNext(cape, name) };
+	if (outcome.kind === "held") {
+		return OFFLINE.test(outcome.reason) ? { kind: "offline", unpushed: outcome.unpushed, reason: outcome.reason, next: `Offline: reconnect, then run nosedive stores:push ${cape}/${name} (or press Push).` } : { kind: "held", unpushed: outcome.unpushed, next: nextFor(cape, name) };
+	}
+	return null;
+}
+
+/**
+ * Runs a core store call as `main`'s hero. Core resolves the hero from `NOSEDIVE_HERO` before the cwd it is given, so an
+ * added mount for another hero would otherwise resolve brij's own; core reads it synchronously, before its first await.
+ */
+export function asHero<T>(main: string, fn: () => T): T {
+	const was = process.env.NOSEDIVE_HERO;
+	process.env.NOSEDIVE_HERO = main;
+	try {
+		return fn();
+	} finally {
+		if (was === undefined) delete process.env.NOSEDIVE_HERO;
+		else process.env.NOSEDIVE_HERO = was;
+	}
+}
+
+/** A conflict core stopped and left marked on the store's dock, if any. */
+function stoppedConflict(core: StoreCore, key: string, raw: CapeStore): { dock: string; files: string[] } | null {
+	if (!core.conflictMarker) return null;
+	const dock = raw.folder === "." ? raw.dir : resolve(raw.dir, ...raw.folder.split("/").map(() => ".."));
+	try {
+		const files = (JSON.parse(readFileSync(core.conflictMarker(dock, key), "utf8")) as { files?: unknown }).files;
+		return { dock, files: Array.isArray(files) ? files.map(String) : [] };
+	} catch {
+		return null;
+	}
+}
+
+function mountStoreFromCore(core: StoreCore, cape: Cape, declaration: CapeStoreDeclaration, main: string): MountStore {
+	const name = cape.shortName ?? cape.name;
+	const raw = asHero(main, () => core.store(cape, declaration.name, { ctx: { cwd: main, out: () => {} }, quiet: true }));
+	return { ...raw, name: declaration.name, kind: declaration.kind, purpose: declaration.purpose, state: stateOf(name, declaration.name, raw, undefined, stoppedConflict(core, `${name}/${declaration.name}`, raw)), raw };
+}
+
+/** Re-resolves a mount's declarations (used after binding and by added mounts). Broken bindings throw; they never become demo. */
+export function resolveMountStores(mount: Mount, main: string): MountStore[] {
+	if (!mount.manifest?.stores?.length) return (mount.stores = []);
+	if (!mount.storeCore) throw new Error(`${mount.cape} needs a store-capable nosedive-core`);
+	return (mount.stores = mount.manifest.stores.map((d) => mountStoreFromCore(mount.storeCore!, mount.manifest!, d, main)));
+}
+
+/** Keeps a save outcome on the store as the state brij shows, and tells brij. */
+function record(mount: Mount, store: MountStore, outcome: SaveOutcome, changed?: () => void): SaveOutcome {
+	store.unpushed = outcome.kind === "held" ? outcome.unpushed : outcome.kind === "conflict" ? Math.max(1, store.unpushed) : 0;
+	store.state = stateOf(mount.manifest?.shortName ?? mount.cape, store.name, store, outcome);
+	changed?.();
+	return outcome;
+}
+
+/** Pushes one store's held saves through core (no new save) in the mount's hero `main`, and records the state brij shows. */
+export async function pushMountStore(mount: Mount, name: string, main: string, changed?: () => void): Promise<SaveOutcome> {
+	const store = mount.stores?.find((s) => s.name === name);
+	if (!store || !mount.manifest || !mount.storeCore?.pushStore) throw new Error(`${mount.cape}/${name} cannot be pushed by this core`);
+	const outcome = await asHero(main, () => mount.storeCore!.pushStore!(mount.manifest!, name, { cwd: main, out: () => {} }));
+	return record(mount, store, outcome, changed);
 }
 
 // ---- serving ----
@@ -316,12 +437,20 @@ export async function discoverMounts(main: string, opts: DiscoverOpts = {}): Pro
  * The ctx brij hands one mount: its own `main` (an added mount's), and nosedive run in that main as its hero. brij's katy
  * token (`KATY_TOKEN`) is its own hero's: a mount serving another hero doesn't get it.
  */
-export function ctxFor<C extends { main: string; nosedive?: NosediveRun }>(mount: Mount, ctx: C): C {
+export function ctxFor<C extends { main: string; nosedive?: NosediveRun; onSaved?: () => void }>(mount: Mount, ctx: C): C & Pick<MountCtx, "store"> {
 	const main = mount.main ?? ctx.main;
-	if (!ctx.nosedive) return { ...ctx, main };
+	const store = (name: string): CapeStore => {
+		const found = mount.stores?.find((s) => s.name === name);
+		if (!found) {
+			if (!mount.manifest || !mount.storeCore) throw new Error(`${mount.cape} manifest declares ${mount.manifest?.stores?.map((s) => s.name).join(", ") || "no stores"}, not ${name}`);
+			return asHero(main, () => mount.storeCore!.store(mount.manifest!, name, { ctx: { cwd: main, out: () => {} }, quiet: true }));
+		}
+		return { ...found, save: async (message: string) => record(mount, found, await found.raw.save(message), ctx.onSaved) };
+	};
+	if (!ctx.nosedive) return { ...ctx, main, store };
 	const { KATY_TOKEN, ...env } = ctx.nosedive.env ?? {};
 	const keep = KATY_TOKEN && main === ctx.main ? { KATY_TOKEN } : {};
-	return { ...ctx, main, nosedive: { ...ctx.nosedive, cwd: main, env: { ...env, ...keep, NOSEDIVE_HERO: main } } };
+	return { ...ctx, main, store, nosedive: { ...ctx.nosedive, cwd: main, env: { ...env, ...keep, NOSEDIVE_HERO: main } } };
 }
 
 /** The mount a URL path falls under (`/dash` or `/dash/...`), and the path under it (`/` for the mount itself). */
@@ -411,7 +540,7 @@ export function narrow(req: IncomingMessage, url: URL, rest: string, raw: Buffer
  * Serves one request under a mount: brij's headers are set, and the module's response keeps only its status, content type
  * and cache control. The module's own throw is a 500 that names the cape, never its error.
  */
-export async function serveMount(req: IncomingMessage, res: ServerResponse, url: URL, hit: { mount: Mount; rest: string }, ctx: Omit<MountCtx, "nonce" | "pageKey" | "base">, err: (line: string) => void): Promise<void> {
+export async function serveMount(req: IncomingMessage, res: ServerResponse, url: URL, hit: { mount: Mount; rest: string }, ctx: Omit<MountCtx, "nonce" | "pageKey" | "base" | "store">, err: (line: string) => void): Promise<void> {
 	const { mount, rest } = hit;
 	let raw: Buffer = Buffer.alloc(0);
 	if (isWrite(req.method)) {
@@ -458,7 +587,7 @@ const clip = (v: unknown, n: number) => (typeof v === "string" ? v.replace(/[\u0
  * muted or none, and its text is short. A module that throws or reports nothing is a muted chip saying so: the chip never
  * goes missing for a mounted cape.
  */
-export async function readHeader(mount: Mount, ctx: Omit<MountCtx, "nonce" | "base" | "pageKey">, err: (line: string) => void): Promise<HeaderCentre> {
+export async function readHeader(mount: Mount, ctx: Omit<MountCtx, "nonce" | "base" | "pageKey" | "store">, err: (line: string) => void): Promise<HeaderCentre> {
 	const base = `${mount.path}/`;
 	let centre: Partial<Centre> | undefined;
 	try {
@@ -484,7 +613,7 @@ export const MOUNT_CONTEXT_TIMEOUT_MS = 500;
 export async function readMountContext(
 	mounts: Mount[],
 	href: string,
-	ctx: Omit<MountCtx, "nonce" | "base" | "pageKey">,
+	ctx: Omit<MountCtx, "nonce" | "base" | "pageKey" | "store">,
 	err: (line: string) => void,
 	timeoutMs = MOUNT_CONTEXT_TIMEOUT_MS,
 ): Promise<MountContext | null> {
@@ -544,7 +673,7 @@ export async function readMountContext(
  * Reads every mount's contextual actions concurrently. A failed or slow mount contributes nothing. Answers are clipped,
  * and a cape may only link beneath its own mount, just as its header may.
  */
-export async function readThreadActions(mounts: Mount[], thread: ActionThread, ctx: Omit<MountCtx, "nonce" | "base" | "pageKey">, err: (line: string) => void, timeoutMs = THREAD_ACTION_TIMEOUT_MS): Promise<ThreadAction[]> {
+export async function readThreadActions(mounts: Mount[], thread: ActionThread, ctx: Omit<MountCtx, "nonce" | "base" | "pageKey" | "store">, err: (line: string) => void, timeoutMs = THREAD_ACTION_TIMEOUT_MS): Promise<ThreadAction[]> {
 	const each = async (mount: Mount): Promise<ThreadAction[]> => {
 		if (typeof mount.mod.threadActions !== "function") return [];
 		const base = `${mount.path}/`;
@@ -701,7 +830,7 @@ export function addedMount(spec: MountSpec, taken: Mount[]): Mount {
 	const mod = spec.module;
 	if (!mod || typeof mod.handle !== "function") throw new Error(`brij: can't mount ${path}: its module has no handle(req, res, ctx)`);
 	for (const k of ["header", "start", "threadActions", "context"] as const) if (mod[k] !== undefined && typeof mod[k] !== "function") throw new Error(`brij: can't mount ${path}: its module's ${k} isn't a function`);
-	return { cape, path, title, version: MOUNT_VERSIONS[MOUNT_VERSIONS.length - 1]!, commit: "", dir: spec.main, pageKey: newPageKey(), mod: mod as MountModule, main: spec.main, hero, added: true, owner: null };
+	return { cape, path, title, version: MOUNT_VERSIONS[MOUNT_VERSIONS.length - 1]!, commit: "", dir: spec.main, pageKey: newPageKey(), mod: mod as MountModule, main: spec.main, hero, added: true, owner: null, stores: [] };
 }
 
 /** The mounts modules added (`ctx.mounts.add`): brij serves them after its own. */
@@ -744,6 +873,14 @@ export function addedMounts(o: { own: () => Mount[]; base: () => Omit<StartBase,
 				if (owner?.added && !list.includes(owner)) throw new Error(`brij: ${owner.path} was removed, so it can't add a mount`);
 				const m = addedMount(spec, [...o.own(), ...list]);
 				m.owner = owner;
+				// An added mount does not need to declare a static brij-mount action, but it still inherits the cape manifest's stores.
+				const build = newestBuilds(spec.main).get(m.cape)?.build;
+				if (build) {
+					m.manifest = buildCape(build);
+					m.storeCore = owner?.storeCore;
+					if (m.manifest.stores?.length && !m.storeCore) throw new Error(`brij: can't mount ${m.path}: ${m.cape} declares stores, but its owner has no store-capable core`);
+					if (m.manifest.stores?.length) resolveMountStores(m, spec.main);
+				}
 				list.push(m);
 				lives.set(m, startOne(m, startCtx(m, { ...o.base(), added: self }, o.err), o.err));
 				o.changed();
@@ -770,8 +907,12 @@ export function addedMounts(o: { own: () => Mount[]; base: () => Omit<StartBase,
 }
 
 /** What `GET /api/apps` lists of a mount: own (`hero` brij's own) and added alike. */
-export type App = { path: string; title: string; cape: string; hero: HeroRef | null };
-export const appOf = (m: Mount, ownHero: HeroRef): App => ({ path: m.path, title: m.title, cape: m.cape, hero: m.added ? (m.hero ?? null) : ownHero });
+export type AppStore = Omit<MountStore, "save" | "raw">;
+export type App = { path: string; title: string; cape: string; hero: HeroRef | null; demo: boolean; forcedDemo: boolean; stores: AppStore[]; banner: StoreBanner | null };
+export const appOf = (m: Mount, ownHero: HeroRef): App => {
+	const stores = (m.stores ?? []).map(({ save: _save, raw: _raw, ...s }) => s);
+	return { path: m.path, title: m.title, cape: m.cape, hero: m.added ? (m.hero ?? null) : ownHero, demo: stores.some((s) => s.mode === "demo"), forcedDemo: stores.some((s) => s.forced), stores, banner: storeBanner({ path: m.path, stores }) };
+};
 
 /** A valid IANA zone, else undefined. */
 function zoneOk(z: string | null | undefined): string | undefined {
