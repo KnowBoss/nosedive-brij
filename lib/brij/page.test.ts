@@ -73,7 +73,7 @@ test("page: lost brij shows one full-width strip above the header, the header un
 	const start = html.indexOf("function renderHeader() {");
 	const end = html.indexOf("// The pilot's presence, held by katy", start);
 	const connected = () => S.conn === "connected";
-	const renderHeader = new Function("S", "$", "el", "connected", "listening", "katyText", "sessionText", "katyLevel", "renderPresence", "renderBanner", `${html.slice(start, end)}; return renderHeader;`)(S, $, el, connected, connected, () => "", () => "s", () => "ok", () => {}, () => {}) as () => void;
+	const renderHeader = new Function("S", "$", "el", "connected", "listening", "katyText", "sessionText", "katyLevel", "renderPresence", "renderPresenceNow", "renderBanner", `${html.slice(start, end)}; return renderHeader;`)(S, $, el, connected, connected, () => "", () => "s", () => "ok", () => {}, () => {}, () => {}) as () => void;
 	renderHeader();
 	const strip = $("connstrip"), conn = $("conn"), bar = $("bar");
 	assert.deepEqual([strip.hidden, conn.kids, bar.className], [true, [], "ok"], "connected and listening: no strip, nothing spelled out in the header");
@@ -2003,6 +2003,10 @@ test("page says how many threads the effort filter hides, with Show all, and kee
 	let kids = draw();
 	assert.deepEqual(kids.map((k) => k.textContent), ["Open (1)", "Closed (0)", "Decide (0 here, 2 in all)", "Expand all", "2 more threads are in other efforts or none, not shown under audit-log.Show all"]);
 	const hidden = kids.at(-1)!;
+	// A phone shows each tab's short label (data-short) in its one chip row; the full words stay its text and name.
+	assert.deepEqual(kids.slice(0, 3).map((k) => [k.attrs["data-short"], k.attrs["aria-label"]]), [["Open 1", "Open (1)"], ["Closed 0", "Closed (0)"], ["Decide 0/2", "Decide (0 here, 2 in all)"]]);
+	const showAll = hidden.childNodes[1]!;
+	assert.deepEqual([showAll.attrs["data-short"], showAll.attrs["aria-label"]], ["+2", "Show all: 2 more threads are in other efforts or none, not shown under audit-log."], "the note folds into a +N chip on a phone");
 	assert.equal(hidden.attrs["data-testid"], "effort-hidden");
 	hidden.childNodes[1]!.onclick!();
 	assert.deepEqual([S.effort, redraws], ["*", 1], "Show all: every effort's threads");
@@ -3089,7 +3093,8 @@ test("page's header: the bridge icon and Brij are one Home button, then the hero
 	const header = html.match(/<header id="bar">[\s\S]*?<\/header>/)![0];
 	assert.match(header, /^<header id="bar"><div id="hl" class="hside"><button type="button" id="home" data-testid="home" aria-label="Brij home" title="Home: where things stand"><svg [^>]*stroke="currentColor"[^>]*aria-hidden="true" focusable="false">[\s\S]*?<\/svg><span class="brand">Brij<\/span><\/button>/, "icon and word, one button, drawn in currentColor");
 	assert.ok(header.includes('<a id="heroname" data-testid="hero-name" href="/hero" title="The hero: team-&lt;x&gt;. Opens /hero">team-&lt;x&gt;</a>'), "the hero name, escaped, linking to /hero");
-	assert.ok(header.indexOf('id="heroname"') < header.indexOf('id="presence"') && header.indexOf('id="presence"') < header.indexOf('id="leftkaty"'), "[icon] Brij · hero … [Ship/Tidy/Rest] [katy●]");
+	assert.ok(header.indexOf('id="heroname"') < header.indexOf('id="presencenow"') && header.indexOf('id="presencenow"') < header.indexOf('id="leftkaty"'), "[icon] Brij · hero … [presence] [katy●]");
+	assert.ok(!header.includes('id="presence"') && !header.includes('role="radiogroup"'), "the Ship/Tidy/Rest switch is in /katy, not the header");
 	assert.ok(!header.includes('class="pill"'), "no session pill: its text is the Katy button's tooltip, and /katy's top line");
 	assert.ok(html.includes("<title>Brij</title>"), "the page title keeps Brij");
 	assert.ok(!/<img|url\(http/.test(header), "no external asset (brij's CSP allows none)");
@@ -3207,7 +3212,7 @@ test("/katy's one-line header: Katy is <state>, with the session faded beside it
 	assert.ok(top({ state: "stale", ...who }).includes('<h1>Katy has <span class="st stale" data-testid="katy-state">gone quiet</span></h1>') && top({ state: "stale", ...who }).includes("· not heard from lately</span>"));
 	assert.ok(top({ state: "disconnected" }).includes('<h1>Katy is <span class="st" data-testid="katy-state">away</span></h1><span class="sess mute" data-testid="katy-session">no katy session: messages wait for the next Katy</span>'));
 	assert.ok(top(null).includes('<h1>Katy is <span class="st" data-testid="katy-state">not connected</span></h1><span class="sess mute" data-testid="katy-session">katy:rpc isn\'t serving brij yet</span>'));
-	assert.ok(top(null).includes('<button type="button" class="lay" id="resetlayout" data-testid="katy-reset-layout" title="Put every section back in its first place, Preferences shut" hidden>Reset layout</button></div>'), "Reset layout, hidden until the layout isn't the default");
+	assert.ok(top(null).includes('<button type="button" class="lay" id="resetlayout" data-testid="katy-reset-layout" title="Put every section back in its first place, Preferences shut" hidden>Reset layout</button><div id="presencerow" data-testid="katy-presence" hidden>'), "Reset layout, hidden until the layout isn't the default; then the presence row, hidden until brij's page mounts its switch");
 	assert.ok(katyPage({ agents: [], why: null }, now, "n").includes("<title>Katy - Brij</title>"));
 });
 
@@ -3406,7 +3411,7 @@ test("page: Focus is in the header beside Katy (focus ⌖ <effort>, icon only on
 	const html = page("n");
 	const header = html.match(/<header id="bar">[\s\S]*?<\/header>/)![0];
 	// The chip sits to the left of Katy.
-	assert.ok(header.indexOf('id="presence"') < header.indexOf('id="focuswrap"') && header.indexOf('id="focuswrap"') < header.indexOf('id="leftkaty"'), "[Ship/Tidy/Rest] [⌖ effort] [katy●]");
+	assert.ok(header.indexOf('id="presencenow"') < header.indexOf('id="focuswrap"') && header.indexOf('id="focuswrap"') < header.indexOf('id="leftkaty"'), "[presence] [⌖ effort] [katy●]");
 	// The crosshair and the effort's name, with no "focus" word.
 	assert.match(header, /<button type="button" id="focus" data-testid="focus" aria-haspopup="dialog" aria-expanded="false" aria-controls="focuspop"><svg [^>]*stroke="currentColor"[^>]*aria-hidden="true"[^>]*><circle cx="8" cy="8" r="5"\/><circle cx="8" cy="8" r="1.6" fill="currentColor" stroke="none"\/><path d="M8 \.8v2\.6M8 12\.6v2\.6M\.8 8h2\.6M12\.6 8h2\.6"\/><\/svg><span class="helper" id="focushelp" data-testid="focus-helper" aria-hidden="true" hidden>🤝<\/span><span class="fname" id="focusname"><\/span><\/button>/, "[crosshair] <effort>: no word (the handshake hidden but when helping)");
 	assert.ok(!header.includes('class="flabel"'), "no 'focus' word");
@@ -3726,7 +3731,9 @@ test("page: the presence switch shows Ship, Tidy and Rest as icons with colours,
 	assert.match(all[1]!.title!, /^Tidy: You're not watching: katy carries on within your rules and its asks wait for you\. Anything you do here returns you to Ship$/, "a katy that sends no presence labels: no low-risk-only promise");
 	assert.match(all[2]!.title!, /^Rest: katy winds its team down/);
 	// Colour is never the only cue, and each state has its own: green, blue, purple; the chosen one filled.
-	for (const css of ["#presence button.here{color:var(--ok)}", "#presence button.away{color:var(--accent)}", "#presence button.stop{color:var(--rest)}", "#presence button.on.here{background:var(--ok)", "#presence button.on.away{background:var(--accent)", "#presence button.on.stop{background:var(--rest)", "--rest:#6b46c1", "--rest:#b197fc", "@media (pointer:coarse){#presence button{min-width:44px;min-height:44px;justify-content:center}}"]) assert.ok(p.html.includes(css), css);
+	for (const css of ["#presence button.here{color:var(--ok)}", "#presence button.away{color:var(--accent)}", "#presence button.stop{color:var(--rest)}", "#presence button.on.here{background:var(--ok)", "#presence button.on.away{background:var(--accent)", "#presence button.on.stop{background:var(--rest)", "--rest:#6b46c1", "--rest:#b197fc", "@media (pointer:coarse){#presence button{min-width:44px;min-height:44px;justify-content:center}}"]) assert.ok(katyPage().includes(css), css);
+	// The switch is drawn into /katy (its CSS is there); the top bar keeps a read-only indicator in the same colours.
+	for (const css of ["#presencenow.here{color:var(--ok)}", "#presencenow.away{color:var(--accent)}", "#presencenow.stop{color:var(--rest)}", "@media (pointer:coarse){#presencenow{width:44px;height:44px}}"]) assert.ok(p.html.includes(css), css);
 	// A click sets the stored value; Rest asks first, by its name.
 	p.button("away").onclick!();
 	p.button("stop").onclick!();
@@ -4968,4 +4975,119 @@ test("page: a reply tab whose thread closes closes too, its draft kept; a tab pi
 	t.S.threads.a = { title: "Fix the flaky test" };
 	t.openTab("a");
 	assert.equal(t.text.value, "half a reply", "reopened, Reply finds the draft");
+});
+
+// nosedive-brij: the Comms view on a phone (375 px). Two short rows above the threads, the chip row scrolling on its own,
+// the header tucking away while the pilot reads, 16 px body text, AA muted text and 44 px targets.
+test("page on a phone: Comms is two short rows (search and a broom icon, then Threads beside the tabs), and nothing overflows the page", () => {
+	const html = page("n");
+	const css = html.match(/<style>([\s\S]*?)<\/style>/)![1]!;
+	const phone = css.slice(css.indexOf("@media (max-width:600px){\n#panel{"));
+	assert.ok(phone.startsWith("@media (max-width:600px){\n#panel{display:grid;grid-template-columns:auto minmax(0,1fr) auto;"), "the panel is a grid on a phone");
+	assert.ok(phone.includes("#panel>*{grid-column:1/-1;min-width:0}"), "every row may shrink to the page's width");
+	assert.ok(phone.includes("#commshead{grid-row:1;flex-wrap:nowrap;"), "Comms with katy, search and Sweep: one row");
+	assert.ok(phone.includes("#commshead .sweep{flex:none;position:relative;margin-left:0;justify-content:center;width:44px;height:44px;") && phone.includes("#commshead .sweep>span{position:absolute;width:1px;"), "Sweep is its broom, 44 px, its word kept for assistive tech");
+	assert.ok(phone.includes("#efforts{grid-row:3;grid-column:1;") && phone.includes("#views{grid-row:3;grid-column:2;flex-wrap:nowrap;overflow-x:auto;"), "the Threads picker and the tabs share one row; the tabs scroll sideways inside it");
+	assert.ok(phone.includes("#views button[data-short]::after{content:attr(data-short);"), "the tabs' short labels");
+	assert.ok(phone.includes("#viewsnote:has(>.hidden-note:only-child>button[data-short]){grid-row:3;grid-column:3;"), "the effort note is a +N chip in the same row");
+	assert.ok(phone.includes("#views button,#views label.inclparked{min-height:44px;") && phone.includes("#efforts .viewbtn{max-width:44vw;min-height:44px;") && phone.includes("#commshead .tsearch input{font-size:16px;min-height:44px}"), "44 px targets");
+	assert.ok(phone.includes("#feed .text{font-size:16px;"), "16 px body text");
+	assert.ok(css.includes("@media (max-width:600px){:root{--mute:#585d68}}") && css.includes("@media (max-width:600px) and (prefers-color-scheme:dark){:root{--mute:#a9b0bb}}"), "muted text a shade stronger on a phone, light and dark");
+	assert.ok(phone.includes("body.tucked header#bar,body.tucked #commshead,body.tucked #efforts,body.tucked #views,body.tucked #viewsnote{display:none!important}"), "the header tucks away");
+});
+
+/** Relative luminance contrast of two #rrggbb colours (WCAG 2). */
+function contrast(a: string, b: string): number {
+	const lum = (h: string) => {
+		const [r, g, bl] = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+		return 0.2126 * r! + 0.7152 * g! + 0.0722 * bl!;
+	};
+	const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
+	return (x! + 0.05) / (y! + 0.05);
+}
+test("page on a phone: muted text meets WCAG AA (4.5:1) on every panel colour, light and dark", () => {
+	const css = page("n").match(/<style>([\s\S]*?)<\/style>/)![1]!;
+	const token = (block: string, name: string) => { const h = block.match(new RegExp(`--${name}:#([0-9a-f]{6}|[0-9a-f]{3})[;}]`))![1]!; return `#${h.length === 3 ? [...h].map((c) => c + c).join("") : h}`; };
+	const light = css.match(/^:root\{[^}]*\}/m)![0];
+	const dark = css.match(/@media \(prefers-color-scheme:dark\)\{:root\{[^}]*\}/)![0];
+	for (const [mute, block] of [["#585d68", light], ["#a9b0bb", dark]] as const) {
+		for (const bg of ["bg", "panel", "chip", "mine"]) assert.ok(contrast(mute, token(block, bg)) >= 4.5, `${mute} on --${bg} ${token(block, bg)}: ${contrast(mute, token(block, bg)).toFixed(2)}`);
+	}
+});
+
+test("page on a phone: the header tucks away while the pilot scrolls down, and comes back on a scroll up, at the top or on /", () => {
+	const html = page("n");
+	const src = html.slice(html.indexOf("var TUCK_UP_PX"), html.indexOf("function feedScrolled() {"));
+	let clock = 0;
+	const classes = new Set<string>();
+	const keys: ((ev: { key: string }) => void)[] = [];
+	const document = { body: { classList: { contains: (c: string) => classes.has(c), toggle: (c: string, on: boolean) => { if (on) classes.add(c); else classes.delete(c); } } }, addEventListener: (_k: string, f: (ev: { key: string }) => void) => keys.push(f) };
+	let narrow = true;
+	const window = { matchMedia: (q: string) => ({ matches: q === "(max-width:600px)" && narrow }) };
+	const f = new Function("document", "window", "Date", `${src}; return tuckHead;`)(document, window, { now: () => clock }) as (feed: { scrollTop: number }, ours: boolean) => void;
+	const feed = { scrollTop: 0 };
+	const to = (top: number, ours = false) => { clock += 1000; feed.scrollTop = top; f(feed, ours); return classes.has("tucked"); };
+	assert.equal(to(30), false, "a little way down: not yet");
+	assert.equal(to(400, true), false, "brij's own scroll (opening a thread) never tucks it");
+	assert.equal(to(460), true, "the pilot scrolls down to read: tucked");
+	assert.equal(to(440), true, "a small scroll up keeps it tucked");
+	assert.equal(to(400), false, "a scroll up of 32 px or more: back");
+	assert.equal(to(500), true);
+	feed.scrollTop = 450; f(feed, false); feed.scrollTop = 420; f(feed, false);
+	assert.equal(classes.has("tucked"), true, "within the settle time after a change, the feed's own reflow doesn't count");
+	assert.equal(to(4), false, "at the top: back");
+	to(600);
+	assert.equal(classes.has("tucked"), true);
+	keys.forEach((k) => k({ key: "/" }));
+	assert.equal(classes.has("tucked"), false, "/ brings it back for the search");
+	to(700);
+	narrow = false;
+	assert.equal(to(800), false, "wider than a phone: never tucked");
+	assert.ok(html.includes("tuckHead(feed, Math.abs(feed.scrollTop - ourTop) < 1);"), "the feed's scroll handler feeds it");
+});
+
+// "Consider moving Katy mode buttons into /katy for all layouts": the Ship/Tidy/Rest switch is in /katy, drawn there by
+// brij's page (which holds the approver key); the top bar keeps a read-only indicator that opens /katy.
+test("presence: the switch lives in /katy (mounted by brij's page), and the top bar shows the current one, read-only, opening /katy", () => {
+	const html = page("n");
+	const header = html.match(/<header id="bar">[\s\S]*?<\/header>/)![0];
+	assert.ok(header.includes('<button type="button" id="presencenow" class="glyph" data-testid="presence-now" hidden></button>'), "an indicator, hidden until katy reports a presence");
+	assert.ok(html.includes('$("presencenow").onclick = function () { setLeft("/katy"); if (narrow()) sheet(true, "presencenow"); };'), "it opens /katy, the sheet on a phone");
+	const katy = katyPage({ agents: [], why: null }, Date.now(), "n");
+	assert.ok(katy.includes('<div id="presencerow" data-testid="katy-presence" hidden><span class="lbl" id="presencelbl">Your presence</span><span id="presence" role="radiogroup" aria-labelledby="presencelbl" data-testid="presence"></span><span class="say mute" id="presencesay"></span></div>'), "/katy's top holds the switch's box, a labelled radiogroup");
+	assert.ok(KATY_JS.includes('if (prow && host && typeof host.brijPresenceMount === "function") { prow.hidden = false; host.brijPresenceMount(document.getElementById("presence")); }'), "framed by brij, /katy hands its box to brij's page; standalone it stays hidden");
+	assert.ok(katy.includes("#presence button:not([data-wind-down])::after{content:attr(data-name)}"), "on /katy each button shows its name beside its icon");
+	// The mount and the indicator, against stand-ins.
+	const start = html.indexOf("function presence() {");
+	const end = html.indexOf("function stale()", start);
+	type Node = { tag: string; className: string; textContent: string; title?: string; hidden?: boolean; attrs: Record<string, string>; setAttribute: (k: string, v: string) => void; kids: Node[]; appendChild: (n: Node) => void; ownerDocument?: unknown };
+	const node = (tag: string, cls = "", text = ""): Node => ({ tag, className: cls, textContent: text, attrs: {}, kids: [], setAttribute(k, v) { this.attrs[k] = v; }, appendChild(n) { this.kids.push(n); } });
+	const say = node("span");
+	const frameDoc: { defaultView: unknown; getElementById: (id: string) => Node | null } = { defaultView: {}, getElementById: (id) => (id === "presencesay" ? say : null) };
+	const box = node("span");
+	box.ownerDocument = frameDoc;
+	Object.defineProperty(box, "textContent", { get: () => "", set: () => { box.kids = []; } });
+	const now = node("button");
+	Object.defineProperty(now, "textContent", { get: () => "", set: () => { now.kids = []; } });
+	const S = { brij: { presence: { presence: "away", since: "x", by: "test-pilot" } as Record<string, unknown> } };
+	const window: Record<string, unknown> = {};
+	const f = new Function("S", "$", "el", "window", "api", "askPilot", "APPROVER", "toast", "document", `${html.slice(start, end)}; return { render: renderPresence, now: renderPresenceNow };`)(
+		S, (id: string) => (id === "presencenow" ? now : null), (tag: string, cls?: string, text?: string) => node(tag, cls, text), window, () => Promise.resolve({ body: {} }), () => Promise.resolve(true), "key", () => undefined, { createElementNS: (_ns: string, tag: string) => node(tag) },
+	) as { render: () => void; now: () => void };
+	f.render();
+	assert.equal(box.kids.length, 0, "no box mounted (the header has none): nothing drawn");
+	(window.brijPresenceMount as (b: Node) => boolean)(box);
+	assert.deepEqual(box.kids.map((b) => [b.attrs["data-testid"], b.attrs["aria-checked"], b.attrs["data-name"]]), [["presence-here", "false", "Ship"], ["presence-away", "true", "Tidy"], ["presence-stop", "false", "Rest"]], "/katy's box gets the three buttons, Tidy checked");
+	assert.match(say.textContent, /^You're not watching/, "and the chosen one's meaning under them");
+	frameDoc.defaultView = null;
+	S.brij.presence = { presence: "here", since: "y", by: "test-pilot" };
+	box.kids = [];
+	f.render();
+	assert.equal(box.kids.length, 0, "a box whose frame moved on is dropped");
+	f.now();
+	assert.deepEqual([now.hidden, now.className, now.attrs["aria-label"], now.attrs["data-presence"]], [false, "glyph here", "Your presence: Ship. Change it in Katy", "here"], "the indicator: Ship, read-only, saying where to change it");
+	assert.deepEqual(now.kids.map((k) => k.tag), ["svg"], "the state's icon");
+	S.brij.presence = null as unknown as Record<string, unknown>;
+	f.now();
+	assert.equal(now.hidden, true, "no presence from katy: hidden");
 });

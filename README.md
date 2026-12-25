@@ -47,8 +47,9 @@ down to the PR watches (13 s, no sound; the picture links to the clip, a webm th
 ## The main screens
 
 **The page**: the left frame (`/brij`, `/katy`, `/hero`, a Markdown reader at `/read/<path>`, or any URL) and the chat,
-**Comms with katy**, with its Threads picker, search and Sweep. The header holds the pilot's presence (Ship, Tidy,
-Rest), Katy's Focus (the effort the main checkout is on) and the Katy button. An unsent thread carries a **Draft**
+**Comms with katy**, with its Threads picker, search and Sweep. The header holds an icon for the pilot's presence
+(Ship, Tidy or Rest, which `/katy` switches), Katy's Focus (the effort the main checkout is on) and the Katy button. On
+a phone the Comms header is two short rows, and it tucks away while you scroll down to read. An unsent thread carries a **Draft**
 badge and a page-only **Send to katy** button; sending clears the badge and hands the original message to Katy.
 
 **`/brij`, Brij home**: what waits on the pilot (Decides, diffs to review, brij PRs to preview), their presence, the
