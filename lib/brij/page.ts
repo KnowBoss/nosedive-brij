@@ -11,6 +11,19 @@ import { type ApprovalReview, reviewPref } from "./approval-review.ts";
 import { alertPrefs, type ApproveWait, waitPref } from "./card-alerts.ts";
 import { KATY_LAYOUT_CSS, KATY_LAYOUT_JS, KATY_LAYOUT_NOSCRIPT, KATY_PANES, katyPanes, orEmpty, prefsSection, sumAttrs } from "./katy-layout.ts";
 
+/**
+ * The presence switch (Ship, Tidy, Rest): drawn by brij's page into the box /katy mounts (brijPresenceMount), styled by
+ * /katy's CSS. On /katy each button shows its name beside its icon (data-name), but while Rest winds down, when its words say.
+ */
+const PRESENCE_CSS = String.raw`
+#presence{display:inline-flex;border:1px solid var(--line);border-radius:999px;overflow:hidden;margin-left:auto}#presence:empty{display:none}
+#presence button{display:inline-flex;gap:5px;align-items:center;border:0;border-radius:0;padding:3px 9px;background:none;font-size:12px;color:var(--mute)}#presence button+button{border-left:1px solid var(--line)}#presence button svg{display:block;flex:none}#presence button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+@media (pointer:coarse){#presence button{min-width:44px;min-height:44px;justify-content:center}}
+#presence button.here{color:var(--ok)}#presence button.away{color:var(--accent)}#presence button.stop{color:var(--rest)}
+#presence button.on.here{background:var(--ok);color:var(--on)}#presence button.on.away{background:var(--accent);color:var(--on)}#presence button.on.stop{background:var(--rest);color:var(--on);font-weight:700}#presence button.on.stop.safe{background:var(--ok)}
+#presence button:not([data-wind-down])::after{content:attr(data-name)}
+`;
+
 const CSS = String.raw`
 :root{--bg:#f7f7f5;--panel:#fff;--ink:#1d1f23;--mute:#666b75;--line:#e3e3df;--accent:#2a63cc;--ok:#17703d;--warn:#8a5a00;--bad:#c53030;--chip:#eef0f3;--mine:#e6f0ff;--new:#b33c00;--rest:#6b46c1;--on:#fff;color-scheme:light}
 @media (prefers-color-scheme:dark){:root{--bg:#111316;--panel:#191c21;--ink:#e4e6ea;--mute:#9aa1ad;--line:#2a2e35;--accent:#6ea0ff;--ok:#3fbf73;--warn:#e0a640;--bad:#f06a6a;--chip:#252a31;--mine:#1f2b44;--new:#ff8a50;--rest:#b197fc;--on:#111316;color-scheme:dark}}
@@ -37,11 +50,7 @@ header .sep{color:var(--mute);margin:0 -6px}#heroname{min-width:0;max-width:28ch
 @media (max-width:900px){#focus .fname{display:none}#focus{padding:3px 8px}.focuspop{position:fixed;left:8px;right:8px;top:56px;width:auto}}
 #leftkaty{position:relative;flex:none}#leftkaty .dot{position:absolute;top:-4px;right:-4px;width:11px;height:11px;border:2px solid var(--panel)}#lefthero{display:none}
 @media (pointer:coarse){#home{min-width:44px;min-height:44px;justify-content:center}#heroname{display:inline-flex;align-items:center;min-height:44px}#leftkaty{width:44px;height:44px}}
-#presence{display:inline-flex;border:1px solid var(--line);border-radius:999px;overflow:hidden;margin-left:auto}#presence:empty{display:none}
-#presence button{display:inline-flex;gap:5px;align-items:center;border:0;border-radius:0;padding:3px 9px;background:none;font-size:12px;color:var(--mute)}#presence button+button{border-left:1px solid var(--line)}#presence button svg{display:block;flex:none}#presence button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
-@media (pointer:coarse){#presence button{min-width:44px;min-height:44px;justify-content:center}}
-#presence button.here{color:var(--ok)}#presence button.away{color:var(--accent)}#presence button.stop{color:var(--rest)}
-#presence button.on.here{background:var(--ok);color:var(--on)}#presence button.on.away{background:var(--accent);color:var(--on)}#presence button.on.stop{background:var(--rest);color:var(--on);font-weight:700}#presence button.on.stop.safe{background:var(--ok)}.bannerline.stopped button.link{margin-left:8px;background:none;border:0;color:inherit;text-decoration:underline;cursor:pointer;font:inherit;padding:0}
+#presencenow{flex:none}#presencenow.here{color:var(--ok)}#presencenow.away{color:var(--accent)}#presencenow.stop{color:var(--rest)}#presencenow.stop.safe{color:var(--ok)}#presencenow:focus-visible{outline:2px solid var(--accent);outline-offset:2px}@media (pointer:coarse){#presencenow{width:44px;height:44px}}.bannerline.stopped button.link{margin-left:8px;background:none;border:0;color:inherit;text-decoration:underline;cursor:pointer;font:inherit;padding:0}
 .bannerline.stopped{background:var(--rest);color:var(--on);margin:-8px -16px;padding:10px 16px;font-size:15px}.bannerline.away{color:var(--accent)}
 .kind{display:inline-block;flex:none;font-size:11px;font-weight:700;border-radius:999px;padding:0 7px;margin-left:6px;vertical-align:1px;color:var(--on)}button.line .kind{margin-left:0}.kind.decide{background:var(--bad)}.kind.look{background:var(--accent)}.kind.fyi{background:var(--mute)}.kind.answered{background:none;color:var(--mute);font-weight:400;border:1px solid var(--line)}
 .conn:empty{display:none}
@@ -170,6 +179,25 @@ button.approve{background:var(--ok);color:var(--on);border-color:var(--ok)}butto
 .propstat{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px;font-size:12.5px}
 .propstat.approved{color:var(--ok)}.propstat.declined{color:var(--bad)}.propstat.superseded{color:var(--mute)}
 #efforts button.on,#efforts button.on .cur{color:var(--on)}#efforts .badge{background:var(--new);color:var(--on)}#efforts .where{color:var(--mute)}
+/* A phone (600 px or less): the Comms header is two short rows above the threads, Comms with katy, search and Sweep (its
+broom alone), then one chip row, the Threads picker beside the tabs (which scroll sideways, short labels from data-short)
+and the effort note as a "+N" chip; the header tucks away while the pilot scrolls down (body.tucked). Body text is
+16 px and muted text a shade darker (AA on every panel colour, light and dark); every control in the header is 44 px. */
+@media (max-width:600px){:root{--mute:#585d68}}
+@media (max-width:600px) and (prefers-color-scheme:dark){:root{--mute:#a9b0bb}}
+@media (pointer:coarse){#hr #focus{min-width:44px}}
+@media (max-width:600px){
+#panel{display:grid;grid-template-columns:auto minmax(0,1fr) auto;grid-template-rows:auto auto auto auto minmax(0,1fr) auto}#panel>*{grid-column:1/-1;min-width:0}
+#commshead{grid-row:1;flex-wrap:nowrap;gap:6px;padding:4px 10px}#commshead h2{flex:none;font-size:15px;white-space:nowrap}#commshead .tsearch{flex:1 1 0;max-width:none}#commshead .tsearch input{font-size:16px;min-height:44px}#tsearchn{font-size:13px}
+#commshead .sweep{flex:none;position:relative;margin-left:0;justify-content:center;width:44px;height:44px;min-width:44px;padding:0}#commshead .sweep svg{width:20px;height:20px}#commshead .sweep>span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}#commshead .sweep.near::after,#commshead .sweep.over::after{position:absolute;top:3px;right:5px;font-size:13px;line-height:1}
+#approvals{grid-row:2}
+#efforts{grid-row:3;grid-column:1;flex-wrap:nowrap;padding:4px 0 4px 10px}#efforts:not(:has(.viewpick)){grid-column:1/-1;padding-right:10px}#efforts .lbl{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}#efforts .viewbtn{max-width:44vw;min-height:44px;font-size:14px}#efforts .viewbtn .badge[data-short]{font-size:0}#efforts .viewbtn .badge[data-short]::after{content:attr(data-short);font-size:12px}
+#views{grid-row:3;grid-column:2;flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain;align-items:center;gap:6px;padding:4px 6px;scrollbar-width:none}#views>*{flex:none}#views button,#views label.inclparked{min-height:44px;white-space:nowrap;font-size:14px}#views button[data-short]{font-size:0}#views button[data-short]::after{content:attr(data-short);font-size:14px}
+#viewsnote{grid-row:4;padding:0 10px 4px}.hidden-note{font-size:13px}
+#viewsnote:has(>.hidden-note:only-child>button[data-short]){grid-row:3;grid-column:3;display:flex;align-items:center;padding:4px 10px 4px 0}#viewsnote>.hidden-note:only-child>span{display:none}#viewsnote>.hidden-note:only-child>button[data-short]{font-size:0;min-height:44px;padding:0 10px;border:1px dashed var(--mute);border-radius:999px;color:var(--mute);text-decoration:none}#viewsnote>.hidden-note:only-child>button[data-short]::after{content:attr(data-short);font-size:13px}
+#feed{grid-row:5}#composer{grid-row:6}#feed .text{font-size:16px;line-height:1.5}textarea{font-size:16px}
+body.tucked header#bar,body.tucked #commshead,body.tucked #efforts,body.tucked #views,body.tucked #viewsnote{display:none!important}
+}
 `;
 
 /**
@@ -901,6 +929,7 @@ function renderHeader() {
 	}
 	renderConnStrip();
 	renderPresence();
+	renderPresenceNow();
 	renderBanner();
 }
 // Lost brij: the strip above the header says so, the header keeps its one row (it squeezed the message and Retry in
@@ -969,8 +998,19 @@ function stopLabel() {
 	if (w.state === "safe") return { text: "Safe to switch", title: "Katy has wound down and nothing runs: safe to start a new chat. Open the Winding down thread for the steps; choose " + presenceLabel(0).name + " or " + presenceLabel(1).name + " to resume", thread: w.thread, state: "safe" };
 	return { text: "Winding down…", title: "Katy is winding down: running subagents stop at a safe point and report in the Winding down thread. Open it", thread: w.thread, state: "winding-down" };
 }
+// The switch lives in /katy (the left frame), for every layout: /katy's script mounts its empty box here
+// (brijPresenceMount), and this page draws the buttons into it, so they keep this page's approver key, Rest's ask and the
+// wind-down link. A box whose frame moved on (its document has no window) is dropped. The top bar keeps a read-only
+// indicator of the current presence (renderPresenceNow), which opens /katy.
+var presenceMount = null;
+function presenceBox() {
+	if (presenceMount && !(presenceMount.ownerDocument && presenceMount.ownerDocument.defaultView)) presenceMount = null;
+	return presenceMount || $("presence");
+}
+if (typeof window !== "undefined") window.brijPresenceMount = function (box) { presenceMount = box || null; renderPresence(); return true; };
 function renderPresence() {
-	var box = $("presence");
+	var box = presenceBox();
+	if (!box) return;
 	box.textContent = "";
 	var now = presence();
 	if (!now) return;
@@ -988,6 +1028,7 @@ function renderPresence() {
 		b.setAttribute("role", "radio");
 		b.setAttribute("aria-checked", now === p[0] ? "true" : "false");
 		b.setAttribute("data-testid", "presence-" + p[0]);
+		b.setAttribute("data-name", label.name);
 		if (stop && stop.state) b.setAttribute("data-wind-down", stop.state);
 		b.onclick = function () {
 			// Resting and winding down: the button opens the Winding down thread.
@@ -1000,6 +1041,30 @@ function renderPresence() {
 		};
 		box.appendChild(b);
 	});
+	// On /katy, the chosen state's meaning under the switch: a touch screen shows no tooltips.
+	var doc = box.ownerDocument;
+	var say = doc && doc !== document && typeof doc.getElementById === "function" ? doc.getElementById("presencesay") : null;
+	if (say) { var at = PRESENCES.map(function (p) { return p[0]; }).indexOf(now); var st = now === "stop" ? stopLabel() : null; say.textContent = st && st.state ? st.title : presenceLabel(at < 0 ? 0 : at).meaning; }
+}
+// The top bar's presence indicator: the current state's icon, in its colour, read-only; a click or tap opens /katy, where
+// the switch is (the sheet on a phone). Hidden until katy reports a presence.
+function renderPresenceNow() {
+	var b = $("presencenow");
+	if (!b) return;
+	var now = presence();
+	b.hidden = !now;
+	if (!now) return;
+	var i = PRESENCES.map(function (p) { return p[0]; }).indexOf(now);
+	var label = presenceLabel(i < 0 ? 0 : i);
+	var stop = now === "stop" ? stopLabel() : null;
+	b.className = "glyph " + now + (stop && stop.state ? " " + stop.state : "");
+	b.textContent = "";
+	var icon = presenceIcon(now);
+	if (icon) b.appendChild(icon);
+	var said = stop && stop.state ? label.name + " (" + stop.text + ")" : label.name;
+	b.title = "Your presence: " + said + ". " + (stop ? stop.title : label.meaning) + ". Change it in Katy";
+	b.setAttribute("aria-label", "Your presence: " + said + ". Change it in Katy");
+	b.setAttribute("data-presence", now);
 }
 // This page's brij and version (from its HTML) against the server's: a page from before a restart has an old approver
 // key, so it must reload to approve; a newer version needs a reload to show.
@@ -1597,7 +1662,7 @@ function renderView(box, info) {
 	b.textContent = "";
 	b.appendChild(el("span", "name", effortLabel(sel)));
 	if (sel === here) b.appendChild(focusIcon(info, here));
-	if (elsewhere) { var c = el("span", "badge", elsewhere + " new"); c.setAttribute("data-testid", "effort-view-new"); b.appendChild(c); }
+	if (elsewhere) { var c = el("span", "badge", elsewhere + " new"); c.setAttribute("data-testid", "effort-view-new"); c.setAttribute("data-short", String(elsewhere)); b.appendChild(c); }
 	b.appendChild(el("span", "caret", "\u25be"));
 	b.setAttribute("aria-expanded", S.viewOpen ? "true" : "false");
 	b.title = "Which threads the chat shows: " + (sel === "*" ? "every thread" : sel === "hero" ? "threads in no effort (the hero: its trunk, outside any effort)" : "the " + sel + " effort's") + (elsewhere ? " (" + elsewhere + " new elsewhere)" : "") + ". Viewing never moves your checkout: Focus on\u2026 does";
@@ -3140,24 +3205,27 @@ function renderViews(list) {
 	var done = list.filter(function (t) { return inView(t, "resolved"); }).length;
 	var aps = list.filter(isApproval).length;
 	var fresh = list.filter(function (t) { return inFeed(t, "open") && isNew(t); }).length;
-	var views = [["open", "Open (" + open + (fresh ? ", " + fresh + " new" : "") + ")"], ["resolved", "Closed (" + done + ")"]];
+	// Each tab's fourth item is its short label, which a phone shows (CSS, data-short) in the one chip row; its full
+	// label stays its text and its aria-label.
+	var views = [["open", "Open (" + open + (fresh ? ", " + fresh + " new" : "") + ")", null, "Open " + open + (fresh ? " · " + fresh + " new" : "")], ["resolved", "Closed (" + done + ")", null, "Closed " + done]];
 	// Snoozed (N), beside Open: the threads Open leaves out while they're snoozed; there while any is, or while it's on.
 	var snz = list.filter(function (t) { return inView(t, "snoozed"); }).length;
-	if (snz || S.view === "snoozed") views.splice(1, 0, ["snoozed", "Snoozed (" + snz + ")"]);
+	if (snz || S.view === "snoozed") views.splice(1, 0, ["snoozed", "Snoozed (" + snz + ")", null, "Snoozed " + snz]);
 	var decs = list.filter(function (t) { return inView(t, "decisions"); }).length;
 	// The Away banner counts every effort's Decides; this tab, the selected effort's: say both when they differ.
 	var allDecs = threadList().filter(inSearch).filter(function (t) { return inView(t, "decisions"); }).length;
 	// It stays while any effort has a Decide: with none here it says so, and opens on All.
-	if (decs) views.push(["decisions", "Decide (" + decs + (allDecs > decs ? " of " + allDecs + " in all efforts" : "") + ")"]);
-	else if (allDecs) views.push(["decisions", "Decide (0 here, " + allDecs + " in all)", "*"]);
+	if (decs) views.push(["decisions", "Decide (" + decs + (allDecs > decs ? " of " + allDecs + " in all efforts" : "") + ")", null, "Decide " + decs + (allDecs > decs ? "/" + allDecs : "")]);
+	else if (allDecs) views.push(["decisions", "Decide (0 here, " + allDecs + " in all)", "*", "Decide 0/" + allDecs]);
 	// A search with no match here keeps the tab (at 0) rather than dropping the pilot on Open.
-	else if (S.view === "decisions" && searching()) views.push(["decisions", "Decide (0)"]);
+	else if (S.view === "decisions" && searching()) views.push(["decisions", "Decide (0)", null, "Decide 0"]);
 	else if (S.view === "decisions") S.view = "open";
-	if (aps) views.push(["approvals", "Approvals (" + aps + (S.approvals.length ? ", " + S.approvals.length + " waiting" : "") + ")"]);
-	else if (S.view === "approvals" && searching()) views.push(["approvals", "Approvals (0)"]);
+	if (aps) views.push(["approvals", "Approvals (" + aps + (S.approvals.length ? ", " + S.approvals.length + " waiting" : "") + ")", null, "Approvals " + aps + (S.approvals.length ? " · " + S.approvals.length + " waiting" : "")]);
+	else if (S.view === "approvals" && searching()) views.push(["approvals", "Approvals (0)", null, "Approvals 0"]);
 	else if (S.view === "approvals") S.view = "open";
 	views.forEach(function (v) {
 		var b = el("button", S.view === v[0] ? "on" : "", v[1]);
+		if (v[3] && v[3] !== v[1]) { b.setAttribute("data-short", v[3]); b.setAttribute("aria-label", v[1]); }
 		if (v[0] === "decisions") b.setAttribute("data-testid", "view-decisions");
 		if (v[0] === "snoozed") { b.setAttribute("data-testid", "view-snoozed"); b.title = "The snoozed threads, the soonest to wake first: each rejoins Open when its snooze ends or you write in it"; }
 		b.onclick = function () { S.view = v[0]; if (v[2]) S.effort = v[2]; toBottomNext = true; renderFeed(); };
@@ -3208,10 +3276,15 @@ function renderHidden(box) {
 	var f = filterEffort();
 	var line = el("div", "hidden-note");
 	line.setAttribute("data-testid", "effort-hidden");
-	line.appendChild(el("span", "", n + " more " + (searching() ? "matching " : "") + (S.view === "resolved" ? "closed " : S.view === "decisions" ? "Decide " : S.view === "snoozed" ? "snoozed " : "") + "thread" + (n === 1 ? " is" : "s are") + (f === "hero" ? " in efforts" : " in other efforts or none") + ", not shown under " + effortLabel(f) + "."));
+	var said = n + " more " + (searching() ? "matching " : "") + (S.view === "resolved" ? "closed " : S.view === "decisions" ? "Decide " : S.view === "snoozed" ? "snoozed " : "") + "thread" + (n === 1 ? " is" : "s are") + (f === "hero" ? " in efforts" : " in other efforts or none") + ", not shown under " + effortLabel(f) + ".";
+	line.appendChild(el("span", "", said));
 	var all = el("button", "linkish", "Show all");
 	all.type = "button";
 	all.setAttribute("data-testid", "show-all");
+	// On a phone the note folds into the Threads row as a small "+N" chip: this button, its words in its tooltip and name.
+	all.setAttribute("data-short", "+" + n);
+	all.title = said + " Show all";
+	all.setAttribute("aria-label", "Show all: " + said);
 	all.onclick = function () { S.effort = "*"; renderFeed(); };
 	line.appendChild(all);
 	box.appendChild(line);
@@ -3351,8 +3424,29 @@ function scrollPlan(grew, following, toBottom, below, view, scrolling) {
 	return following && !scrolling && below < view ? "bottom" : "keep";
 }
 function below(feed) { return Math.max(0, feed.scrollHeight - feed.scrollTop - feed.clientHeight); }
+// On a phone (600 px or less) the Comms header (the top bar, Comms, Threads and the tabs) tucks away while the pilot
+// scrolls down through the threads, so the words get the screen, and comes back on a scroll up of TUCK_UP_PX, at the top
+// of the feed, or on / (search). Only the pilot's scrolls count: brij's own (opening a thread, New below) move nothing.
+// For TUCK_SETTLE_MS after it tucks or untucks, the scroll the feed's new height makes isn't taken for the pilot's.
+var TUCK_UP_PX = 32, TUCK_AFTER_PX = 48, TUCK_SETTLE_MS = 350;
+var tuckLast = 0, tuckUp = 0, tuckAt = 0;
+function phone() { return Boolean(typeof window !== "undefined" && window.matchMedia && window.matchMedia("(max-width:600px)").matches); }
+function setTuck(on) { tuckAt = Date.now(); tuckUp = 0; document.body.classList.toggle("tucked", on); }
+function tuckHead(feed, ours) {
+	var top = feed.scrollTop, d = top - tuckLast;
+	tuckLast = top;
+	if (!document.body) return;
+	var on = document.body.classList.contains("tucked");
+	if (!phone()) { if (on) setTuck(false); return; }
+	if (top < 8) { if (on) setTuck(false); return; }
+	if (ours || Date.now() - tuckAt < TUCK_SETTLE_MS) return;
+	if (d > 0) { tuckUp = 0; if (!on && top > TUCK_AFTER_PX) setTuck(true); }
+	else if (d < 0 && on) { tuckUp -= d; if (tuckUp >= TUCK_UP_PX) setTuck(false); }
+}
+if (typeof document.addEventListener === "function") document.addEventListener("keydown", function (ev) { if (ev.key === "/" && document.body.classList.contains("tucked")) setTuck(false); }, true);
 function feedScrolled() {
 	var feed = $("feed");
+	tuckHead(feed, Math.abs(feed.scrollTop - ourTop) < 1);
 	if (Math.abs(feed.scrollTop - ourTop) < 1) return; // where brij put it: not the pilot's scroll
 	scrolledAt = Date.now();
 	heldKey = ""; // the pilot moved on from what they opened: it no longer pins the view
@@ -4573,6 +4667,7 @@ $("left").addEventListener("load", function () {
 $("leftback").onclick = function () { if (leftBack.length) showLeft(leftBack.pop()); };
 $("leftbar").addEventListener("submit", function (ev) { ev.preventDefault(); setLeft($("lefturl").value); });
 $("leftkaty").onclick = function () { setLeft("/katy"); if (narrow()) sheet(true, "leftkaty"); };
+$("presencenow").onclick = function () { setLeft("/katy"); if (narrow()) sheet(true, "presencenow"); };
 // The header's targets: the bridge icon opens /brij (was /home), the pilot's view of where things stand; the hero
 // name /hero, the team's view of the hero. Both in the left frame, or its sheet on a phone (where the name moves to
 // the sheet's top line). A modified click on the name opens /hero as a page of its own.
@@ -5020,7 +5115,7 @@ export function page(nonce: string, approverKey = "", meta: { boot?: string; ver
 </head>
 <body>
 <div id="connstrip" role="alert" data-testid="conn-strip" hidden><span id="conntext"><b id="connmsg"></b><span id="conndetail" aria-live="off"></span></span><button type="button" id="connretry" data-testid="conn-retry">Retry now</button></div>
-<header id="bar"><div id="hl" class="hside"><button type="button" id="home" data-testid="home" aria-label="Brij home" title="Home: where things stand"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 10.5V6.8Q12 1.6 21 6.8v3.7Q12 6.2 3 10.5Z"/><path d="M1.8 19.5Q12 12.2 22.2 19.5"/><path d="M9.2 21.5v-5.2a2.8 2.8 0 0 1 5.6 0v5.2"/></svg><span class="brand">Brij</span></button><span class="sep" aria-hidden="true">\u00b7</span><a id="heroname" data-testid="hero-name" href="/hero" title="${esc(heroTip)}">${esc(heroName)}</a></div><a id="dashtitle" data-testid="dash-title"></a><div id="hr" class="hside"><span id="conn" class="conn">connecting...</span><span id="presence" role="radiogroup" aria-label="Your presence" data-testid="presence"></span><span id="focuswrap" class="focuswrap" hidden><button type="button" id="focus" data-testid="focus" aria-haspopup="dialog" aria-expanded="false" aria-controls="focuspop"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="5"/><circle cx="8" cy="8" r="1.6" fill="currentColor" stroke="none"/><path d="M8 .8v2.6M8 12.6v2.6M.8 8h2.6M12.6 8h2.6"/></svg><span class="helper" id="focushelp" data-testid="focus-helper" aria-hidden="true" hidden>\u{1F91D}</span><span class="fname" id="focusname"></span></button><div id="focuspop" class="focuspop" role="dialog" aria-label="Katy's focus: the main checkout, and Focus on" data-testid="focus-pop" hidden></div></span><button type="button" class="glyph" id="leftkaty" data-testid="left-katy" title="Katy: connecting..." aria-label="Katy (connecting...)"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg><span class="dot" id="session" data-testid="katy-status"></span></button></div></header>
+<header id="bar"><div id="hl" class="hside"><button type="button" id="home" data-testid="home" aria-label="Brij home" title="Home: where things stand"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 10.5V6.8Q12 1.6 21 6.8v3.7Q12 6.2 3 10.5Z"/><path d="M1.8 19.5Q12 12.2 22.2 19.5"/><path d="M9.2 21.5v-5.2a2.8 2.8 0 0 1 5.6 0v5.2"/></svg><span class="brand">Brij</span></button><span class="sep" aria-hidden="true">\u00b7</span><a id="heroname" data-testid="hero-name" href="/hero" title="${esc(heroTip)}">${esc(heroName)}</a></div><a id="dashtitle" data-testid="dash-title"></a><div id="hr" class="hside"><span id="conn" class="conn">connecting...</span><button type="button" id="presencenow" class="glyph" data-testid="presence-now" hidden></button><span id="focuswrap" class="focuswrap" hidden><button type="button" id="focus" data-testid="focus" aria-haspopup="dialog" aria-expanded="false" aria-controls="focuspop"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="5"/><circle cx="8" cy="8" r="1.6" fill="currentColor" stroke="none"/><path d="M8 .8v2.6M8 12.6v2.6M.8 8h2.6M12.6 8h2.6"/></svg><span class="helper" id="focushelp" data-testid="focus-helper" aria-hidden="true" hidden>\u{1F91D}</span><span class="fname" id="focusname"></span></button><div id="focuspop" class="focuspop" role="dialog" aria-label="Katy's focus: the main checkout, and Focus on" data-testid="focus-pop" hidden></div></span><button type="button" class="glyph" id="leftkaty" data-testid="left-katy" title="Katy: connecting..." aria-label="Katy (connecting...)"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg><span class="dot" id="session" data-testid="katy-status"></span></button></div></header>
 <div id="banner" role="status"></div>
 <div id="body">
 <main id="main" aria-label="View">
@@ -5051,8 +5146,8 @@ export function page(nonce: string, approverKey = "", meta: { boot?: string; ver
 }
 
 const KATY_CSS = String.raw`
-:root{--bg:#f7f7f5;--panel:#fff;--ink:#1d1f23;--mute:#666b75;--line:#e3e3df;--busy:#1f7a3d;--accent:#2563eb;--bad:#c53030;--warn:#8a5a00;--on:#fff;color-scheme:light}
-@media (prefers-color-scheme:dark){:root{--bg:#111316;--panel:#191c21;--ink:#e4e6ea;--mute:#9aa1ad;--line:#2a2e35;--busy:#4cc07a;--accent:#7aa7ff;--bad:#f06a6a;--warn:#e0a640;--on:#111316;color-scheme:dark}}
+:root{--bg:#f7f7f5;--panel:#fff;--ink:#1d1f23;--mute:#666b75;--line:#e3e3df;--busy:#1f7a3d;--accent:#2563eb;--bad:#c53030;--warn:#8a5a00;--on:#fff;--ok:#17703d;--rest:#6b46c1;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#111316;--panel:#191c21;--ink:#e4e6ea;--mute:#9aa1ad;--line:#2a2e35;--busy:#4cc07a;--accent:#7aa7ff;--bad:#f06a6a;--warn:#e0a640;--on:#111316;--ok:#3fbf73;--rest:#b197fc;color-scheme:dark}}
 body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,Segoe UI,sans-serif}
 #top{padding:10px 16px;border-bottom:1px solid var(--line);background:var(--panel)}#top h1{font-size:15px;margin:0}#top p{margin:4px 0 0;font-size:13px;overflow-wrap:anywhere}#top .st{font-size:12px;border-radius:9px;padding:0 7px;border:1px solid var(--line);color:var(--mute)}#top .st.listening{color:var(--on);background:var(--busy);border-color:var(--busy)}#top .st.busy{color:var(--on);background:var(--warn);border-color:var(--warn)}#top .st.stale{color:var(--on);background:var(--bad);border-color:var(--bad)}
 section{padding:10px 16px}.mute{color:var(--mute)}a{color:var(--accent)}
@@ -5103,7 +5198,8 @@ button.copy .ok{display:none;color:var(--busy);font-size:13px;line-height:1}butt
 button:focus-visible,summary:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 [hidden]{display:none!important}
-`;
+#presencerow{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin-top:8px}#presencerow .lbl{font-size:13px;font-weight:600}#presencerow #presence{margin-left:0}#presencerow #presence button{font-size:13px;padding:4px 12px}#presencerow .say{flex-basis:100%;font-size:13px}
+${PRESENCE_CSS}`;
 
 /** How often `/katy` reloads itself while shown: each load reads katy:agents and katy:status (the latter costly). */
 export const KATY_RELOAD_MS = 60_000;
@@ -5153,6 +5249,10 @@ export const KATY_JS = String.raw`
 	var host = null;
 	var framed = false;
 	try { framed = window.parent !== window && window.parent.location.origin === location.origin; if (framed && typeof window.parent.brijHire === "function") host = window.parent; } catch (e) {}
+	// The pilot's presence (Ship, Tidy, Rest): brij's page draws its switch into this box, live, and sets it with its
+	// approver key (brijPresenceMount); standalone, or under a page older than this view, the row stays hidden.
+	var prow = document.getElementById("presencerow");
+	if (prow && host && typeof host.brijPresenceMount === "function") { prow.hidden = false; host.brijPresenceMount(document.getElementById("presence")); }
 	// A watch's katy thread (brij#157) opens in brij's chat, as /brij's Decides do; standalone, its link opens brij.
 	if (typeof document.addEventListener === "function") document.addEventListener("click", function (ev) {
 		var a = ev.target && ev.target.closest ? ev.target.closest("a[data-thread]") : null;
@@ -5761,7 +5861,7 @@ function katyHead(session: KatySession | null, now: number, extraHead = ""): str
 <style>${KATY_CSS}${KATY_LAYOUT_CSS}${DIALOG_CSS}</style>${KATY_LAYOUT_NOSCRIPT}${extraHead}
 </head>
 <body>
-<div id="top"><h1>${h1}</h1><span class="sess mute" data-testid="katy-session">${sess}</span><button type="button" class="lay" id="resetlayout" data-testid="katy-reset-layout" title="Put every section back in its first place, Preferences shut" hidden>Reset layout</button></div>`;
+<div id="top"><h1>${h1}</h1><span class="sess mute" data-testid="katy-session">${sess}</span><button type="button" class="lay" id="resetlayout" data-testid="katy-reset-layout" title="Put every section back in its first place, Preferences shut" hidden>Reset layout</button><div id="presencerow" data-testid="katy-presence" hidden><span class="lbl" id="presencelbl">Your presence</span><span id="presence" role="radiogroup" aria-labelledby="presencelbl" data-testid="presence"></span><span class="say mute" id="presencesay"></span></div></div>`;
 }
 
 /** The layout's script (KATY_LAYOUT_JS), right after the panes, under this response's nonce: it runs before the first paint. */
