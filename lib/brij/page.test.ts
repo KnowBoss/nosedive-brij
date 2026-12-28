@@ -446,9 +446,9 @@ test("page shows the frame loading from the moment it navigates: a bar, a placeh
 test("/katy streamed: its top and a busy placeholder per section first, each section moved in as it comes, then the page's script and close", () => {
 	const shell = katyShell("n1", null, 0);
 	assert.ok(shell.startsWith("<!doctype html>") && shell.includes("<h1>Katy is ") && !shell.includes("</body>"), "the top, the document left open");
-	assert.deepEqual(KATY_SLOTS.map((s) => s.key), ["pool", "prefs", "watches", "brains"]);
+	assert.deepEqual(KATY_SLOTS.map((s) => s.key), ["pool", "jobs", "prefs", "watches", "brains"]);
 	for (const s of KATY_SLOTS) assert.ok(shell.includes(`<div class="slot" id="slot-${s.key}" data-testid="katy-slot-${s.key}" aria-busy="true"><section><p class="mute loading" data-testid="katy-loading">Reading ${s.label.replace("'", "&#39;")}…</p></section></div>`), s.key);
-	assert.ok(shell.indexOf("slot-pool") < shell.indexOf("slot-prefs") && shell.indexOf("slot-prefs") < shell.indexOf("slot-watches") && shell.indexOf("slot-watches") < shell.indexOf("slot-brains"), "in the page's order");
+	assert.ok(shell.indexOf("slot-pool") < shell.indexOf("slot-jobs") && shell.indexOf("slot-jobs") < shell.indexOf("slot-prefs") && shell.indexOf("slot-prefs") < shell.indexOf("slot-watches") && shell.indexOf("slot-watches") < shell.indexOf("slot-brains"), "in the page's order");
 	assert.ok(shell.includes('<div class="pbody" id="b-team"><div class="slot" id="slot-pool"'), "each placeholder in its pane");
 	assert.ok(shell.includes("<noscript><style>.slot{display:none}.fill[hidden]{display:block!important}</style></noscript>"), "without script the sections show as they come");
 	assert.ok(shell.includes("@media (prefers-reduced-motion:reduce){.slot[aria-busy=true] .loading{animation:none;opacity:1}}"));
