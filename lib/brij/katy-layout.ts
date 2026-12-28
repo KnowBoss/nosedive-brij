@@ -1,4 +1,4 @@
-// `/katy`'s layout (nosedive-brij#192): four sections, Team, Preferences, PR watches and Brains, each a pane whose
+// `/katy`'s layout (nosedive-brij#192): its sections, Team, Jobs, Preferences, PR watches and Brains, each a pane whose
 // heading is a disclosure button, with a one-line summary while it is shut (Team's always), and ↑/↓ buttons, Alt+↑/↓
 // on the heading and a grip to drag it into another place. The layout is kept in this browser only, per brij port (one
 // per hero, as brij's other UI keys are kept), and applied by a script right after the panes, before the first paint,
@@ -15,6 +15,7 @@ const esc = (v: string) => v.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&
  */
 export const KATY_PANES = [
 	{ key: "team", slot: "pool", title: "Team", label: "Katy's agents", shut: false, always: true },
+	{ key: "jobs", slot: "jobs", title: "Jobs", label: "katydid's jobs", shut: false, always: true },
 	{ key: "prefs", slot: "prefs", title: "Preferences", label: "Katy's settings", shut: true, always: false },
 	{ key: "watches", slot: "watches", title: "PR watches", label: "Katy's PR watches", shut: false, always: false },
 	{ key: "brains", slot: "brains", title: "Brains", label: "Katy's brains", shut: false, always: false },
@@ -41,7 +42,7 @@ export function katyPane(p: KatyPane, body: string): string {
 	return `<section class="pane${open ? "" : " shut"}" data-pane="${p.key}" data-slot="${p.slot}" data-title="${esc(p.title)}" data-testid="katy-pane-${p.key}" aria-labelledby="h-${p.key}"><div class="phead"><h2><button type="button" class="disc" id="h-${p.key}" aria-expanded="${open}" aria-controls="b-${p.key}" data-testid="katy-disc-${p.key}">${TRIANGLE}${esc(p.title)}</button></h2><span class="sum mute${p.always ? " always" : ""}" id="sum-${p.key}" data-testid="katy-sum-${p.key}"></span><span class="tools"><button type="button" class="mv up" aria-label="Move ${esc(p.title)} up" data-testid="katy-up-${p.key}">&#8593;</button><button type="button" class="mv down" aria-label="Move ${esc(p.title)} down" data-testid="katy-down-${p.key}">&#8595;</button><span class="grip" title="Drag to move ${esc(p.title)}" aria-hidden="true" data-testid="katy-grip-${p.key}">&#10303;</span></span></div><div class="pbody" id="b-${p.key}"${open ? "" : " hidden"}>${body}</div></section>`;
 }
 
-/** The four panes, each around the body `bodyOf` gives its slot, then the move announcer. */
+/** The panes, each around the body `bodyOf` gives its slot, then the move announcer. */
 export function katyPanes(bodyOf: (p: KatyPane) => string): string {
 	return `<main id="panes">\n${KATY_PANES.map((p) => katyPane(p, bodyOf(p))).join("\n")}\n</main><span class="sr" id="movesay" role="status" aria-live="polite" data-testid="katy-movesay"></span>`;
 }

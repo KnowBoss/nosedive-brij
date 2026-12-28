@@ -23,6 +23,7 @@ import { PR_WATCH_NEW_THREAD, PR_WATCHES, threadChoices, type Watches, watchesVi
 import { APPROVAL_REVIEW, type ApprovalReview, reviewOf } from "./approval-review.ts";
 import { APPROVE_WAIT, type ApproveWait, waitOf } from "./card-alerts.ts";
 import { rosterFeed, watchRoster } from "./roster-live.ts";
+import { type Jobs, jobsSection, readJobs, watchJobs } from "./jobs.ts";
 import { migrateBridgeChat } from "./migrate.ts";
 import { pilotCommands, resolvePilot } from "./pilot.ts";
 import { describeTaken, freePortNear, windowsReserved } from "./port.ts";
@@ -788,6 +789,16 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 		wanted: () => clients.size > 0 && katy.link().state === "ready",
 		...(opts.rosterMs !== undefined ? { ms: opts.rosterMs } : {}),
 	});
+	// katydid's jobs for `/katy` (jobs.ts): read from katydid's job files in the hero each time the frame loads, and pushed
+	// as a `jobs` event with the section's HTML on a change to that folder while a page is open, coalesced as the roster's
+	// is. It needs no katy: the files are katydid's, and a hero katydid doesn't run for reads "katydid not running here".
+	const jobNames = () => threadNames(feed.view());
+	const jobsLive = rosterFeed<Jobs>({
+		read: () => readJobs(main),
+		send: (jobs) => send("jobs", { html: jobsSection(jobs, Date.now(), jobNames()) }),
+		wanted: () => clients.size > 0,
+		...(opts.rosterMs !== undefined ? { ms: opts.rosterMs } : {}),
+	});
 	// katy's brains for `/katy` (nosedive-brij#65): katy:status's `brains`, read with the pool; brij never reads a brain
 	// file. No katy: no section; an older katy (no `brains`): a note.
 	const katyTimeout = (what: string) => new Promise<never>((_, no) => setTimeout(() => no(new Error(`katy didn't answer ${what} in 5 s`)), 5000).unref());
@@ -1005,6 +1016,8 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 					switch (key) {
 						case "pool":
 							return poolSection(await readPool(), Date.now(), katy.link().state === "ready");
+						case "jobs":
+							return jobsSection(await readJobs(main), Date.now(), jobNames());
 						case "prefs":
 							// Preferences (nosedive-brij#192): katy's settings (the review toggle, the approve wait) under Approval
 							// cards, this browser's (the new cards' sound and notifications, nosedive-brij#180) under This browser.
@@ -1034,7 +1047,7 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 						})
 						.then((html) => void (res.destroyed || res.write(katyFill(kn, key, html))));
 				const brains = fill("brains");
-				await Promise.all([fill("pool"), fill("prefs"), fill("watches")]);
+				await Promise.all([fill("pool"), fill("jobs"), fill("prefs"), fill("watches")]);
 				if (!res.destroyed) res.write(katyScript(kn));
 				await brains;
 				return res.end(katyClose());
@@ -1429,6 +1442,8 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 	} catch {}
 	// katy's roster files: a change reads the pool again for /katy (coalesced), so a seat shows as it changes.
 	const rosterWatch = watchRoster(main, rosterLive.poke);
+	// katydid's jobs folder: a change reads the jobs again for /katy (coalesced), so a job shows as it moves.
+	const jobsWatch = watchJobs(main, jobsLive.poke);
 
 	// Record the hold (a gitignored, machine-local file).
 	const holder: Holder = { pid: process.pid, port, since, version: version?.hash ?? null, checkout: existsSync(join(CAPE_DIR, "lib", "brij", "serve-main.ts")) ? CAPE_DIR : undefined, startTicks: startTicks("self") ?? undefined };
@@ -1467,6 +1482,8 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 		watcher?.close();
 		rosterWatch.close();
 		rosterLive.stop();
+		jobsWatch.close();
+		jobsLive.stop();
 		send("bye", { why });
 		for (const c of clients) c.end();
 		if (readHolder(main)?.pid === process.pid) {

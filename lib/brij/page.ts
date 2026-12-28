@@ -10,6 +10,7 @@ import { NO_THREAD_YET, type ThreadChoice, threadLabel, type WatchRow, type Watc
 import { type ApprovalReview, reviewPref } from "./approval-review.ts";
 import { alertPrefs, type ApproveWait, waitPref } from "./card-alerts.ts";
 import { KATY_LAYOUT_CSS, KATY_LAYOUT_JS, KATY_LAYOUT_NOSCRIPT, KATY_PANES, katyPanes, orEmpty, prefsSection, sumAttrs } from "./katy-layout.ts";
+import { JOBS_CSS, JOBS_JS, type Jobs, jobsSection } from "./jobs.ts";
 
 /**
  * The presence switch (Ship, Tidy, Rest): drawn by brij's page into the box /katy mounts (brijPresenceMount), styled by
@@ -5044,6 +5045,14 @@ function connect() {
 		try { w = $("left").contentWindow; if (!w || w.location.pathname !== "/katy" || typeof w.brijRoster !== "function") return; } catch (e) { return; }
 		try { w.brijRoster(JSON.parse(ev.data).html); } catch (e) {}
 	});
+	// katydid's jobs changed (jobs.ts): /katy, when the left frame shows it, redraws its Jobs from it in place.
+	src.addEventListener("jobs", function (ev) {
+		if (es !== src) return;
+		up();
+		var w = null;
+		try { w = $("left").contentWindow; if (!w || w.location.pathname !== "/katy" || typeof w.brijJobs !== "function") return; } catch (e) { return; }
+		try { w.brijJobs(JSON.parse(ev.data).html); } catch (e) {}
+	});
 	src.addEventListener("ping", function () { if (es !== src) return; up(); renderHeader(); });
 	src.addEventListener("bye", function (ev) {
 		if (es !== src) return;
@@ -5811,11 +5820,12 @@ export function watchesSection(watches: Watches | null, threads: ThreadChoice[],
  * `roster` event, nosedive-brij#169). It reloads itself every 60 s (KATY_RELOAD_MS), except while the pilot types a name
  * or a request runs, or while it is hidden (its tab, or brij's frame). With every name busy it says
  * "Roster full" (katy-rpc 1.26.38's `full`, else derived from the roster), worded by katy's `limit` (soft or hard).
- * Under the pool, katy's PR watches (watchesSection), then its Brains (brainsSection).
+ * Under the pool, katydid's Jobs (jobsSection), katy's PR watches (watchesSection), then its Brains (brainsSection).
  */
-export function katyPage(pool: Pool = { agents: null, why: "brij hasn't read katy's agents yet" }, now = Date.now(), nonce = "", session: KatySession | null = null, serving = session !== null, brains: Brains | null = null, watches: Watches | null = null, threads: ThreadChoice[] = [], chatNames: Record<string, string> = {}, newThread = false, review: ApprovalReview = null, wait: ApproveWait = null): string {
+export function katyPage(pool: Pool = { agents: null, why: "brij hasn't read katy's agents yet" }, now = Date.now(), nonce = "", session: KatySession | null = null, serving = session !== null, brains: Brains | null = null, watches: Watches | null = null, threads: ThreadChoice[] = [], chatNames: Record<string, string> = {}, newThread = false, review: ApprovalReview = null, wait: ApproveWait = null, jobs: Jobs = { here: false }): string {
 	const body: Record<KatySlot, string> = {
 		pool: poolSection(pool, now, serving),
+		jobs: jobsSection(jobs, now, chatNames),
 		prefs: katyPrefs(review, wait),
 		watches: orEmpty("watches", watchesSection(watches, threads, now, chatNames, newThread)),
 		brains: orEmpty("brains", brainsSection(brains, now)),
@@ -5858,7 +5868,7 @@ function katyHead(session: KatySession | null, now: number, extraHead = ""): str
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <noscript><meta http-equiv="refresh" content="${KATY_RELOAD_MS / 1000}"></noscript>
 <title>Katy - Brij</title>
-<style>${KATY_CSS}${KATY_LAYOUT_CSS}${DIALOG_CSS}</style>${KATY_LAYOUT_NOSCRIPT}${extraHead}
+<style>${KATY_CSS}${KATY_LAYOUT_CSS}${JOBS_CSS}${DIALOG_CSS}</style>${KATY_LAYOUT_NOSCRIPT}${extraHead}
 </head>
 <body>
 <div id="top"><h1>${h1}</h1><span class="sess mute" data-testid="katy-session">${sess}</span><button type="button" class="lay" id="resetlayout" data-testid="katy-reset-layout" title="Put every section back in its first place, Preferences shut" hidden>Reset layout</button><div id="presencerow" data-testid="katy-presence" hidden><span class="lbl" id="presencelbl">Your presence</span><span id="presence" role="radiogroup" aria-labelledby="presencelbl" data-testid="presence"></span><span class="say mute" id="presencesay"></span></div></div>`;
@@ -5879,7 +5889,7 @@ function katyTail(nonce: string): string {
  */
 export function katyScript(nonce: string): string {
 	return `<span class="sr" id="copysay" role="status" aria-live="polite"></span>
-<script nonce="${esc(nonce)}">${DIALOG}${KATY_JS}</script>
+<script nonce="${esc(nonce)}">${DIALOG}${KATY_JS}${JOBS_JS}</script>
 `;
 }
 /** The document's close. */
@@ -5912,7 +5922,7 @@ export function katyShell(nonce: string, session: KatySession | null, now = Date
 	// brijFill: one section's block into its placeholder, then the placeholder no longer busy, and its summary into its
 	// pane's heading. brijRoster, until the page's script replaces it: a roster event (nosedive-brij#169) that comes before
 	// the script is kept for it to draw, unless the pool section is filled after it, which is then as new.
-	const fill = `window.brijRosterEarly=null;window.brijRoster=function(h){window.brijRosterEarly=h;};function brijFill(k){var f=document.getElementById("fill-"+k),s=document.getElementById("slot-"+k);if(!f||!s)return;s.textContent="";while(f.firstChild)s.appendChild(f.firstChild);f.parentNode.removeChild(f);s.removeAttribute("aria-busy");if(k==="pool")window.brijRosterEarly=null;if(typeof window.brijSum==="function")window.brijSum(k);}`;
+	const fill = `window.brijRosterEarly=null;window.brijRoster=function(h){window.brijRosterEarly=h;};window.brijJobsEarly=null;window.brijJobs=function(h){window.brijJobsEarly=h;};function brijFill(k){var f=document.getElementById("fill-"+k),s=document.getElementById("slot-"+k);if(!f||!s)return;s.textContent="";while(f.firstChild)s.appendChild(f.firstChild);f.parentNode.removeChild(f);s.removeAttribute("aria-busy");if(k==="pool")window.brijRosterEarly=null;if(k==="jobs")window.brijJobsEarly=null;if(typeof window.brijSum==="function")window.brijSum(k);}`;
 	return `${katyHead(session, now, head)}
 ${slots}
 <script nonce="${esc(nonce)}">${fill}</script>

@@ -87,7 +87,7 @@ function parse(html: string, into: El): El {
 }
 
 let doc: ReturnType<typeof frame>["document"];
-/** A /katy with the four panes (each slot holding `bodies[slot]`), this browser's storage, and the layout's script run. */
+/** A /katy with its panes (each slot holding `bodies[slot]`), this browser's storage, and the layout's script run. */
 function frame(stored: Record<string, string> = {}, bodies: Record<string, string> = {}, opts: { storageThrows?: boolean } = {}) {
 	const body = new El("body");
 	const reset = parse('<button type="button" class="lay" id="resetlayout" hidden>Reset layout</button>', new El("div")).children[0]!;
@@ -120,11 +120,11 @@ function frame(stored: Record<string, string> = {}, bodies: Record<string, strin
 	};
 }
 
-test("katy layout: the default is Team, Preferences, PR watches, Brains, Preferences shut; nothing kept, Reset hidden", () => {
-	assert.deepEqual(KATY_PANES.map((p) => [p.key, p.slot, p.title, p.shut]), [["team", "pool", "Team", false], ["prefs", "prefs", "Preferences", true], ["watches", "watches", "PR watches", false], ["brains", "brains", "Brains", false]]);
+test("katy layout: the default is Team, Jobs, Preferences, PR watches, Brains, Preferences shut; nothing kept, Reset hidden", () => {
+	assert.deepEqual(KATY_PANES.map((p) => [p.key, p.slot, p.title, p.shut]), [["team", "pool", "Team", false], ["jobs", "jobs", "Jobs", false], ["prefs", "prefs", "Preferences", true], ["watches", "watches", "PR watches", false], ["brains", "brains", "Brains", false]]);
 	const f = frame();
-	assert.deepEqual(f.order(), ["team", "prefs", "watches", "brains"]);
-	assert.deepEqual(["team", "prefs", "watches", "brains"].map(f.open), [true, false, true, true]);
+	assert.deepEqual(f.order(), ["team", "jobs", "prefs", "watches", "brains"]);
+	assert.deepEqual(["team", "jobs", "prefs", "watches", "brains"].map(f.open), [true, true, false, true, true]);
 	assert.equal(f.document.getElementById("b-prefs")!.hidden, true, "a shut pane's body is hidden");
 	assert.ok(f.pane("prefs").classList.contains("shut") && !f.pane("team").classList.contains("shut"));
 	assert.deepEqual([f.el("team", ".mv.up").disabled, f.el("team", ".mv.down").disabled, f.el("brains", ".mv.up").disabled, f.el("brains", ".mv.down").disabled], [true, false, false, true], "↑ off at the top, ↓ at the bottom");
@@ -154,7 +154,7 @@ test("katy layout: a heading's button collapses and opens its pane, kept in this
 	assert.equal(f.open("team"), false);
 	assert.equal(f.document.getElementById("b-team")!.hidden, true);
 	assert.ok(f.pane("team").classList.contains("shut"));
-	assert.deepEqual(f.saved(), { v: 1, order: ["team", "prefs", "watches", "brains"], closed: ["team", "prefs"] });
+	assert.deepEqual(f.saved(), { v: 1, order: ["team", "jobs", "prefs", "watches", "brains"], closed: ["team", "prefs"] });
 	assert.equal(f.reset.hidden, false, "Reset layout shows once the layout isn't the default");
 	f.el("prefs", ".disc").fire("click");
 	assert.deepEqual(f.saved().closed, ["team"]);
@@ -167,38 +167,38 @@ test("katy layout: a heading's button collapses and opens its pane, kept in this
 test("katy layout: ↑ and ↓ move a pane one place, announce it, keep the focus on the button (its twin at an end), and keep the order", () => {
 	const f = frame();
 	f.el("team", ".mv.down").fire("click");
-	assert.deepEqual(f.order(), ["prefs", "team", "watches", "brains"]);
-	assert.equal(f.say(), "Team moved to 2 of 4");
+	assert.deepEqual(f.order(), ["jobs", "team", "prefs", "watches", "brains"]);
+	assert.equal(f.say(), "Team moved to 2 of 5");
 	assert.equal(f.document.activeElement, f.el("team", ".mv.down"), "the focus stays on ↓");
-	assert.deepEqual(f.saved(), { v: 1, order: ["prefs", "team", "watches", "brains"], closed: ["prefs"] });
+	assert.deepEqual(f.saved(), { v: 1, order: ["jobs", "team", "prefs", "watches", "brains"], closed: ["prefs"] });
 	assert.equal(f.reset.hidden, false);
 	f.el("team", ".mv.up").fire("click");
-	assert.deepEqual(f.order(), ["team", "prefs", "watches", "brains"]);
-	assert.equal(f.say(), "Team moved to 1 of 4");
+	assert.deepEqual(f.order(), ["team", "jobs", "prefs", "watches", "brains"]);
+	assert.equal(f.say(), "Team moved to 1 of 5");
 	assert.equal(f.document.activeElement, f.el("team", ".mv.down"), "↑ is off at the top, so the focus goes to ↓");
 	assert.deepEqual([f.el("team", ".mv.up").disabled, f.el("prefs", ".mv.up").disabled], [true, false]);
 	assert.equal(f.saved(), null, "back to the default");
 	f.el("team", ".mv.up").fire("click");
-	assert.deepEqual(f.order(), ["team", "prefs", "watches", "brains"], "nothing above the top");
+	assert.deepEqual(f.order(), ["team", "jobs", "prefs", "watches", "brains"], "nothing above the top");
 });
 
 test("katy layout: Alt+↑/↓ on a heading's button moves its pane and keeps the focus there; a plain arrow doesn't", () => {
 	const f = frame();
 	const disc = f.el("brains", ".disc");
 	const plain = disc.fire("keydown", { key: "ArrowUp" });
-	assert.deepEqual([f.order(), plain.prevented], [["team", "prefs", "watches", "brains"], undefined], "a plain arrow is the page's");
+	assert.deepEqual([f.order(), plain.prevented], [["team", "jobs", "prefs", "watches", "brains"], undefined], "a plain arrow is the page's");
 	const alt = disc.fire("keydown", { key: "ArrowUp", altKey: true });
-	assert.deepEqual(f.order(), ["team", "prefs", "brains", "watches"]);
+	assert.deepEqual(f.order(), ["team", "jobs", "prefs", "brains", "watches"]);
 	assert.equal(alt.prevented, true);
-	assert.equal(f.say(), "Brains moved to 3 of 4");
+	assert.equal(f.say(), "Brains moved to 4 of 5");
 	assert.equal(f.document.activeElement, disc, "the focus stays on the heading");
 	disc.fire("keydown", { key: "ArrowUp", altKey: true });
 	disc.fire("keydown", { key: "ArrowUp", altKey: true });
 	disc.fire("keydown", { key: "ArrowUp", altKey: true });
-	assert.deepEqual(f.order(), ["brains", "team", "prefs", "watches"]);
+	assert.deepEqual(f.order(), ["brains", "team", "jobs", "prefs", "watches"]);
 	disc.fire("keydown", { key: "ArrowDown", altKey: true });
-	assert.deepEqual(f.order(), ["team", "brains", "prefs", "watches"]);
-	assert.deepEqual(f.saved().order, ["team", "brains", "prefs", "watches"]);
+	assert.deepEqual(f.order(), ["team", "brains", "jobs", "prefs", "watches"]);
+	assert.deepEqual(f.saved().order, ["team", "brains", "jobs", "prefs", "watches"]);
 });
 
 test("katy layout: the grip drags a pane over another's upper half to land above it, or past the last; a cancelled drag moves nothing", () => {
@@ -209,57 +209,57 @@ test("katy layout: the grip drags a pane over another's upper half to land above
 	assert.equal(grip.captured, 7, "the pointer is captured, so a finger keeps it");
 	assert.ok(f.pane("brains").classList.contains("dragging"));
 	grip.fire("pointermove", { clientY: 120 });
-	assert.ok(f.pane("prefs").classList.contains("drop-before"), "the bar marks where it lands");
+	assert.ok(f.pane("jobs").classList.contains("drop-before"), "the bar marks where it lands");
 	grip.fire("pointerup", { clientY: 40 });
-	assert.deepEqual(f.order(), ["brains", "team", "prefs", "watches"]);
-	assert.equal(f.say(), "Brains moved to 1 of 4");
+	assert.deepEqual(f.order(), ["brains", "team", "jobs", "prefs", "watches"]);
+	assert.equal(f.say(), "Brains moved to 1 of 5");
 	assert.ok(!f.box.children.some((p) => /dragging|drop-/.test(p.className)), "no mark left");
-	assert.deepEqual(f.saved().order, ["brains", "team", "prefs", "watches"]);
+	assert.deepEqual(f.saved().order, ["brains", "team", "jobs", "prefs", "watches"]);
 	assert.equal(grip.on.pointermove!.length, 0, "its listeners go with the drag");
 	// Past the last pane's middle: to the end.
 	f.box.children.forEach((p, i) => (p.rect = { top: i * 100, height: 100 }));
 	const tg = f.el("team", ".grip");
 	tg.fire("pointerdown", { button: 0, pointerId: 8 });
-	tg.fire("pointermove", { clientY: 390 });
+	tg.fire("pointermove", { clientY: 490 });
 	assert.ok(f.pane("watches").classList.contains("drop-after"), "under the last one");
-	tg.fire("pointerup", { clientY: 390 });
-	assert.deepEqual(f.order(), ["brains", "prefs", "watches", "team"]);
+	tg.fire("pointerup", { clientY: 490 });
+	assert.deepEqual(f.order(), ["brains", "jobs", "prefs", "watches", "team"]);
 	// A cancelled drag, and a right button, move nothing.
 	const wg = f.el("watches", ".grip");
 	wg.fire("pointerdown", { button: 0, pointerId: 9 });
 	wg.fire("pointermove", { clientY: 0 });
 	wg.fire("pointercancel", { clientY: 0 });
 	wg.fire("pointerdown", { button: 2, pointerId: 10 });
-	assert.deepEqual(f.order(), ["brains", "prefs", "watches", "team"]);
+	assert.deepEqual(f.order(), ["brains", "jobs", "prefs", "watches", "team"]);
 	assert.ok(!f.pane("watches").classList.contains("dragging"));
 });
 
 test("katy layout: a kept layout is applied as the page loads, per hero; unknown keys dropped, a pane it doesn't know added in its default place and state", () => {
 	const key = `${LAYOUT_KEY}4123`;
 	const f = frame({ [key]: JSON.stringify({ v: 1, order: ["watches", "brains", "team", "prefs"], closed: ["brains"] }) });
-	assert.deepEqual(f.order(), ["watches", "brains", "team", "prefs"]);
-	assert.deepEqual(["team", "prefs", "watches", "brains"].map(f.open), [true, true, true, false], "Preferences was open when this was kept");
+	assert.deepEqual(f.order(), ["watches", "brains", "team", "jobs", "prefs"], "Jobs, new to it, under Team as by default");
+	assert.deepEqual(["team", "jobs", "prefs", "watches", "brains"].map(f.open), [true, true, true, true, false], "Preferences was open when this was kept");
 	assert.equal(f.reset.hidden, false);
 	const g = frame({ [key]: JSON.stringify({ v: 1, order: ["brains", "gone", "team", "brains"], closed: ["team", "gone", "prefs"] }) });
-	assert.deepEqual(g.order(), ["brains", "team", "prefs", "watches"], "unknown and repeated keys dropped; Preferences and PR watches go where they'd be by default");
-	assert.deepEqual(["team", "prefs", "watches", "brains"].map(g.open), [false, false, true, true], "Preferences, new to it, shut as by default");
+	assert.deepEqual(g.order(), ["brains", "team", "jobs", "prefs", "watches"], "unknown and repeated keys dropped; Jobs, Preferences and PR watches go where they'd be by default");
+	assert.deepEqual(["team", "jobs", "prefs", "watches", "brains"].map(g.open), [false, true, false, true, true], "Preferences, new to it, shut as by default");
 	for (const bad of ["{", JSON.stringify({ v: 2, order: ["brains"] }), JSON.stringify({ v: 1, order: "brains" }), "null"]) {
-		assert.deepEqual(frame({ [key]: bad }).order(), ["team", "prefs", "watches", "brains"], `the default for ${bad}`);
+		assert.deepEqual(frame({ [key]: bad }).order(), ["team", "jobs", "prefs", "watches", "brains"], `the default for ${bad}`);
 	}
-	assert.deepEqual(frame({ [`${LAYOUT_KEY}9999`]: JSON.stringify({ v: 1, order: ["brains"], closed: [] }) }).order(), ["team", "prefs", "watches", "brains"], "another hero's (port's) layout isn't this one's");
+	assert.deepEqual(frame({ [`${LAYOUT_KEY}9999`]: JSON.stringify({ v: 1, order: ["brains"], closed: [] }) }).order(), ["team", "jobs", "prefs", "watches", "brains"], "another hero's (port's) layout isn't this one's");
 	const locked = frame({}, {}, { storageThrows: true });
-	assert.deepEqual(locked.order(), ["team", "prefs", "watches", "brains"], "no storage: the default");
+	assert.deepEqual(locked.order(), ["team", "jobs", "prefs", "watches", "brains"], "no storage: the default");
 	locked.el("team", ".mv.down").fire("click");
-	assert.deepEqual(locked.order(), ["prefs", "team", "watches", "brains"], "and it still moves");
+	assert.deepEqual(locked.order(), ["jobs", "team", "prefs", "watches", "brains"], "and it still moves");
 });
 
 test("katy layout: Reset layout puts the default back, forgets the kept one, says so, hides itself and leaves the focus on the first heading", () => {
 	const key = `${LAYOUT_KEY}4123`;
 	const f = frame({ [key]: JSON.stringify({ v: 1, order: ["brains", "watches", "prefs", "team"], closed: ["team"] }) });
-	assert.deepEqual(f.order(), ["brains", "watches", "prefs", "team"]);
+	assert.deepEqual(f.order(), ["brains", "watches", "prefs", "team", "jobs"]);
 	f.reset.fire("click");
-	assert.deepEqual(f.order(), ["team", "prefs", "watches", "brains"]);
-	assert.deepEqual(["team", "prefs", "watches", "brains"].map(f.open), [true, false, true, true]);
+	assert.deepEqual(f.order(), ["team", "jobs", "prefs", "watches", "brains"]);
+	assert.deepEqual(["team", "jobs", "prefs", "watches", "brains"].map(f.open), [true, true, false, true, true]);
 	assert.equal(f.saved(), null);
 	assert.equal(f.say(), "Layout reset");
 	assert.equal(f.reset.hidden, true);
@@ -295,6 +295,6 @@ test("katy summaries: Team counts busy and idle with waiting, blocked and roster
 	const html = katyPage({ agents: [], why: null }, 0, "n", null, true, { rows: [{ key: "k", effort: "garden-path", current: true, orphaned: false, leftover: false, legacy: false, changedAt: null, bytes: 10 }, { key: "m", effort: null, current: false, orphaned: false, leftover: false, legacy: false, changedAt: null, bytes: 10 }], why: null } as never, null, [], {}, false, { on: true });
 	assert.match(html, /<section data-testid="katy-brains" data-sum="2 brains, current: garden-path">/);
 	assert.match(html, /<section data-testid="katy-prefs" data-sum="Katy reviews cards · sound off"><h3 class="sub" data-testid="katy-prefs-cards">Approval cards<\/h3><div class="pref" data-pref-sum="Katy reviews cards"><div data-testid="katy-review">/);
-	assert.ok(html.indexOf('data-pane="team"') < html.indexOf('data-pane="prefs"') && html.indexOf('data-pane="prefs"') < html.indexOf('data-pane="watches"') && html.indexOf('data-pane="watches"') < html.indexOf('data-pane="brains"'));
+	assert.ok(html.indexOf('data-pane="team"') < html.indexOf('data-pane="jobs"') && html.indexOf('data-pane="jobs"') < html.indexOf('data-pane="prefs"') && html.indexOf('data-pane="prefs"') < html.indexOf('data-pane="watches"') && html.indexOf('data-pane="watches"') < html.indexOf('data-pane="brains"'));
 	assert.ok(html.indexOf("</main>") < html.indexOf("brijSum = function"), "the layout's script after the panes");
 });
