@@ -481,6 +481,18 @@ test("/katy streamed: its top and a busy placeholder per section first, each sec
 	const poolSlot = { textContent: "", appendChild() { poolKids.shift(); }, removeAttribute() {} };
 	new Function("document", "window", `${fillJs}; window.brijRoster("<pool older>"); brijFill("pool"); window.brijRoster("<pool newer>");`)({ getElementById: (id: string) => (id === "fill-pool" ? poolBlock : id === "slot-pool" ? poolSlot : null) }, early);
 	assert.equal(early.brijRosterEarly, "<pool newer>", "an event after the pool's section is kept; the one before it, older than the section, was dropped");
+	// Copilot on nosedive-brij#219: a jobs event before the Jobs section may be newer than it, so it is kept (the Jobs
+	// script draws it only if read after the section); with the Jobs script in already, brijFill hands it over at once.
+	const jobsWin: Record<string, unknown> = {};
+	const jobsKids = ["<section>J</section>"];
+	const jobsDoc = { getElementById: (id: string) => (id === "fill-jobs" ? { get firstChild() { return jobsKids[0] ?? null; }, parentNode: { removeChild() {} } } : id === "slot-jobs" ? { textContent: "", appendChild() { jobsKids.shift(); }, removeAttribute() {} } : null) };
+	new Function("document", "window", `${fillJs}; window.brijJobs("<jobs event>"); brijFill("jobs");`)(jobsDoc, jobsWin);
+	assert.equal(jobsWin.brijJobsEarly, "<jobs event>", "a jobs event before the section is kept for the Jobs script");
+	const live: string[] = [];
+	const liveJobs = Object.assign((h: string) => live.push(h), { live: true });
+	jobsKids.push("<section>J</section>");
+	new Function("document", "window", `${fillJs}; window.brijJobsEarly = "<jobs event>"; window.brijJobs = liveJobs; brijFill("jobs");`.replace("liveJobs", "window.liveJobs"))(jobsDoc, Object.assign(jobsWin, { liveJobs }));
+	assert.deepEqual([live, jobsWin.brijJobsEarly], [["<jobs event>"], null], "the Jobs script in: the kept event goes to it after the section");
 	// The sections are katyPage's own.
 	const pool = { agents: [{ name: "ada-voss", busy: false, worktree: null, branch: null, repo: null, pr: null, feat: null, dive: null, since: null, activeAt: null }] } as unknown as NonNullable<Parameters<typeof katyPage>[0]>;
 	const whole = katyPage(pool, 0, "n1", null, true, { rows: [], why: null } as unknown as Parameters<typeof katyPage>[5]);

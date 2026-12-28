@@ -793,9 +793,15 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 	// as a `jobs` event with the section's HTML on a change to that folder while a page is open, coalesced as the roster's
 	// is. It needs no katy: the files are katydid's, and a hero katydid doesn't run for reads "katydid not running here".
 	const jobNames = () => threadNames(feed.view());
+	// Each section says when its read began (data-read), so /katy never draws one older than the one it shows; kept out of
+	// the feed's value, which it compares to send only a change. The feed reads one at a time.
+	let jobsReadAt = 0;
 	const jobsLive = rosterFeed<Jobs>({
-		read: () => readJobs(main),
-		send: (jobs) => send("jobs", { html: jobsSection(jobs, Date.now(), jobNames()) }),
+		read: () => {
+			jobsReadAt = Date.now();
+			return readJobs(main);
+		},
+		send: (jobs) => send("jobs", { html: jobsSection(jobs, Date.now(), jobNames(), jobsReadAt) }),
 		wanted: () => clients.size > 0,
 		...(opts.rosterMs !== undefined ? { ms: opts.rosterMs } : {}),
 	});
@@ -1016,8 +1022,10 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 					switch (key) {
 						case "pool":
 							return poolSection(await readPool(), Date.now(), katy.link().state === "ready");
-						case "jobs":
-							return jobsSection(await readJobs(main), Date.now(), jobNames());
+						case "jobs": {
+							const read = Date.now();
+							return jobsSection(await readJobs(main), Date.now(), jobNames(), read);
+						}
 						case "prefs":
 							// Preferences (nosedive-brij#192): katy's settings (the review toggle, the approve wait) under Approval
 							// cards, this browser's (the new cards' sound and notifications, nosedive-brij#180) under This browser.
