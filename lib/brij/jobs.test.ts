@@ -56,7 +56,7 @@ test("elapsed words a time short (8s, 4m 05s, 2h 03m, 3d 4h), and the page's tic
 
 test("Jobs without katydid's folder says katydid isn't running here, summed up so; with none yet, says so", () => {
 	const missing = jobsSection({ here: false }, T0);
-	assert.ok(missing.startsWith('<section data-testid="katy-jobs" data-sum="katydid not running here">'));
+	assert.ok(missing.startsWith(`<section data-testid="katy-jobs" data-read="${T0}" data-sum="katydid not running here">`));
 	assert.ok(missing.includes('data-testid="katy-jobs-missing">katydid not running here: this hero has no <code>.nosedive/local/katydid/jobs</code> folder.'));
 	const none = jobsSection({ here: true, jobs: [] }, T0);
 	assert.ok(none.includes('data-sum="no jobs yet"') && none.includes('data-testid="katy-jobs-none"'));
@@ -184,7 +184,7 @@ test("/katy shows Jobs (katydid not running here with no folder); a job katydid 
 				writeFileSync(join(jobsDir(dir), `${ID(1)}.json`), JSON.stringify(file(1, "running", { harness: "codex", startedAt: new Date().toISOString(), title: "Build the Jobs view" })));
 				const got = await until(events, (e) => e.some((h) => h.includes("Build the Jobs view")), 8000, "a jobs event with the job");
 				const html = got.find((h) => h.includes("Build the Jobs view"))!;
-				assert.ok(html.startsWith('<section data-testid="katy-jobs" data-sum="1 running">'), "the Jobs section as /katy draws it");
+				assert.ok(/^<section data-testid="katy-jobs" data-read="\d+" data-sum="1 running">/.test(html), "the Jobs section as /katy draws it");
 				assert.ok(!html.includes("katy-pool"), "Jobs only");
 				const again = await call(s.port, "GET", "/katy", { cookie });
 				assert.ok(again.body.includes('data-state="running"') && again.body.includes("Build the Jobs view"), "a load reads it too");
@@ -194,4 +194,87 @@ test("/katy shows Jobs (katydid not running here with no folder); a job katydid 
 		},
 		{ rosterMs: 100 },
 	);
+});
+
+// Copilot's review of nosedive-brij#219.
+test("a thread named like an Object property (__proto__, constructor) reads by its id, never an inherited value", () => {
+	const jobs: Jobs = { here: true, jobs: [job(1, "running", { thread: "__proto__", startedAt: at(1) }), job(2, "running", { thread: "constructor", startedAt: at(2) }), job(3, "running", { thread: "toString", startedAt: at(3) })] };
+	const html = jobsSection(jobs, T0 + 60_000, {});
+	assert.ok(html.includes(">thread __proto_</a>") && html.includes(">thread construc</a>") && html.includes(">thread toString</a>"));
+	const named = jobsSection(jobs, T0 + 60_000, JSON.parse('{"__proto__":"Proto thread","constructor":"Ctor thread"}'));
+	assert.ok(named.includes(">Proto thread</a>") && named.includes(">Ctor thread</a>"), "an own name still shows");
+});
+
+test("a finished job with no finish time shows no time, never a live one", () => {
+	for (const state of ["done", "failed", "lost"] as const) {
+		const html = jobsSection({ here: true, jobs: [job(1, state, { startedAt: at(1) })] }, T0 + 600_000);
+		assert.ok(!html.includes("data-from="), state);
+		assert.ok(!html.includes("katy-job-elapsed"), state);
+	}
+});
+
+test("the Jobs section carries when brij read it (data-read), so the page can tell an older section from a newer", () => {
+	assert.ok(jobsSection({ here: true, jobs: [] }, T0, {}, T0 - 5).startsWith(`<section data-testid="katy-jobs" data-read="${T0 - 5}"`));
+	assert.ok(jobsSection({ here: false }, T0).startsWith(`<section data-testid="katy-jobs" data-read="${T0}"`), "read when drawn, by default");
+});
+
+/** JOBS_JS against a fake document whose Jobs section is `current` (null: still its placeholder). */
+function jobsPage(current: { read: string | null; focusThread?: string; focusJob?: string } | null) {
+	const window: Record<string, unknown> = {};
+	const focused: string[] = [];
+	const mk = (read: string | null, jobs: Record<string, string[]>) => {
+		const links = Object.entries(jobs).flatMap(([j, ts]) => ts.map((t) => ({ job: j, thread: t, getAttribute: (a: string) => (a === "data-thread" ? t : null), closest: (s: string) => (s === "[data-job]" ? { getAttribute: (a: string) => (a === "data-job" ? j : null) } : null), focus: () => focused.push(`${j}/${t}`) })));
+		const el: Record<string, unknown> = {
+			read,
+			getAttribute: (a: string) => (a === "data-read" ? read : null),
+			contains: (n: unknown) => links.includes(n as never),
+			querySelector: (q: string) => links.find((l) => q === `[data-job="${l.job}"] [data-thread="${l.thread}"]`) ?? null,
+			closest: (q: string) => (q === "[data-pane]" ? { querySelector: (s: string) => (s === ".disc" ? { focus: () => focused.push("disc") } : null) } : null),
+			parentNode: { replaceChild: (fresh: unknown) => (state.section = fresh as never) },
+		};
+		return { el, links };
+	};
+	const state: { section: Record<string, unknown> | null; active: unknown; next: Record<string, string[]> } = { section: null, active: null, next: {} };
+	if (current) {
+		const { el, links } = mk(current.read, current.focusJob ? { [current.focusJob]: [current.focusThread!] } : {});
+		state.section = el;
+		state.active = links[0] ?? null;
+	}
+	const document = {
+		visibilityState: "visible",
+		get activeElement() { return state.active; },
+		querySelectorAll: () => [],
+		querySelector: (q: string) => (q === '[data-testid="katy-jobs"]' ? state.section : null),
+		createElement: () => {
+			const t = { html: "", set innerHTML(v: string) { t.html = v; }, content: { querySelector: () => mk(/data-read="(\d+)"/.exec(t.html)?.[1] ?? null, state.next).el } };
+			return t;
+		},
+	};
+	new Function("window", "document", "setInterval", "CSS", JOBS_JS)(window, document, () => 0, { escape: (v: string) => v });
+	return { window, state, focused, draw: (html: string, next: Record<string, string[]> = {}) => ((state.next = next), (window.brijJobs as (h: string) => void)(html)) };
+}
+
+test("the page's Jobs script never draws a section older than the one it shows, and keeps an event that comes before the section", () => {
+	const p = jobsPage({ read: "200" });
+	const shown = p.state.section;
+	p.draw('<section data-testid="katy-jobs" data-read="100">');
+	assert.equal(p.state.section, shown, "an older read is dropped");
+	p.draw('<section data-testid="katy-jobs" data-read="300">');
+	assert.notEqual(p.state.section, shown, "a newer one is drawn");
+	assert.equal(p.state.section!.read, "300");
+	const early = jobsPage(null);
+	early.draw('<section data-testid="katy-jobs" data-read="300">');
+	assert.equal(early.window.brijJobsEarly, '<section data-testid="katy-jobs" data-read="300">', "no section yet: kept for brijFill");
+});
+
+test("the page's Jobs script keeps focus on the same job's thread link across a redraw, else on the Jobs heading", () => {
+	const p = jobsPage({ read: "1", focusJob: "j1", focusThread: "t1" });
+	p.draw('<section data-testid="katy-jobs" data-read="2">', { j0: ["t0"], j1: ["t1"] });
+	assert.deepEqual(p.focused, ["j1/t1"]);
+	const gone = jobsPage({ read: "1", focusJob: "j1", focusThread: "t1" });
+	gone.draw('<section data-testid="katy-jobs" data-read="2">', { j2: ["t1"] });
+	assert.deepEqual(gone.focused, ["disc"], "its job gone: the Jobs pane's heading");
+	const none = jobsPage({ read: "1" });
+	none.draw('<section data-testid="katy-jobs" data-read="2">', { j1: ["t1"] });
+	assert.deepEqual(none.focused, [], "focus elsewhere is left alone");
 });

@@ -5921,8 +5921,10 @@ export function katyShell(nonce: string, session: KatySession | null, now = Date
 	const slots = katyPanes((p) => `<div class="slot" id="slot-${p.slot}" data-testid="katy-slot-${p.slot}" aria-busy="true"><section><p class="mute loading" data-testid="katy-loading">Reading ${esc(p.label)}…</p></section></div>`);
 	// brijFill: one section's block into its placeholder, then the placeholder no longer busy, and its summary into its
 	// pane's heading. brijRoster, until the page's script replaces it: a roster event (nosedive-brij#169) that comes before
-	// the script is kept for it to draw, unless the pool section is filled after it, which is then as new.
-	const fill = `window.brijRosterEarly=null;window.brijRoster=function(h){window.brijRosterEarly=h;};window.brijJobsEarly=null;window.brijJobs=function(h){window.brijJobsEarly=h;};function brijFill(k){var f=document.getElementById("fill-"+k),s=document.getElementById("slot-"+k);if(!f||!s)return;s.textContent="";while(f.firstChild)s.appendChild(f.firstChild);f.parentNode.removeChild(f);s.removeAttribute("aria-busy");if(k==="pool")window.brijRosterEarly=null;if(k==="jobs")window.brijJobsEarly=null;if(typeof window.brijSum==="function")window.brijSum(k);}`;
+	// the script is kept for it to draw, unless the pool section is filled after it, which is then as new. A jobs event is
+	// kept even then (Copilot on nosedive-brij#219): it may have been read after the section was, and the Jobs script
+	// (JOBS_JS) draws it only if so, by the sections' data-read; with that script in already, brijFill hands it over.
+	const fill = `window.brijRosterEarly=null;window.brijRoster=function(h){window.brijRosterEarly=h;};window.brijJobsEarly=null;window.brijJobs=function(h){window.brijJobsEarly=h;};function brijFill(k){var f=document.getElementById("fill-"+k),s=document.getElementById("slot-"+k);if(!f||!s)return;s.textContent="";while(f.firstChild)s.appendChild(f.firstChild);f.parentNode.removeChild(f);s.removeAttribute("aria-busy");if(k==="pool")window.brijRosterEarly=null;if(k==="jobs"&&typeof window.brijJobsEarly==="string"&&window.brijJobs&&window.brijJobs.live){var e=window.brijJobsEarly;window.brijJobsEarly=null;window.brijJobs(e);}if(typeof window.brijSum==="function")window.brijSum(k);}`;
 	return `${katyHead(session, now, head)}
 ${slots}
 <script nonce="${esc(nonce)}">${fill}</script>
