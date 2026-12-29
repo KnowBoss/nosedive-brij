@@ -583,7 +583,7 @@ export function homePage(v: HomeView, now = Date.now(), nonce = ""): string {
 		const rows = v.mounts.map((m) =>
 			m.refused
 				? `<li class="row" data-testid="home-mount" data-refused="1"><span class="chip bad">refused</span><b>${esc(m.cape)}</b>${m.path ? `<code>${esc(m.path)}</code>` : ""}<span class="grow mute">${esc(m.refused)}</span></li>`
-				: `<li class="row" data-testid="home-mount"><span class="chip ok">mounted</span><b>${esc(m.cape)}</b>${left(`${m.path}/`, `<code>${esc(m.path ?? "")}</code>`, ` title="Opens ${esc(m.path ?? "")} here"`)}<span class="grow mute">${esc(m.title ?? "")}${m.hero ? ` for ${esc(m.hero.name)}` : ""}, contract v${m.version ?? "?"}${m.commit ? ` @ ${esc(m.commit.slice(0, 7))}` : ""}</span></li>`,
+				: `<li class="row" data-testid="home-mount"${m.demo ? ` data-demo="1"` : ""}><span class="chip ok">mounted</span>${m.demo ? `<span class="chip warn">${m.forcedDemo ? "forced demo" : "demo"}</span>` : ""}<b>${esc(m.cape)}</b>${left(`${m.path}/`, `<code>${esc(m.path ?? "")}</code>`, ` title="Opens ${esc(m.path ?? "")} here"`)}<span class="grow mute">${esc(m.title ?? "")}${m.hero ? ` for ${esc(m.hero.name)}` : ""}, contract v${m.version ?? "?"}${m.commit ? ` @ ${esc(m.commit.slice(0, 7))}` : ""}</span></li>`,
 		);
 		parts.push(`<section data-testid="home-mounts"><h2>Mounted pages</h2><ul class="rows">${rows.join("")}</ul></section>`);
 	}
