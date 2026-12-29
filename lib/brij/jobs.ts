@@ -24,6 +24,8 @@ export type Job = {
 	harness: string | null;
 	/** The brij thread its start and end lines go to; null for none. */
 	thread: string | null;
+	/** The roster seat it holds or held (katydid's jobSeats); null when it ran unseated or seats are off. */
+	seat: string | null;
 	createdAt: string;
 	startedAt: string | null;
 	endedAt: string | null;
@@ -41,7 +43,8 @@ export function jobOf(value: unknown): Job | null {
 	const state = (j.status === "completed" ? "done" : j.status) as JobState;
 	const harness = typeof j.harness === "string" && /^[a-z][a-z0-9-]{0,31}$/.test(j.harness) ? j.harness : null;
 	const thread = typeof j.thread === "string" && /^[A-Za-z0-9_.:-]{1,80}$/.test(j.thread) ? j.thread : null;
-	return { id: j.id, title: j.title.trim().slice(0, 300) || "(untitled)", state, harness, thread, createdAt: j.createdAt, startedAt: ISO(j.startedAt) ? j.startedAt : null, endedAt: ISO(j.finishedAt) ? j.finishedAt : null };
+	const seat = typeof j.seat === "string" && /^[a-z][a-z0-9]*(-[a-z0-9]+)+$/.test(j.seat) ? j.seat : null;
+	return { id: j.id, title: j.title.trim().slice(0, 300) || "(untitled)", state, harness, thread, seat, createdAt: j.createdAt, startedAt: ISO(j.startedAt) ? j.startedAt : null, endedAt: ISO(j.finishedAt) ? j.finishedAt : null };
 }
 
 /** The hero's jobs as katydid's files hold them; a file mid-write or not katydid's is skipped. */
@@ -177,7 +180,7 @@ function jobRow(j: Job, now: number, names: Record<string, string>, ahead: numbe
 				: clock(j.startedAt ?? j.createdAt, j.endedAt, now, j.state === "done" ? "took" : "ran for");
 	const where = j.state === "queued" ? (ahead ? `${ahead} ahead` : "next to start") : "";
 	const harness = j.harness ?? (j.state === "queued" ? "katydid's harness" : "");
-	const bits = [harness ? `<span class="hn" data-testid="katy-job-harness">${esc(harness)}</span>` : "", threadCell(j.thread, names), where ? `<span class="mute">${esc(where)}</span>` : ""].filter(Boolean).join(`<span class="dot" aria-hidden="true">·</span>`);
+	const bits = [j.seat ? `<span data-testid="katy-job-seat" title="The roster seat it ${j.state === "running" ? "holds" : "held"}">as ${esc(j.seat)}</span>` : "", harness ? `<span class="hn" data-testid="katy-job-harness">${esc(harness)}</span>` : "", threadCell(j.thread, names), where ? `<span class="mute">${esc(where)}</span>` : ""].filter(Boolean).join(`<span class="dot" aria-hidden="true">·</span>`);
 	return `<li class="job ${j.state}" data-testid="katy-job" data-job="${esc(j.id)}" data-state="${j.state}"><div class="head"><span class="st">${j.state}</span><span class="ttl">${esc(j.title)}</span>${time}</div><div class="meta">${bits}</div></li>`;
 }
 
@@ -199,7 +202,8 @@ export function jobsSum(jobs: Jobs, now: number): { sum: string; hot: string } {
 /**
  * `/katy`'s Jobs: running first (longest running first), then queued in the order they start, then the latest finished
  * (done, failed, lost), newest first; each its state, title, harness, thread (a link that opens it in the chat) and time.
- * Until jobs hold roster names, a note says the Team may show a name idle while a job runs.
+ * While a running job holds no roster seat (katydid's jobSeats off, or no seat was idle), a note says the Team may
+ * show a name idle while a job runs.
  */
 export function jobsSection(jobs: Jobs, now: number, names: Record<string, string> = {}): string {
 	const { sum, hot } = jobsSum(jobs, now);
@@ -211,7 +215,7 @@ export function jobsSection(jobs: Jobs, now: number, names: Record<string, strin
 	const queued = jobs.jobs.filter((j) => j.state === "queued");
 	const finished = jobs.jobs.filter((j) => j.state === "done" || j.state === "failed" || j.state === "lost").sort((a, b) => ms(b.endedAt ?? b.createdAt) - ms(a.endedAt ?? a.createdAt));
 	const shown = finished.slice(0, JOBS_FINISHED_SHOWN);
-	const note = running.length || queued.length ? `<p class="mute lead" data-testid="katy-jobs-note">Jobs don't hold roster names yet: the Team may show a name idle while a job runs.</p>` : "";
+	const note = running.some((j) => !j.seat) ? `<p class="mute lead" data-testid="katy-jobs-note">A job without a seat holds no roster name (katydid's <code>jobSeats</code> is off, or no seat was idle): the Team may show a name idle while it runs.</p>` : "";
 	const rows = [...running.map((j) => jobRow(j, now, names, null)), ...queued.map((j, i) => jobRow(j, now, names, i)), ...shown.map((j) => jobRow(j, now, names, null))].join("");
 	const older = finished.length > shown.length ? `<p class="mute" data-testid="katy-jobs-older">${finished.length - shown.length} older finished ${finished.length - shown.length === 1 ? "job" : "jobs"} not shown: <code>katydid local jobs</code> lists them all.</p>` : "";
 	return wrap(`${note}<ul class="jobs">${rows}</ul>${older}`);

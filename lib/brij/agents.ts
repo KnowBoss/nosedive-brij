@@ -6,7 +6,8 @@ import { findDoc, readFile } from "./read.ts";
 // frame loads (it reloads itself), and shows each roster name busy or idle, with its worktree, branch, feat and dive; and,
 // since katy-rpc 1.11.0, the repo and PR of work outside the hero (a cape clone, a dock) and the PR a hero worktree names;
 // and what Katy gave each busy one: its task's description (katy-rpc 1.17.0) and brief line (1.24.0); and what a busy
-// one waits on, or an idle one's wait that went stale (1.27.5).
+// one waits on, or an idle one's wait that went stale (1.27.5); and a seat a katydid local job holds, with the job's
+// thread and harness (1.30.0).
 
 /** One roster name as `/katy` shows it. */
 export type PoolAgent = {
@@ -45,8 +46,16 @@ export type PoolAgent = {
 };
 /** What an agent waits on, and since when. */
 export type PoolWait = { what: string; since: string };
-/** A busy agent's task: its title, one line of its brief ("" before katy-rpc 1.24.0), its subagent type and start. */
-export type PoolTask = { title: string; brief: string; type: string | null; since: string | null };
+/**
+ * A busy agent's task: its title, one line of its brief ("" before katy-rpc 1.24.0), its subagent type and start; and,
+ * when a katydid local job holds the seat (katy-rpc 1.30.0, `type: "katydid-job"`), the job's id, brij thread and harness.
+ */
+export type PoolTask = { title: string; brief: string; type: string | null; since: string | null; job?: PoolJob | null };
+/** The katydid local job a seat is held for: its id, the brij thread its lines go to (null for none) and its harness. */
+export type PoolJob = { id: string; thread: string | null; harness: string | null };
+/** katy:agents' `started.type` for a seat a katydid local job holds. */
+export const JOB_HOLD = "katydid-job";
+const THREAD_ID = /^[A-Za-z0-9_.:-]{1,80}$/;
 /**
  * A feat or dive: its id, its doc's title (its `# ` heading) and name when brij finds it, and a link the left frame's
  * reader can open (or null: a doc only in an outside clone, or nowhere brij looks).
@@ -105,7 +114,11 @@ export function poolView(main: string, raw: Record<string, unknown>, link: (id: 
 		const pr = s(w?.pr);
 		const st = r.started && typeof r.started === "object" ? r.started : null;
 		const title = s(st?.description)?.trim();
-		const task: PoolTask | null = st && title ? { title, brief: s(st.brief)?.trim() ?? "", type: s(st.type), since: s(st.since) } : null;
+		const jobRaw = st?.type === JOB_HOLD && st.job && typeof st.job === "object" ? st.job : null;
+		const jobId = s(jobRaw?.id);
+		const jobThread = s(jobRaw?.thread);
+		const job: PoolJob | null = jobRaw && jobId ? { id: jobId, thread: jobThread && THREAD_ID.test(jobThread) ? jobThread : null, harness: s(jobRaw.harness) } : null;
+		const task: PoolTask | null = st && title ? { title, brief: s(st.brief)?.trim() ?? "", type: s(st.type), since: s(st.since), ...(job ? { job } : {}) } : null;
 		const busy = Boolean(r.busy);
 		const waitOf = (v: unknown): PoolWait | null => {
 			const o = v && typeof v === "object" ? (v as Record<string, unknown>) : null;

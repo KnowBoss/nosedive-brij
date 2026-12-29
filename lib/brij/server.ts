@@ -785,7 +785,7 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 			if (!pool.agents) throw new Error(pool.why);
 			return pool;
 		},
-		send: (pool) => send("roster", { html: poolSection(pool, Date.now(), katy.link().state === "ready") }),
+		send: (pool) => send("roster", { html: poolSection(pool, Date.now(), katy.link().state === "ready", threadNames(feed.view())) }),
 		wanted: () => clients.size > 0 && katy.link().state === "ready",
 		...(opts.rosterMs !== undefined ? { ms: opts.rosterMs } : {}),
 	});
@@ -1015,7 +1015,7 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 				const section = async (key: KatySlot): Promise<string> => {
 					switch (key) {
 						case "pool":
-							return poolSection(await readPool(), Date.now(), katy.link().state === "ready");
+							return poolSection(await readPool(), Date.now(), katy.link().state === "ready", jobNames());
 						case "jobs":
 							return jobsSection(await readJobs(main), Date.now(), jobNames());
 						case "prefs":

@@ -10,7 +10,7 @@ const at = (s: number) => new Date(T0 + s * 1000).toISOString();
 const ID = (n: number) => `0000000${n}-aaaa-4bbb-8ccc-00000000000${n}`;
 /** A job file as katydid's jobs.ts writes one. */
 const file = (n: number, status: string, extra: Record<string, unknown> = {}) => ({ version: 1, id: ID(n), title: `job ${n}`, prompt: "the task", status, createdAt: at(n), ...extra });
-const job = (n: number, state: Job["state"], extra: Partial<Job> = {}): Job => ({ id: ID(n), title: `job ${n}`, state, harness: null, thread: null, createdAt: at(n), startedAt: null, endedAt: null, ...extra });
+const job = (n: number, state: Job["state"], extra: Partial<Job> = {}): Job => ({ id: ID(n), title: `job ${n}`, state, harness: null, thread: null, seat: null, createdAt: at(n), startedAt: null, endedAt: null, ...extra });
 
 test("brij reads katydid's job folder where katydid's jobs.ts keeps it: .nosedive/local/katydid/jobs", () => {
 	assert.deepEqual(JOBS_DIR, [".nosedive", "local", "katydid", "jobs"]);
@@ -93,9 +93,22 @@ test("Jobs lists running (longest first), then queued in start order with how ma
 	assert.ok(html.includes(`<span class="el" data-testid="katy-job-elapsed" title="took">1m 00s</span>`));
 	assert.ok(html.includes(`<span class="el" data-testid="katy-job-elapsed" title="ran for">8m 00s</span>`));
 	assert.equal((html.match(/data-from=/g) ?? []).length, 4, "only running and queued tick");
-	assert.ok(html.includes(`data-testid="katy-jobs-note">Jobs don't hold roster names yet`), "until holds ship, the note beside an idle Team");
+	assert.ok(html.includes(`data-testid="katy-jobs-note">A job without a seat holds no roster name`), "a running job with no seat: the note beside an idle Team");
 	assert.deepEqual(jobsSum(jobs, now), { sum: "2 running, 2 queued", hot: "1 failed · 1 lost" });
 	assert.ok(html.includes('data-sum="2 running, 2 queued" data-hot="1 failed · 1 lost"'));
+});
+
+test("Jobs: a job's roster seat shows on its row, and with every running job seated there is no note", () => {
+	const jobs = { here: true as const, jobs: [job(1, "running", { harness: "codex", startedAt: at(10), seat: "lena-hart" }), job(2, "done", { harness: "claude", startedAt: at(1), endedAt: at(5), seat: "ada-voss" }), job(3, "queued", {})] };
+	const html = jobsSection(jobs, T0 + 60_000);
+	assert.ok(html.includes('<span data-testid="katy-job-seat" title="The roster seat it holds">as lena-hart</span>'));
+	assert.ok(html.includes('<span data-testid="katy-job-seat" title="The roster seat it held">as ada-voss</span>'));
+	assert.equal((html.match(/katy-job-seat/g) ?? []).length, 2);
+	const file = (seat: unknown) => ({ version: 1, id: ID(9), title: "t", status: "running", createdAt: at(1), seat });
+	assert.equal(jobOf(file("lena-hart"))?.seat, "lena-hart");
+	assert.equal(jobOf(file("Not A Name"))?.seat, null, "a seat that isn't a roster name is dropped");
+	assert.equal(jobOf(file(undefined))?.seat, null);
+	assert.ok(!html.includes("katy-jobs-note"), "every running job holds a seat: the Team shows it busy");
 });
 
 test("Jobs: only finished jobs need no note; the newest few are listed and the rest counted; an old failure leaves the summary", () => {
