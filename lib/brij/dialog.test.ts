@@ -116,6 +116,21 @@ test("askPilot: Esc, the dialog's cancel, Cancel and a click on the backdrop eac
 	assert.equal(d.doc.activeElement, d.byTest("ask-yes"), "and back: never out to the page");
 });
 
+test("askPilot with a third button: it resolves \"alt\", Tab goes round all three, and what was found is shown as text, each hit marked", async () => {
+	const d = fakeDom();
+	const answer = d.askPilot({ title: "Is this a secret?", yes: "Remove it and send", alt: "It isn't a secret, send it", no: "Edit", found: [{ before: "password: ", hit: "<b>field</b>", after: " is empty" }] });
+	assert.equal(d.doc.activeElement, d.byTest("ask-yes"), "Enter removes it: the safe answer");
+	const line = d.byTest("ask-found")!.children[0]!;
+	assert.deepEqual(line.children.map((c) => [c.tagName.toLowerCase(), c.textContent]), [["span", "password: "], ["mark", "<b>field</b>"], ["span", " is empty"]]);
+	const box = d.dialog()!;
+	const tab = (shiftKey = false) => { box.fire("keydown", { key: "Tab", shiftKey, preventDefault: () => {} } as Ev); return d.doc.activeElement; };
+	assert.deepEqual([tab(), tab(), tab(), tab(true), tab(true)], ["ask-no", "ask-alt", "ask-yes", "ask-alt", "ask-no"].map((id) => d.byTest(id)));
+	d.byTest("ask-alt")!.fire("click");
+	assert.equal(await answer, "alt");
+	void d.askPilot({ title: "plain" });
+	assert.equal(d.byTest("ask-alt"), undefined, "no third button unless asked for");
+});
+
 test("askPilot: one at a time (a second ask cancels the first); with no showModal it still opens; in a frame it opens on brij's page", async () => {
 	const d = fakeDom();
 	const first = d.askPilot({ title: "one" });

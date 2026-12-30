@@ -304,7 +304,7 @@ export function startKaty(main: string, opts: { launch?: KatyLaunch; onChange?: 
 				const p = inflight.get(m.id)!;
 				inflight.delete(m.id);
 				if (m.ok) p.resolve(m.result ?? {});
-				else p.reject(new BrijError(String(m.error ?? "katy refused it"), String(m.code ?? "katy"), Number(m.status) || 409));
+				else p.reject(Object.assign(new BrijError(String(m.error ?? "katy refused it"), String(m.code ?? "katy"), Number(m.status) || 409), m.details && typeof m.details === "object" ? { details: m.details } : {}));
 			}
 		});
 		proc.on("error", (e) => {
