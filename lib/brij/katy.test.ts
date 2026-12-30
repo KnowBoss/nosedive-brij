@@ -150,7 +150,7 @@ test("refused rpc-running for longer than the retry window (another brij's rpc h
  * agent at work: no lock, so no retry). Every request it got is a line in `log`. With `refuseAfterMs`, each busy refusal
  * comes that long after the call, as katy's writer waits on the lock before it refuses.
  */
-function answeringRpc(dir: string, busy: number, refuseAfterMs = 0): { launch: KatyLaunch; got: () => { method: string; params: Record<string, unknown> }[]; stored: () => string[] } {
+function answeringRpc(dir: string, busy: number, refuseAfterMs = 0, version = "1.0.0"): { launch: KatyLaunch; got: () => { method: string; params: Record<string, unknown> }[]; stored: () => string[] } {
 	const log = join(dir, "got.jsonl");
 	const store = join(dir, "stored.jsonl");
 	const stub = join(dir, "rpc-answers.mjs");
@@ -161,7 +161,7 @@ import { createInterface } from "node:readline";
 let refused = 0;
 const keys = new Set();
 const out = (m) => process.stdout.write(JSON.stringify(m) + "\\n");
-out({ event: "ready", protocol: "katy-rpc", version: "1.0.0", katy: { state: "disconnected" } });
+out({ event: "ready", protocol: "katy-rpc", version: ${JSON.stringify(version)}, katy: { state: "disconnected" } });
 createInterface({ input: process.stdin }).on("line", (line) => {
 	const m = JSON.parse(line);
 	appendFileSync(${JSON.stringify(log)}, JSON.stringify({ method: m.method, params: m.params }) + "\\n");
@@ -423,4 +423,29 @@ test("real katy: a mount's draft write counts as brij's while brij's katy:rpc ru
 		await katy.stop(0);
 		await session.close();
 	}
+});
+
+test("the pilot's choice about a secret is settled by the katy that gets the words: asked of one still starting, and never dropped for one that can't", async () => {
+	const run = async (version: string, fn: (katy: ReturnType<typeof startKaty>, got: () => Record<string, unknown>[]) => Promise<void>) => {
+		const dir = mkdtempSync(join(tmpdir(), "brij-katy-"));
+		const rpc = answeringRpc(dir, 0, 0, version);
+		const katy = startKaty(dir, { launch: rpc.launch });
+		try {
+			await fn(katy, () => rpc.got().filter((g) => g.method === "tell").map((g) => g.params));
+		} finally {
+			await katy.stop(0);
+			rmSync(dir, { recursive: true, force: true });
+		}
+	};
+	await run("1.31.0", async (katy, got) => {
+		assert.equal(katy.link().version, null, "not up yet: brij doesn't know which katy it is");
+		await katy.call("tell", { text: "my password is x", secrets: "ask" });
+		assert.equal(got()[0]!.secrets, "ask");
+	});
+	await run("1.30.0", async (katy, got) => {
+		await katy.call("tell", { text: "hi", secrets: "ask" });
+		assert.ok(!("secrets" in got()[0]!), "an older katy scrubs silently, as she did");
+		for (const choice of [{ secrets: "remove" }, { secrets: "ask", confirm: "c".repeat(64) }]) await assert.rejects(katy.call("tell", { text: "my password is x", ...choice }), { code: "secret-unasked", status: 409 });
+		assert.equal(got().length, 1, "nothing was sent without what the pilot chose");
+	});
 });

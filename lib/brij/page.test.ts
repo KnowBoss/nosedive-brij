@@ -206,7 +206,7 @@ type Selection = { isCollapsed: boolean; rangeCount: number; anchorNode: unknown
 const IN_FEED: Selection = { isCollapsed: false, rangeCount: 1, anchorNode: "in-feed", focusNode: "in-feed" };
 /** The page's selection hold, run against a fake feed, selection, timers and redraw counter. */
 function selectHold(html = page("n")) {
-	const src = html.slice(html.indexOf("var SELECT_HOLD_MS = 15000;"), html.indexOf("function queue(text, thread, images, id)"));
+	const src = html.slice(html.indexOf("var SELECT_HOLD_MS = 15000;"), html.indexOf("function queue("));
 	const handlers: Record<string, () => void> = {};
 	const feedHandlers: Record<string, (ev: { button: number }) => void> = {};
 	const feed = { contains: (n: unknown) => n === "in-feed", addEventListener: (k: string, fn: (ev: { button: number }) => void) => (feedHandlers[k] = fn) };
@@ -1058,65 +1058,103 @@ test("a send katy stayed busy for: the soft note shows, and the composer keeps t
 /** The composer's send and the outbox, against a katy that refuses `text` until it's removed or confirmed with `good`. */
 function secretPage(answers: Array<boolean | "alt">, good = "c1") {
 	const html = page("n");
-	const src = html.slice(html.indexOf("function putBack("), html.indexOf("// Undo a pending send")) + html.slice(html.indexOf("function flush()"), html.indexOf("// The send cooldown: sending locks the box")) + html.slice(html.indexOf("function deliver("), html.indexOf('$("composer").addEventListener'));
+	const src = html.slice(html.indexOf("function putBack("), html.indexOf("// Undo a pending send")) + html.slice(html.indexOf("function queue("), html.indexOf("// The send cooldown: sending locks the box")) + html.slice(html.indexOf("function deliver("), html.indexOf('$("composer").addEventListener'));
 	const picked: number[][] = [];
 	const box = { value: "", focus: () => {}, setSelectionRange: (a: number, b: number) => void picked.push([a, b]) };
 	const sent: Record<string, any>[] = [];
 	const asked: Record<string, any>[] = [];
-	const S = { outbox: [] as Record<string, unknown>[], flushing: false, lastSent: {} as Record<string, string>, inflight: {} as Record<string, Promise<unknown>> };
+	const saved: string[] = [];
+	const S = { cool: {} as Record<string, unknown>, outbox: [] as Record<string, unknown>[], flushing: false, lastSent: {} as Record<string, string>, inflight: {} as Record<string, Promise<unknown>> };
+	const hooks: { sending?: () => void; asking?: () => void } = {};
 	const details = { matches: [{ kind: "password or key", level: "maybe", start: 14, end: 19 }], confirm: "c1" };
 	const deps: Record<string, unknown> = {
 		S, $: () => box, boxKey: (t: string | null) => t || "main", connected: () => true, selectedEffort: () => "hero",
 		api: (_path: string, body: Record<string, any>) => {
 			sent.push({ ...body });
+			hooks.sending?.();
 			const ok = body.secrets === "remove" || body.confirm === good;
 			if (!ok && body.confirm) good = "c1";
 			return Promise.resolve(ok ? { ok, status: 200, body: { id: "m1" } } : { ok, status: 422, body: { error: "a secret", code: "secret", details } });
 		},
-		askPilot: (o: Record<string, any>) => { asked.push(o); return Promise.resolve(answers.shift()); },
-		notify: (t: string) => assert.fail(t), queue: () => assert.fail("not queued"), lost: () => assert.fail("not lost"),
-		Fold: { folded: () => false, set: () => {} }, renderFeed: () => {}, liveFeed: () => {}, saveOutbox: () => {}, setAttached: () => {}, imagesOf: () => [], attached: () => [], saveDraft: () => {}, grow: () => {},
+		askPilot: (o: Record<string, any>) => { asked.push(o); hooks.asking?.(); return Promise.resolve(answers.shift()); },
+		notify: (t: string) => assert.fail(t), lost: () => assert.fail("not lost"), syncLocks: () => {}, liveRender: () => {},
+		Fold: { folded: () => false, set: () => {} }, renderFeed: () => {}, liveFeed: () => {}, saveOutbox: () => void saved.push(JSON.stringify(S.outbox)), setAttached: () => {}, imagesOf: () => [], attached: () => [], saveDraft: () => {}, grow: () => {},
 	};
 	const f = new Function(...Object.keys(deps), `${src}; return { deliver, flush };`)(...Object.values(deps)) as { deliver: (text: string, pics: unknown[], thread: string | null) => void; flush: () => void };
-	return { ...f, S, box, picked, sent, asked };
+	return { ...f, S, box, picked, sent, asked, saved, hooks };
 }
+/** Past every promise in flight. */
+const rest = () => new Promise((ok) => setTimeout(ok, 0));
 const SAID = "The password: field is empty";
 
 test("a secret in a message: the pilot is asked, shown where, and each button does what it says", async () => {
 	const remove = secretPage([true]);
 	remove.deliver(SAID, [], null);
-	await remove.S.inflight.main;
+	await rest();
 	assert.deepEqual(remove.asked[0]!.found, [{ before: "The password: ", hit: "field", after: " is empty" }]);
 	assert.deepEqual([remove.asked[0]!.yes, remove.asked[0]!.alt, remove.asked[0]!.no], ["Remove it and send", "It isn't a secret, send it", "Edit"]);
-	assert.deepEqual(remove.sent.map((b) => [b.secrets, b.confirm]), [["ask", undefined], ["remove", undefined]]);
-	assert.equal(remove.sent[0]!.idem, remove.sent[1]!.idem, "one message, whatever the answer");
+	assert.deepEqual(remove.sent.map((b) => [b.secrets, b.confirm]), [["ask", undefined], ["ask", undefined], ["remove", undefined]], "refused, it waits in the outbox, which asks");
+	assert.equal(new Set(remove.sent.map((b) => b.idem)).size, 1, "one message, whatever the answer");
 	assert.equal(remove.S.lastSent.main, "m1");
 
 	const keep = secretPage(["alt"]);
 	keep.deliver(SAID, [], null);
-	await keep.S.inflight.main;
-	assert.deepEqual(keep.sent.map((b) => [b.text, b.secrets, b.confirm]), [[SAID, "ask", undefined], [SAID, "ask", "c1"]]);
+	await rest();
+	assert.deepEqual(keep.sent.map((b) => [b.text, b.secrets, b.confirm]), [[SAID, "ask", undefined], [SAID, "ask", undefined], [SAID, "ask", "c1"]]);
 
 	const edit = secretPage([false]);
 	edit.deliver(SAID, [], null);
-	await edit.S.inflight.main;
-	assert.equal(edit.sent.length, 1, "nothing more is sent");
+	await rest();
+	assert.equal(edit.sent.length, 2, "nothing is sent after the answer");
+	assert.deepEqual(edit.S.outbox, []);
 	assert.deepEqual([edit.box.value, edit.picked.at(-1)], [SAID, [14, 19]], "back in the box, the match selected");
 });
 
 test("a confirm katy no longer knows (she restarted) asks again, and never sends on its own", async () => {
 	const again = secretPage(["alt", "alt"], "other");
 	again.deliver(SAID, [], null);
-	await again.S.inflight.main;
+	await rest();
 	assert.equal(again.asked.length, 2);
 	assert.equal(again.S.lastSent.main, "m1");
+});
+
+test("a secret in a message: a reload while the question is open loses nothing, every match is shown, and Undo or a countdown can't lose or repeat it", async () => {
+	const open = secretPage([true]);
+	let kept = "";
+	open.hooks.asking = () => void (kept = open.saved.at(-1) ?? "");
+	open.deliver(SAID, [], null);
+	await rest();
+	assert.equal(JSON.parse(kept)[0].text, SAID, "in the saved outbox while the pilot is asked");
+	assert.equal(open.saved.at(-1), "[]", "and out of it once sent");
+
+	// Undone while katy looks at it: no question, nothing sent after.
+	const undone = secretPage([true]);
+	undone.S.outbox = [{ id: "q1", text: SAID, thread: null, images: [] }];
+	undone.hooks.sending = () => void (undone.S.outbox = []);
+	undone.flush();
+	await rest();
+	assert.deepEqual([undone.asked.length, undone.sent.length], [0, 1]);
+
+	// Another message counts down in the box it comes back to: that send stops, and both texts are there.
+	const locked = secretPage([false]);
+	locked.S.outbox = [{ id: "q1", text: SAID, thread: null, images: [] }];
+	locked.S.cool.main = { text: "next" };
+	locked.box.value = "next";
+	locked.flush();
+	await rest();
+	assert.deepEqual([locked.box.value, locked.S.cool], [`${SAID}\nnext`, {}]);
+
+	const html = page("n");
+	const src = html.slice(html.indexOf("function foundLines("), html.indexOf("function askSecret("));
+	const lines = (new Function(`${src}; return foundLines;`)() as (s: string, m: unknown[]) => unknown[])("x".repeat(90), Array.from({ length: 9 }, (_, i) => ({ start: i * 10, end: i * 10 + 5 })));
+	assert.equal(lines.length, 9, "what they let through is what they saw");
 });
 
 test("a message that waited in the outbox is asked about too: edited, it leaves the outbox for its box; the next one still goes", async () => {
 	const out = secretPage([false, true]);
 	out.S.outbox = [{ id: "q1", text: SAID, thread: null, images: [] }, { id: "q2", text: SAID, thread: null, images: [] }];
 	out.flush();
-	for (let n = 0; n < 40; n++) await Promise.resolve();
+	await rest();
 	assert.deepEqual(out.S.outbox, []);
 	assert.equal(out.box.value, SAID);
 	assert.deepEqual(out.sent.map((b) => [b.idem, b.secrets]), [["q1", "ask"], ["q2", "ask"], ["q2", "remove"]]);

@@ -173,10 +173,11 @@ function refused(res: ServerResponse, json: Json, e: unknown) {
 
 /**
  * What the page chose about a secret in the pilot's words, for katy (katy-rpc 1.31.0): `ask` first, then `remove`, or `ask`
- * with the `confirm` of katy's refusal. An older katy, or a caller that doesn't ask, gets katy's own silent scrub.
+ * with the `confirm` of katy's refusal. A caller that doesn't ask gets katy's own silent scrub; katy.ts settles it for an
+ * older katy, once it knows which one it is writing to.
  */
-function secretsOf(b: Record<string, unknown>, version: string | null | undefined): Record<string, string> {
-	if ((b.secrets !== "ask" && b.secrets !== "remove") || !supports(version, ...SECRETS)) return {};
+function secretsOf(b: Record<string, unknown>): Record<string, string> {
+	if (b.secrets !== "ask" && b.secrets !== "remove") return {};
 	return { secrets: b.secrets, ...(b.secrets === "ask" && typeof b.confirm === "string" && /^[0-9a-f]{64}$/.test(b.confirm) ? { confirm: b.confirm } : {}) };
 }
 
@@ -230,7 +231,7 @@ export async function chatRoute(deps: ChatDeps & { feed: ChatFeed; json: Json; p
 		// A new thread goes under the picker's selected effort (`hero` for none, or an older page's `main`: sent as the katy
 		// knows it); a reply stays in its thread's.
 		const effort = !given(b.thread) && typeof b.effort === "string" && /^(hero|main|[a-z0-9][a-z0-9-]{0,39})$/.test(b.effort) ? toKaty(b.effort, katy.link().version) : undefined;
-		const params: Record<string, unknown> = { text: text || "(an image)", ...who, ...(given(b.thread) ? { thread: str(b.thread, 80) } : {}), ...(effort ? { effort } : {}), ...(images.length ? { images } : {}), ...(command ? { command: command.name, instruction: command.instruction } : {}), ...secretsOf(b, katy.link().version) };
+		const params: Record<string, unknown> = { text: text || "(an image)", ...who, ...(given(b.thread) ? { thread: str(b.thread, 80) } : {}), ...(effort ? { effort } : {}), ...(images.length ? { images } : {}), ...(command ? { command: command.name, instruction: command.instruction } : {}), ...secretsOf(b) };
 		const key = keyOf(b.idem);
 		if (key) params.key = key;
 		return run("tell", params, (r) => ({ id: r.id, thread: r.thread ?? r.id, state: "queued", ...(r.duplicate ? { duplicate: true } : {}) }));
@@ -242,7 +243,7 @@ export async function chatRoute(deps: ChatDeps & { feed: ChatFeed; json: Json; p
 		const words = str(b.words, 500).trim();
 		if (!words) return (json(res, 400, { error: "say in words what you want Katy to focus on", code: "invalid" }), true);
 		const req = newEffortRequest(words, pilot.user, supports(katy.link().version, ...EFFORT_MATCH));
-		const params: Record<string, unknown> = { text: req.text, ...who, effort: toKaty("hero", katy.link().version), command: "new-effort", instruction: req.instruction, ...secretsOf(b, katy.link().version) };
+		const params: Record<string, unknown> = { text: req.text, ...who, effort: toKaty("hero", katy.link().version), command: "new-effort", instruction: req.instruction, ...secretsOf(b) };
 		const key = keyOf(b.idem);
 		if (key) params.key = key;
 		return run("tell", params, (r) => ({ id: r.id, thread: r.thread ?? r.id, state: "queued" }));
@@ -379,7 +380,7 @@ export async function chatRoute(deps: ChatDeps & { feed: ChatFeed; json: Json; p
 		if (view.threads[thread]?.state === "deleted") return (json(res, 409, { error: "that thread was deleted", state: "deleted" }), true);
 		const title = typeof b.title === "string" ? b.title.replace(/\s+/g, " ").trim().slice(0, TITLE_MAX) : "";
 		if (!title) return (json(res, 400, { error: "give the thread a title", code: "invalid" }), true);
-		return run("thread-title", { thread, title, ...who, ...secretsOf({ secrets: b.secrets }, katy.link().version) }, (r) => ({ thread, title: typeof r.title === "string" ? r.title : title, changed: Boolean(r.changed) }));
+		return run("thread-title", { thread, title, ...who, ...secretsOf({ secrets: b.secrets }) }, (r) => ({ thread, title: typeof r.title === "string" ? r.title : title, changed: Boolean(r.changed) }));
 	}
 	if (path === "/api/unsettle") {
 		// Undo an answer katy settled from the pilot's typed word: the question's buttons are live again; katy hears it.
@@ -590,6 +591,8 @@ export const PARKING: [number, number, number] = [1, 26, 68];
 export const RETITLE: [number, number, number] = [1, 27, 6];
 /** The katy-rpc that can ask the pilot about a secret in their words (`secrets`, `confirm`, the `secret` code). */
 export const SECRETS: [number, number, number] = [1, 31, 0];
+/** What comes before the pilot's words in a new effort's message. */
+export const NEW_EFFORT = "Focus on something new: ";
 /** The longest title katy keeps for a thread. */
 export const TITLE_MAX = 120;
 
@@ -601,7 +604,7 @@ export const TITLE_MAX = 120;
  */
 export function newEffortRequest(words: string, pilot: string, match = false): { text: string; instruction: string } {
 	const said = words.replace(/\s+/g, " ").trim();
-	const text = `Focus on something new: ${said}`;
+	const text = `${NEW_EFFORT}${said}`;
 	// The words go as one argument, quoted however katy's shell quotes (POSIX and PowerShell differ): brij quotes nothing.
 	const look = match ? "katy:efforts --match <the pilot's words below, as one argument, quoted for your shell (POSIX and PowerShell quote differently)>; a match marked weak (one word of its gist) is only a mention, never the recommendation, and the retired ones are left out" : "katy:efforts, comparing each effort's name (and gist, if shown) with the pilot's words";
 	const instruction = [

@@ -2,7 +2,7 @@
 // CSS and JS, no build step and no dependencies: a header, a left frame and the chat in a right-hand panel. The client builds its DOM with createElement (text, never HTML).
 // Kept as String.raw so the client's regexes stay as written; the client avoids backticks and "${".
 
-import { PARKED_SWEEP_WEIGHT, SWEEP_MAX, TITLE_MAX } from "./chat.ts";
+import { NEW_EFFORT, PARKED_SWEEP_WEIGHT, SWEEP_MAX, TITLE_MAX } from "./chat.ts";
 import { AGENT_NAME, findWorkWhy, prLabel, repoName, rosterFull, suggestName, type Pool, type PoolAgent, type PoolDoc } from "./agents.ts";
 import { brainHref, brainLabel, type BrainRow, type Brains, LEFTOVER_TITLE, ORPHANED_TITLE, size } from "./brains.ts";
 import { THREAD_NAME } from "./thread-name.ts";
@@ -1508,14 +1508,19 @@ function renderFocusNew(pop) {
 		f.appendChild(note);
 		f.onsubmit = function (ev) {
 			if (ev && ev.preventDefault) ev.preventDefault();
-			var words = String(input.value || "").trim();
+			var words = String(input.value || "").replace(/\s+/g, " ").trim();
 			if (!words || S.newEffortAsking) return;
 			S.newEffortAsking = true;
 			send.disabled = true;
-			askingSecrets("/api/new-effort", { words: words, idem: "ne" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), key: APPROVER }, null).then(function (r) {
+			askingSecrets("/api/new-effort", { words: words, idem: "ne" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), key: APPROVER }, ${JSON.stringify(NEW_EFFORT)} + words).then(function (r) {
 				S.newEffortAsking = false;
 				send.disabled = false;
-				if (r.editing) { input.focus(); return; }
+				if (r.editing) {
+					input.value = words;
+					input.focus();
+					if (r.at) try { input.setSelectionRange(Math.max(0, r.at.start - ${NEW_EFFORT.length}), Math.max(0, r.at.end - ${NEW_EFFORT.length})); } catch (e) {}
+					return;
+				}
 				if (!r.ok) { notify((r.body && r.body.error) || "Katy didn't get it"); return; }
 				input.value = "";
 				openFocus(false);
@@ -1548,6 +1553,8 @@ if ($("focuswrap") && $("focuswrap").addEventListener) $("focuswrap").addEventLi
 // A click or tap outside the focus popover closes it, as the Threads menu closes.
 if (document.addEventListener) document.addEventListener("mousedown", function (ev) {
 	if (!S.focusOpen || !$("focuswrap") || $("focuswrap").contains(ev.target)) return;
+	// Its own question (brijAsk) is over it, not outside it.
+	if (ev.target && ev.target.closest && ev.target.closest("#brijask")) return;
 	S.focusOpen = false;
 	closeCheckout(); closeCloseIter();
 	renderEfforts();
@@ -2393,6 +2400,8 @@ function imageStrip(names) {
 // for a new thread), ahead of anything already there.
 function putBack(text, thread, images, at) {
 	var box = $("text");
+	// A send counting down in that box stops: it would send what it held and empty the box, this text with it.
+	if (S.cool && S.cool[boxKey(thread)]) { delete S.cool[boxKey(thread)]; syncLocks(); }
 	// An undo the pilot asked for puts the text back where they can see it: its tab, its thread expanded.
 	if (thread) openTab(thread);
 	else if (S.replyTo) showTab(null);
@@ -4361,7 +4370,14 @@ function renameThread(id, text) {
 	askingSecrets("/api/rename", { thread: id, title: title, key: APPROVER }, title).then(function (r) {
 		delete S.renaming[id];
 		// The pilot edits it: the title stays open with what was typed.
-		if (r.editing) { renderFeed(); focusRename(id); return; }
+		if (r.editing) {
+			if (S.editTitle === id) S.editTitleText = title;
+			renderFeed();
+			focusRename(id);
+			var i = r.at && document.querySelector('[data-focus="rename:' + id + '"]');
+			if (i) try { i.setSelectionRange(r.at.start, r.at.end); } catch (e) {}
+			return;
+		}
 		// Only this thread's own box closes, and takes the focus back: never one opened since.
 		var mine = S.editTitle === id;
 		if (r.ok) {
@@ -4840,8 +4856,8 @@ document.addEventListener("dragstart", holdUp);
 document.addEventListener("dragend", holdUp);
 window.addEventListener("blur", holdUp);
 document.addEventListener("selectionchange", function () { selHold.at = Date.now(); releaseFeed(); });
-function queue(text, thread, images, id) {
-	S.outbox.push({ id: id || "q" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), text: text, thread: thread || null, images: images || [], at: new Date().toISOString(), effort: thread ? null : selectedEffort() });
+function queue(text, thread, images, id, asked) {
+	S.outbox.push({ id: id || "q" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), text: text, thread: thread || null, images: images || [], at: new Date().toISOString(), effort: thread ? null : selectedEffort(), asked: Boolean(asked) });
 	saveOutbox();
 	liveRender();
 }
@@ -4854,43 +4870,53 @@ function flush() {
 	var body = { text: q.text, images: q.images || [], idem: q.id };
 	if (q.thread) body.thread = q.thread;
 	else body.effort = q.effort || selectedEffort();
-	askingSecrets("/api/message", body, q.text).then(function (r) {
+	// Undone while katy was looking at it: neither asked about nor sent.
+	var waits = function () { return S.outbox.some(function (o) { return o.id === q.id; }); };
+	askingSecrets("/api/message", body, q.text, waits).then(function (r) {
 		S.flushing = false;
-		if (r.ok || r.editing || r.status === 400 || r.status === 404) {
+		if (r.withdrawn) { flush(); return; }
+		// One the pilot just sent (asked) that fails comes back to its box, as any send's does; one that waited offline stays.
+		var failed = q.asked && !r.ok && !r.editing;
+		if (r.ok || r.editing || failed || r.status === 400 || r.status === 404) {
 			S.outbox = S.outbox.filter(function (o) { return o.id !== q.id; });
 			saveOutbox();
 			liveFeed();
 			// Back in its box to edit, as a message sent just now would be.
-			if (r.editing) putBack(q.text, q.thread, q.images, r.at);
+			if (r.editing || failed) putBack(q.text, q.thread, q.images, r.at);
+			if (failed) notify((r.body && r.body.error) || "not sent");
+			if (r.ok && q.asked) S.lastSent[boxKey(q.thread)] = r.body.id;
 			flush();
 		}
 	}).catch(function () { S.flushing = false; });
 }
 // Sends the pilot's words, asking them first when katy says they look like they hold a secret (katy-rpc 1.31.0): katy has
 // then written nothing. Resolves as api does, or { editing: true, at } when they'd rather edit. said: the words katy's
-// places are in (null: they aren't shown). One ask at a time, as the dialog is: a second waits for the first.
+// places are in. waits: whether it still waits to be sent. One ask at a time, as the dialog is: a second waits for the first.
 var secretAsk = Promise.resolve();
 // It asks again if katy still refuses (she restarted meanwhile, so the confirm is no longer hers).
-function askingSecrets(path, body, said) {
+function askingSecrets(path, body, said, waits) {
 	if (!body.secrets) body.secrets = "ask";
 	return api(path, body).then(function (r) {
+		// Another katy came up meanwhile and can't do what they chose: nothing was sent, and it is theirs to edit.
+		if (r.body && r.body.code === "secret-unasked") { notify(r.body.error); return { ok: false, editing: true, body: r.body }; }
 		var d = r.body && r.body.code === "secret" ? r.body.details : null;
 		if (!d || !Array.isArray(d.matches)) return r;
-		var turn = secretAsk.then(function () { return askSecret(d, said, path === "/api/rename" ? "rename" : "send"); });
+		var turn = secretAsk.then(function () { return waits && !waits() ? "gone" : askSecret(d, said, path === "/api/rename" ? "rename" : "send"); });
 		secretAsk = turn.then(function () {}, function () {});
 		return turn.then(function (answer) {
+			if (answer === "gone" || (waits && !waits())) return { ok: false, withdrawn: true };
 			if (!answer) return { ok: false, editing: true, at: d.matches[0], body: r.body };
 			var again = {};
 			Object.keys(body).forEach(function (k) { again[k] = body[k]; });
 			if (answer === "alt") again.confirm = d.confirm;
 			else again.secrets = "remove";
-			return askingSecrets(path, again, said);
+			return askingSecrets(path, again, said, waits);
 		});
 	});
 }
-// The words around each match, on one line, a long match cut in its middle.
+// The words around each match, every one of them (what they let through is what they saw), on one line, a long match cut in its middle.
 function foundLines(said, matches) {
-	return matches.slice(0, 5).map(function (m) {
+	return matches.map(function (m) {
 		var flat = function (t) { return t.replace(/\s+/g, " "); };
 		var from = Math.max(0, m.start - 24);
 		var to = Math.min(said.length, m.end + 24);
@@ -4903,8 +4929,8 @@ function askSecret(d, said, verb) {
 	var sure = d.matches.some(function (m) { return m.level === "certain"; });
 	return askPilot({
 		title: (sure ? "This contains a secret (" : "Is this a secret? (") + kinds + ")",
-		text: "Nothing has been sent to Katy or added to your chat history." + (d.matches.length > 5 ? " The first 5 of " + d.matches.length + ":" : ""),
-		found: said ? foundLines(said, d.matches) : null,
+		text: "Nothing has been sent to Katy or added to your chat history." + (d.matches.length > 1 ? " It was found in " + d.matches.length + " places:" : ""),
+		found: foundLines(said, d.matches),
 		yes: "Remove it and " + verb,
 		alt: d.confirm ? "It isn't a secret, " + verb + " it" : null,
 		no: "Edit"
@@ -4999,9 +5025,11 @@ function deliver(text, pics, thread) {
 	var body = { text: text, images: images, idem: "d" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8) };
 	if (thread) body.thread = thread;
 	else body.effort = selectedEffort();
-	var p = askingSecrets("/api/message", body, text).then(function (r) {
+	body.secrets = "ask";
+	var p = api("/api/message", body).then(function (r) {
 		if (r.ok) S.lastSent[key] = r.body.id;
-		else if (r.editing) putBack(text, thread, images, r.at);
+		// It looks like it holds a secret: it waits in the outbox, which outlives a reload, and the outbox asks.
+		else if (r.body && r.body.code === "secret") { queue(text, thread, images, body.idem, true); flush(); }
 		else { putBack(text, thread, images); notify((r.body && r.body.error) || "not sent"); }
 	}).catch(function () { queue(text, thread, images, body.idem); lost("the message didn't reach brij"); });
 	S.inflight[key] = p;
