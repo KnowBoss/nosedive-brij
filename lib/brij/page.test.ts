@@ -8,6 +8,9 @@ import { THREAD_NAME } from "./thread-name.ts";
 
 // Ported from the earlier bridge cape's page tests with brij's names.
 
+/** The page's ask about a secret in the pilot's words, which every send of them goes through. */
+const secretAskOf = (html: string) => html.slice(html.indexOf("var secretAsk = Promise.resolve();"), html.indexOf("// The send cooldown: sending locks the box"));
+
 test("page carries its nonce on its one script, and the script compiles", () => {
 	const html = page("abc123");
 	const scripts = [...html.matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/g)];
@@ -1030,7 +1033,7 @@ test("toasts: a busy refusal (code busy, status 503) at the page's fetch boundar
 
 test("a send katy stayed busy for: the soft note shows, and the composer keeps the pilot's unsent draft", async () => {
 	const html = page("n");
-	const src = html.slice(html.indexOf("function putBack("), html.indexOf("// Undo a pending send")) + html.slice(html.indexOf("function deliver("), html.indexOf('$("composer").addEventListener'));
+	const src = html.slice(html.indexOf("function putBack("), html.indexOf("// Undo a pending send")) + html.slice(html.indexOf("function deliver("), html.indexOf('$("composer").addEventListener')) + secretAskOf(html);
 	const box = { value: "", focus: () => {}, setSelectionRange: () => {} };
 	const drafts: Record<string, string> = {};
 	const notes: string[] = [];
@@ -1050,6 +1053,73 @@ test("a send katy stayed busy for: the soft note shows, and the composer keeps t
 	assert.equal(box.value, "ship the fix\nand another", "the unsent draft is back in the composer, ahead of what came after");
 	assert.equal(drafts.main, "ship the fix\nand another", "and kept as the box's draft");
 	assert.deepEqual(notes, ["Katy is busy for a moment; nothing was sent, try again shortly."], "one note");
+});
+
+/** The composer's send and the outbox, against a katy that refuses `text` until it's removed or confirmed with `good`. */
+function secretPage(answers: Array<boolean | "alt">, good = "c1") {
+	const html = page("n");
+	const src = html.slice(html.indexOf("function putBack("), html.indexOf("// Undo a pending send")) + html.slice(html.indexOf("function flush()"), html.indexOf("// The send cooldown: sending locks the box")) + html.slice(html.indexOf("function deliver("), html.indexOf('$("composer").addEventListener'));
+	const picked: number[][] = [];
+	const box = { value: "", focus: () => {}, setSelectionRange: (a: number, b: number) => void picked.push([a, b]) };
+	const sent: Record<string, any>[] = [];
+	const asked: Record<string, any>[] = [];
+	const S = { outbox: [] as Record<string, unknown>[], flushing: false, lastSent: {} as Record<string, string>, inflight: {} as Record<string, Promise<unknown>> };
+	const details = { matches: [{ kind: "password or key", level: "maybe", start: 14, end: 19 }], confirm: "c1" };
+	const deps: Record<string, unknown> = {
+		S, $: () => box, boxKey: (t: string | null) => t || "main", connected: () => true, selectedEffort: () => "hero",
+		api: (_path: string, body: Record<string, any>) => {
+			sent.push({ ...body });
+			const ok = body.secrets === "remove" || body.confirm === good;
+			if (!ok && body.confirm) good = "c1";
+			return Promise.resolve(ok ? { ok, status: 200, body: { id: "m1" } } : { ok, status: 422, body: { error: "a secret", code: "secret", details } });
+		},
+		askPilot: (o: Record<string, any>) => { asked.push(o); return Promise.resolve(answers.shift()); },
+		notify: (t: string) => assert.fail(t), queue: () => assert.fail("not queued"), lost: () => assert.fail("not lost"),
+		Fold: { folded: () => false, set: () => {} }, renderFeed: () => {}, liveFeed: () => {}, saveOutbox: () => {}, setAttached: () => {}, imagesOf: () => [], attached: () => [], saveDraft: () => {}, grow: () => {},
+	};
+	const f = new Function(...Object.keys(deps), `${src}; return { deliver, flush };`)(...Object.values(deps)) as { deliver: (text: string, pics: unknown[], thread: string | null) => void; flush: () => void };
+	return { ...f, S, box, picked, sent, asked };
+}
+const SAID = "The password: field is empty";
+
+test("a secret in a message: the pilot is asked, shown where, and each button does what it says", async () => {
+	const remove = secretPage([true]);
+	remove.deliver(SAID, [], null);
+	await remove.S.inflight.main;
+	assert.deepEqual(remove.asked[0]!.found, [{ before: "The password: ", hit: "field", after: " is empty" }]);
+	assert.deepEqual([remove.asked[0]!.yes, remove.asked[0]!.alt, remove.asked[0]!.no], ["Remove it and send", "It isn't a secret, send it", "Edit"]);
+	assert.deepEqual(remove.sent.map((b) => [b.secrets, b.confirm]), [["ask", undefined], ["remove", undefined]]);
+	assert.equal(remove.sent[0]!.idem, remove.sent[1]!.idem, "one message, whatever the answer");
+	assert.equal(remove.S.lastSent.main, "m1");
+
+	const keep = secretPage(["alt"]);
+	keep.deliver(SAID, [], null);
+	await keep.S.inflight.main;
+	assert.deepEqual(keep.sent.map((b) => [b.text, b.secrets, b.confirm]), [[SAID, "ask", undefined], [SAID, "ask", "c1"]]);
+
+	const edit = secretPage([false]);
+	edit.deliver(SAID, [], null);
+	await edit.S.inflight.main;
+	assert.equal(edit.sent.length, 1, "nothing more is sent");
+	assert.deepEqual([edit.box.value, edit.picked.at(-1)], [SAID, [14, 19]], "back in the box, the match selected");
+});
+
+test("a confirm katy no longer knows (she restarted) asks again, and never sends on its own", async () => {
+	const again = secretPage(["alt", "alt"], "other");
+	again.deliver(SAID, [], null);
+	await again.S.inflight.main;
+	assert.equal(again.asked.length, 2);
+	assert.equal(again.S.lastSent.main, "m1");
+});
+
+test("a message that waited in the outbox is asked about too: edited, it leaves the outbox for its box; the next one still goes", async () => {
+	const out = secretPage([false, true]);
+	out.S.outbox = [{ id: "q1", text: SAID, thread: null, images: [] }, { id: "q2", text: SAID, thread: null, images: [] }];
+	out.flush();
+	for (let n = 0; n < 40; n++) await Promise.resolve();
+	assert.deepEqual(out.S.outbox, []);
+	assert.equal(out.box.value, SAID);
+	assert.deepEqual(out.sent.map((b) => [b.idem, b.secrets]), [["q1", "ask"], ["q2", "ask"], ["q2", "remove"]]);
 });
 
 test("the page carries the toast corner and routes every transient note through it; banners stay", () => {
@@ -3629,7 +3699,7 @@ test("page: Close iteration offers Start iteration N+1 or The effort is done in 
 test("page: the focus popover offers Focus on something new…, page-only to Katy (new-effort); its words survive a redraw", () => {
 	const html = page("n");
 	assert.ok(html.includes('input.setAttribute("placeholder", "Focus on something new\\u2026");'));
-	assert.ok(html.includes('api("/api/new-effort", { words: words, idem: "ne"') && html.includes("key: APPROVER })"), "page-only, idempotent");
+	assert.ok(html.includes('askingSecrets("/api/new-effort", { words: words, idem: "ne"') && html.includes("key: APPROVER })"), "page-only, idempotent");
 	assert.ok(html.includes("nothing is created or switched until you say yes"));
 	const S: Record<string, unknown> = { brij: { efforts: { current: "audit-log", mode: "effort", branch: "brij", efforts: EFFORTS } }, threads: {}, newByEffort: {}, effort: null, focusOpen: true };
 	const p = picker(S);
@@ -4498,7 +4568,7 @@ function renamePage(S: Record<string, any>, answer: () => Promise<{ ok: boolean;
 	const start = html.indexOf("// A thread's title: the one katy lists for it");
 	const title = html.slice(start, html.indexOf("function foldedLine(t)", start));
 	const from = html.indexOf("// Rename (page-only, katy-rpc 1.27.6)");
-	const src = html.slice(from, html.indexOf("// Park or Unpark a thread (page-only)", from));
+	const src = html.slice(from, html.indexOf("// Park or Unpark a thread (page-only)", from)) + secretAskOf(html);
 	const f = new Function(...Object.keys(deps), `${THREAD_NAME}\n${title}\n${src}; return { threadTitle, threadName, startRename, renameForm, renameThread, cancelRename };`)(...Object.values(deps)) as {
 		threadTitle: (t: unknown) => string; threadName: (t: unknown) => string; startRename: (t: unknown) => void; renameForm: (t: unknown) => FakeEl & { maxLength?: number; onsubmit?: (ev: unknown) => void }; renameThread: (id: string, text: string) => void; cancelRename: () => void;
 	};
@@ -4540,7 +4610,7 @@ test("page: Rename turns the head into the title, typed into; Enter saves throug
 	form.onsubmit!({ preventDefault() {}, stopPropagation() {} });
 	form.onsubmit!({ preventDefault() {}, stopPropagation() {} });
 	await new Promise((r) => setImmediate(r));
-	assert.deepEqual(asked, [["/api/rename", { thread: "t1", title: "Clear title", key: "KEY" }]], "one line, trimmed; one ask while one is in flight");
+	assert.deepEqual(asked, [["/api/rename", { thread: "t1", title: "Clear title", key: "KEY", secrets: "ask" }]], "one line, trimmed; one ask while one is in flight");
 	assert.deepEqual([S.threads.t1.title, S.editTitle, S.editTitleText], ["Clear title", null, ""]);
 	assert.equal(said.at(-1), "toast:Renamed: Clear title");
 	// A long first line is clipped to katy's longest title.

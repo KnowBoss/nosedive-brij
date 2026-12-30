@@ -56,7 +56,7 @@ header .sep{color:var(--mute);margin:0 -6px}#heroname{min-width:0;max-width:28ch
 .kind{display:inline-block;flex:none;font-size:11px;font-weight:700;border-radius:999px;padding:0 7px;margin-left:6px;vertical-align:1px;color:var(--on)}button.line .kind{margin-left:0}.kind.decide{background:var(--bad)}.kind.look{background:var(--accent)}.kind.fyi{background:var(--mute)}.kind.answered{background:none;color:var(--mute);font-weight:400;border:1px solid var(--line)}
 .conn:empty{display:none}
 #banner:empty{display:none}#banner{display:flex;flex-direction:column;gap:4px;padding:8px 16px;background:var(--panel);border-bottom:1px solid var(--line)}
-.bannerline{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.bannerline.new{color:var(--accent)}.bannerline.update{color:var(--warn)}.bannerline.preview{color:var(--ink)}.bannerline.preview b{color:var(--warn)}.bannerline button.fold{margin-left:auto}@media (pointer:coarse){.bannerline button{min-height:44px}}
+.bannerline{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.bannerline>span{min-width:0;overflow-wrap:anywhere}.bannerline.new{color:var(--accent)}.bannerline.update{color:var(--warn)}.bannerline.preview{color:var(--ink)}.bannerline.preview b{color:var(--warn)}.bannerline button.fold{margin-left:auto}@media (pointer:coarse){.bannerline button{min-height:44px}}
 .bannerline ul,.bannerline ol{margin:0;padding-left:20px;color:var(--mute);font-size:12px;flex-basis:100%}.bannerline ol{color:var(--ink);font-size:13px}
 button.keep{border-color:var(--warn);color:var(--warn);font-variant-numeric:tabular-nums}
 .thread.closing{border-style:dashed}
@@ -699,6 +699,8 @@ dialog.ask{box-sizing:border-box;width:min(440px,calc(100vw - 32px));max-height:
 dialog.ask::backdrop{background:rgba(0,0,0,.4)}
 dialog.ask h2{margin:0 0 6px;font-size:15px;line-height:1.3;overflow-wrap:anywhere}
 dialog.ask p{margin:0 0 16px;font-size:13.5px;color:var(--ink);overflow-wrap:anywhere}
+dialog.ask .found{margin:-6px 0 16px;padding:8px 10px;max-height:30vh;overflow:auto;border:1px solid var(--line);border-radius:8px;background:var(--bg);font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+dialog.ask .found mark{background:var(--bad);color:var(--on);border-radius:3px;padding:0 2px}
 dialog.ask .acts{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
 dialog.ask button{font:inherit;font-size:13.5px;min-height:32px;padding:4px 14px;border-radius:8px;border:1px solid var(--line);background:var(--chip,var(--bg));color:var(--ink);cursor:pointer}
 dialog.ask button.yes{background:var(--accent);border-color:var(--accent);color:var(--on)}dialog.ask button.yes.danger{background:var(--bad);border-color:var(--bad)}
@@ -708,7 +710,8 @@ dialog.ask button:focus-visible{outline:2px solid var(--accent);outline-offset:2
 
 /**
  * The client's own confirm: askPilot({ title, text, yes, no, danger }) resolves true for the confirm button, false for
- * Cancel, Esc or a click outside, in a modal dialog in the page. The browser's own confirm, alert and prompt dialogs are never
+ * Cancel, Esc or a click outside, in a modal dialog in the page. With `alt`, a third button, which resolves "alt"; with
+ * `found` ([{ before, hit, after }]), the lines it is about, each hit marked. The browser's own confirm, alert and prompt dialogs are never
  * used: some embedded browsers (Claude Code's among them) block them. The dialog is modal (showModal: the rest of the
  * page is inert), its Tab stays on its own buttons, the focus starts on the confirm button (Enter confirms, as a native
  * confirm does; on Cancel for a destructive one, danger) and goes back where it was once it closes. One at a time: a second ask first cancels the one open. In a
@@ -734,6 +737,21 @@ function brijAsk(o) {
 		p.id = "brijask-text";
 		p.textContent = String(o.text || "");
 		if (o.text) { d.appendChild(p); d.setAttribute("aria-describedby", "brijask-text"); }
+		if (o.found && o.found.length) {
+			var found = document.createElement("div");
+			found.className = "found";
+			found.setAttribute("data-testid", "ask-found");
+			o.found.forEach(function (f) {
+				var line = document.createElement("div");
+				[["span", f.before], ["mark", f.hit], ["span", f.after]].forEach(function (part) {
+					var e = document.createElement(part[0]);
+					e.textContent = String(part[1] || "");
+					line.appendChild(e);
+				});
+				found.appendChild(line);
+			});
+			d.appendChild(found);
+		}
 		var acts = document.createElement("div");
 		acts.className = "acts";
 		var no = document.createElement("button");
@@ -745,8 +763,16 @@ function brijAsk(o) {
 		yes.className = "yes" + (o.danger ? " danger" : "");
 		yes.textContent = String(o.yes || "OK");
 		yes.setAttribute("data-testid", "ask-yes");
-		acts.appendChild(no);
-		acts.appendChild(yes);
+		var alt = null;
+		if (o.alt) {
+			alt = document.createElement("button");
+			alt.type = "button";
+			alt.textContent = String(o.alt);
+			alt.setAttribute("data-testid", "ask-alt");
+			alt.addEventListener("click", function () { finish("alt"); });
+		}
+		var stops = alt ? [no, alt, yes] : [no, yes];
+		stops.forEach(function (b) { acts.appendChild(b); });
 		d.appendChild(acts);
 		var settled = false;
 		var finish = function (answer) {
@@ -768,8 +794,8 @@ function brijAsk(o) {
 		d.addEventListener("cancel", function (ev) { ev.preventDefault(); finish(false); });
 		d.addEventListener("keydown", function (ev) {
 			if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); finish(false); return; }
-			// Tab and Shift+Tab cycle between the two buttons, never out to the page.
-			if (ev.key === "Tab") { ev.preventDefault(); (document.activeElement === yes ? no : yes).focus(); }
+			// Tab and Shift+Tab cycle through the buttons, never out to the page.
+			if (ev.key === "Tab") { ev.preventDefault(); stops[(stops.indexOf(document.activeElement) + (ev.shiftKey ? stops.length - 1 : 1)) % stops.length].focus(); }
 		});
 		// A click on the backdrop (outside the dialog's box) cancels.
 		d.addEventListener("click", function (ev) {
@@ -1486,9 +1512,10 @@ function renderFocusNew(pop) {
 			if (!words || S.newEffortAsking) return;
 			S.newEffortAsking = true;
 			send.disabled = true;
-			api("/api/new-effort", { words: words, idem: "ne" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), key: APPROVER }).then(function (r) {
+			askingSecrets("/api/new-effort", { words: words, idem: "ne" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), key: APPROVER }, null).then(function (r) {
 				S.newEffortAsking = false;
 				send.disabled = false;
+				if (r.editing) { input.focus(); return; }
 				if (!r.ok) { notify((r.body && r.body.error) || "Katy didn't get it"); return; }
 				input.value = "";
 				openFocus(false);
@@ -2364,7 +2391,7 @@ function imageStrip(names) {
 }
 // Puts text back into its box (its tab in the composer: a reply's thread's, opened if it was closed, or the base tab's
 // for a new thread), ahead of anything already there.
-function putBack(text, thread, images) {
+function putBack(text, thread, images, at) {
 	var box = $("text");
 	// An undo the pilot asked for puts the text back where they can see it: its tab, its thread expanded.
 	if (thread) openTab(thread);
@@ -2374,7 +2401,8 @@ function putBack(text, thread, images) {
 	saveDraft(boxKey(thread), box.value);
 	grow(box);
 	box.focus();
-	try { box.setSelectionRange(text.length, text.length); } catch (e) {}
+	// at: what to change in it, selected.
+	try { if (at) box.setSelectionRange(at.start, at.end); else box.setSelectionRange(text.length, text.length); } catch (e) {}
 }
 // Undo a pending send and put its text back to edit: a held message (in its 10 s window).
 function undoInto(m) {
@@ -4330,8 +4358,10 @@ function renameThread(id, text) {
 	if (t && title === threadTitle(t)) { cancelRename(); return; }
 	S.renaming[id] = true;
 	renderFeed();
-	api("/api/rename", { thread: id, title: title, key: APPROVER }).then(function (r) {
+	askingSecrets("/api/rename", { thread: id, title: title, key: APPROVER }, title).then(function (r) {
 		delete S.renaming[id];
+		// The pilot edits it: the title stays open with what was typed.
+		if (r.editing) { renderFeed(); focusRename(id); return; }
 		// Only this thread's own box closes, and takes the focus back: never one opened since.
 		var mine = S.editTitle === id;
 		if (r.ok) {
@@ -4824,15 +4854,61 @@ function flush() {
 	var body = { text: q.text, images: q.images || [], idem: q.id };
 	if (q.thread) body.thread = q.thread;
 	else body.effort = q.effort || selectedEffort();
-	api("/api/message", body).then(function (r) {
+	askingSecrets("/api/message", body, q.text).then(function (r) {
 		S.flushing = false;
-		if (r.ok || r.status === 400 || r.status === 404) {
+		if (r.ok || r.editing || r.status === 400 || r.status === 404) {
 			S.outbox = S.outbox.filter(function (o) { return o.id !== q.id; });
 			saveOutbox();
 			liveFeed();
+			// Back in its box to edit, as a message sent just now would be.
+			if (r.editing) putBack(q.text, q.thread, q.images, r.at);
 			flush();
 		}
 	}).catch(function () { S.flushing = false; });
+}
+// Sends the pilot's words, asking them first when katy says they look like they hold a secret (katy-rpc 1.31.0): katy has
+// then written nothing. Resolves as api does, or { editing: true, at } when they'd rather edit. said: the words katy's
+// places are in (null: they aren't shown). One ask at a time, as the dialog is: a second waits for the first.
+var secretAsk = Promise.resolve();
+// It asks again if katy still refuses (she restarted meanwhile, so the confirm is no longer hers).
+function askingSecrets(path, body, said) {
+	if (!body.secrets) body.secrets = "ask";
+	return api(path, body).then(function (r) {
+		var d = r.body && r.body.code === "secret" ? r.body.details : null;
+		if (!d || !Array.isArray(d.matches)) return r;
+		var turn = secretAsk.then(function () { return askSecret(d, said, path === "/api/rename" ? "rename" : "send"); });
+		secretAsk = turn.then(function () {}, function () {});
+		return turn.then(function (answer) {
+			if (!answer) return { ok: false, editing: true, at: d.matches[0], body: r.body };
+			var again = {};
+			Object.keys(body).forEach(function (k) { again[k] = body[k]; });
+			if (answer === "alt") again.confirm = d.confirm;
+			else again.secrets = "remove";
+			return askingSecrets(path, again, said);
+		});
+	});
+}
+// The words around each match, on one line, a long match cut in its middle.
+function foundLines(said, matches) {
+	return matches.slice(0, 5).map(function (m) {
+		var flat = function (t) { return t.replace(/\s+/g, " "); };
+		var from = Math.max(0, m.start - 24);
+		var to = Math.min(said.length, m.end + 24);
+		var hit = flat(said.slice(m.start, m.end));
+		return { before: (from ? "…" : "") + flat(said.slice(from, m.start)), hit: hit.length > 60 ? hit.slice(0, 28) + "…" + hit.slice(-28) : hit, after: flat(said.slice(m.end, to)) + (to < said.length ? "…" : "") };
+	});
+}
+function askSecret(d, said, verb) {
+	var kinds = d.matches.map(function (m) { return m.kind; }).filter(function (k, i, all) { return all.indexOf(k) === i; }).join(", ");
+	var sure = d.matches.some(function (m) { return m.level === "certain"; });
+	return askPilot({
+		title: (sure ? "This contains a secret (" : "Is this a secret? (") + kinds + ")",
+		text: "Nothing has been sent to Katy or added to your chat history." + (d.matches.length > 5 ? " The first 5 of " + d.matches.length + ":" : ""),
+		found: said ? foundLines(said, d.matches) : null,
+		yes: "Remove it and " + verb,
+		alt: d.confirm ? "It isn't a secret, " + verb + " it" : null,
+		no: "Edit"
+	});
 }
 // The send cooldown: sending locks the box (read-only, the text kept, a countdown) and nothing
 // posts until the countdown ends. A second, separate Enter while locked sends it at once; a held Enter (key repeat) never
@@ -4923,8 +4999,9 @@ function deliver(text, pics, thread) {
 	var body = { text: text, images: images, idem: "d" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8) };
 	if (thread) body.thread = thread;
 	else body.effort = selectedEffort();
-	var p = api("/api/message", body).then(function (r) {
+	var p = askingSecrets("/api/message", body, text).then(function (r) {
 		if (r.ok) S.lastSent[key] = r.body.id;
+		else if (r.editing) putBack(text, thread, images, r.at);
 		else { putBack(text, thread, images); notify((r.body && r.body.error) || "not sent"); }
 	}).catch(function () { queue(text, thread, images, body.idem); lost("the message didn't reach brij"); });
 	S.inflight[key] = p;

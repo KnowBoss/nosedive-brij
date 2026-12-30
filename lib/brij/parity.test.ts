@@ -886,3 +886,32 @@ test("approval cards, whatever katy brij runs with: a page opening says so, a ca
 		process.env.STUB_LOG = join(dir, "stub.log");
 	});
 });
+
+test("a secret in the pilot's words: katy's refusal reaches the page with its places, and their answer goes back to her", async () => {
+	await withServer(async (s, _t, dir) => {
+		await ready(s);
+		const page = await pageOf(s);
+		const log = () => readFileSync(join(dir, ".nosedive", "local", "katy", "log.jsonl"), "utf8");
+		const text = "The password: field is empty";
+		const asked = await page("/api/message", { text, secrets: "ask", idem: "s1" });
+		assert.deepEqual([asked.status, asked.body.code], [422, "secret"]);
+		assert.deepEqual(asked.body.details.matches, [{ kind: "password or key", level: "maybe", start: 14, end: 19 }]);
+		const sent = await page("/api/message", { text, secrets: "ask", confirm: asked.body.details.confirm, idem: "s1" });
+		assert.equal(sent.status, 200);
+		assert.ok(log().includes(text), "kept word for word");
+		const token = `ghp_${"T".repeat(36)}`;
+		const sure = await page("/api/message", { text: `use ${token}`, secrets: "ask" });
+		assert.deepEqual([sure.status, sure.body.details.confirm], [422, undefined], "a certain one has no way through");
+		assert.ok(!JSON.stringify(sure.body).includes(token));
+		assert.equal((await page("/api/message", { text: `use ${token}`, secrets: "remove" })).status, 200);
+		// A new effort sends the words twice, in the message and its instruction: removed from both.
+		const words = `billing, my password is ${"hunter"}22`;
+		assert.equal((await page("/api/new-effort", { words, secrets: "ask" })).body.code, "secret");
+		assert.equal((await page("/api/new-effort", { words, secrets: "remove" })).status, 200);
+		const title = await page("/api/rename", { thread: sent.body.thread, title: `rotate ${token}`, secrets: "ask" });
+		assert.equal(title.body.code, "secret");
+		// A caller that doesn't ask gets katy's own scrub, as before.
+		assert.equal((await post(s, "/api/message", { text: `curl ${token}` })).status, 200);
+		assert.ok(log().includes("curl <redacted>") && !log().includes(token) && !log().includes("hunter22"));
+	});
+});
