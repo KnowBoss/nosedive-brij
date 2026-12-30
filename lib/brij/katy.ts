@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { dirname, resolve, sep } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
+import { SECRETS, supports } from "./chat.ts";
 import { BrijError } from "./hero.ts";
 import { heroKey } from "./hero-mode.ts";
 
@@ -222,7 +223,21 @@ export function startKaty(main: string, opts: { launch?: KatyLaunch; onChange?: 
 	};
 	// Whether a page is open to show approval cards, as last said (`setShowing`): said again to every rpc that starts.
 	let showing = false;
-	const send = (id: number, p: Pending) => child?.stdin?.write(`${JSON.stringify({ id, method: p.method, params: p.params })}\n`);
+	const send = (id: number, p: Pending) => {
+		let params = p.params;
+		// The pilot's choice about a secret in their words is settled here, by the katy that is about to get them: when brij
+		// took the request she may not have been up, or was another version. One that can't ask scrubs silently, as she
+		// always did; but an answer already given (remove it, or send it as it is) is never dropped: nothing is sent.
+		if (params.secrets !== undefined && !supports(link.version, ...SECRETS)) {
+			if (params.secrets === "remove" || params.confirm !== undefined) {
+				inflight.delete(id);
+				return p.reject(new BrijError("Not sent: Katy changed while brij was asking, and this one can't do that.", "secret-unasked", 409));
+			}
+			const { secrets: _, ...rest } = params;
+			params = rest;
+		}
+		child?.stdin?.write(`${JSON.stringify({ id, method: p.method, params })}\n`);
+	};
 	// Every rpc not closed yet: if brij exits with one still running (stop's grace cut short), its group is signalled then.
 	const live = new Set<ChildProcess>();
 	const onExit = () => {
