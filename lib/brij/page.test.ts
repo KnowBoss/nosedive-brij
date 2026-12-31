@@ -8,6 +8,9 @@ import { THREAD_NAME } from "./thread-name.ts";
 
 // Ported from the earlier bridge cape's page tests with brij's names.
 
+/** The page's ask about a secret in the pilot's words, which every send of them goes through. */
+const secretAskOf = (html: string) => html.slice(html.indexOf("var secretAsk = Promise.resolve();"), html.indexOf("// The send cooldown: sending locks the box"));
+
 test("page carries its nonce on its one script, and the script compiles", () => {
 	const html = page("abc123");
 	const scripts = [...html.matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/g)];
@@ -203,7 +206,7 @@ type Selection = { isCollapsed: boolean; rangeCount: number; anchorNode: unknown
 const IN_FEED: Selection = { isCollapsed: false, rangeCount: 1, anchorNode: "in-feed", focusNode: "in-feed" };
 /** The page's selection hold, run against a fake feed, selection, timers and redraw counter. */
 function selectHold(html = page("n")) {
-	const src = html.slice(html.indexOf("var SELECT_HOLD_MS = 15000;"), html.indexOf("function queue(text, thread, images, id)"));
+	const src = html.slice(html.indexOf("var SELECT_HOLD_MS = 15000;"), html.indexOf("function queue("));
 	const handlers: Record<string, () => void> = {};
 	const feedHandlers: Record<string, (ev: { button: number }) => void> = {};
 	const feed = { contains: (n: unknown) => n === "in-feed", addEventListener: (k: string, fn: (ev: { button: number }) => void) => (feedHandlers[k] = fn) };
@@ -481,6 +484,18 @@ test("/katy streamed: its top and a busy placeholder per section first, each sec
 	const poolSlot = { textContent: "", appendChild() { poolKids.shift(); }, removeAttribute() {} };
 	new Function("document", "window", `${fillJs}; window.brijRoster("<pool older>"); brijFill("pool"); window.brijRoster("<pool newer>");`)({ getElementById: (id: string) => (id === "fill-pool" ? poolBlock : id === "slot-pool" ? poolSlot : null) }, early);
 	assert.equal(early.brijRosterEarly, "<pool newer>", "an event after the pool's section is kept; the one before it, older than the section, was dropped");
+	// Copilot on nosedive-brij#219: a jobs event before the Jobs section may be newer than it, so it is kept (the Jobs
+	// script draws it only if read after the section); with the Jobs script in already, brijFill hands it over at once.
+	const jobsWin: Record<string, unknown> = {};
+	const jobsKids = ["<section>J</section>"];
+	const jobsDoc = { getElementById: (id: string) => (id === "fill-jobs" ? { get firstChild() { return jobsKids[0] ?? null; }, parentNode: { removeChild() {} } } : id === "slot-jobs" ? { textContent: "", appendChild() { jobsKids.shift(); }, removeAttribute() {} } : null) };
+	new Function("document", "window", `${fillJs}; window.brijJobs("<jobs event>"); brijFill("jobs");`)(jobsDoc, jobsWin);
+	assert.equal(jobsWin.brijJobsEarly, "<jobs event>", "a jobs event before the section is kept for the Jobs script");
+	const live: string[] = [];
+	const liveJobs = Object.assign((h: string) => live.push(h), { live: true });
+	jobsKids.push("<section>J</section>");
+	new Function("document", "window", `${fillJs}; window.brijJobsEarly = "<jobs event>"; window.brijJobs = liveJobs; brijFill("jobs");`.replace("liveJobs", "window.liveJobs"))(jobsDoc, Object.assign(jobsWin, { liveJobs }));
+	assert.deepEqual([live, jobsWin.brijJobsEarly], [["<jobs event>"], null], "the Jobs script in: the kept event goes to it after the section");
 	// The sections are katyPage's own.
 	const pool = { agents: [{ name: "ada-voss", busy: false, worktree: null, branch: null, repo: null, pr: null, feat: null, dive: null, since: null, activeAt: null }] } as unknown as NonNullable<Parameters<typeof katyPage>[0]>;
 	const whole = katyPage(pool, 0, "n1", null, true, { rows: [], why: null } as unknown as Parameters<typeof katyPage>[5]);
@@ -1018,7 +1033,7 @@ test("toasts: a busy refusal (code busy, status 503) at the page's fetch boundar
 
 test("a send katy stayed busy for: the soft note shows, and the composer keeps the pilot's unsent draft", async () => {
 	const html = page("n");
-	const src = html.slice(html.indexOf("function putBack("), html.indexOf("// Undo a pending send")) + html.slice(html.indexOf("function deliver("), html.indexOf('$("composer").addEventListener'));
+	const src = html.slice(html.indexOf("function putBack("), html.indexOf("// Undo a pending send")) + html.slice(html.indexOf("function deliver("), html.indexOf('$("composer").addEventListener')) + secretAskOf(html);
 	const box = { value: "", focus: () => {}, setSelectionRange: () => {} };
 	const drafts: Record<string, string> = {};
 	const notes: string[] = [];
@@ -1038,6 +1053,111 @@ test("a send katy stayed busy for: the soft note shows, and the composer keeps t
 	assert.equal(box.value, "ship the fix\nand another", "the unsent draft is back in the composer, ahead of what came after");
 	assert.equal(drafts.main, "ship the fix\nand another", "and kept as the box's draft");
 	assert.deepEqual(notes, ["Katy is busy for a moment; nothing was sent, try again shortly."], "one note");
+});
+
+/** The composer's send and the outbox, against a katy that refuses `text` until it's removed or confirmed with `good`. */
+function secretPage(answers: Array<boolean | "alt">, good = "c1") {
+	const html = page("n");
+	const src = html.slice(html.indexOf("function putBack("), html.indexOf("// Undo a pending send")) + html.slice(html.indexOf("function queue("), html.indexOf("// The send cooldown: sending locks the box")) + html.slice(html.indexOf("function deliver("), html.indexOf('$("composer").addEventListener'));
+	const picked: number[][] = [];
+	const box = { value: "", focus: () => {}, setSelectionRange: (a: number, b: number) => void picked.push([a, b]) };
+	const sent: Record<string, any>[] = [];
+	const asked: Record<string, any>[] = [];
+	const saved: string[] = [];
+	const S = { cool: {} as Record<string, unknown>, outbox: [] as Record<string, unknown>[], flushing: false, lastSent: {} as Record<string, string>, inflight: {} as Record<string, Promise<unknown>> };
+	const hooks: { sending?: () => void; asking?: () => void } = {};
+	const details = { matches: [{ kind: "password or key", level: "maybe", start: 14, end: 19 }], confirm: "c1" };
+	const deps: Record<string, unknown> = {
+		S, $: () => box, boxKey: (t: string | null) => t || "main", connected: () => true, selectedEffort: () => "hero",
+		api: (_path: string, body: Record<string, any>) => {
+			sent.push({ ...body });
+			hooks.sending?.();
+			const ok = body.secrets === "remove" || body.confirm === good;
+			if (!ok && body.confirm) good = "c1";
+			return Promise.resolve(ok ? { ok, status: 200, body: { id: "m1" } } : { ok, status: 422, body: { error: "a secret", code: "secret", details } });
+		},
+		askPilot: (o: Record<string, any>) => { asked.push(o); hooks.asking?.(); return Promise.resolve(answers.shift()); },
+		notify: (t: string) => assert.fail(t), lost: () => assert.fail("not lost"), syncLocks: () => {}, liveRender: () => {},
+		Fold: { folded: () => false, set: () => {} }, renderFeed: () => {}, liveFeed: () => {}, saveOutbox: () => void saved.push(JSON.stringify(S.outbox)), setAttached: () => {}, imagesOf: () => [], attached: () => [], saveDraft: () => {}, grow: () => {},
+	};
+	const f = new Function(...Object.keys(deps), `${src}; return { deliver, flush };`)(...Object.values(deps)) as { deliver: (text: string, pics: unknown[], thread: string | null) => void; flush: () => void };
+	return { ...f, S, box, picked, sent, asked, saved, hooks };
+}
+/** Past every promise in flight. */
+const rest = () => new Promise((ok) => setTimeout(ok, 0));
+const SAID = "The password: field is empty";
+
+test("a secret in a message: the pilot is asked, shown where, and each button does what it says", async () => {
+	const remove = secretPage([true]);
+	remove.deliver(SAID, [], null);
+	await rest();
+	assert.deepEqual(remove.asked[0]!.found, [{ before: "The password: ", hit: "field", after: " is empty" }]);
+	assert.deepEqual([remove.asked[0]!.yes, remove.asked[0]!.alt, remove.asked[0]!.no], ["Remove it and send", "It isn't a secret, send it", "Edit"]);
+	assert.deepEqual(remove.sent.map((b) => [b.secrets, b.confirm]), [["ask", undefined], ["ask", undefined], ["remove", undefined]], "refused, it waits in the outbox, which asks");
+	assert.equal(new Set(remove.sent.map((b) => b.idem)).size, 1, "one message, whatever the answer");
+	assert.equal(remove.S.lastSent.main, "m1");
+
+	const keep = secretPage(["alt"]);
+	keep.deliver(SAID, [], null);
+	await rest();
+	assert.deepEqual(keep.sent.map((b) => [b.text, b.secrets, b.confirm]), [[SAID, "ask", undefined], [SAID, "ask", undefined], [SAID, "ask", "c1"]]);
+
+	const edit = secretPage([false]);
+	edit.deliver(SAID, [], null);
+	await rest();
+	assert.equal(edit.sent.length, 2, "nothing is sent after the answer");
+	assert.deepEqual(edit.S.outbox, []);
+	assert.deepEqual([edit.box.value, edit.picked.at(-1)], [SAID, [14, 19]], "back in the box, the match selected");
+});
+
+test("a confirm katy no longer knows (she restarted) asks again, and never sends on its own", async () => {
+	const again = secretPage(["alt", "alt"], "other");
+	again.deliver(SAID, [], null);
+	await rest();
+	assert.equal(again.asked.length, 2);
+	assert.equal(again.S.lastSent.main, "m1");
+});
+
+test("a secret in a message: a reload while the question is open loses nothing, every match is shown, and Undo or a countdown can't lose or repeat it", async () => {
+	const open = secretPage([true]);
+	let kept = "";
+	open.hooks.asking = () => void (kept = open.saved.at(-1) ?? "");
+	open.deliver(SAID, [], null);
+	await rest();
+	assert.equal(JSON.parse(kept)[0].text, SAID, "in the saved outbox while the pilot is asked");
+	assert.equal(open.saved.at(-1), "[]", "and out of it once sent");
+
+	// Undone while katy looks at it: no question, nothing sent after.
+	const undone = secretPage([true]);
+	undone.S.outbox = [{ id: "q1", text: SAID, thread: null, images: [] }];
+	undone.hooks.sending = () => void (undone.S.outbox = []);
+	undone.flush();
+	await rest();
+	assert.deepEqual([undone.asked.length, undone.sent.length], [0, 1]);
+
+	// Another message counts down in the box it comes back to: that send stops, and both texts are there.
+	const locked = secretPage([false]);
+	locked.S.outbox = [{ id: "q1", text: SAID, thread: null, images: [] }];
+	locked.S.cool.main = { text: "next" };
+	locked.box.value = "next";
+	locked.flush();
+	await rest();
+	assert.deepEqual([locked.box.value, locked.S.cool], [`${SAID}\nnext`, {}]);
+
+	const html = page("n");
+	const src = html.slice(html.indexOf("function foundLines("), html.indexOf("function askSecret("));
+	const lines = (new Function(`${src}; return foundLines;`)() as (s: string, m: unknown[]) => unknown[])("x".repeat(90), Array.from({ length: 9 }, (_, i) => ({ start: i * 10, end: i * 10 + 5 })));
+	assert.equal(lines.length, 9, "what they let through is what they saw");
+});
+
+test("a message that waited in the outbox is asked about too: edited, it leaves the outbox for its box; the next one still goes", async () => {
+	const out = secretPage([false, true]);
+	out.S.outbox = [{ id: "q1", text: SAID, thread: null, images: [] }, { id: "q2", text: SAID, thread: null, images: [] }];
+	out.flush();
+	await rest();
+	assert.deepEqual(out.S.outbox, []);
+	assert.equal(out.box.value, SAID);
+	assert.deepEqual(out.sent.map((b) => [b.idem, b.secrets]), [["q1", "ask"], ["q2", "ask"], ["q2", "remove"]]);
 });
 
 test("the page carries the toast corner and routes every transient note through it; banners stay", () => {
@@ -3642,7 +3762,7 @@ test("page: Close iteration offers Start iteration N+1 or The effort is done in 
 test("page: the focus popover offers Focus on something new…, page-only to Katy (new-effort); its words survive a redraw", () => {
 	const html = page("n");
 	assert.ok(html.includes('input.setAttribute("placeholder", "Focus on something new\\u2026");'));
-	assert.ok(html.includes('api("/api/new-effort", { words: words, idem: "ne"') && html.includes("key: APPROVER })"), "page-only, idempotent");
+	assert.ok(html.includes('askingSecrets("/api/new-effort", { words: words, idem: "ne"') && html.includes("key: APPROVER })"), "page-only, idempotent");
 	assert.ok(html.includes("nothing is created or switched until you say yes"));
 	const S: Record<string, unknown> = { brij: { efforts: { current: "audit-log", mode: "effort", branch: "brij", efforts: EFFORTS } }, threads: {}, newByEffort: {}, effort: null, focusOpen: true };
 	const p = picker(S);
@@ -4511,7 +4631,7 @@ function renamePage(S: Record<string, any>, answer: () => Promise<{ ok: boolean;
 	const start = html.indexOf("// A thread's title: the one katy lists for it");
 	const title = html.slice(start, html.indexOf("function foldedLine(t)", start));
 	const from = html.indexOf("// Rename (page-only, katy-rpc 1.27.6)");
-	const src = html.slice(from, html.indexOf("// Park or Unpark a thread (page-only)", from));
+	const src = html.slice(from, html.indexOf("// Park or Unpark a thread (page-only)", from)) + secretAskOf(html);
 	const f = new Function(...Object.keys(deps), `${THREAD_NAME}\n${title}\n${src}; return { threadTitle, threadName, startRename, renameForm, renameThread, cancelRename };`)(...Object.values(deps)) as {
 		threadTitle: (t: unknown) => string; threadName: (t: unknown) => string; startRename: (t: unknown) => void; renameForm: (t: unknown) => FakeEl & { maxLength?: number; onsubmit?: (ev: unknown) => void }; renameThread: (id: string, text: string) => void; cancelRename: () => void;
 	};
@@ -4553,7 +4673,7 @@ test("page: Rename turns the head into the title, typed into; Enter saves throug
 	form.onsubmit!({ preventDefault() {}, stopPropagation() {} });
 	form.onsubmit!({ preventDefault() {}, stopPropagation() {} });
 	await new Promise((r) => setImmediate(r));
-	assert.deepEqual(asked, [["/api/rename", { thread: "t1", title: "Clear title", key: "KEY" }]], "one line, trimmed; one ask while one is in flight");
+	assert.deepEqual(asked, [["/api/rename", { thread: "t1", title: "Clear title", key: "KEY", secrets: "ask" }]], "one line, trimmed; one ask while one is in flight");
 	assert.deepEqual([S.threads.t1.title, S.editTitle, S.editTitleText], ["Clear title", null, ""]);
 	assert.equal(said.at(-1), "toast:Renamed: Clear title");
 	// A long first line is clipped to katy's longest title.

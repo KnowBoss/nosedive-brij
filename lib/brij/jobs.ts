@@ -167,7 +167,9 @@ function clock(from: string | null, to: string | null, now: number, what: string
 /** The thread a job's lines go to, by its name as the chat shows it (`names`), linked to open it in the chat. */
 function threadCell(thread: string | null, names: Record<string, string>): string {
 	if (!thread) return `<span class="mute">no thread</span>`;
-	const name = names[thread] ?? `thread ${thread.slice(0, 8)}`;
+	// Own and a string only: a thread named `__proto__` or `constructor` would otherwise read an inherited value.
+	const own = Object.hasOwn(names, thread) ? names[thread] : undefined;
+	const name = typeof own === "string" && own ? own : `thread ${thread.slice(0, 8)}`;
 	return `<a href="/" data-thread="${esc(thread)}" data-testid="katy-job-thread" title="Open in the chat (thread ${esc(thread)})">${esc(name)}</a>`;
 }
 
@@ -177,7 +179,9 @@ function jobRow(j: Job, now: number, names: Record<string, string>, ahead: numbe
 			? clock(j.startedAt ?? j.createdAt, null, now, "running for")
 			: j.state === "queued"
 				? clock(j.createdAt, null, now, "waiting for")
-				: clock(j.startedAt ?? j.createdAt, j.endedAt, now, j.state === "done" ? "took" : "ran for");
+				: j.endedAt
+					? clock(j.startedAt ?? j.createdAt, j.endedAt, now, j.state === "done" ? "took" : "ran for")
+					: ""; // Finished with no finish time: no time at all, never one that ticks as if it ran still.
 	const where = j.state === "queued" ? (ahead ? `${ahead} ahead` : "next to start") : "";
 	const harness = j.harness ?? (j.state === "queued" ? "katydid's harness" : "");
 	const bits = [j.seat ? `<span data-testid="katy-job-seat" title="The roster seat it ${j.state === "running" ? "holds" : "held"}">as ${esc(j.seat)}</span>` : "", harness ? `<span class="hn" data-testid="katy-job-harness">${esc(harness)}</span>` : "", threadCell(j.thread, names), where ? `<span class="mute">${esc(where)}</span>` : ""].filter(Boolean).join(`<span class="dot" aria-hidden="true">·</span>`);
@@ -202,12 +206,13 @@ export function jobsSum(jobs: Jobs, now: number): { sum: string; hot: string } {
 /**
  * `/katy`'s Jobs: running first (longest running first), then queued in the order they start, then the latest finished
  * (done, failed, lost), newest first; each its state, title, harness, thread (a link that opens it in the chat) and time.
+ * `read` is when brij began reading the files (data-read): the page never draws a section read before the one it shows.
  * While a running job holds no roster seat (katydid's jobSeats off, or no seat was idle), a note says the Team may
  * show a name idle while a job runs.
  */
-export function jobsSection(jobs: Jobs, now: number, names: Record<string, string> = {}): string {
+export function jobsSection(jobs: Jobs, now: number, names: Record<string, string> = {}, read = now): string {
 	const { sum, hot } = jobsSum(jobs, now);
-	const wrap = (body: string) => `<section data-testid="katy-jobs"${sumAttrs(sum, hot)}>${body}</section>`;
+	const wrap = (body: string) => `<section data-testid="katy-jobs" data-read="${Math.floor(read)}"${sumAttrs(sum, hot)}>${body}</section>`;
 	if (!jobs.here)
 		return wrap(`<p class="mute" data-testid="katy-jobs-missing">katydid not running here: this hero has no <code>${esc(JOBS_DIR.join("/"))}</code> folder. Jobs show here once katydid local runs for it.</p>`);
 	if (!jobs.jobs.length) return wrap(`<p class="mute" data-testid="katy-jobs-none">No jobs yet: katydid lists each job Katy hands it here, as it is queued.</p>`);
@@ -238,7 +243,10 @@ export const JOBS_CSS = String.raw`
 /**
  * The Jobs section's script, in /katy's: each running or queued job's time ticks every JOBS_TICK_MS while the page
  * shows, and `window.brijJobs(html)` (brij's page, from its `jobs` event) redraws the section in place, its summary
- * into the pane's heading. An event that came before this script (katyShell's brijJobs) is drawn now.
+ * into the pane's heading. An event that came before this script (katyShell's brijJobs) is drawn now; one that comes
+ * before the section itself is kept in brijJobsEarly for brijFill. A section read before the one shown (data-read) is
+ * dropped, so a jobs event and the streamed section can come in either order. A focused thread link keeps its focus
+ * (the same job's), else the Jobs pane's heading takes it.
  */
 export const JOBS_JS = String.raw`
 (function () {
@@ -254,17 +262,43 @@ export const JOBS_JS = String.raw`
 		});
 	}
 	setInterval(tick, ${JOBS_TICK_MS});
+	function readAt(el) {
+		var v = el && el.getAttribute ? Number(el.getAttribute("data-read")) : NaN;
+		return isFinite(v) ? v : -Infinity;
+	}
+	function q(v) {
+		return typeof CSS !== "undefined" && CSS.escape ? CSS.escape(v) : String(v).replace(/["\\]/g, "\\$&");
+	}
 	window.brijJobs = function (html) {
 		if (typeof html !== "string") return;
 		var old = document.querySelector('[data-testid="katy-jobs"]');
+		if (!old) {
+			window.brijJobsEarly = html;
+			return;
+		}
+		window.brijJobsEarly = null;
 		var t = document.createElement("template");
 		t.innerHTML = html;
 		var fresh = t.content.querySelector('[data-testid="katy-jobs"]');
-		if (!old || !old.parentNode || !fresh) return;
+		if (!old.parentNode || !fresh || readAt(fresh) < readAt(old)) return;
+		var a = document.activeElement;
+		var had = a && old.contains && old.contains(a) && a.getAttribute ? a : null;
+		var thread = had && had.getAttribute("data-thread");
+		var row = thread && had.closest ? had.closest("[data-job]") : null;
+		var job = row && row.getAttribute("data-job");
 		old.parentNode.replaceChild(fresh, old);
+		if (had) {
+			var f = job ? fresh.querySelector('[data-job="' + q(job) + '"] [data-thread="' + q(thread) + '"]') : null;
+			if (!f && fresh.closest) {
+				var pane = fresh.closest("[data-pane]");
+				f = pane && pane.querySelector(".disc");
+			}
+			if (f && typeof f.focus === "function") f.focus({ preventScroll: true });
+		}
 		tick();
 		if (typeof window.brijSum === "function") window.brijSum("jobs");
 	};
+	window.brijJobs.live = true;
 	var early = window.brijJobsEarly;
 	window.brijJobsEarly = null;
 	if (typeof early === "string") window.brijJobs(early);

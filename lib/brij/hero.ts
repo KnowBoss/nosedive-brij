@@ -6,6 +6,8 @@ import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 export class BrijError extends Error {
 	readonly code: string;
 	readonly status: number;
+	/** What katy says about a refusal besides its message (where a secret is, never its value). */
+	details?: Record<string, unknown>;
 	constructor(message: string, code: string, status = 400) {
 		super(message);
 		this.code = code;
