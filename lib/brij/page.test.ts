@@ -2049,6 +2049,31 @@ test("/katy says what a busy agent is on: Katy's task and its brief's line, expa
 	assert.doesNotThrow(() => new Function(KATY_JS));
 });
 
+test("/katy's Team: a seat a katydid job holds shows busy with the job's title, harness and thread link, live as on load", async () => {
+	const { poolView } = await import("./agents.ts");
+	const now = Date.parse("2026-12-28T18:30:00Z");
+	const agents = poolView("/nowhere", {
+		roster: [
+			{ name: "lena-hart", busy: true, activeAt: "2026-12-28T18:20:00Z", worktree: null, unplaced: false, started: { description: "build: jobs fill <seats>", type: "katydid-job", agentId: "j-1", since: "2026-12-28T18:20:00Z", job: { id: "j-1", title: "build: jobs fill <seats>", thread: "thr-seats", harness: "codex", pid: 4242 } } },
+			{ name: "tess-ashby", busy: true, activeAt: null, worktree: null, started: { description: "audit", type: "katydid-job", agentId: "j-2", since: "2026-12-28T18:25:00Z", job: { id: "j-2", title: "audit", thread: "bad thread id!", harness: "claude", pid: 4242 } } },
+			{ name: "bo-reed", busy: false, activeAt: null, worktree: null, started: null },
+		],
+	});
+	assert.deepEqual(agents[0]!.task, { title: "build: jobs fill <seats>", brief: "", type: "katydid-job", since: "2026-12-28T18:20:00Z", job: { id: "j-1", thread: "thr-seats", harness: "codex" } });
+	assert.equal(agents[1]!.task?.job?.thread, null, "a thread id brij can't link is dropped");
+	const names = { "thr-seats": "Jobs fill seats" };
+	for (const html of [katyPage({ why: null, agents }, now, "n", null, false, null, null, [], names), poolSection({ why: null, agents }, now, false, names)]) {
+		const card = (name: string) => html.slice(html.indexOf(`data-agent="${name}"`), html.indexOf("</li>", html.indexOf(`data-agent="${name}"`)));
+		const lena = card("lena-hart");
+		assert.ok(lena.includes('data-busy="true"') && lena.includes('<span class="st">busy</span>'));
+		assert.ok(lena.includes('data-testid="katy-seat-job" data-job="j-1"><span class="ttl">build: jobs fill &lt;seats&gt;</span>'), "the job's title, escaped");
+		assert.ok(lena.includes('<span class="hn">codex</span>') && lena.includes("katydid job, started 10 min ago"));
+		assert.ok(lena.includes('<a href="/" data-thread="thr-seats" data-testid="katy-seat-thread" title="Open in the chat (thread thr-seats)">Jobs fill seats</a>'), "its thread by its chat name, a link the page opens in the chat");
+		assert.ok(!lena.includes("katy-note") && !lena.includes("katy-task\""), "no subagent disclosure, no details-arrive note");
+		assert.ok(card("tess-ashby").includes('<span class="mute">no thread</span>'));
+	}
+});
+
 // A switch's thread is filed under its target. The latest one shows in every effort while it
 // runs or after it failed (the check on #11: the pilot sees katy's word); a ready one, or an older one, never leaks.
 test("a switch's thread: the latest in flight or failed shows in every effort; a settled or older one only under its target", () => {

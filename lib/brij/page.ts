@@ -3,7 +3,7 @@
 // Kept as String.raw so the client's regexes stay as written; the client avoids backticks and "${".
 
 import { NEW_EFFORT, PARKED_SWEEP_WEIGHT, SWEEP_MAX, TITLE_MAX } from "./chat.ts";
-import { AGENT_NAME, findWorkWhy, prLabel, repoName, rosterFull, suggestName, type Pool, type PoolAgent, type PoolDoc } from "./agents.ts";
+import { AGENT_NAME, findWorkWhy, prLabel, repoName, rosterFull, suggestName, type Pool, type PoolAgent, type PoolDoc, type PoolJob, type PoolTask } from "./agents.ts";
 import { brainHref, brainLabel, type BrainRow, type Brains, LEFTOVER_TITLE, ORPHANED_TITLE, size } from "./brains.ts";
 import { THREAD_NAME } from "./thread-name.ts";
 import { NO_THREAD_YET, type ThreadChoice, threadLabel, type WatchRow, type Watches, watchLabel, watchThreadName } from "./watches.ts";
@@ -5749,15 +5749,28 @@ function poolDoc(d: PoolDoc, kind: "feat" | "dive"): string {
  * line clipped under it, the row expanding for the whole line, its type and start; and, until a worktree or PR lands,
  * a quiet note that details arrive as it reports back.
  */
-function poolTask(a: PoolAgent, now: number): string {
+function poolTask(a: PoolAgent, now: number, names: Record<string, string> = {}): string {
 	if (!a.busy) return "";
 	const t = a.task;
+	if (t?.job) return jobTask(a.name, t, t.job, now, names);
 	const started = t ? [t.type ? `${t.type} subagent` : "subagent", t.since ? `started by Katy ${ago(t.since, now)}` : "started by Katy"].join(", ") : "";
 	const task = t
 		? `<details class="task" data-task="${esc(a.name)}" data-testid="katy-task"><summary><span class="ttl">${esc(t.title)}</span>${t.brief ? `<span class="brief" data-testid="katy-brief">${esc(t.brief)}</span>` : ""}</summary><p class="more mute">${esc(started)}. Only this line of Katy's brief is kept; the rest stays between Katy and the agent.</p></details>`
 		: "";
 	const note = !a.worktree && !a.pr ? `<p class="note mute" data-testid="katy-note">${t ? "Details arrive as it reports back." : "Katy hasn't said what it's on: details arrive as it reports back."}</p>` : "";
 	return task + note;
+}
+/**
+ * A seat a katydid local job holds (katy-rpc 1.30.0): "job" and the job's title, its harness, how long it has run, and its
+ * brij thread by the name the chat shows it, a link that opens it in the chat (`no thread` when it has none). No
+ * "details arrive" note: a job reports through its thread and Katy's handoff, never katy:agent --worktree.
+ */
+function jobTask(name: string, t: PoolTask, job: PoolJob, now: number, names: Record<string, string>): string {
+	const thread = job.thread
+		? `<a href="/" data-thread="${esc(job.thread)}" data-testid="katy-seat-thread" title="Open in the chat (thread ${esc(job.thread)})">${esc(names[job.thread] ?? `thread ${job.thread.slice(0, 8)}`)}</a>`
+		: `<span class="mute">no thread</span>`;
+	const bits = [job.harness ? `<span class="hn">${esc(job.harness)}</span>` : "", t.since ? `<span class="mute">katydid job, started ${esc(ago(t.since, now))}</span>` : `<span class="mute">katydid job</span>`, thread].filter(Boolean).join(` <span aria-hidden="true">·</span> `);
+	return `<div class="task" data-task="${esc(name)}" data-testid="katy-seat-job" data-job="${esc(job.id)}"><span class="ttl">${esc(t.title)}</span><p class="more">${bits}</p></div>`;
 }
 /** How long since `iso`, from `now`, short for a chip: "<1m", "4m", "3h", "2d" (or "" when it doesn't parse), as `ago` counts. */
 export function shortAge(iso: string | null, now: number): string {
@@ -5821,7 +5834,7 @@ function staleNote(a: PoolAgent, now: number): string {
 	const id = `katy-stale-${esc(a.name)}`;
 	return `<p class="note mute" id="${id}" role="note" aria-labelledby="${id}" data-testid="katy-stale-wait" title="${esc(tip)}">wait went stale: ${esc(w.what)}${tickingAge(w.at, now, "note")}${sr}</p>`;
 }
-function poolAgent(a: PoolAgent, now: number, canFire = false): string {
+function poolAgent(a: PoolAgent, now: number, canFire = false, names: Record<string, string> = {}): string {
 	const rows: string[] = [];
 	if (a.worktree) rows.push(`<dt>worktree</dt><dd><code>${esc(a.worktree)}</code></dd>`);
 	if (a.repo) rows.push(`<dt>repo</dt><dd><code title="${esc(a.repo)}">${esc(repoName(a.repo))}</code></dd>`);
@@ -5830,7 +5843,7 @@ function poolAgent(a: PoolAgent, now: number, canFire = false): string {
 	if (a.feat) rows.push(`<dt>feat</dt><dd>${poolDoc(a.feat, "feat")}</dd>`);
 	if (a.dive) rows.push(`<dt>dive</dt><dd>${poolDoc(a.dive, "dive")}</dd>`);
 	const when = a.busy ? [a.since ? `since ${ago(a.since, now)}` : "", a.activeAt ? `active ${ago(a.activeAt, now)}` : ""].filter(Boolean).join(", ") : "";
-	return `<li class="agent ${a.busy ? "busy" : "idle"}" data-testid="katy-agent" data-agent="${esc(a.name)}" data-busy="${a.busy}"><div class="head"><span class="name">${esc(a.name)}</span><span class="st">${a.busy ? "busy" : "idle"}</span>${waitChip(a, now)}${a.blocked ? `<span class="st blocked" data-testid="katy-blocked" title="Its approval card has waited since ${esc(ago(a.blocked.since, now))}: it waits for you; in Tidy katy fills a free slot meanwhile">blocked</span>` : ""}${!a.busy && canFire ? `<button type="button" class="fire" data-testid="katy-fire" data-fire="${esc(a.name)}" aria-label="Fire ${esc(a.name)}">Fire</button>` : ""}${when ? `<span class="when">${esc(when)}</span>` : ""}</div>${staleNote(a, now)}${poolTask(a, now)}${rows.length ? `<dl>${rows.join("")}</dl>` : ""}</li>`;
+	return `<li class="agent ${a.busy ? "busy" : "idle"}" data-testid="katy-agent" data-agent="${esc(a.name)}" data-busy="${a.busy}"><div class="head"><span class="name">${esc(a.name)}</span><span class="st">${a.busy ? "busy" : "idle"}</span>${waitChip(a, now)}${a.blocked ? `<span class="st blocked" data-testid="katy-blocked" title="Its approval card has waited since ${esc(ago(a.blocked.since, now))}: it waits for you; in Tidy katy fills a free slot meanwhile">blocked</span>` : ""}${!a.busy && canFire ? `<button type="button" class="fire" data-testid="katy-fire" data-fire="${esc(a.name)}" aria-label="Fire ${esc(a.name)}">Fire</button>` : ""}${when ? `<span class="when">${esc(when)}</span>` : ""}</div>${staleNote(a, now)}${poolTask(a, now, names)}${rows.length ? `<dl>${rows.join("")}</dl>` : ""}</li>`;
 }
 
 /**
@@ -5929,7 +5942,7 @@ export function watchesSection(watches: Watches | null, threads: ThreadChoice[],
  */
 export function katyPage(pool: Pool = { agents: null, why: "brij hasn't read katy's agents yet" }, now = Date.now(), nonce = "", session: KatySession | null = null, serving = session !== null, brains: Brains | null = null, watches: Watches | null = null, threads: ThreadChoice[] = [], chatNames: Record<string, string> = {}, newThread = false, review: ApprovalReview = null, wait: ApproveWait = null, jobs: Jobs = { here: false }): string {
 	const body: Record<KatySlot, string> = {
-		pool: poolSection(pool, now, serving),
+		pool: poolSection(pool, now, serving, chatNames),
 		jobs: jobsSection(jobs, now, chatNames),
 		prefs: katyPrefs(review, wait),
 		watches: orEmpty("watches", watchesSection(watches, threads, now, chatNames, newThread)),
@@ -6043,7 +6056,7 @@ export function katyFill(nonce: string, key: KatySlot, html: string): string {
 }
 
 /** `/katy`'s pool: katy's session's roster (katy:agents), with Find work, Hire, Fire and Roster full. */
-export function poolSection(pool: Pool, now: number, serving: boolean): string {
+export function poolSection(pool: Pool, now: number, serving: boolean, chatNames: Record<string, string> = {}): string {
 	let body: string;
 	const names = pool.agents?.map((a) => a.name) ?? [];
 	const hire = pool.agents
@@ -6066,7 +6079,7 @@ export function poolSection(pool: Pool, now: number, serving: boolean): string {
 			: pool.limit === "soft"
 				? `<p class="full" data-testid="katy-full" role="status">Roster full: every agent is busy; new subagents run without a roster name until one is free.</p>`
 				: `<p class="full" data-testid="katy-full" role="status">Roster full: hire one or wait. Every agent is busy, so katy starts no new subagent until one is free.</p>`;
-		body = `${find}${hire}${full}<p class="mute" data-testid="katy-limit">${n} ${n === 1 ? "agent" : "agents"}, ${busy} busy: katy runs up to ${n} at once (hiring adds one, firing takes one off).</p><ul class="agents">${pool.agents.map((a) => poolAgent(a, now, n > 1)).join("")}</ul>`;
+		body = `${find}${hire}${full}<p class="mute" data-testid="katy-limit">${n} ${n === 1 ? "agent" : "agents"}, ${busy} busy: katy runs up to ${n} at once (hiring adds one, firing takes one off).</p><ul class="agents">${pool.agents.map((a) => poolAgent(a, now, n > 1, chatNames)).join("")}</ul>`;
 	}
 	const { sum, hot } = poolSum(pool);
 	return `<section data-testid="katy-pool"${sumAttrs(sum, hot)}>${body}</section>`;
