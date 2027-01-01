@@ -56,8 +56,10 @@ export type ServeOpts = {
 	port?: number;
 	out: (line: string) => void;
 	err: (line: string) => void;
-	/** How often the state is pushed again and pings go out, in ms. */
+	/** How often the state is pushed again, in ms. */
 	pollMs?: number;
+	/** How often pings go out, in ms (default 5 s). A page that asks for slow ones gets every fourth. */
+	pingMs?: number;
 	/**
 	 * The cape's own checkout, whose last commit touching it is brij's version (default: the hero's newest brij build's
 	 * source, else the checkout this code runs from); `checkMs` is how often it looks for newer commits there (default 60 s).
@@ -386,6 +388,8 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 	}, opts.pins);
 	const since = now();
 	const clients = new Set<ServerResponse>();
+	// The pages that wait long enough for slow pings. One from before brij offered them calls 12 quiet seconds a lost connection.
+	const slowPings = new WeakSet<ServerResponse>();
 	let stateJson = "";
 	let port = 0;
 	const cookie = () => `brij_t_${port}`;
@@ -1164,6 +1168,7 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 			// The first page open: katy sends the cards afresh (its `hello` with approvals), so wait for that list.
 			if (clients.size === 0) approvalsKnown = false;
 			clients.add(res);
+			if (url.searchParams.get("ping") === "slow") slowPings.add(res);
 			katy.setShowing(true);
 			// A page that (re)loads reads katy's efforts again: a failed first read, or a switch katy ran meanwhile, shows.
 			if (katy.link().state === "ready") effortsSoon();
@@ -1543,7 +1548,11 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 		checkDay();
 		refresh();
 	}, opts.pollMs ?? 5000));
-	timers.push(setInterval(() => send("ping", { at: now() }), 5000));
+	let pings = 0;
+	timers.push(setInterval(() => {
+		const all = pings++ % 4 === 0;
+		send("ping", { at: now() }, [...clients].filter((c) => all || !slowPings.has(c)));
+	}, opts.pingMs ?? 5000));
 	timers.push(setInterval(checkUpdate, opts.version?.checkMs ?? 60_000));
 	pins.start();
 	// Unsent attachments go after a day: images no message names.

@@ -5145,7 +5145,7 @@ function connect() {
 	if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
 	if (es) { es.close(); es = null; }
 	if (S.conn !== "disconnected") S.conn = "connecting";
-	var src = new EventSource("/api/events");
+	var src = new EventSource("/api/events?ping=slow");
 	es = src;
 	src.onopen = function () { if (es === src) { up(); renderHeader(); } };
 	src.addEventListener("state", function (ev) { if (es !== src) return; S.brij = JSON.parse(ev.data).brij; up(); liveRender(); });
@@ -5204,7 +5204,7 @@ function retryNow() {
 	connect();
 }
 setInterval(function () {
-	if (connected() && Date.now() - S.lastPing > 12000) lost("no word from brij for 12 s");
+	if (connected() && Date.now() - S.lastPing > 50000) lost("no word from brij for 50 s");
 	if (!connected()) renderHeader();
 	if (S.approvals.length) renderApprovals();
 	if (S.messages.some(function (m) { return m.state === "held" || m.state === "sent" || m.state === "queued"; })) liveFeed();

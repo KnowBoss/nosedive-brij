@@ -80,10 +80,10 @@ test("page: lost brij shows one full-width strip above the header, the header un
 	renderHeader();
 	const strip = $("connstrip"), conn = $("conn"), bar = $("bar");
 	assert.deepEqual([strip.hidden, conn.kids, bar.className], [true, [], "ok"], "connected and listening: no strip, nothing spelled out in the header");
-	Object.assign(S, { conn: "disconnected", attempt: 3, nextAt: Date.now() + 3500, why: "no word from brij for 12 s", outbox: [{}] });
+	Object.assign(S, { conn: "disconnected", attempt: 3, nextAt: Date.now() + 3500, why: "no word from brij for 50 s", outbox: [{}] });
 	made.length = 0;
 	renderHeader();
-	const detail = "no word from brij for 12 s; reconnecting in 4 s (attempt 3); messages wait here until then";
+	const detail = "no word from brij for 50 s; reconnecting in 4 s (attempt 3); messages wait here until then";
 	assert.equal(strip.hidden, false, "disconnected: the strip shows");
 	assert.deepEqual([$("connmsg").textContent, $("conndetail").textContent], ["disconnected: commands won't be heard", detail]);
 	assert.equal($("conntext").title, `disconnected: commands won't be heard; ${detail}`, "the full text is the tooltip");
