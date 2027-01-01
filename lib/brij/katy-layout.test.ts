@@ -88,11 +88,11 @@ function parse(html: string, into: El): El {
 
 let doc: ReturnType<typeof frame>["document"];
 /** A /katy with its panes (each slot holding `bodies[slot]`), this browser's storage, and the layout's script run. */
-function frame(stored: Record<string, string> = {}, bodies: Record<string, string> = {}, opts: { storageThrows?: boolean } = {}) {
+function frame(stored: Record<string, string> = {}, bodies: Record<string, string> = {}, opts: { storageThrows?: boolean; provider?: string } = {}) {
 	const body = new El("body");
 	const reset = parse('<button type="button" class="lay" id="resetlayout" hidden>Reset layout</button>', new El("div")).children[0]!;
 	body.appendChild(reset);
-	parse(katyPanes((p) => `<div class="slot" id="slot-${p.slot}">${bodies[p.slot] ?? ""}</div>`), body);
+	parse(katyPanes((p) => `<div class="slot" id="slot-${p.slot}">${bodies[p.slot] ?? ""}</div>`, opts.provider), body);
 	const store = { ...stored };
 	const localStorage = {
 		getItem: (k: string) => { if (opts.storageThrows) throw new Error("denied"); return store[k] ?? null; },
@@ -297,4 +297,22 @@ test("katy summaries: Team counts busy and idle with waiting, blocked and roster
 	assert.match(html, /<section data-testid="katy-prefs" data-sum="Katy reviews cards · sound off"><h3 class="sub" data-testid="katy-prefs-cards">Approval cards<\/h3><div class="pref" data-pref-sum="Katy reviews cards"><div data-testid="katy-review">/);
 	assert.ok(html.indexOf('data-pane="team"') < html.indexOf('data-pane="jobs"') && html.indexOf('data-pane="jobs"') < html.indexOf('data-pane="prefs"') && html.indexOf('data-pane="prefs"') < html.indexOf('data-pane="watches"') && html.indexOf('data-pane="watches"') < html.indexOf('data-pane="brains"'));
 	assert.ok(html.indexOf("</main>") < html.indexOf("brijSum = function"), "the layout's script after the panes");
+});
+
+test("the Provider pane, where katydid runs Katy: first, folds and moves and is remembered; elsewhere the layout never knows it", () => {
+	const provider = '<section data-sum="Claude" data-hot="Weekly limit 92% used"></section>';
+	const KEPT = { v: 1, order: ["jobs", "team", "prefs", "watches", "brains"], closed: ["prefs"] };
+	const f = frame({ [`${LAYOUT_KEY}4123`]: JSON.stringify(KEPT) }, {}, { provider });
+	assert.deepEqual(f.order(), ["provider", "jobs", "team", "prefs", "watches", "brains"], "a layout kept before it: added on top");
+	assert.equal(f.el("provider", ".sum").textContent, "Claude · Weekly limit 92% used");
+	f.el("provider", ".disc").fire("click");
+	assert.equal(f.open("provider"), false);
+	f.el("provider", ".mv.down").fire("click");
+	assert.deepEqual(f.saved(), { v: 1, order: ["jobs", "provider", "team", "prefs", "watches", "brains"], closed: ["provider", "prefs"] });
+	const again = frame(f.store, {}, { provider });
+	assert.deepEqual([again.order(), again.open("provider")], [f.order(), false]);
+	assert.equal(frame({}, {}, { provider }).reset.hidden, true, "its first place is the default");
+	const without = frame({ [`${LAYOUT_KEY}4123`]: JSON.stringify(KEPT) });
+	assert.deepEqual(without.order(), KEPT.order);
+	assert.equal(frame().reset.hidden, true);
 });

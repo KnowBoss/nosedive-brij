@@ -20,7 +20,9 @@ export const KATY_PANES = [
 	{ key: "watches", slot: "watches", title: "PR watches", label: "Katy's PR watches", shut: false, always: false },
 	{ key: "brains", slot: "brains", title: "Brains", label: "Katy's brains", shut: false, always: false },
 ] as const;
-export type KatyPane = (typeof KATY_PANES)[number];
+/** Who Katy thinks with (provider.ts): a pane above the others, drawn only where katydid runs her, so no one else's layout knows it. */
+export const PROVIDER_PANE = { key: "provider", slot: "provider", title: "Provider", label: "Katy's provider", shut: false, always: false } as const;
+export type KatyPane = (typeof KATY_PANES)[number] | typeof PROVIDER_PANE;
 
 /** Where this browser keeps the layout: one key per hero, by brij's port (as `brij-tabs-`, `brij-left-`, `brij-view-`). */
 export const LAYOUT_KEY = "brij-katy-layout-";
@@ -42,9 +44,10 @@ export function katyPane(p: KatyPane, body: string): string {
 	return `<section class="pane${open ? "" : " shut"}" data-pane="${p.key}" data-slot="${p.slot}" data-title="${esc(p.title)}" data-testid="katy-pane-${p.key}" aria-labelledby="h-${p.key}"><div class="phead"><h2><button type="button" class="disc" id="h-${p.key}" aria-expanded="${open}" aria-controls="b-${p.key}" data-testid="katy-disc-${p.key}">${TRIANGLE}${esc(p.title)}</button></h2><span class="sum mute${p.always ? " always" : ""}" id="sum-${p.key}" data-testid="katy-sum-${p.key}"></span><span class="tools"><button type="button" class="mv up" aria-label="Move ${esc(p.title)} up" data-testid="katy-up-${p.key}">&#8593;</button><button type="button" class="mv down" aria-label="Move ${esc(p.title)} down" data-testid="katy-down-${p.key}">&#8595;</button><span class="grip" title="Drag to move ${esc(p.title)}" aria-hidden="true" data-testid="katy-grip-${p.key}">&#10303;</span></span></div><div class="pbody" id="b-${p.key}"${open ? "" : " hidden"}>${body}</div></section>`;
 }
 
-/** The panes, each around the body `bodyOf` gives its slot, then the move announcer. */
-export function katyPanes(bodyOf: (p: KatyPane) => string): string {
-	return `<main id="panes">\n${KATY_PANES.map((p) => katyPane(p, bodyOf(p))).join("\n")}\n</main><span class="sr" id="movesay" role="status" aria-live="polite" data-testid="katy-movesay"></span>`;
+/** The panes, each around the body `bodyOf` gives its slot, then the move announcer. `provider` (its section, "" for none) goes first. */
+export function katyPanes(bodyOf: (p: (typeof KATY_PANES)[number]) => string, provider = ""): string {
+	const first = provider ? `${katyPane(PROVIDER_PANE, `<div class="slot" id="slot-provider">${provider}</div>`)}\n` : "";
+	return `<main id="panes">\n${first}${KATY_PANES.map((p) => katyPane(p, bodyOf(p))).join("\n")}\n</main><span class="sr" id="movesay" role="status" aria-live="polite" data-testid="katy-movesay"></span>`;
 }
 
 
@@ -114,7 +117,8 @@ export const KATY_LAYOUT_JS = String.raw`
 (function () {
 	var box = document.getElementById("panes"), say = document.getElementById("movesay"), reset = document.getElementById("resetlayout");
 	if (!box) return;
-	var KEYS = ${JSON.stringify(KATY_PANES.map((p) => p.key))}, SHUT = ${JSON.stringify(KATY_PANES.filter((p) => p.shut).map((p) => p.key))};
+	// Only the panes this page has: the Provider one isn't on every hero's.
+	var KEYS = ${JSON.stringify([PROVIDER_PANE, ...KATY_PANES].map((p) => p.key))}.filter(pane), SHUT = ${JSON.stringify(KATY_PANES.filter((p) => p.shut).map((p) => p.key))};
 	var STORE = ${JSON.stringify(LAYOUT_KEY)} + location.port;
 	function panes() { return Array.prototype.slice.call(box.children).filter(function (p) { return p.getAttribute("data-pane") !== null; }); }
 	function key(p) { return p.getAttribute("data-pane"); }
