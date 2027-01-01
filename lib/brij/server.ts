@@ -1336,7 +1336,8 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 			try {
 				const now = await askSwitch(main, b.harness);
 				providerLive.poke();
-				return json(res, 200, { active: now.active, switching: now.switching });
+				// With the section as it is now: the page may have missed an event.
+				return json(res, 200, { active: now.active, switching: now.switching, html: providerSection(now, Date.now()) });
 			} catch (e) {
 				if (e instanceof SwitchRefused) return json(res, 409, { error: e.message, code: e.code });
 				return json(res, 500, { error: (e as Error).message, code: "failed" });
