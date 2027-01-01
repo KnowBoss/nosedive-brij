@@ -1,6 +1,7 @@
 import { type FSWatcher, existsSync, watch } from "node:fs";
 import { readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { sumAttrs } from "./katy-layout.ts";
 
 // Who Katy thinks with (katydid's harnesses.json): `katydid wake` keeps one file while she is awake, naming who is Katy,
 // who else is signed in on her home and how much of each plan is used. `/katy` shows it at its top, with a button to
@@ -159,11 +160,14 @@ function row(r: ProviderRow, p: Providers, now: number): string {
 export function providerSection(p: Providers | null, now: number): string {
 	if (!p) return "";
 	const say = p.switching ? `Moving Katy to ${LABEL[p.switching]}. She finishes what she's doing first; messages wait for her.` : p.refused ? `${LABEL[p.refused.harness]} couldn't take over, so Katy stays on ${LABEL[p.active]}: ${p.refused.why}` : "";
-	return `<section class="provs" data-testid="katy-provider" aria-labelledby="h-provider"><h2 id="h-provider">Provider</h2><ul>${p.rows.map((r) => row(r, p, now)).join("")}</ul><p class="say${p.refused && !p.switching ? " bad" : ""}" id="switchsay" role="status" data-testid="katy-switch-say">${esc(say)}</p></section>`;
+	// The heading's words while the pane is shut: who is Katy, and what wants the pilot.
+	const near = p.rows.find((r) => r.harness === p.active)?.limits.filter((l) => l.usedPercent >= PROVIDER_WARN_PERCENT && !(l.resetsAt && Date.parse(l.resetsAt) <= now)) ?? [];
+	const hot = p.switching ? "" : p.refused ? `${LABEL[p.refused.harness]} couldn't take over` : near.map((l) => `${l.name} ${Math.round(l.usedPercent)}% used`).join(", ");
+	return `<section class="provs" data-testid="katy-provider"${sumAttrs(p.switching ? `moving to ${LABEL[p.switching]}` : LABEL[p.active], hot)}><ul>${p.rows.map((r) => row(r, p, now)).join("")}</ul><p class="say${p.refused && !p.switching ? " bad" : ""}" id="switchsay" role="status" data-testid="katy-switch-say">${esc(say)}</p></section>`;
 }
 
 export const PROVIDER_CSS = String.raw`
-.provs{margin:0 0 14px}.provs h2{font-size:15px;margin:0 0 6px}.provs ul{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.provs ul{list-style:none;margin:0;padding:0;display:grid;gap:6px}
 .prov{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:7px 12px;min-width:0}.prov.on{border-color:var(--ok)}
 .prov .head{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center}.prov .head button{margin-left:auto}
 .prov .st{font-size:12px;border-radius:9px;padding:0 7px;border:1px solid var(--line);color:var(--mute)}.prov.on .st{color:var(--ok);border-color:var(--ok)}
@@ -174,7 +178,8 @@ export const PROVIDER_CSS = String.raw`
 
 /**
  * The section's script, in /katy's. Its button asks brij's page (`brijSwitch`, which holds the page's key), and
- * `brijProvider(html)`, from brij's `provider` event, redraws it in place, keeping the focus on its button.
+ * `brijProvider(html)`, from brij's `provider` event, redraws it in place, keeping the focus on its button. Katydid going
+ * to sleep hides the pane; on a page drawn without one, the next reload brings it.
  */
 export const PROVIDER_JS = String.raw`
 (function () {
@@ -184,6 +189,9 @@ export const PROVIDER_JS = String.raw`
 		if (typeof html !== "string") return;
 		var a = document.activeElement, to = a && slot.contains(a) ? a.getAttribute("data-switch") : null;
 		slot.innerHTML = html;
+		var pane = slot.closest("[data-pane]");
+		if (pane) pane.hidden = !html;
+		if (typeof window.brijSum === "function") window.brijSum("provider");
 		var b = to && (slot.querySelector('[data-switch="' + to + '"]:not([disabled])') || slot.querySelector("[data-switch]:not([disabled])"));
 		if (b) b.focus({ preventScroll: true });
 	};

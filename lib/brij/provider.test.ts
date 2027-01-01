@@ -41,6 +41,11 @@ test("the section: who is Katy, each one's usage, a button for the other; nothin
 	assert.match(html, /<li class="hot"><span>Weekly limit<\/span><meter[^>]*value="92"[^>]*>92%<\/meter><span>92% used<\/span><span class="mute">resets in 3h<\/span>/);
 	assert.match(html, /has reset since the last check/, "a limit past its reset never shows the old figure");
 	assert.ok(!html.includes("26% used"));
+	const sum = (extra: Record<string, unknown>) => /data-sum="([^"]*)"(?: data-hot="([^"]*)")?/.exec(providerSection(providersOf(status(extra)), NOW))!.slice(1);
+	assert.deepEqual(sum({}), ["Claude", "Weekly limit 92% used"]);
+	assert.deepEqual(sum({ active: "codex" }), ["Codex", undefined], "a limit past its reset warns of nothing");
+	assert.deepEqual(sum({ switching: "codex" }), ["moving to Codex", undefined]);
+	assert.deepEqual(sum({ refused: { harness: "codex", why: "limit" } }), ["Claude", "Codex couldn&#39;t take over"]);
 	assert.match(html, /data-switch="codex"[^>]*title="Katy starts a new Codex session">Switch to Codex</);
 	assert.ok(!html.includes('data-switch="claude"'));
 	const moving = providerSection(providersOf(status({ switching: "codex" })), NOW);
@@ -91,18 +96,24 @@ test("the watcher pokes for its two files, also once the folder is made", async 
 
 test("/katy's script: a click asks brij's page, a refusal shows, and a redraw keeps the focus", async () => {
 	const slot: Record<string, unknown> & { html: string } = { html: "" };
+	const pane = { hidden: false };
+	const sums: string[] = [];
 	let click: (ev: unknown) => void = () => undefined;
 	const focused: string[] = [];
 	const button = { disabled: false, getAttribute: () => "codex", closest: () => button, focus: () => focused.push("codex") };
 	const say = { textContent: "" };
 	Object.defineProperty(slot, "innerHTML", { set: (v: string) => (slot.html = v) });
-	Object.assign(slot, { contains: (n: unknown) => n === button, querySelector: () => button, addEventListener: (_: string, f: typeof click) => (click = f) });
+	Object.assign(slot, { closest: () => pane, contains: (n: unknown) => n === button, querySelector: () => button, addEventListener: (_: string, f: typeof click) => (click = f) });
 	const document = { activeElement: button, getElementById: (id: string) => (id === "slot-provider" ? slot : say) };
 	const calls: string[] = [];
-	const window: Record<string, unknown> = { brijProviderEarly: "<early>", parent: { brijSwitch: async (to: string) => (calls.push(to), { ok: false, error: "no seat" }) } };
+	const window: Record<string, unknown> = { brijProviderEarly: "<early>", brijSum: (k: string) => sums.push(k), parent: { brijSwitch: async (to: string) => (calls.push(to), { ok: false, error: "no seat" }) } };
 	new Function("window", "document", PROVIDER_JS)(window, document);
 	assert.equal(slot.html, "<early>", "an event from before the script is drawn");
-	assert.deepEqual(focused, ["codex"]);
+	assert.deepEqual([focused, sums, pane.hidden], [["codex"], ["provider"], false]);
+	(window.brijProvider as (h: string) => void)("");
+	assert.equal(pane.hidden, true, "katydid asleep: no empty pane");
+	(window.brijProvider as (h: string) => void)("<back>");
+	assert.equal(pane.hidden, false);
 	click({ target: button });
 	assert.equal(button.disabled, true);
 	await new Promise((r) => setImmediate(r));
@@ -117,7 +128,7 @@ test("over brij: a hero without katydid sees no section; with it, the page alone
 	await withServer(async (s, _t, dir) => {
 		const auth = { "x-brij-token": s.token };
 		const katy = async () => (await call(s.port, "GET", "/katy", auth)).body;
-		assert.ok((await katy()).includes('<div id="slot-provider"></div>'));
+		assert.ok((await katy()).includes('data-pane="team"') && !(await katy()).includes('data-pane="provider"'), "no pane at all");
 		const key = JSON.parse((await call(s.port, "GET", "/", auth)).body.match(/var APPROVER = ("[^"]*");/)![1]!) as string;
 		const same = { ...auth, origin: `http://localhost:${s.port}`, "sec-fetch-site": "same-origin", "sec-fetch-mode": "cors" };
 		const ask = (harness: string, headers: Record<string, string> = same) => call(s.port, "POST", "/api/provider-switch", headers, { harness, key });
