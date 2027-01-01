@@ -314,5 +314,15 @@ test("the Provider pane, where katydid runs Katy: first, folds and moves and is 
 	assert.equal(frame({}, {}, { provider }).reset.hidden, true, "its first place is the default");
 	const without = frame({ [`${LAYOUT_KEY}4123`]: JSON.stringify(KEPT) });
 	assert.deepEqual(without.order(), KEPT.order);
+	// Asleep: a page with no Provider, or one that hid it, keeps its place and state through other changes.
+	const asleep = frame(f.store);
+	asleep.el("brains", ".disc").fire("click");
+	assert.deepEqual(asleep.saved(), { v: 1, order: ["jobs", "provider", "team", "prefs", "watches", "brains"], closed: ["prefs", "brains", "provider"] });
+	const live = frame({}, {}, { provider });
+	live.pane("provider").hidden = true;
+	(live.window.brijSum as (k: string) => void)("provider");
+	assert.deepEqual([live.el("team", ".mv.up").disabled, live.reset.hidden], [true, true], "the first one shown can't go up past a hidden one");
+	live.el("team", ".mv.down").fire("click");
+	assert.match(live.say(), /moved to 2 of 5/);
 	assert.equal(frame().reset.hidden, true);
 });

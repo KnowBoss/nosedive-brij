@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { join } from "node:path";
 import { test } from "node:test";
-import { page } from "./page.ts";
+import { katyShell, page } from "./page.ts";
 import { askSwitch, PROVIDER_JS, providerSection, providersOf, readProviders, watchProviders } from "./provider.ts";
 import { call, tempDir, until, withServer } from "./test-hero.ts";
 
@@ -44,17 +44,17 @@ test("the section: who is Katy, each one's usage, a button for the other; nothin
 	const sum = (extra: Record<string, unknown>) => /data-sum="([^"]*)"(?: data-hot="([^"]*)")?/.exec(providerSection(providersOf(status(extra)), NOW))!.slice(1);
 	assert.deepEqual(sum({}), ["Claude", "Weekly limit 92% used"]);
 	assert.deepEqual(sum({ active: "codex" }), ["Codex", undefined], "a limit past its reset warns of nothing");
-	assert.deepEqual(sum({ switching: "codex" }), ["moving to Codex", undefined]);
-	assert.deepEqual(sum({ refused: { harness: "codex", why: "limit" } }), ["Claude", "Codex couldn&#39;t take over"]);
+	assert.deepEqual(sum({ switching: "codex" }), ["Claude, moving to Codex", "Weekly limit 92% used"]);
+	assert.deepEqual(sum({ refused: { harness: "codex", why: "limit" } }), ["Claude", "Codex couldn&#39;t take over, Weekly limit 92% used"]);
 	assert.match(html, /data-switch="codex"[^>]*title="Katy starts a new Codex session">Switch to Codex</);
 	assert.ok(!html.includes('data-switch="claude"'));
 	const moving = providerSection(providersOf(status({ switching: "codex" })), NOW);
-	assert.match(moving, /data-switch="codex"[^>]* disabled>/);
+	assert.match(moving, /data-switch="codex"[^>]* disabled data-off>/, "off, and no other button's request turns it back on");
 	assert.match(moving, /Moving Katy to Codex/);
 	assert.match(providerSection(providersOf(status({ refused: { harness: "codex", why: "<b>limit</b>" } })), NOW), /Codex couldn&#39;t take over, so Katy stays on Claude: &lt;b&gt;limit&lt;\/b&gt;/);
 	const out = status();
 	out.harnesses[1]!.signedIn = false;
-	assert.match(providerSection(providersOf(out), NOW), /not signed in<\/span><button[^>]* disabled>/);
+	assert.match(providerSection(providersOf(out), NOW), /not signed in<\/span><button[^>]* disabled data-off>/);
 });
 
 test("a switch is asked for once, and only of a provider that can take it", async (t) => {
@@ -70,6 +70,10 @@ test("a switch is asked for once, and only of a provider that can take it", asyn
 	await askSwitch(hero, "codex");
 	assert.deepEqual(asked(hero), first, "a second click asks nothing more");
 	await assert.rejects(askSwitch(hero, "claude"), /moving to Codex/);
+	rmSync(join(folder(hero), "switch.json"));
+	const both = await Promise.all([askSwitch(hero, "codex"), askSwitch(hero, "codex"), askSwitch(hero, "codex")]);
+	assert.deepEqual(both.map((p) => p.switching), ["codex", "codex", "codex"], "tabs at once: one request, the same answer");
+	assert.deepEqual(readdirSync(folder(hero)).sort(), ["harnesses.json", "switch.json"], "nothing left over");
 	rmSync(join(folder(hero), "switch.json"));
 	const out = status();
 	out.harnesses[1]!.signedIn = false;
@@ -94,34 +98,42 @@ test("the watcher pokes for its two files, also once the folder is made", async 
 	await until(() => pokes, (n) => n > before, 5000, "a change's poke");
 });
 
-test("/katy's script: a click asks brij's page, a refusal shows, and a redraw keeps the focus", async () => {
-	const slot: Record<string, unknown> & { html: string } = { html: "" };
-	const pane = { hidden: false };
-	const sums: string[] = [];
-	let click: (ev: unknown) => void = () => undefined;
-	const focused: string[] = [];
+test("/katy's script: a click asks brij's page once and draws its answer, a refusal shows, and a redraw keeps the keyboard's place", async () => {
+	const focused: string[] = [], sums: string[] = [], calls: string[] = [];
+	const say = { textContent: "" }, announcer = { textContent: "" };
+	const disc = { focus: () => focused.push("disc") };
 	const button = { disabled: false, getAttribute: () => "codex", closest: () => button, focus: () => focused.push("codex") };
-	const say = { textContent: "" };
-	Object.defineProperty(slot, "innerHTML", { set: (v: string) => (slot.html = v) });
-	Object.assign(slot, { closest: () => pane, contains: (n: unknown) => n === button, querySelector: () => button, addEventListener: (_: string, f: typeof click) => (click = f) });
-	const document = { activeElement: button, getElementById: (id: string) => (id === "slot-provider" ? slot : say) };
-	const calls: string[] = [];
-	const window: Record<string, unknown> = { brijProviderEarly: "<early>", brijSum: (k: string) => sums.push(k), parent: { brijSwitch: async (to: string) => (calls.push(to), { ok: false, error: "no seat" }) } };
+	const pane = { hidden: false, querySelector: () => disc };
+	let html = "", click: (ev: unknown) => void = () => undefined, enabled = true;
+	const slot = { contains: (n: unknown) => n === button, closest: () => pane, querySelector: () => (enabled ? button : null), addEventListener: (_: string, f: typeof click) => (click = f), set innerHTML(v: string) { html = v; say.textContent = v; } };
+	const document = { activeElement: button as unknown, getElementById: (id: string) => ({ "slot-provider": slot, switchsay: say, movesay: announcer })[id] ?? null };
+	let answer: Record<string, unknown> = { ok: true, html: "moving" };
+	const window: Record<string, unknown> = { brijSum: (k: string) => sums.push(k), parent: { brijSwitch: async (to: string) => (calls.push(to), answer) } };
 	new Function("window", "document", PROVIDER_JS)(window, document);
-	assert.equal(slot.html, "<early>", "an event from before the script is drawn");
-	assert.deepEqual([focused, sums, pane.hidden], [["codex"], ["provider"], false]);
-	(window.brijProvider as (h: string) => void)("");
-	assert.equal(pane.hidden, true, "katydid asleep: no empty pane");
-	(window.brijProvider as (h: string) => void)("<back>");
-	assert.equal(pane.hidden, false);
+	const draw = window.brijProvider as (h: string) => void;
+	draw("first");
+	assert.deepEqual([focused, sums, pane.hidden, announcer.textContent], [["codex"], ["provider"], false, "first"]);
+	enabled = false;
 	click({ target: button });
-	assert.equal(button.disabled, true);
+	click({ target: button });
 	await new Promise((r) => setImmediate(r));
-	assert.deepEqual([calls, button.disabled, say.textContent], [["codex"], false, "no seat"]);
+	assert.deepEqual([calls, html, announcer.textContent], [["codex"], "moving", "moving"], "one request, and its answer drawn with no event");
+	assert.equal(focused.at(-1), "disc", "no button to return to: the section's heading");
+	draw("");
+	assert.equal(pane.hidden, true, "katydid asleep: no empty pane");
+	draw("back");
+	assert.equal(pane.hidden, false);
+	answer = { ok: false, error: "no seat" };
+	click({ target: button });
+	await new Promise((r) => setImmediate(r));
+	assert.equal(say.textContent, "no seat");
 	window.parent = window;
 	click({ target: button });
 	assert.match(say.textContent, /left frame/);
 	assert.ok(page("n", "k").includes('api("/api/provider-switch", { harness: String(to || ""), key: APPROVER })'));
+	const shell = katyShell("n", null, NOW, "<p>usage</p>");
+	assert.ok(shell.includes("window.brijProvider = function") && shell.includes("#slot-provider{display:block}"), "its script comes with it, and it shows without script");
+	assert.ok(!/slot-provider|brijProvider/.test(katyShell("n", null, NOW)));
 });
 
 test("over brij: a hero without katydid sees no section; with it, the page alone can switch, and a change is pushed", async () => {
@@ -144,7 +156,7 @@ test("over brij: a hero without katydid sees no section; with it, the page alone
 		try {
 			await until(() => text, (v) => v.includes("event: state"), 8000, "the page's events");
 			const r = await ask("codex");
-			assert.deepEqual([r.status, JSON.parse(r.body)], [200, { active: "claude", switching: "codex" }]);
+			assert.deepEqual([r.status, JSON.parse(r.body)], [200, { active: "claude", switching: "codex", html: providerSection((await readProviders(dir)), Date.now()) }]);
 			assert.equal(asked(dir).harness, "codex");
 			await until(() => text, (v) => /event: provider\ndata: .*Moving Katy to Codex/.test(v), 8000, "the switch under way");
 			rmSync(join(folder(dir), "switch.json"));

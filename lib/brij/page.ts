@@ -2232,7 +2232,7 @@ window.brijCardChime = function () { return cardChime(); };
 // /katy's Provider buttons: asks katydid, through brij, to make Claude or Codex Katy. The section redraws as it happens.
 window.brijSwitch = function (to) {
 	return api("/api/provider-switch", { harness: String(to || ""), key: APPROVER }).then(function (r) {
-		if (r.ok) return { ok: true };
+		if (r.ok) return { ok: true, html: r.body.html };
 		if (r.body && r.body.reload) { notify("this page is older than brij: reloading", "info"); setTimeout(function () { location.reload(); }, 800); }
 		return { ok: false, error: (r.body && r.body.error) || "refused" };
 	}).catch(function () { return { ok: false, error: "brij isn't answering, so the switch may or may not have been asked for" }; });
@@ -6024,7 +6024,7 @@ function katyTail(nonce: string): string {
  */
 export function katyScript(nonce: string): string {
 	return `<span class="sr" id="copysay" role="status" aria-live="polite"></span>
-<script nonce="${esc(nonce)}">${DIALOG}${KATY_JS}${JOBS_JS}${PROVIDER_JS}</script>
+<script nonce="${esc(nonce)}">${DIALOG}${KATY_JS}${JOBS_JS}</script>
 `;
 }
 /** The document's close. */
@@ -6051,7 +6051,7 @@ export type KatySlot = (typeof KATY_PANES)[number]["slot"];
  */
 export function katyShell(nonce: string, session: KatySession | null, now = Date.now(), provider = ""): string {
 	// The placeholders' text fades in only after a moment, so a quick read (a reload, katy warm) doesn't flash it.
-	const head = `<style>.slot[aria-busy=true] .loading{opacity:0;animation:slotin .2s .3s forwards}@keyframes slotin{to{opacity:1}}@media (prefers-reduced-motion:reduce){.slot[aria-busy=true] .loading{animation:none;opacity:1}}</style><noscript><style>.slot{display:none}.fill[hidden]{display:block!important}</style></noscript>`;
+	const head = `<style>.slot[aria-busy=true] .loading{opacity:0;animation:slotin .2s .3s forwards}@keyframes slotin{to{opacity:1}}@media (prefers-reduced-motion:reduce){.slot[aria-busy=true] .loading{animation:none;opacity:1}}</style><noscript><style>.slot{display:none}${provider ? "#slot-provider{display:block}" : ""}.fill[hidden]{display:block!important}</style></noscript>`;
 	// Who Katy thinks with is one small file, so its pane comes whole; without katydid there is none.
 	// Each placeholder in its pane (nosedive-brij#192), so the layout is applied before any section comes.
 	const slots = katyPanes((p) => `<div class="slot" id="slot-${p.slot}" data-testid="katy-slot-${p.slot}" aria-busy="true"><section><p class="mute loading" data-testid="katy-loading">Reading ${esc(p.label)}…</p></section></div>`, provider);
@@ -6060,12 +6060,12 @@ export function katyShell(nonce: string, session: KatySession | null, now = Date
 	// the script is kept for it to draw, unless the pool section is filled after it, which is then as new. A jobs event is
 	// kept even then (Copilot on nosedive-brij#219): it may have been read after the section was, and the Jobs script
 	// (JOBS_JS) draws it only if so, by the sections' data-read; with that script in already, brijFill hands it over.
-	const fill = `window.brijProviderEarly=null;window.brijProvider=function(h){window.brijProviderEarly=h;};window.brijRosterEarly=null;window.brijRoster=function(h){window.brijRosterEarly=h;};window.brijJobsEarly=null;window.brijJobs=function(h){window.brijJobsEarly=h;};function brijFill(k){var f=document.getElementById("fill-"+k),s=document.getElementById("slot-"+k);if(!f||!s)return;s.textContent="";while(f.firstChild)s.appendChild(f.firstChild);f.parentNode.removeChild(f);s.removeAttribute("aria-busy");if(k==="pool")window.brijRosterEarly=null;if(k==="jobs"&&typeof window.brijJobsEarly==="string"&&window.brijJobs&&window.brijJobs.live){var e=window.brijJobsEarly;window.brijJobsEarly=null;window.brijJobs(e);}if(typeof window.brijSum==="function")window.brijSum(k);}`;
+	const fill = `window.brijRosterEarly=null;window.brijRoster=function(h){window.brijRosterEarly=h;};window.brijJobsEarly=null;window.brijJobs=function(h){window.brijJobsEarly=h;};function brijFill(k){var f=document.getElementById("fill-"+k),s=document.getElementById("slot-"+k);if(!f||!s)return;s.textContent="";while(f.firstChild)s.appendChild(f.firstChild);f.parentNode.removeChild(f);s.removeAttribute("aria-busy");if(k==="pool")window.brijRosterEarly=null;if(k==="jobs"&&typeof window.brijJobsEarly==="string"&&window.brijJobs&&window.brijJobs.live){var e=window.brijJobsEarly;window.brijJobsEarly=null;window.brijJobs(e);}if(typeof window.brijSum==="function")window.brijSum(k);}`;
 	return `${katyHead(session, now, head)}
 ${slots}
 <script nonce="${esc(nonce)}">${fill}</script>
 ${katyLayoutScript(nonce)}
-`;
+${provider ? `<script nonce="${esc(nonce)}">${PROVIDER_JS}</script>\n` : ""}`;
 }
 
 /** One `/katy` section as it arrives: its HTML in a hidden block, and the line that moves it into its placeholder. */

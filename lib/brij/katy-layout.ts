@@ -117,10 +117,9 @@ export const KATY_LAYOUT_JS = String.raw`
 (function () {
 	var box = document.getElementById("panes"), say = document.getElementById("movesay"), reset = document.getElementById("resetlayout");
 	if (!box) return;
-	// Only the panes this page has: the Provider one isn't on every hero's.
-	var KEYS = ${JSON.stringify([PROVIDER_PANE, ...KATY_PANES].map((p) => p.key))}.filter(pane), SHUT = ${JSON.stringify(KATY_PANES.filter((p) => p.shut).map((p) => p.key))};
+	var KEYS = ${JSON.stringify([PROVIDER_PANE, ...KATY_PANES].map((p) => p.key))}, SHUT = ${JSON.stringify(KATY_PANES.filter((p) => p.shut).map((p) => p.key))};
 	var STORE = ${JSON.stringify(LAYOUT_KEY)} + location.port;
-	function panes() { return Array.prototype.slice.call(box.children).filter(function (p) { return p.getAttribute("data-pane") !== null; }); }
+	function panes() { return Array.prototype.slice.call(box.children).filter(function (p) { return p.getAttribute("data-pane") !== null && !p.hidden; }); }
 	function key(p) { return p.getAttribute("data-pane"); }
 	function pane(k) { return panes().filter(function (p) { return key(p) === k; })[0] || null; }
 	function disc(p) { return p.querySelector(".disc"); }
@@ -131,7 +130,7 @@ export const KATY_LAYOUT_JS = String.raw`
 		if (b) b.hidden = !on;
 		p.classList.toggle("shut", !on);
 	}
-	function fallback() { return { order: KEYS.slice(), closed: SHUT.slice() }; }
+	function fallback() { return { order: KEYS.filter(pane), closed: SHUT.slice() }; }
 	function clean(raw) {
 		var v = null;
 		try { v = JSON.parse(raw); } catch (e) {}
@@ -141,7 +140,7 @@ export const KATY_LAYOUT_JS = String.raw`
 		(Array.isArray(v.closed) ? v.closed : []).forEach(function (k) { if (order.indexOf(k) >= 0 && closed.indexOf(k) < 0) closed.push(k); });
 		// A pane this layout doesn't know (added since it was kept) goes in its default place, open or shut as by default.
 		KEYS.forEach(function (k, i) {
-			if (order.indexOf(k) >= 0) return;
+			if (order.indexOf(k) >= 0 || !pane(k)) return;
 			var after = -1;
 			for (var j = i - 1; j >= 0 && after < 0; j--) after = order.indexOf(KEYS[j]);
 			order.splice(after + 1, 0, k);
@@ -149,13 +148,25 @@ export const KATY_LAYOUT_JS = String.raw`
 		});
 		return { order: order, closed: closed };
 	}
-	function read() {
+	function kept() {
 		var raw = null;
 		try { raw = localStorage.getItem(STORE); } catch (e) {}
-		return (raw && clean(raw)) || fallback();
+		return raw ? clean(raw) : null;
 	}
-	function now() { var ps = panes(); return { order: ps.map(key), closed: ps.filter(function (p) { return !open(p); }).map(key) }; }
-	function isDefault(l) { return l.order.join() === KEYS.join() && l.closed.slice().sort().join() === SHUT.slice().sort().join(); }
+	function read() { return kept() || fallback(); }
+	// The layout as shown. A kept pane this page doesn't show (Provider, while katydid sleeps) keeps its place and state.
+	function now() {
+		var ps = panes(), l = { order: ps.map(key), closed: ps.filter(function (p) { return !open(p); }).map(key) }, was = kept();
+		if (was) was.order.forEach(function (k, i) {
+			if (l.order.indexOf(k) >= 0) return;
+			var after = -1;
+			for (var j = i - 1; j >= 0 && after < 0; j--) after = l.order.indexOf(was.order[j]);
+			l.order.splice(after + 1, 0, k);
+			if (was.closed.indexOf(k) >= 0) l.closed.push(k);
+		});
+		return l;
+	}
+	function isDefault(l) { return l.order.join() === KEYS.filter(function (k) { return l.order.indexOf(k) >= 0; }).join() && l.closed.slice().sort().join() === SHUT.slice().sort().join(); }
 	function sync(l) {
 		var ps = panes();
 		ps.forEach(function (p, i) { p.querySelector(".mv.up").disabled = i === 0; p.querySelector(".mv.down").disabled = i === ps.length - 1; });
@@ -241,6 +252,8 @@ export const KATY_LAYOUT_JS = String.raw`
 	});
 	// A section's summary into its pane's heading: what it carries as data-sum, then its data-hot in --warn.
 	window.brijSum = function (slot) {
+		// A pane may have come or gone with its section: which one is first or last may be another now.
+		sync(now());
 		var p = panes().filter(function (q) { return q.getAttribute("data-slot") === slot; })[0];
 		var s = p && p.querySelector(".sum");
 		if (!s) return;

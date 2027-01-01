@@ -1,5 +1,5 @@
 import { type FSWatcher, existsSync, watch } from "node:fs";
-import { readFile, rename, writeFile } from "node:fs/promises";
+import { link, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { sumAttrs } from "./katy-layout.ts";
 
@@ -95,7 +95,20 @@ export async function askSwitch(main: string, to: ProviderName): Promise<Provide
 	const file = join(dirOf(main), REQUEST);
 	const temp = `${file}.${process.pid}.${Math.random().toString(16).slice(2)}.tmp`;
 	await writeFile(temp, `${JSON.stringify({ harness: to, ifOther: true, at: new Date().toISOString() }, null, 2)}\n`, { mode: 0o600 });
-	await rename(temp, file);
+	// A link, unlike a rename, never replaces a request made since the read above (another tab's, or `katydid switch`'s).
+	try {
+		await link(temp, file);
+	} catch (e) {
+		if ((e as NodeJS.ErrnoException).code === "EEXIST") {
+			const since = await readProviders(main);
+			if (since && (since.switching === to || (!since.switching && since.active === to))) return since;
+			throw new SwitchRefused("Another switch was asked for at the same time: wait for that first", "switching");
+		}
+		// A disk without hard links.
+		await rename(temp, file);
+	} finally {
+		await rm(temp, { force: true });
+	}
 	return { ...now, switching: to, refused: null };
 }
 
@@ -142,7 +155,7 @@ function row(r: ProviderRow, p: Providers, now: number): string {
 	const moving = p.switching === r.harness;
 	const state = on ? "Katy now" : moving ? "switching…" : !r.signedIn ? "not signed in" : r.session ? "has a session" : "never been Katy here";
 	const tip = r.session ? `Katy picks up her ${LABEL[r.harness]} session` : `Katy starts a new ${LABEL[r.harness]} session`;
-	const button = on ? "" : `<button type="button" data-switch="${r.harness}" data-testid="katy-switch-${r.harness}" title="${esc(tip)}"${p.switching || !r.signedIn ? " disabled" : ""}>Switch to ${LABEL[r.harness]}</button>`;
+	const button = on ? "" : `<button type="button" data-switch="${r.harness}" data-testid="katy-switch-${r.harness}" title="${esc(tip)}"${p.switching || !r.signedIn ? " disabled data-off" : ""}>Switch to ${LABEL[r.harness]}</button>`;
 	const limits = r.limits
 		.map((l) => {
 			// A limit whose reset has passed is from before it: what is used now isn't known until the next check.
@@ -162,8 +175,8 @@ export function providerSection(p: Providers | null, now: number): string {
 	const say = p.switching ? `Moving Katy to ${LABEL[p.switching]}. She finishes what she's doing first; messages wait for her.` : p.refused ? `${LABEL[p.refused.harness]} couldn't take over, so Katy stays on ${LABEL[p.active]}: ${p.refused.why}` : "";
 	// The heading's words while the pane is shut: who is Katy, and what wants the pilot.
 	const near = p.rows.find((r) => r.harness === p.active)?.limits.filter((l) => l.usedPercent >= PROVIDER_WARN_PERCENT && !(l.resetsAt && Date.parse(l.resetsAt) <= now)) ?? [];
-	const hot = p.switching ? "" : p.refused ? `${LABEL[p.refused.harness]} couldn't take over` : near.map((l) => `${l.name} ${Math.round(l.usedPercent)}% used`).join(", ");
-	return `<section class="provs" data-testid="katy-provider"${sumAttrs(p.switching ? `moving to ${LABEL[p.switching]}` : LABEL[p.active], hot)}><ul>${p.rows.map((r) => row(r, p, now)).join("")}</ul><p class="say${p.refused && !p.switching ? " bad" : ""}" id="switchsay" role="status" data-testid="katy-switch-say">${esc(say)}</p></section>`;
+	const hot = [...(p.refused && !p.switching ? [`${LABEL[p.refused.harness]} couldn't take over`] : []), ...near.map((l) => `${l.name} ${Math.round(l.usedPercent)}% used`)].join(", ");
+	return `<section class="provs" data-testid="katy-provider"${sumAttrs(p.switching ? `${LABEL[p.active]}, moving to ${LABEL[p.switching]}` : LABEL[p.active], hot)}><ul>${p.rows.map((r) => row(r, p, now)).join("")}</ul><p class="say${p.refused && !p.switching ? " bad" : ""}" id="switchsay" data-testid="katy-switch-say">${esc(say)}</p></section>`;
 }
 
 export const PROVIDER_CSS = String.raw`
@@ -177,7 +190,7 @@ export const PROVIDER_CSS = String.raw`
 `;
 
 /**
- * The section's script, in /katy's. Its button asks brij's page (`brijSwitch`, which holds the page's key), and
+ * The section's script, right after the panes, so its button works while the other sections load. Its button asks brij's page (`brijSwitch`, which holds the page's key), and
  * `brijProvider(html)`, from brij's `provider` event, redraws it in place, keeping the focus on its button. Katydid going
  * to sleep hides the pane; on a page drawn without one, the next reload brings it.
  */
@@ -185,28 +198,31 @@ export const PROVIDER_JS = String.raw`
 (function () {
 	var slot = document.getElementById("slot-provider");
 	if (!slot) return;
+	var asking = false;
+	function said() { var s = document.getElementById("switchsay"); return s ? s.textContent : ""; }
 	window.brijProvider = function (html) {
 		if (typeof html !== "string") return;
-		var a = document.activeElement, to = a && slot.contains(a) ? a.getAttribute("data-switch") : null;
+		var a = document.activeElement, had = a && slot.contains(a), was = said();
 		slot.innerHTML = html;
 		var pane = slot.closest("[data-pane]");
 		if (pane) pane.hidden = !html;
 		if (typeof window.brijSum === "function") window.brijSum("provider");
-		var b = to && (slot.querySelector('[data-switch="' + to + '"]:not([disabled])') || slot.querySelector("[data-switch]:not([disabled])"));
+		// The section is redrawn whole, so a screen reader hears its line from the page's announcer.
+		var line = said(), sr = document.getElementById("movesay");
+		if (sr && line && line !== was) sr.textContent = line;
+		var b = had && (slot.querySelector("[data-switch]:not([disabled])") || (pane && !pane.hidden && pane.querySelector(".disc")));
 		if (b) b.focus({ preventScroll: true });
 	};
-	if (typeof window.brijProviderEarly === "string") window.brijProvider(window.brijProviderEarly);
-	window.brijProviderEarly = null;
 	slot.addEventListener("click", function (ev) {
 		var b = ev.target && ev.target.closest ? ev.target.closest("[data-switch]") : null;
-		if (!b || b.disabled) return;
+		if (!b || b.disabled || asking) return;
 		var say = document.getElementById("switchsay"), host = null;
 		try { host = window.parent !== window ? window.parent : null; if (host && typeof host.brijSwitch !== "function") host = null; } catch (e) { host = null; }
 		if (!host) { if (say) say.textContent = "Open this in brij's left frame to switch."; return; }
-		b.disabled = true;
+		asking = true;
 		host.brijSwitch(b.getAttribute("data-switch")).then(function (r) {
-			if (r && r.ok) return;
-			b.disabled = false;
+			asking = false;
+			if (r && r.ok) return window.brijProvider(r.html);
 			var now = document.getElementById("switchsay");
 			if (now) now.textContent = (r && r.error) || "refused";
 		});
