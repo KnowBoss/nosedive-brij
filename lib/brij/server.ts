@@ -24,6 +24,7 @@ import { APPROVAL_REVIEW, type ApprovalReview, reviewOf } from "./approval-revie
 import { APPROVE_WAIT, type ApproveWait, waitOf } from "./card-alerts.ts";
 import { rosterFeed, watchRoster } from "./roster-live.ts";
 import { type Jobs, jobsSection, readJobs, watchJobs } from "./jobs.ts";
+import { askSwitch, isProvider, type Providers, providerSection, readProviders, SwitchRefused, watchProviders } from "./provider.ts";
 import { migrateBridgeChat } from "./migrate.ts";
 import { pilotCommands, resolvePilot } from "./pilot.ts";
 import { describeTaken, freePortNear, windowsReserved } from "./port.ts";
@@ -805,6 +806,13 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 		wanted: () => clients.size > 0,
 		...(opts.rosterMs !== undefined ? { ms: opts.rosterMs } : {}),
 	});
+	// Who Katy thinks with, for `/katy` (provider.ts): read from katydid's file, and pushed as a `provider` event on a change.
+	const providerLive = rosterFeed<Providers | null>({
+		read: () => readProviders(main),
+		send: (now) => send("provider", { html: providerSection(now, Date.now()) }),
+		wanted: () => clients.size > 0,
+		...(opts.rosterMs !== undefined ? { ms: opts.rosterMs } : {}),
+	});
 	// katy's brains for `/katy` (nosedive-brij#65): katy:status's `brains`, read with the pool; brij never reads a brain
 	// file. No katy: no section; an older katy (no `brains`): a note.
 	const katyTimeout = (what: string) => new Promise<never>((_, no) => setTimeout(() => no(new Error(`katy didn't answer ${what} in 5 s`)), 5000).unref());
@@ -1011,13 +1019,16 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 				// The left frame's default: framable by this origin only (brij's page), and standalone too.
 				// Its one script (Hire, Fire, the reload) carries this response's nonce; it posts nothing itself (brij's page does).
 				const kn = randomBytes(16).toString("base64");
+				const provider = providerSection(await readProviders(main), Date.now());
+				// So the feed compares what comes next with what this page was just given.
+				providerLive.poke();
 				res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-frame-options": "SAMEORIGIN", "referrer-policy": "no-referrer", "content-security-policy": `default-src 'none'; script-src 'nonce-${kn}'; style-src 'unsafe-inline'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'` });
 				// Streamed (nosedive-brij#164): the top and a placeholder per section go out at once, so the frame paints the
 				// moment it navigates; the pool (katy:agents), Preferences, the PR watches and the brains (katy:status, the
 				// slow one) are read in parallel, each section sent as its read ends into its pane (nosedive-brij#192). The
 				// page's script, which wires the pool's, Preferences' and the watches' controls, follows once those three are
 				// in, so they never sit there dead while katy:status runs.
-				res.write(katyShell(kn, katyView(katy.link()).katy));
+				res.write(katyShell(kn, katyView(katy.link()).katy, Date.now(), provider));
 				const section = async (key: KatySlot): Promise<string> => {
 					switch (key) {
 						case "pool":
@@ -1318,6 +1329,19 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 				return json(res, typeof x.status === "number" && x.status >= 400 && x.status < 600 ? x.status : 500, { error: x.message ?? String(e), code: x.code ?? "failed" });
 			}
 		}
+		if (url.pathname === "/api/provider-switch") {
+			// /katy's Provider buttons: page-only, as Hire is, since a switch changes whose plan pays.
+			if (!pageOnly) return json(res, 403, { error: "only brij's page can switch Katy's provider: reload it", reload: true });
+			if (!isProvider(b.harness)) return json(res, 400, { error: "say claude or codex", code: "invalid" });
+			try {
+				const now = await askSwitch(main, b.harness);
+				providerLive.poke();
+				return json(res, 200, { active: now.active, switching: now.switching });
+			} catch (e) {
+				if (e instanceof SwitchRefused) return json(res, 409, { error: e.message, code: e.code });
+				return json(res, 500, { error: (e as Error).message, code: "failed" });
+			}
+		}
 		if (url.pathname === "/api/approve-wait") {
 			// /katy's approve wait (nosedive-brij#180): how long the pilot's cards wait, so page-only, as Hire is; set over
 			// katy:approve-wait (katy-rpc 1.28.19), which katy's own session can't set. katy clamps it to its bounds.
@@ -1452,6 +1476,7 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 	const rosterWatch = watchRoster(main, rosterLive.poke);
 	// katydid's jobs folder: a change reads the jobs again for /katy (coalesced), so a job shows as it moves.
 	const jobsWatch = watchJobs(main, jobsLive.poke);
+	const providerWatch = watchProviders(main, providerLive.poke);
 
 	// Record the hold (a gitignored, machine-local file).
 	const holder: Holder = { pid: process.pid, port, since, version: version?.hash ?? null, checkout: existsSync(join(CAPE_DIR, "lib", "brij", "serve-main.ts")) ? CAPE_DIR : undefined, startTicks: startTicks("self") ?? undefined };
@@ -1491,7 +1516,9 @@ export async function serve(opts: ServeOpts): Promise<Served> {
 		rosterWatch.close();
 		rosterLive.stop();
 		jobsWatch.close();
+		providerWatch.close();
 		jobsLive.stop();
+		providerLive.stop();
 		send("bye", { why });
 		for (const c of clients) c.end();
 		if (readHolder(main)?.pid === process.pid) {
